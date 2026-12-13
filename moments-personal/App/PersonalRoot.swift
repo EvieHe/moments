@@ -3952,7 +3952,8 @@ struct PersonalRoot: View {
     }
 
     private func directLayoutLibrary(_ day:String,page:PersonalPage,explicit:Set<UUID>?=nil)->some View {
-        let eligible=page.items.filter{$0.hasMedia && $0.locked != true && !$0.isEmptyPhotoFrame}
+        let templateIDs=page.editableTemplateMemberIDs
+        let eligible=page.items.filter{$0.hasMedia && $0.locked != true && !$0.isEmptyPhotoFrame && !templateIDs.contains($0.id)}
         let groups=eligible.compactMap(\.directLayoutGroup).reduce(into:[UUID]()){ result,id in
             if !result.contains(id),eligible.filter({$0.directLayoutGroup==id}).count>=2 {result.append(id)}
         }
@@ -5236,7 +5237,42 @@ struct PersonalRoot: View {
             if layer.isText {
                 textWidthHandle(layer, day: day, handleSize: handleSize, board: board)
             }
+            if layer.decoration?.kind != .curve {
+                objectRotationHandle(layer,day:day,anchor:anchor)
+                    .position(x:handleSize.width/2,y:-19)
+            }
         }
+    }
+
+    private func objectRotationHandle(_ layer:PersonalLayer,day:String,anchor:CGPoint)->some View {
+        Image(systemName:"rotate.right").font(.system(size:10,weight:.semibold))
+            .foregroundStyle(theme.ink).frame(width:20,height:20)
+            .background(theme.tint,in:Circle()).frame(width:44,height:44).contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance:3,coordinateSpace:.named("personalCapture"))
+                .updating($objectHandleActive){_,active,transaction in active=true;transaction.animation=nil}
+                .onChanged {value in
+                    guard !paperTouches.blocked,!paperPinching,selection==layer.id,capture.route == .paper(day),
+                          layer.locked != true,transformOwner==nil else{return}
+                    if widthOriginal==nil {widthOriginal=store.displayPage(day).items.first{$0.id==layer.id}}
+                    guard let original=widthOriginal,original.id==layer.id else{return}
+                    let start=atan2(value.startLocation.y-anchor.y,value.startLocation.x-anchor.x)
+                    let now=atan2(value.location.y-anchor.y,value.location.x-anchor.x)
+                    let raw=original.angle+Double(atan2(sin(now-start),cos(now-start)))*180/Double.pi
+                    let snap=(raw/45).rounded()*45
+                    var next=original
+                    next.angle=abs(raw-snap)<3 ? snap:raw
+                    if let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
+                    if next.angle==snap,widthProposal?.angle != snap {UISelectionFeedbackGenerator().selectionChanged()}
+                    widthProposal=next
+                }.onEnded {_ in
+                    guard !paperTouches.blocked,!paperPinching,let old=widthOriginal,let next=widthProposal,
+                          old.id==layer.id,capture.route == .paper(day),
+                          store.displayPage(day).items.first(where:{$0.id==old.id})==old else{resetTransform();return}
+                    resetTransform();_ = changeSticker(next,previous:old,day:day)
+                })
+            .accessibilityLabel(studioText("旋转元素","Rotate object"))
+            .accessibilityAction{rotateSelectedObject(layer,day:day)}
+            .accessibilityIdentifier("object-rotation-handle")
     }
 
     private func objectCornerHandle(_ layer: PersonalLayer, day: String, corner: Int,
