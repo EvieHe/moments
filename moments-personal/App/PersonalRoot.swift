@@ -4110,7 +4110,7 @@ struct PersonalRoot: View {
                                       let id = selection ?? (typing ? page.items.first(where: \.isPrimary)?.id : nil),
                                       let layer = inlineText.flatMap({ $0.id == id ? $0 : nil }) ?? store.displayPage(day).items.first(where: { $0.id == id }),
                                       let paper = capture.frames[.paper(day)], let viewport = capture.frames[.viewport] else { return }
-                                let center = board.local(layer.at)
+                                let center = inlineText?.id == id ? textInputCenter(layer,board:board) : board.local(layer.at)
                                 let bounds = layer.rotatedSize(layer.logicalSize())
                                 let revealSize = inlineText?.id == id ? textInputSize(board:board) : CGSize(width:bounds.width*board.unit,height:bounds.height*board.unit)
                                 let rect = CGRect(x: paper.minX + center.x - revealSize.width/2,
@@ -5125,12 +5125,6 @@ struct PersonalRoot: View {
         // Changing content is not consent to reformat a legacy title.
         var draft=original
         draft.content=text
-        let page=store.displayPage(day)
-        if !page.items.contains(where:{$0.id==original.id}),draft.explicitTextLines == true {
-            // Keep the provisional field stable while typing; select the
-            // final free gap only once the actual content is committed.
-            draft.scale=original.scale
-        }
         return draft
     }
 
@@ -5176,9 +5170,15 @@ struct PersonalRoot: View {
     private func textInputSize(board:PaperBoardGeometry)->CGSize {
         // Input is a readable, upright text surface, not a transformed
         // artwork. It must remain usable at small artwork scales and angles.
-        let width=max(96,min(300,board.size.width*0.88))
+        let width=max(44,min(300,min(board.size.width*0.88,max(44,boardViewport.width-24))))
         let height=max(44,min(120,boardViewport.height*0.56))
         return CGSize(width:width,height:height)
+    }
+
+    private func textInputCenter(_ layer:PersonalLayer,board:PaperBoardGeometry)->CGPoint {
+        let center=board.local(layer.at),size=textInputSize(board:board)
+        return CGPoint(x:min(max(size.width/2,board.size.width-size.width/2),max(size.width/2,center.x)),
+                       y:min(max(size.height/2,board.size.height-size.height/2),max(size.height/2,center.y)))
     }
 
     private func inlineField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry,grade:ArtStudioColorGrade?=nil) -> some View {
@@ -5201,7 +5201,7 @@ struct PersonalRoot: View {
             .frame(width:inputSize.width,height:inputSize.height,alignment:.topLeading)
             .background(ivory,in:RoundedRectangle(cornerRadius:10))
             .overlay {RoundedRectangle(cornerRadius:10).strokeBorder(theme.ink.opacity(0.18),lineWidth:1).allowsHitTesting(false)}
-            .position(x:board.local(layer.at).x,y:board.local(layer.at).y)
+            .position(textInputCenter(layer,board:board))
             .accessibilityIdentifier("inline-object-text")
             .id(token)
             .onAppear {
@@ -6172,6 +6172,7 @@ struct PersonalRoot: View {
                 if let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) {
                     textEditCheckpoint=store.textSessionCheckpoint(current.id,day:day)
                 }
+                boardScroll.beginTextViewport()
                 editorSession.editorInspector = .style;editorSession.inspectorReveal=UUID()
             }.accessibilityIdentifier("editor-text-open")
         }
@@ -6204,6 +6205,13 @@ struct PersonalRoot: View {
     private func textMoreMenu(_ layer:PersonalLayer,day:String,page:PersonalPage)->some View {
         Menu {
             if textInspectorOpen {
+                if layer.supportsExplicitTextEditing && layer.explicitTextLines != true {
+                    Button {
+                        guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
+                        var next=current;next.explicitTextLines=true;next.autoTextWidth=true;next.textWidth=nil
+                        _ = commitEditorStyle(next,day:day,expected:current)
+                    } label:{Label(studioText("改为手动换行","Use manual line breaks"),systemImage:"return")}
+                }
                 Button {
                     guard commitEditorProposal(day),finishInline(day) else{return}
                     textEditCheckpoint=nil;editorSession.editorInspector = .layers
@@ -6410,7 +6418,7 @@ struct PersonalRoot: View {
                     editorLayerStrip(day,page:page,selected:layer)
                 }
             } else if let layer = selected, layer.locked != true {
-                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && [.style,.font,.textPreset].contains(section),fixedTextTabs:layer.isText && section == .style,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
+                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && [.style,.font,.textPreset].contains(section),fixedTextTabs:layer.isText && section == .style,textWorkspaceHeight:layer.isText ? paperWorkspaceSize.height:nil,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
                     if layer.isText && editorSession.inspectorFailed {textSaveRecovery(day)}
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
                         change: { commitEditorStyle($0, day: day,expected:layer) },
