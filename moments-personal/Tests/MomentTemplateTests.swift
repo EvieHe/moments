@@ -453,3 +453,23 @@ extension MomentTemplateTests {
         XCTAssertEqual(grouped.items[0].at,original[0].at)
     }
 }
+
+
+extension MomentTemplateTests {
+    func testDirectLayoutPartialSelectionCreatesIndependentGroup() throws {
+        var source=page(4)
+        source.items=try JournalDirectLayout.initial(source.items,on:page(0))
+        let originalGroup=try XCTUnwrap(source.items[0].directLayoutGroup)
+        let selected=Set(source.items.prefix(2).map(\.id))
+        let choice=try XCTUnwrap(JournalDirectLayout.candidates(count:2,ratio:0.75,in:JournalPaperRatio.portrait.extent).first)
+        var next=try JournalDirectLayout.reflow(source,ids:selected,choice:choice)
+        next.normalizeDirectLayoutGroups()
+        let newGroup=try XCTUnwrap(next.items[0].directLayoutGroup)
+        XCTAssertNotEqual(newGroup,originalGroup)
+        XCTAssertEqual(next.items[1].directLayoutGroup,newGroup)
+        XCTAssertEqual(Array(next.items.suffix(2)),Array(source.items.suffix(2)))
+        XCTAssertEqual(Set(JournalDirectLayout.members(next,group:newGroup).map(\.id)),selected)
+        XCTAssertEqual(Set(JournalDirectLayout.members(next,group:originalGroup).map(\.id)),Set(source.items.suffix(2).map(\.id)))
+        XCTAssertEqual(next.items.map(\.id),source.items.map(\.id))
+    }
+}
