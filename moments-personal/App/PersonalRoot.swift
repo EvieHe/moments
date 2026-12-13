@@ -115,6 +115,7 @@ struct PersonalRoot: View {
         let options:JournalFixedLayout.Options
     }
     @State private var layoutDraft:LayoutDraft?
+    @State private var directLayoutGroupSelection:UUID?
     @State private var stagedLayoutMedia:PersonalStore.StagedLayoutMedia?
     @State private var layoutExternalImportDay:String?
     @State private var arrangementEpoch=UUID()
@@ -791,6 +792,7 @@ struct PersonalRoot: View {
             comparingPhotoID=nil
             refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerDestination=nil;dynamicStickerSources=[];dynamicStickerOpen=false;livePhotoImportOpen=false
             editorSession.reset()
+            directLayoutGroupSelection=nil
             discardArrangementDraft()
             revealReplay=nil
             inlineText = nil
@@ -1302,7 +1304,7 @@ struct PersonalRoot: View {
                 case .paper(let day):
                     guard capture.route == .paper(day),editing else{throw PersonalStorageError.invalid}
                     let added=try store.keepDynamicStickers(results,day:day)
-                    selection=added.count==1 ? added.first?.id:nil
+                    finishOrdinaryImport(added,day:day)
                 case .daily(let day):
                     guard capture.route == .home,PersonalDay.date(day) != nil else{throw PersonalStorageError.invalid}
                     _=try store.keepDynamicStickers(results,day:day,insertIntoPage:false,recordDaily:true)
@@ -3286,16 +3288,22 @@ struct PersonalRoot: View {
                                     return
                                 }
                                 let staged=try store.stageLayoutMedia(keys,day:day,appending:stagedLayoutMedia)
-                                try updateStagedLayout(staged,day:day)
+                                if calendarDraft != nil || calendarLayoutDay==day {
+                                    try updateStagedLayout(staged,day:day)
+                                    selection=nil;editorSession.editorInspector = .pageLayout
+                                } else {
+                                    let added=try store.commitStagedDirectBatch(staged,day:day)
+                                    stagedLayoutMedia=nil;layoutDraft=nil
+                                    finishOrdinaryImport(added,day:day)
+                                }
                                 layoutAfterPicker=false
                                 librarySelection.removeAll();selectingLibrary=false;palette=false
-                                selection=nil;editorSession.editorInspector = .pageLayout
                                 return
                             }
                             let inserted = try store.reuseBatch(keys,day:day,automatic:keys.count>1)
                             librarySelection.removeAll(); selectingLibrary = false; palette = false
-                            selection=inserted.last?.id
-                            show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })
+                            finishOrdinaryImport(inserted,day:day)
+                            if inserted.count==1 {show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })}
                         }
                     }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty || librarySelection.count > (explicitFillRemaining ?? Int.max))
                         .accessibilityIdentifier(templateSelectionID == nil ? "tray-add-selected" : "generate-vector-template")
@@ -3818,10 +3826,71 @@ struct PersonalRoot: View {
         templateSelectionID=id;selectingLibrary=true;palette=true
     }
 
+    private func finishOrdinaryImport(_ added:[PersonalLayer],day:String) {
+        let page=store.displayPage(day)
+        let ids=Set(added.map(\.id))
+        let onPaper=page.items.filter{ids.contains($0.id)}
+        if onPaper.count>=2,let group=onPaper.first?.directLayoutGroup {
+            directLayoutGroupSelection=group
+            selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
+            calendarLayoutDay=nil
+            editorSession.editorInspector = .pageLayout
+        } else {
+            selection=onPaper.last?.id
+        }
+        if onPaper.count<added.count {
+            show(studioText("纸面空间不足，素材已保留在本页素材区","Not enough space. Items are retained in this page's media tray."))
+        }
+    }
+
+    private func directLayoutLibrary(_ day:String,page:PersonalPage,explicit:Set<UUID>?=nil)->some View {
+        let eligible=page.items.filter{$0.hasMedia && $0.locked != true && !$0.isEmptyPhotoFrame}
+        let groups=eligible.compactMap(\.directLayoutGroup).reduce(into:[UUID]()){ result,id in
+            if !result.contains(id){result.append(id)}
+        }
+        let group=directLayoutGroupSelection.flatMap{groups.contains($0) ? $0:nil} ?? groups.last
+        let members:Set<UUID> = explicit ?? Set(eligible.filter{ item in
+            if let group {return item.directLayoutGroup==group}
+            return item.calendarSlotDate==nil
+        }.map(\.id))
+        return VStack(alignment:.leading,spacing:8) {
+            if explicit==nil && groups.count>1 {
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack {
+                        ForEach(Array(groups.enumerated()),id:\.element) { index,id in
+                            Button {
+                                directLayoutGroupSelection=id
+                            } label:{
+                                Text(studioText("排版","Layout")+" "+String(index+1))
+                                    .font(.caption.weight(group==id ? .semibold:.regular))
+                            }.buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+            if explicit==nil && group==nil && members.count>=2 {
+                Text(studioText("选择布局将整理本页未锁定素材","Choose a layout to arrange unlocked media on this page.")).font(.caption)
+            }
+            JournalDirectLayoutLibrary(page:page,ids:members,choose:{choice in
+                do {
+                    try store.applyDirectLayout(choice,ids:members,day:day,expected:page)
+                    directLayoutGroupSelection=store.displayPage(day).items.first(where:{members.contains($0.id)})?.directLayoutGroup
+                    layoutFailure=nil
+                } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription)}
+            })
+        }
+    }
+
     private func requestAutoLayout(_ day: String,tab:JournalCompositionTab = .layouts) {
         guard capture.held == nil, transformOwner == nil, editorSession.cropOriginal == nil,
               commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
+        if tab != .paper,let id=selection,let group=page.items.first(where:{$0.id==id && $0.locked != true})?.directLayoutGroup {
+            directLayoutGroupSelection=group
+            selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
+            calendarLayoutDay=nil;editorSession.editorInspector = .pageLayout
+            return
+        }
         if tab != .paper,let id=selection,page.items.contains(where:{$0.id==id && $0.hasMedia && $0.locked != true}) {
             enterPaperMulti(day)
             guard paperMultiSelection?.contains(id)==true else{return}
@@ -5243,9 +5312,7 @@ struct PersonalRoot: View {
                             }
                         }
                     } else {
-                        PageLayoutPanel(source:source,store:store,theme:theme,canvasOptions:layoutDraft?.options,apply:{proposed,options in
-                            stageLayout(proposed,options:options,day:day)
-                        })
+                        directLayoutLibrary(day,page:source)
                     }
                     layoutDraftActions(day)
                     layoutRecovery(day)
@@ -5834,9 +5901,7 @@ struct PersonalRoot: View {
                             layoutFailure=nil
                         },discard:{invalidateArrangementImports();calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasOverflowIDs:calendarDraft?.overflowIDs,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
                     } else {
-                        PageLayoutPanel(source:source,store:store,theme:theme,selectedIDs:current,selectedOrder:paperMultiOrder,canvasOptions:layoutDraft?.options) {proposed,options in
-                            stageLayout(proposed,options:options,day:day)
-                        }
+                        directLayoutLibrary(day,page:source,explicit:current)
                     }
                     layoutDraftActions(day)
                     layoutRecovery(day)
@@ -6062,8 +6127,8 @@ struct PersonalRoot: View {
                     return
                 }
                 let added=try store.keepLivePhotos(loaded,day:day,automatic:true)
-                selection=added.count==1 ? added.first?.id:nil
-                if failed.isEmpty {show(MomentL10n.text("Live Photo added."))}
+                finishOrdinaryImport(added,day:day)
+                if failed.isEmpty {if added.count==1 {show(MomentL10n.text("Live Photo added."))}}
                 else {reportRetry(failed,count:added.count)}
             } catch {reportRetry(batch,count:0)}
         }
@@ -6536,8 +6601,14 @@ struct PersonalRoot: View {
                 return true
             }
             let staged=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia,cameraAspect:cameraAspect)
-            try updateStagedLayout(staged,day:day)
-            selection=nil;editorSession.editorInspector = .pageLayout
+            if calendarDraft != nil || calendarLayoutDay==day {
+                try updateStagedLayout(staged,day:day)
+                selection=nil;editorSession.editorInspector = .pageLayout
+            } else {
+                let added=try store.commitStagedDirectBatch(staged,day:day)
+                stagedLayoutMedia=nil;layoutDraft=nil
+                finishOrdinaryImport(added,day:day)
+            }
             return true
         } catch {show(error.localizedDescription);return false}
     }
@@ -7293,7 +7364,7 @@ struct PersonalRoot: View {
                 batchSelection = nil
                 batchImportMessage = nil
                 editing = true
-                selection = result.layers.last?.id
+                finishOrdinaryImport(result.layers,day:day)
                 Task { @MainActor in
                     await Task.yield()
                     guard capture.route == .paper(day) else { return }
@@ -8532,7 +8603,7 @@ struct PersonalRoot: View {
         }
         let replacement = replacementID
         guard livePhotoImportTask==nil else{return}
-        let baseline=store.displayPage(day)
+        let baseline=store.displayPage(day),epoch=arrangementEpoch
         loadingPhoto=true;importTotal=items.count;importDone=0
         photoReadTask=Task { @MainActor in
             defer {loadingPhoto=false;picker=[];replacementID=nil;photoReadTask=nil}
@@ -8548,23 +8619,21 @@ struct PersonalRoot: View {
                         photos.append(data);remaining-=data.count
                     } else {failed.append(item)}
                 }
-                guard !Task.isCancelled,editing,capture.route == .paper(day),store.displayPage(day)==baseline else{return}
+                guard !Task.isCancelled,editing,capture.route == .paper(day),arrangementEpoch==epoch,store.displayPage(day)==baseline else{return}
                 guard let first=photos.first else{throw PersonalStorageError.invalid}
                 if let replacement { try store.replacePhoto(first, objectID: replacement, day: day) }
                 else if items.count == 1 && !keepRaw { openPhoto(first, day: day) }
                 else {
                     let added = try store.keepPhotos(photos, day: day, automatic:true)
-                    if let item = added.last {
-                        selection = item.id
-                        revealPaperEnd = UUID()
-                    }
+                    finishOrdinaryImport(added,day:day)
+                    if added.count==1 {revealPaperEnd = UUID()}
                     if !failed.isEmpty {
                         let missing=failed,expected=store.displayPage(day)
                         show(MomentL10n.format("%lld imported; %lld could not be loaded.",Int64(added.count),Int64(missing.count)),retry:{
                             guard capture.route == .paper(day),editing,!loadingPhoto,store.displayPage(day)==expected else{return}
                             importPhotos(missing,day:day,keepRaw:true)
                         })
-                    } else {show(added.isEmpty ? MomentL10n.text("Photos already in this journal."):MomentL10n.text("Photos added."))}
+                    } else if added.count<=1 {show(added.isEmpty ? MomentL10n.text("Photos already in this journal."):MomentL10n.text("Photos added."))}
                 }
             } catch {
                 show(MomentL10n.text("Could not open these photos."),retry:{
