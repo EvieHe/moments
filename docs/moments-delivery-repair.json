@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-12T15:18:44.150Z",
+  "updated_at": "2026-12-13T07:43:19Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -871,17 +871,26 @@
     {
       "id": "ci-48971816409-sticker-drag-undo",
       "owner": "agent-3",
-      "status": "open",
+      "status": "verified_passed",
       "failed_run": 48971816409,
       "failed_source": "caff647f5f29f5e94c021f26d7bcf726caa04344",
       "job": 150625084382,
       "test": "testSelectedPaperStickerDragUndoRedoAndColdRestart",
       "observed": "Relative X expected -147.929, actual -167.640 after undo, which remained available; exact line 1182.",
-      "last_action": "Read exact UI-3 logs and handed to Agent 3 before its next scheduled run.",
-      "next": "Fix or disambiguate the actual interaction with targeted evidence; do not just loosen the assertion.",
+      "last_action": "Agent 3 consumed original failure and exact named passing raw log on 2026-12-13; existing cumulative fix verified, individual repair commit not attributed.",
+      "next": "Agent 1: retain cumulative regression; do not duplicate drag undo CI unless a new failure occurs.",
       "latest_failed_run": 48983423088,
       "latest_failed_job": 150664339387,
-      "latest_failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2"
+      "latest_failed_source": "ea98cbf5a813764fe0b0a871fa49d953549e5ad2",
+      "verification_source": "30840e01e8cf6d47163dff9abcd680db87992c0e",
+      "verification_run": 49078525540,
+      "verification_job": 150970079760,
+      "evidence": {
+        "source": "30840e01e8cf6d47163dff9abcd680db87992c0e",
+        "run": 49078525540,
+        "job": 150970079760,
+        "result": "testSelectedPaperStickerDragUndoRedoAndColdRestart passed (45.040 seconds); exact_pass true 390/390; full regression gate success"
+      }
     },
     {
       "id": "testflight-export-compliance-repeat",
