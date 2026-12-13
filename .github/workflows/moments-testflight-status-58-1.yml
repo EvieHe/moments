@@ -1,0 +1,49 @@
+name: Read Moments 58.1 installation status
+on:
+  push:
+    branches: ['release/ios-testflight']
+    paths: ['.github/workflows/moments-testflight-status-58-1.yml']
+permissions:
+  contents: read
+jobs:
+  status:
+    if: contains(github.event.head_commit.message, '[testflight:read-status-58.1]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3991d3054aa241fafd07476f71d28439e935ca9b
+          persist-credentials: false
+      - name: Read exact build processing, eligibility and group count
+        working-directory: moments-personal
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util
+          import json
+          import os
+          spec = importlib.util.spec_from_file_location("moments_notes", "scripts/asc-testflight-release-notes.py")
+          notes = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(notes)
+          jwt = notes.asc.token(*(os.environ[k].strip() for k in ("ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_PRIVATE_KEY")))
+          def get(path, params=None):
+              return notes.api(jwt, "GET", path, params)
+          code, payload = get("/v1/apps", {"filter[bundleId]": notes.asc.BUNDLE})
+          matches = [x for x in notes.rows(payload) if x.get("attributes", {}).get("bundleId") == notes.asc.BUNDLE] if code == 200 else []
+          if len(matches) != 1:
+              raise SystemExit("Exact Apple app lookup unavailable")
+          build = notes.read_exact_build(lambda method, path, params=None: get(path, params) if method == "GET" else (405, {}), notes.ident(matches[0]["id"]), "58.1")
+          path = "/v1/builds/" + notes.ident(build)
+          c, r = get(path)
+          b = (r.get("data") or {}).get("attributes", {}) if c == 200 else {}
+          c, r = get(path + "/buildBetaDetail")
+          beta = (r.get("data") or {}).get("attributes", {}) if c == 200 else {}
+          c, r = get(path + "/betaGroups")
+          groups = notes.rows(r) if c == 200 else []
+          safe = {"build": "58.1", "processing": b.get("processingState"), "expired": b.get("expired"), "usesNonExemptEncryption": b.get("usesNonExemptEncryption"), "internalState": beta.get("internalBuildState"), "groupsStatus": c, "internalGroupsOnReturnedPage": sum(g.get("attributes", {}).get("isInternalGroup") is True for g in groups)}
+          print(json.dumps(safe))
+          PY
