@@ -116,6 +116,74 @@ struct PersonalRoot: View {
     }
     @State private var layoutDraft:LayoutDraft?
     @State private var directLayoutGroupSelection:UUID?
+    @State private var directLayoutTool:DirectGroupTool = .layout
+    private enum DirectGroupTool:String,CaseIterable {
+        case layout,gap,corner,margin,size,position,shape
+        var title:String {
+            switch self {
+            case .layout:return studioText("布局","Layout")
+            case .gap:return studioText("间距","Gap")
+            case .corner:return studioText("圆角","Corners")
+            case .margin:return studioText("留白","Margin")
+            case .size:return studioText("大小","Size")
+            case .position:return studioText("位置","Position")
+            case .shape:return studioText("形状","Shape")
+            }
+        }
+        var icon:String {
+            switch self {
+            case .layout:return "square.grid.2x2"
+            case .gap:return "rectangle.split.2x1"
+            case .corner:return "rectangle.roundedtop"
+            case .margin:return "viewfinder"
+            case .size:return "arrow.up.left.and.arrow.down.right"
+            case .position:return "arrow.up.and.down.and.arrow.left.and.right"
+            case .shape:return "square.on.circle"
+            }
+        }
+    }
+    private struct DirectGroupGesture {
+        let token=UUID()
+        let day:String
+        let source:PersonalPage
+        let ids:Set<UUID>
+        let box:CGRect
+        let unit:CGFloat
+        let started:Date
+        let hit:UUID?
+        let corner:Int?
+        var swapping=false
+        var moving=false
+    }
+    @State private var directGroupGesture:DirectGroupGesture?
+    @GestureState private var directGroupGestureActive=false
+    @State private var directParameterSource:PersonalPage?
+    @State private var directParameterValue:Double?
+    @State private var directParameterPreview:PersonalPage?
+    private var activeDirectGroup:UUID? {
+        guard editorSession.editorInspector == .pageLayout,paperMultiSelection==nil,
+              selection==nil,calendarLayoutDay==nil,calendarDraft==nil,layoutDraft==nil,
+              studioDraft==nil,stagedLayoutMedia==nil else{return nil}
+        return directLayoutGroupSelection
+    }
+    private var directSelection:DirectLayoutSelection {
+        if let ids=paperMultiSelection{return .multi(ids)}
+        if let id=selection{return .single(id)}
+        if let id=activeDirectGroup{return .layout(id)}
+        return .none
+    }
+    private func selectDirectObject(_ id:UUID,day:String) {
+        guard commitEditorProposal(day),finishInline(day) else{return}
+        let next=directSelection.tapping(id)
+        clearDirectGroupInteraction()
+        paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
+        typing=false;editorSession.editorInspector=nil
+        if case .single(let id)=next {selection=id}else{selection=nil}
+    }
+    private func clearDirectGroupInteraction() {
+        directGroupGesture=nil;directParameterSource=nil;directParameterValue=nil;directParameterPreview=nil
+        multiTransformPreview=nil;calendarSlotDragID=nil;calendarSlotDragOffset = .zero
+    }
     @State private var stagedLayoutMedia:PersonalStore.StagedLayoutMedia?
     @State private var layoutExternalImportDay:String?
     @State private var arrangementEpoch=UUID()
@@ -3391,7 +3459,7 @@ struct PersonalRoot: View {
 
     private func paper(_ day: String) -> AnyView {
         let stagedSource = editorSession.editorInspector == .pageLayout ? layoutBaseline(day) : store.displayPage(day)
-        var page=multiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? stagedSource
+        var page=directParameterPreview ?? multiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? stagedSource
         if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
@@ -3458,7 +3526,7 @@ struct PersonalRoot: View {
                 if next != nil {selection=nil}
                 return
             }
-            if paperMultiSelection != nil && next == nil {return}
+            if next==nil && (paperMultiSelection != nil || activeDirectGroup != nil) {return}
             if let proposal = editorSession.inspectorProposal, proposal.id != next {
                 if !commitEditorProposal(day) {
                     selection = previous
@@ -3831,7 +3899,7 @@ struct PersonalRoot: View {
         let ids=Set(added.map(\.id))
         let onPaper=page.items.filter{ids.contains($0.id)}
         if onPaper.count>=2,let group=onPaper.first?.directLayoutGroup {
-            directLayoutGroupSelection=group
+            directLayoutGroupSelection=group;directLayoutTool = .layout
             selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
             calendarLayoutDay=nil
             editorSession.editorInspector = .pageLayout
@@ -3851,7 +3919,7 @@ struct PersonalRoot: View {
         let group=directLayoutGroupSelection.flatMap{groups.contains($0) ? $0:nil} ?? groups.last
         let members:Set<UUID> = explicit ?? Set(eligible.filter{ item in
             if let group {return item.directLayoutGroup==group}
-            return item.calendarSlotDate==nil
+            return false
         }.map(\.id))
         return VStack(alignment:.leading,spacing:8) {
             if explicit==nil && groups.count>1 {
@@ -3868,16 +3936,143 @@ struct PersonalRoot: View {
                     }
                 }
             }
-            if explicit==nil && group==nil && members.count>=2 {
-                Text(studioText("选择布局将整理本页未锁定素材","Choose a layout to arrange unlocked media on this page.")).font(.caption)
-            }
+            if explicit==nil && group==nil {
+                Button(studioText("选择本页素材","Select page media")) {
+                    enterPaperMulti(day)
+                    editorSession.editorInspector = .pageLayout
+                }.frame(minHeight:44)
+                layoutSourceMenu(day)
+            } else if explicit==nil && activeDirectGroup != nil && directLayoutTool != .layout {
+                directGroupParameters(day,page:page,ids:members)
+            } else {
             JournalDirectLayoutLibrary(page:page,ids:members,choose:{choice in
                 do {
                     try store.applyDirectLayout(choice,ids:members,day:day,expected:page)
                     directLayoutGroupSelection=store.displayPage(day).items.first(where:{members.contains($0.id)})?.directLayoutGroup
+                    paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
+                    selection=nil;directLayoutTool = .layout
                     layoutFailure=nil
                 } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription)}
             })
+            }
+        }
+    }
+
+    private func directGroupParameters(_ day:String,page:PersonalPage,ids:Set<UUID>)->some View {
+        let source=store.displayPage(day)
+        let first=source.items.first{ids.contains($0.id)}
+        let bounds=JournalDirectLayout.groupBounds(source,ids:ids)
+        let paper=JournalDirectLayout.usablePaper(source)
+        let x=Double((bounds.minX-paper.minX)/max(1,paper.width-bounds.width))
+        let y=Double((bounds.minY-paper.minY)/max(1,paper.height-bounds.height))
+        return VStack(spacing:8) {
+            switch directLayoutTool {
+            case .gap:
+                directParameterSlider(day,ids:ids,parameter:.gap,initial:first?.directLayoutGap ?? Double(JournalDirectLayout.gap(for:bounds,count:ids.count)),range:0...24)
+            case .margin:
+                directParameterSlider(day,ids:ids,parameter:.margin,initial:first?.directLayoutMargin ?? 11.9,range:0...60)
+            case .corner:
+                directParameterSlider(day,ids:ids,parameter:.corner,initial:first?.cornerFraction ?? 0.04,range:0...0.35)
+            case .size:
+                directParameterSlider(day,ids:ids,parameter:.size,initial:JournalDirectLayout.sizeFraction(source,ids:ids),range:0.25...1)
+            case .position:
+                HStack(spacing:12) {
+                    VStack(spacing:4) {
+                        ForEach(0..<3,id:\.self) {row in
+                            HStack(spacing:4) {
+                                ForEach(0..<3,id:\.self) {col in
+                                    Button {
+                                        applyDirectPosition(day,ids:ids,x:Double(col)/2,y:Double(row)/2)
+                                    } label:{
+                                        Image(systemName:"rectangle.fill")
+                                            .font(.system(size:12))
+                                            .frame(width:32,height:32,alignment:alignmentForPosition(row,col))
+                                            .padding(4)
+                                            .background(theme.ink.opacity(0.06),in:RoundedRectangle(cornerRadius:6))
+                                    }.buttonStyle(.plain)
+                                        .accessibilityLabel(studioText("对齐","Align")+" "+String(row+1)+" "+String(col+1))
+                                        .accessibilityIdentifier("direct-position-\(row)-\(col)")
+                                }
+                            }
+                        }
+                    }
+                    VStack(spacing:8) {
+                        HStack {
+                            Button {applyDirectPosition(day,ids:ids,x:max(0,x-0.03),y:nil)} label:{Image(systemName:"chevron.left").frame(minWidth:44,minHeight:44)}
+                            Button {applyDirectPosition(day,ids:ids,x:min(1,x+0.03),y:nil)} label:{Image(systemName:"chevron.right").frame(minWidth:44,minHeight:44)}
+                        }
+                        HStack {
+                            Button {applyDirectPosition(day,ids:ids,x:nil,y:max(0,y-0.03))} label:{Image(systemName:"chevron.up").frame(minWidth:44,minHeight:44)}
+                            Button {applyDirectPosition(day,ids:ids,x:nil,y:min(1,y+0.03))} label:{Image(systemName:"chevron.down").frame(minWidth:44,minHeight:44)}
+                        }
+                    }.buttonStyle(.plain)
+                }
+            case .shape:
+                HStack {
+                    ForEach(0..<4,id:\.self) {index in
+                        Button {
+                            perform {try store.applyDirectLayoutParameter(.shape,value:Double(index),ids:ids,day:day,expected:source)}
+                        } label:{
+                            VStack {
+                                Image(systemName:["rectangle","square","circle","rectangle.roundedtop"][index])
+                                Text([studioText("原形","Original"),studioText("方形","Square"),studioText("圆形","Circle"),studioText("圆角","Rounded")][index]).font(.caption2)
+                            }.frame(minWidth:52,minHeight:44)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            case .layout:EmptyView()
+            }
+        }.id(directLayoutTool)
+    }
+
+    private func alignmentForPosition(_ row:Int,_ col:Int)->Alignment {
+        Alignment(horizontal:col==0 ? .leading:col==1 ? .center:.trailing,
+                  vertical:row==0 ? .top:row==1 ? .center:.bottom)
+    }
+    private func applyDirectPosition(_ day:String,ids:Set<UUID>,x:Double?,y:Double?) {
+        let source=store.displayPage(day)
+        perform {try store.applyDirectLayoutPosition(x:x,y:y,ids:ids,day:day,expected:source)}
+    }
+    private func directParameterSlider(_ day:String,ids:Set<UUID>,parameter:JournalDirectLayout.Parameter,initial:Double,range:ClosedRange<Double>)->some View {
+        VStack(spacing:6) {
+            HStack {
+                Text(directLayoutTool.title).font(.caption)
+                Spacer()
+                Text(String(format:"%.0f", (directParameterValue ?? initial)*(parameter == .size || parameter == .corner ? 100:1))).font(.caption.monospacedDigit())
+            }
+            if parameter == .gap || parameter == .margin {
+                Text(studioText("调整将重新整理当前排版，可撤销","Adjusting will reflow this layout. Undo is available.")).font(.caption2).foregroundStyle(.secondary)
+            }
+            Slider(value:Binding(get:{min(range.upperBound,max(range.lowerBound,directParameterValue ?? initial))},set:{value in
+                let source=directParameterSource ?? store.displayPage(day)
+                directParameterSource=source
+                if let next=try? JournalDirectLayout.styled(source,ids:ids,parameter:parameter,value:value) {
+                    directParameterValue=value;directParameterPreview=next
+                }
+            }),in:range,onEditingChanged:{active in
+                if active {directParameterSource=store.displayPage(day)}
+                else {
+                    let source=directParameterSource,value=directParameterValue
+                    directParameterSource=nil;directParameterValue=nil;directParameterPreview=nil
+                    if let source,let value {
+                        perform {try store.applyDirectLayoutParameter(parameter,value:value,ids:ids,day:day,expected:source)}
+                    }
+                }
+            }).accessibilityIdentifier("direct-parameter-"+directLayoutTool.rawValue)
+        }.padding(.horizontal,8)
+    }
+
+    private func directGroupDock(_ day:String)->some View {
+        HStack(spacing:2) {
+            ForEach(DirectGroupTool.allCases,id:\.self) {tool in
+                Button {
+                    clearDirectGroupInteraction();directLayoutTool=tool
+                } label:{
+                    EditorV3DockGlyph(icon:tool.icon,title:tool.title,active:directLayoutTool==tool,ink:theme.ink).frame(width:58,height:48)
+                }.buttonStyle(.plain).accessibilityLabel(tool.title)
+                    .accessibilityIdentifier("direct-group-tool-"+tool.rawValue)
+            }
+            editorDockButton("xmark.circle","Deselect","Deselect") {closeEditorInspector(day)}
         }
     }
 
@@ -3886,7 +4081,7 @@ struct PersonalRoot: View {
               commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
         if tab != .paper,let id=selection,let group=page.items.first(where:{$0.id==id && $0.locked != true})?.directLayoutGroup {
-            directLayoutGroupSelection=group
+            directLayoutGroupSelection=group;directLayoutTool = .layout
             selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
             calendarLayoutDay=nil;editorSession.editorInspector = .pageLayout
             return
@@ -3900,6 +4095,7 @@ struct PersonalRoot: View {
         typing=false;selection=nil
         if tab == .paper {beginPageStyle(day,selected:[],paperOnly:true);return}
         let groups=page.items.filter{$0.hasMedia && $0.locked != true}.compactMap(\.directLayoutGroup)
+        directLayoutTool = .layout
         if let id=directLayoutGroupSelection,!groups.contains(id) {directLayoutGroupSelection=nil}
         if directLayoutGroupSelection==nil {directLayoutGroupSelection=groups.last}
         if page.items.isEmpty || page.calendarSheet != nil || page.paperRatio != nil {editorSession.editorInspector = .pageLayout;return}
@@ -4134,7 +4330,7 @@ struct PersonalRoot: View {
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { paperMultiSelection=nil;paperMultiPrevious=nil;selection=nil;editorSession.editorInspector=nil }
+                        else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { clearDirectGroupInteraction();paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil }
                     }
                     .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
                         .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
@@ -4689,8 +4885,8 @@ struct PersonalRoot: View {
             .onTapGesture {
                 guard !paperTouches.blocked,!paperPinching else { return }
                 if editing && commitEditorProposal(day) && finishInline(day) {
-                    typing=false;selection=layer.id
-                    if layer.isEmptyPhotoFrame {emptyTarget=StickerTarget(day:day,item:layer)}
+                    selectDirectObject(layer.id,day:day)
+                    if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
                 }
             }
             .onLongPressGesture(minimumDuration: 0.4) {
@@ -4720,7 +4916,7 @@ struct PersonalRoot: View {
             .accessibilityAddTraits(layer.isText ? [] : .isButton))
         return accessible.accessibilityAction {
                 if editing && editorSession.cropOriginal == nil && commitEditorProposal(day) && finishInline(day) {
-                    typing = false; selection = layer.id
+                    selectDirectObject(layer.id,day:day)
                 }
             }
             .accessibilityAction(named: Text("Edit text on paper")) {
@@ -5191,6 +5387,7 @@ struct PersonalRoot: View {
         guard !promptBeforeDraftExit(day,{chooseStudioTool(tool,day:day)}),
               commitEditorProposal(day),finishInline(day) else {return}
         clearStudioFill()
+        clearDirectGroupInteraction()
         typing=false
         selection=nil
         editorSession.editorInspector=nil
@@ -5417,7 +5614,12 @@ struct PersonalRoot: View {
     private func paperDockContent(_ day:String,page:PersonalPage,selected:PersonalLayer?,isTyping:Bool)->AnyView {
         AnyView(
         HStack(spacing: 2) {
-            if let layer = selected {
+            if activeDirectGroup != nil {directGroupDock(day)}
+            else if let layer = selected {
+                if layer.hasMedia,layer.directLayoutGroup != nil,layer.locked != true {
+                    editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中整体","Select layout group")) {requestAutoLayout(day)}
+                        .accessibilityIdentifier("editor-layout-selected")
+                }
                 if layer.locked == true {
                     editorDockButton("lock.open", "Unlock", "Unlock") {
                         var next = layer; next.locked = false; commitEditorStyle(next, day: day)
@@ -5497,7 +5699,7 @@ struct PersonalRoot: View {
                         _ = commitEditorStyle(next,day:day)
                     }.accessibilityIdentifier("editor-motion-playback")
                 }
-                if !isTyping && layer.hasMedia && layer.locked != true {
+                if !isTyping && layer.hasMedia && layer.locked != true && layer.directLayoutGroup==nil {
                     editorDockButton("rectangle.3.group","Layout","Layout") {requestAutoLayout(day)}
                         .accessibilityIdentifier("editor-layout-selected")
                 }
@@ -5858,6 +6060,7 @@ struct PersonalRoot: View {
               editorSession.cropOriginal==nil,commitEditorProposal(day),finishInline(day) else {return}
         let eligible=Set(store.displayPage(day).items.filter{$0.locked != true}.map(\.id))
         guard !eligible.isEmpty else {return}
+        clearDirectGroupInteraction()
         paperMultiPrevious=selection
         paperMultiSelection=selection.map{Set([$0]).intersection(eligible)} ?? []
         paperMultiOrder=selection.map { eligible.contains($0) ? [$0]:[] } ?? []
@@ -6764,6 +6967,7 @@ struct PersonalRoot: View {
         invalidateArrangementImports()
         offPaperDrag=nil
         clearStudioFill()
+        clearDirectGroupInteraction()
         arrangementGesture=nil;multiTransformPreview=nil;layoutExternalImportDay=nil;calendarSlotImportTarget=nil
         calendarSlotDragID=nil;calendarSlotDragOffset = .zero
         layoutDraft=nil;calendarDraft=nil;studioDraft=nil;stagedLayoutMedia=nil;calendarLayoutDay=nil;layoutFailure=nil
