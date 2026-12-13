@@ -481,6 +481,8 @@ struct PersonalRoot: View {
     @State private var pendingBookJump: String?
     @State private var bookCreation = false
     @State private var pendingCreatedBookPage: String?
+    @State private var newPageImport:JournalImportRequest?
+    @EditorHeapState private var importedPageReceipt:JournalImportedPage? = nil
     @State private var newBookName = ""
     @State private var newBookFinish: PaperFinish = .fine
     @State private var newBookRatio: JournalPaperRatio = .portrait
@@ -713,7 +715,7 @@ struct PersonalRoot: View {
         }
         // One photo picker on the persistent root: route changes and the
         // camera's cover must not replace its presentation coordinator.
-        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? max(1,min((editorPhotoImportIntent == .originals || layoutImportEpoch != nil) ? 12:30,explicitFillRemaining ?? 30)) : 1, selectionBehavior:.ordered, matching: .images)
+        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? max(1,min((editorPhotoImportIntent == .originals || layoutImportEpoch != nil) ? 12:30,explicitFillRemaining ?? 30)) : 1, selectionBehavior:.default, matching: .images)
         .onChange(of: picker) { _, _ in consumePickerSelection() }
         .onChange(of: gallery) { _, shown in
             if !shown {consumePickerSelection()}
@@ -783,6 +785,9 @@ struct PersonalRoot: View {
                     .transition(.asymmetric(insertion: .opacity, removal: .identity))
                     .zIndex(1)
             }
+        }
+        .startupBoundSheet(item:$newPageImport,onDismiss:finishNewPageImport) { request in
+            newPageImportView(request)
         }
         .startupBoundSheet(isPresented: $bookCreation, onDismiss: {
             guard let key = pendingCreatedBookPage else { return }
@@ -1034,6 +1039,10 @@ struct PersonalRoot: View {
                 }
                 if paperViewDay != day { paperZoom = 1; paperViewDay = day; boardReserve = nil }
                 if capture.held != nil { editing = true; store.beginHistory() }
+                if let receipt=importedPageReceipt,receipt.key==day {
+                    importedPageReceipt=nil
+                    finishOrdinaryImport(receipt.layers,day:day)
+                }
             } else if next == .home {
                 paperViewDay = nil; paperZoom = 1; boardReserve = nil; paperWorkspaceSize = .zero
                 photoBrowseDay = nil; photoBrowseKey = nil
@@ -1908,7 +1917,7 @@ struct PersonalRoot: View {
                     .background(browseTile, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(MomentL10n.text("Take photo"))
+            .accessibilityLabel(MomentL10n.text("Select photos"))
             .accessibilityIdentifier("write-today")
             navigationItem(.library)
         }
@@ -2745,6 +2754,7 @@ struct PersonalRoot: View {
                     .font(.system(size: 20, weight: .semibold)).foregroundStyle(browseInk).lineLimit(1)
                 Spacer(minLength: 0)
                 Menu {
+                    Button("New blank page") {newPage()}
                     if case .custom(let id)? = activeBook {
                         Button("Rename notebook") {
                             notebookRenameValue = activeBook.map { store.bookName($0) } ?? ""; bookRename = true
@@ -2781,7 +2791,7 @@ struct PersonalRoot: View {
                         .font(.system(size: 14, weight: .medium)).monospacedDigit().frame(minHeight: 44)
                 }.buttonStyle(.plain).disabled(bookKeys.isEmpty).accessibilityIdentifier("notebook-page-jump")
                 Spacer()
-                Button(action: newPage) {
+                Button { beginDailyCapture(PersonalDay.today) } {
                     MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(browseTile, in: Circle())
                 }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
             }.foregroundStyle(browseInk).padding(.horizontal, 20).padding(.bottom, 8)
@@ -9639,14 +9649,34 @@ struct PersonalRoot: View {
     /// existing entry points. Opening/cancelling a picker never writes data.
     private func beginGlobalCapture() { beginDailyCapture(PersonalDay.today) }
 
-    private func beginDailyCapture(_ day: String) {
-        guard capture.route == .home, activeBook == nil, !camera, !gallery,
-              !cameraPermissionInFlight, !loadingPhoto, batchTask == nil, dailyDraft == nil,
-              PersonalDay.date(day) != nil, day <= PersonalDay.today else { return }
-        closeLibraryMenu(); librarySearchFocused=false
-        libraryImportTarget=nil;replacementID=nil; picker=[]; pickerDay=day; globalCaptureDay=day
+    private func beginDailyCapture(_ day:String) {
+        guard capture.route == .home,newPageImport==nil,importedPageReceipt==nil,
+              !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto,batchTask==nil,dailyDraft==nil,
+              PersonalDay.date(day) != nil,day<=PersonalDay.today else{return}
+        closeLibraryMenu();librarySearchFocused=false
+        libraryImportTarget=nil;replacementID=nil;picker=[];pickerDay=nil;globalCaptureDay=nil
         batchImportMessage=nil
-        takePhoto()
+        newPageImport=JournalImportRequest(day:day,preferred:activeBook)
+    }
+
+    private func newPageImportView(_ request:JournalImportRequest)->some View {
+        JournalNewPageImportFlow(store:store,request:request,commit:{ref,book,media in
+            guard newPageImport?.id==request.id,capture.route == .home,
+                  scenePhase == .active,(!privacyEnabled || unlocked),importedPageReceipt==nil else{
+                throw PersonalStorageError.invalid
+            }
+            let result=try store.createImportedPage(media,in:ref,day:request.day,newBook:book)
+            importedPageReceipt=JournalImportedPage(key:result.key,layers:result.layers)
+        },close:{
+            if newPageImport?.id==request.id {newPageImport=nil}
+        }).tint(theme.ink)
+    }
+
+    private func finishNewPageImport() {
+        guard let receipt=importedPageReceipt else{return}
+        guard capture.route == .home,store.canOpen(receipt.key) else{importedPageReceipt=nil;return}
+        enterBook(store.bookRef(receipt.key));currentCover=receipt.key
+        open(receipt.key)
     }
 
     private func reopenDailyRetry(_ draft:DailyCaptureDraft) {
