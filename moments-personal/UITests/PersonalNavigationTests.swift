@@ -96,7 +96,11 @@ final class PersonalNavigationTests: XCTestCase {
             create.tap()
             let cancel=app.buttons["import-cancel"]
             XCTAssertTrue(cancel.waitForExistence(timeout:10),"Global + must present the embedded system photo picker")
-            XCTAssertTrue(app.buttons["import-camera"].exists)
+            let camera=app.buttons["import-camera"]
+            XCTAssertTrue(camera.exists)
+            XCTAssertGreaterThanOrEqual(camera.frame.width,44)
+            XCTAssertGreaterThanOrEqual(camera.frame.height,44)
+            XCTAssertTrue(app.staticTexts["import-selected-count"].exists)
             XCTAssertFalse(app.buttons["import-next"].isEnabled)
             XCTAssertFalse(app.buttons["global-camera-gallery"].exists)
             XCTAssertFalse(app.buttons["create-journal"].exists)
@@ -261,9 +265,15 @@ final class PersonalNavigationTests: XCTestCase {
         let add=app.buttons["import-next"]
         let selected=NSPredicate { _,_ in add.exists && add.isEnabled }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:selected,object:nil)],timeout:8),.completed,"Confirm actual picker selection: "+app.debugDescription)
+        XCTAssertGreaterThanOrEqual(add.frame.height,44)
+        XCTAssertTrue(app.staticTexts["import-selected-count"].exists)
+        captureScreenshot(app,name:"Import-native-selection")
         add.tap()
         let diary=app.buttons["import-book-diary"]
         XCTAssertTrue(diary.waitForExistence(timeout:8),"Selecting media must ask for a notebook before any page is written")
+        XCTAssertGreaterThanOrEqual(diary.frame.height,44)
+        XCTAssertTrue(app.buttons["import-new-book"].exists)
+        captureScreenshot(app,name:"Import-notebook-destination")
         XCTAssertFalse(app.buttons["journal-done"].exists)
         app.buttons["import-back"].tap()
         XCTAssertTrue(add.waitForExistence(timeout:5))
