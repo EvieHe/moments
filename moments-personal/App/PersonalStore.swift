@@ -255,8 +255,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               explicitTextLines != true || isText,
               verticalText != true || (isText && explicitTextLines == true && templateCompactText != true && compositionTextCurve == nil),
               fontSize.map({$0.isFinite && noteSizeRange.contains($0)}) ?? true,
-              letterSpacing.map({$0.isFinite && (-5...5).contains($0)}) ?? true,
-              lineSpacing.map({$0.isFinite && (-36...36).contains($0)}) ?? true,
+              letterSpacing.map({$0.isFinite && abs($0)<=(explicitTextLines == true ? 36:5)}) ?? true,
+              lineSpacing.map({$0.isFinite && abs($0)<=(explicitTextLines == true ? 90:36)}) ?? true,
               textMask.map({isText && $0.count<=JournalTextMaskStroke.maxStrokes && $0.allSatisfy(\.valid)}) ?? true,
               decorationMotion.map({isDecoration && $0.valid}) ?? true,
               decorationFreeRatio == nil || supportsDecorationRatio else{return false}
@@ -290,6 +290,16 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     }
     var noteSizeRange:ClosedRange<Double> { explicitTextLines == true ? 8...72:11...36 }
     var noteSize: Double { min(noteSizeRange.upperBound,max(noteSizeRange.lowerBound,fontSize ?? 16)) }
+    var letterSpacingLimit:Double {explicitTextLines == true ? noteSize*0.5:5}
+    var lineSpacingLimit:Double {explicitTextLines == true ? noteSize*1.25:36}
+    mutating func resizeTextFont(_ size:Double) {
+        let before=noteSize
+        fontSize=min(noteSizeRange.upperBound,max(noteSizeRange.lowerBound,size))
+        guard explicitTextLines == true else{return}
+        let factor=noteSize/max(1,before)
+        if let letters=letterSpacing {letterSpacing=min(letterSpacingLimit,max(-letterSpacingLimit,letters*factor))}
+        if let lines=lineSpacing {lineSpacing=min(lineSpacingLimit,max(-lineSpacingLimit,lines*factor))}
+    }
     var normalizedCrop: PhotoCrop { crop ?? PhotoCrop() }
     var logicalAspect: Double {
         if let w=photoFrameWidth,let h=photoFrameHeight,w>0,h>0 {return w/h}
@@ -4925,8 +4935,8 @@ final class PersonalStore: ObservableObject {
                       item.templateStickerTrim.map({ item.isSticker && $0.valid && item.stickerAspect != nil }) ?? true,
                       item.cornerFraction.map({ $0.isFinite && (0...0.5).contains($0) }) ?? true,
                       item.objectOpacity.map({ $0.isFinite && (0.15...1).contains($0) }) ?? true,
-                      item.letterSpacing.map({ $0.isFinite && (-5...5).contains($0) }) ?? true,
-                      item.lineSpacing.map({ $0.isFinite && (-36...36).contains($0) }) ?? true,
+                      item.letterSpacing.map({ $0.isFinite && abs($0)<=(item.explicitTextLines == true ? 36:5) }) ?? true,
+                      item.lineSpacing.map({ $0.isFinite && abs($0)<=(item.explicitTextLines == true ? 90:36) }) ?? true,
                       item.photoBrightness.map({ $0.isFinite && (-0.25...0.25).contains($0) }) ?? true,
                       item.photoSaturation.map({ $0.isFinite && (0...2).contains($0) }) ?? true,
                       item.photoGrade.map({item.isPhoto && $0.journalValid}) ?? true,
