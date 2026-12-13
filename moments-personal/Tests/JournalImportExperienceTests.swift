@@ -50,6 +50,27 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath:marker.path))
     }
 
+    func testCorruptImportRecoveryEntryDoesNotDeleteOtherFiles() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let fm=FileManager.default
+        let media=root.appendingPathComponent("Media",isDirectory:true)
+        try fm.createDirectory(at:media,withIntermediateDirectories:true)
+        let a=String(repeating:"a",count:64),b=String(repeating:"b",count:64)
+        let first=media.appendingPathComponent(a),bad=media.appendingPathComponent(b)
+        try Data([1,2,3]).write(to:first)
+        try fm.createDirectory(at:bad,withIntermediateDirectories:false)
+        let marker=root.appendingPathComponent("PendingImportedMedia.json")
+        try JSONEncoder().encode([a,b]).write(to:marker)
+        XCTAssertThrowsError(try JournalImportRecovery.recover(marker:marker,media:media,retained:[]))
+        XCTAssertEqual(try Data(contentsOf:first),Data([1,2,3]))
+        XCTAssertTrue(fm.fileExists(atPath:marker.path))
+        try fm.removeItem(at:bad)
+        try JournalImportRecovery.recover(marker:marker,media:media,retained:[a])
+        XCTAssertEqual(try Data(contentsOf:first),Data([1,2,3]))
+        XCTAssertFalse(fm.fileExists(atPath:marker.path))
+    }
+
     func testProgressIsBoundedAcrossEmptyCompleteAndRetriedBatches() {
         XCTAssertEqual(JournalImportProgress(total:0,completed:0).fraction,0)
         XCTAssertEqual(JournalImportProgress(total:12,completed:3).fraction,0.25)

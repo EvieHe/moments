@@ -3194,6 +3194,15 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(proposed.items.first(where: { $0.id == locked.id }), locked)
         XCTAssertTrue(proposed.fitsPaper)
         XCTAssertEqual(store.displayPage(day), source, "Preview must not mutate storage")
+        var tampered=proposed
+        tampered.elementStyleDefaults = source.elementStyleDefaults == nil ? [:] : nil
+        XCTAssertThrowsError(try store.applyAutoLayout(tampered,source:source,day:day))
+        tampered=proposed;tampered.lamplightGridManaged = !(source.lamplightGridManaged ?? false)
+        XCTAssertThrowsError(try store.applyAutoLayout(tampered,source:source,day:day))
+        tampered=proposed;tampered.layoutApplied = !(source.layoutApplied ?? false)
+        XCTAssertThrowsError(try store.applyAutoLayout(tampered,source:source,day:day))
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),source)
         try store.applyAutoLayout(proposed, source: source, day: day)
         XCTAssertEqual(store.displayPage(day), proposed)
         XCTAssertEqual(PersonalStore(root: root).displayPage(day), proposed)

@@ -2951,7 +2951,7 @@ final class PersonalStore: ObservableObject {
                 if committed {try? fm.removeItem(at:importRecoveryURL)}
                 else {try? recoverInterruptedImportedMedia()}
             } else if !committed {
-                let retained=Self.referencedKeys(notebook)
+                let retained=([notebook]+undoHistory+redoHistory).reduce(into:Set<String>()){$0.formUnion(Self.referencedKeys($1))}
                 for path in created where !retained.contains(path.lastPathComponent) {try? FileManager.default.removeItem(at:path)}
             }
         }
@@ -3849,11 +3849,15 @@ final class PersonalStore: ObservableObject {
     func applyAutoLayout(_ proposed: PersonalPage, source: PersonalPage, day: String, markLayout:Bool=false) throws {
         try write {
             let current = Self.openPage(day, in: $0)
+            // A geometry-only proposal may not change any page metadata.
+            // Copy the allowlist into the original value, rather than listing
+            // forbidden fields (which silently misses later schema additions).
+            var allowed=source
+            allowed.items=proposed.items
+            allowed.paperRatio=proposed.paperRatio
             guard current == source,
                   proposed.items.map(\.id) == source.items.map(\.id),
-                  proposed.finish == source.finish, proposed.representative == source.representative,
-                  proposed.offPaperMedia == source.offPaperMedia,proposed.studioMediaOrder == source.studioMediaOrder,
-                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.calendarSheet==source.calendarSheet,proposed.studio==source.studio,proposed.pageGrade==source.pageGrade,proposed.fitsPaper,proposed.containsNewLayoutGeometry(from:source) else {
+                  allowed == proposed,proposed.fitsPaper,proposed.containsNewLayoutGeometry(from:source) else {
                 throw PersonalStorageError.invalid
             }
             for (before, after) in zip(source.items, proposed.items) {
