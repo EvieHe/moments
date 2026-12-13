@@ -1968,7 +1968,7 @@ final class PersonalStore: ObservableObject {
             stills[stillKey]=pair.still
             var layer=PersonalLayer(sticker:stillKey,at:.center,kind:.photo)
             layer.photoAspect=Double(image.size.width/image.size.height)
-            if let cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
+            if let cameraAspect=pair.cameraAspect ?? cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
                 layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
             }
             if let movie=pair.movie {
@@ -2611,7 +2611,7 @@ final class PersonalStore: ObservableObject {
             if let movie=asset.movie {
                 guard PaperBackgroundAsset.validMovie(movie) else {throw PersonalStorageError.invalid}
                 let movieKey=Self.digest(movie)
-                if let cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
+                if let cameraAspect=asset.cameraAspect ?? cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
                     layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
                 }
                 movies[movieKey]=movie;layer.photoMovie=movieKey
