@@ -18,3 +18,55 @@ G03 动态重选、G04/G05 四角/取景位置、G06 黄红图标；B01/B02 背�
 
 ## 测试与合并约定
 当前运行环境 Linux Swift，无 Xcode/iOS SDK；git ls-remote DNS 无法解析 github.com，使用 GitHub connector 条件 blob 更新。没有执行 Xcode 编译、XCTest、XCUITest、真机性能或发布。原生门禁必须在合入最新集成候选后运行；未通过不得宣称可交付。比较起点与分支检查实际变更、保留并发 Agent 的最新实现；共享函数使用语义合并，不整文件覆盖。先保证 Release 冷启与编辑冒烟，再原用例/像素/持久化/多媒体压力及完整回归，最终只在唯一发布分支发包。
+
+
+## 第二轮逐项需求核对（源码候选 7a7938a；原生 CI 候选 07c5857）
+范围依据 MF-20261211-03 r6 F21/F29/F30/F31/F32/F33、MF-20261212-REPAIR-HANDOFF、M04 r3 与 21:04 反馈。后续分支以本文件记录为准。下表是全部40设计条目逐项分流/源码核对，不等同原始全部邮件销账；排版导入和文字专属交互明确委派给并行 Agent，不能用本分支替他们验收。
+
+| ID | 源码核对 / 本轮措施 | 关闭前证据 |
+|---|---|---|
+| G01 | authoredPaperOverflow、PaperPairGeometry、PersonalStore；自由越界、保存及纸外恢复 | EditorR6Tests 自由/严格、Undo、cold/backup；真机 |
+| G02 | 6578bf6 固定 artwork frame 后统一纸面 clip；去旋转 containment；像素回归已写 | 实际中央误裁根因仍未复现；JournalMediaTests/真机录屏 |
+| G03 | 6578bf6 稳定独立 hit surface，动态帧不承担事件；原 media long press 仍有 | 动态重选、长按、取消真机 |
+| G04 | 6578bf6 照片左上 crop/右上 rotate/左下 more/右下 resize；小物外移；贴纸保留左上 resize；非文字 | 旧 testMediaCornerActionsOpenForPhotoAndSticker 测底栏，须追加新角可达性、手感、对角固定 |
+| G05 | 6578bf6 crop commit 使用 expected baseline，允许已裁边照片继续取景；对角裁剪保持未动边，pan 不改 at | 旋转后 crop/回读/Undo、原图 |
+| G06 | 既有纯 SwiftUI placementMenu + confirmationDialog，本轮重新接四角且移出 grade | 黄红占位尚需设备真实复验；不能宣称根因已消失 |
+| L01 | 并行排版 Agent，模板首次选择/退出状态 | 由该 Agent 核对 F21-03 |
+| L02 | 并行排版 Agent，工具保持/删重复位置大小外边距 | 对应 F16-04/06 |
+| L03 | 并行排版 Agent，配方与比例 | 1–12 配方及小屏 |
+| L04 | 并行排版 Agent，行列间距 | 真实极值及整体尺寸 |
+| L05 | 并行排版 Agent，retained/offPaper | 4→1→4、backup |
+| L06 | 并行排版 Agent，容量 | 日历真实日期及提示 |
+| L07 | 并行排版 Agent，槽位 | 混合媒体顺序、换位、空槽 |
+| L08 | PageElementStyle 已有共享默认/局部覆盖；不改布局/文字专项 | 全局/单/多选继承组合尚未原生验证 |
+| I01 | 并行导入 Agent，轻进度/部分失败/重试 | 对应 F16-01/02 |
+| I02 | 并行导入 Agent，原生相册滑选 | 真机相册 |
+| I03 | JournalCaptureCamera、newPageImport 路由由导入 Agent 协作；不更改其入口 | 各入口切相机/图库 |
+| I04 | JournalCaptureCamera 现有串行 session、前摄镜像、90° portrait、缩放/曝光/Live、取消代次 | 不重写相机；真机前摄、Live、方向及权限仍开放 |
+| I05 | PaperRasterMovieGeometry 方向共用、动态缓存修复；JournalMediaTests 有旋转/镜像 | 真实 Live 与动态导出方向 |
+| I06 | efd2c2a/fee25dd/934c504 三个 Art 预览入口 25s 无进度恢复及 epoch 防迟到、原图回退异步中等缩略图；既有保存取消/原子事务保留 | 超时是 UI 恢复、非证明 native worker 能即时停止；保存及重试真机 |
+| I07 | 并行导入 Agent，四来源及意图 | 最新 F16-08 |
+| B01 | PaperBackgroundImportFlow 首次取景确认；paperFramingOverlay 重取景即时保存；7a7938a 拒绝非有限参数 | 静态/Live、取消、撤销、重开与导出 |
+| B02 | a2f8f3b 普通 media 双指 viewport、迟到单指不提交；既有 crop/bg 专属 probe 互斥；文字/显式组独立契约保留 | testPhysicalPaperPinchOnPhotoChangesViewportNotObject；真实迟到第二指 |
+| B03 | PaperBackgroundSurface 真实 raster pixels，底层静帧 fallback | 黄屏、调色、前后台实机 |
+| B04 | 编辑器工作台 chrome 由并行排版 Agent 负责 F16-07 | 对比阅读/编辑录屏 |
+| T01 | 并行文字 Agent，旧入口移除 | 文字 D01 |
+| T02 | 并行文字 Agent，输入与变换 | 文字 D03 |
+| T03 | 并行文字 Agent，字体预设 | 精确字体许可/视觉 |
+| T04 | 并行文字 Agent，蒙版和采色 | 文字专项原生/设备 |
+| H01 | DailyCollectionBrowser 和 libraryGrid 已共用 SharedStickerGrid + StickerGridArtwork；独立业务 ID/adapter | 原生双指/缩放/选中、两入口真机一致性 |
+| H02 | CollectionStickerArtwork 共用 edge 2.2/shadow/backdrop AppStorage；BatchStickerOutlineSheet 日常及收藏共用入口 | Settings、恢复继承、真实批量描边 |
+| H03 | StickerSweepSelection horizontal-first、第二指取消、SharedStickerGrid TouchGate | existing UI sweep/pinch；重复20次实机 |
+| H04 | 已有 dailyFlight 实际 sourceBounds、目标几何、匹配 UUID、目标不充分可见时平滑降级；不重复建设 | 真实相册→取贴→列表过渡录屏，不仅源代码 |
+| H05 | DailyHomeRibbon native pan 起手边缘判定、同日全量 LazyHStack、中心强调，首页菜单减法 | 0/3/5/30条、跨日停顿、选择及入口发现 |
+| H06 | notebookCoverTile 固定 3:4 及最后一行居中；常驻 Open journal 隐藏进更多菜单 | 封面空/1/3/4、长标题、小屏与真机 |
+| H07 | appendBookPage/deletePage/restorePage、PageRef 自定义 UUID，既有 testNightBatchIndependentDiaryPagesAndSoftDelete 和 testCustomBooksShareEditorStoreAndKeepDailyDateIndexSeparate | 同日多页真实入口、删除恢复、归属检查 |
+| M01 | JournalPlaybackBudget active reading/notebookPager 全部 eligible；按显示大小视频转换；后台/非活动回退 | >5/10 混合真机 trace、低内存及播放时序 |
+| M02 | Cascade 30项可辨间隔、可取消延时；pageRevealControls 效果、速度、图层顺序且重复点击重播 | JournalMotionTests + 真机30张/重播 |
+| M03 | reader turn 与 reveal 分离、旧延时可取消；现有 testReaderPageTurnsReturnToExactPageAndCancelShortDrag | 真实快翻/反向/Reduce Motion |
+| M04 | 仅新视觉素材可新增，Shapes/Components 保留编辑工具；旧引用可解析 | DecorationSupplementTests/组件 UI；真实资源审美 |
+
+明确仍需继续修复/验证而非关闭：G02 独立内部裁切、G06/B03 黄红占位、G04 控点与 UI 自动化补强、H04 动效真实录屏、I06 保存任务的真实长耗时与取消、M01 真机资源预算。以上交付标准不降级；不发布或合并未经门禁候选。
+
+### CI 证据
+临时仅在本独立分支增加现有 CI workflow push filter，触发完整 native 验证 [Run 49120303661](https://github.com/EvieHe/moments/actions/runs/49120303661)，冻结 07c5857b06eed2d332799df3d677117e64d2f758；产品树为 7a7938acec3eb761c155b16216df406baa518c1d。Linux job 151099847742 实际 success，195 Swift 文件语法检查；便携式 capture 3944 assertions、batch/density 2672350 assertions、1600 brush cases、9251/20683 assertions、142 supplemental PNG 检查、艺术 40 边界及5种 HD render；原生完整计划 413 unit/89 UI，不是已跑通过的计数。当前 Mac Native build 151099848322 和 iPhoneOS arm64 Release build 151099848082 在途，尚无原生 XCTest 或启动结果。集成 latest-only job 被跳过，未取消集成 CI。验证后恢复临时 workflow 分支 filter，不把其合入集成。 
