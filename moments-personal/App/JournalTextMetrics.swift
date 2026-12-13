@@ -35,6 +35,16 @@ enum JournalTextMetrics {
         return chosen
     }
 
+    /// Shared explicit-line geometry for the new text mode; old manifests keep wrapping.
+    static func explicitSize(_ layer:PersonalLayer)->CGSize {
+        let font=font(size:layer.noteSize,typeface:layer.typeface ?? .system,bold:layer.bold == true,italic:layer.italic == true,postScriptName:layer.fontPostScriptName)
+        let lines=(layer.content ?? "").components(separatedBy:"\n")
+        let kern=layer.letterSpacing ?? 0
+        let width=lines.map { ($0 as NSString).size(withAttributes:[.font:font,.kern:kern]).width }.max() ?? 0
+        let advance=max(0,font.lineHeight+(layer.lineSpacing ?? 0))
+        return CGSize(width:max(36,ceil(width)+12),height:max(40,ceil(font.lineHeight+Double(max(0,lines.count-1))*advance)+12))
+    }
+
     static func width(text: String, size: CGFloat, typeface: NoteTypeface, bold: Bool,
                       italic: Bool = false, spacing: CGFloat = 0, postScriptName: String? = nil) -> CGFloat {
         let font = font(size: size, typeface: typeface, bold: bold, italic: italic, postScriptName: postScriptName)
