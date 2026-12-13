@@ -3,6 +3,53 @@ import UIKit
 @testable import MomentsPersonal
 
 final class JournalImportExperienceTests:XCTestCase {
+    @MainActor
+    func testDeadlineReturnsOnNonCooperativeProviderAndIgnoresLateResult() async throws {
+        let good=try await JournalImportDeadline.run(seconds:2) {42}
+        XCTAssertEqual(good,42)
+        do {
+            _=try await JournalImportDeadline.run(seconds:0.03) {
+                try await Task.detached {
+                    try await Task.sleep(for:.milliseconds(200))
+                    return 99
+                }.value
+            }
+            XCTFail("A stuck provider must release its loading state")
+        } catch JournalImportDeadline.Failure.timedOut {}
+        let task=Task { @MainActor in
+            try await JournalImportDeadline.run(seconds:2) {
+                try await Task.sleep(for:.seconds(1))
+                return 123
+            }
+        }
+        task.cancel()
+        do {
+            _=try await task.value
+            XCTFail("Cancel must not produce a successful import")
+        } catch is CancellationError {}
+        try await Task.sleep(for:.milliseconds(250))
+        let retried=try await JournalImportDeadline.run(seconds:2) {73}
+        XCTAssertEqual(retried,73)
+    }
+
+    func testInterruptedDynamicImportRecoversMoreThan24NewFiles() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let media=root.appendingPathComponent("Media",isDirectory:true)
+        try FileManager.default.createDirectory(at:media,withIntermediateDirectories:true)
+        let marker=root.appendingPathComponent("PendingImportedMedia.json")
+        let keys=(0..<38).map{String(format:"%064x",$0)}
+        for key in keys {try Data([1]).write(to:media.appendingPathComponent(key))}
+        try JSONEncoder().encode(keys).write(to:marker)
+        let retained=try XCTUnwrap(keys.first)
+        try JournalImportRecovery.recover(marker:marker,media:media,retained:[retained])
+        XCTAssertTrue(FileManager.default.fileExists(atPath:media.appendingPathComponent(retained).path))
+        for key in keys.dropFirst() {
+            XCTAssertFalse(FileManager.default.fileExists(atPath:media.appendingPathComponent(key).path))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath:marker.path))
+    }
+
     func testProgressIsBoundedAcrossEmptyCompleteAndRetriedBatches() {
         XCTAssertEqual(JournalImportProgress(total:0,completed:0).fraction,0)
         XCTAssertEqual(JournalImportProgress(total:12,completed:3).fraction,0.25)
