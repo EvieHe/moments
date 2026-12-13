@@ -1892,6 +1892,9 @@ final class PersonalNavigationTests: XCTestCase {
         }
         page["items"]=items;page["paperRatio"]="3:4";pages[fixture.day]=page
         notebook["pages"]=pages;root["notebook"]=notebook
+        // Fixed paper geometry requires capture backup schema v4; the
+        // shared mixed-media fixture starts at v2 for legacy pages.
+        root["version"]=4
         let data=try JSONSerialization.data(withJSONObject:root)
         let run=UUID().uuidString,app=app(run:run,backup:data)
         app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
