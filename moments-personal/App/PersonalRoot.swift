@@ -216,8 +216,8 @@ struct PersonalRoot: View {
     @discardableResult
     private func commitDirectSave(_ day:String,source:PersonalPage,preview:PersonalPage?=nil,
                                   action:@escaping () throws -> Void,success:@escaping ()->Void={}) -> Bool {
-        guard pendingDirectSave==nil,capture.route == .paper(day),editing,
-              store.displayPage(day)==source else{return false}
+        guard pendingDirectSave==nil,capture.route == .paper(day),editing else{return false}
+        guard store.displayPage(day)==source else{show(studioText("作品已变化，请重新编辑","The page changed. Edit again."));return false}
         let revision=store.manifestRevision
         do {try action();success();return true}
         catch {
@@ -256,7 +256,7 @@ struct PersonalRoot: View {
         if let pending=pendingDirectSave {
             VStack(alignment:.leading,spacing:6) {
                 Text(studioText("未能保存编辑","Edit could not be saved")).font(.caption.weight(.semibold))
-                Text(pending.message).font(.caption2).foregroundStyle(.secondary)
+                Text(pending.day != day || store.manifestRevision != pending.revision ? studioText("作品已变化，请放弃旧操作以保留新版本。","The page changed. Discard this edit to preserve the newer version."):pending.message).font(.caption2).foregroundStyle(.secondary)
                 HStack {
                     Button(studioText("重试","Retry")){retryDirectSave()}
                         .disabled(pending.day != day || store.manifestRevision != pending.revision)
@@ -529,6 +529,7 @@ struct PersonalRoot: View {
     private struct ObjectMoveSession {
         let token = UUID()
         let day: String
+        let revision:UInt64
         let original: PersonalLayer
         let board: PaperBoardGeometry
         let center: CGPoint
@@ -4446,7 +4447,7 @@ struct PersonalRoot: View {
         let source=store.displayPage(day)
         var visible=source
         if let pendingGroup,pendingGroup.items.map(\.id)==source.items.map(\.id) {visible=pendingGroup}
-        if let pendingMove,pendingMove.day==day,
+        if let pendingMove,pendingMove.day==day,pendingMove.revision==store.manifestRevision,
            let index=source.items.firstIndex(where:{$0.id==pendingMove.original.id && $0==pendingMove.original}) {
             visible.items[index].at=pendingMove.board.logical(CGPoint(x:pendingMove.center.x+pendingTranslation.width,y:pendingMove.center.y+pendingTranslation.height))
         } else if let pendingCorner,let index=source.items.firstIndex(where:{$0.id==pendingCorner.id}) {
@@ -5059,11 +5060,11 @@ struct PersonalRoot: View {
                     let bounds=layer.rotatedSize(logical)
                     guard [center.x,center.y,bounds.width,bounds.height,size.width,size.height].allSatisfy(\.isFinite) else { return }
                     resetTransform()
-                    objectMoveSession=ObjectMoveSession(day:day,original:original,board:board,center:center,
+                    objectMoveSession=ObjectMoveSession(day:day,revision:store.manifestRevision,original:original,board:board,center:center,
                         bounds:bounds,paperSize:size,peers:peers)
                     transformOwner=layer.id;selection=layer.id
                 }
-                guard let session=objectMoveSession,session.original.id == layer.id,session.day == day else { return }
+                guard let session=objectMoveSession,session.original.id == layer.id,session.day == day,session.revision==store.manifestRevision else { return }
                 let raw=value.translation
                 let u=session.board.unit
                 let rect=CGRect(x:session.center.x+raw.width-session.bounds.width*u/2,
@@ -5091,7 +5092,7 @@ struct PersonalRoot: View {
                           capture.held==nil,selection==layer.id,
                           layoutDraft==nil,calendarDraft==nil,studioDraft==nil,stagedLayoutMedia==nil,
                           let current=store.displayPage(day).items.first(where: { $0.id==layer.id }),
-                          current==session.original,current.locked != true,
+                          current==session.original,current.locked != true,session.revision==store.manifestRevision,
                           translation.width.isFinite,translation.height.isFinite else { return }
                     var revised=current
                     revised.at=session.board.logical(CGPoint(x:session.center.x+translation.width,y:session.center.y+translation.height))
