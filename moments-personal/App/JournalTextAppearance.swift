@@ -226,3 +226,151 @@ struct JournalExplicitTextArt:View {
         .accessibilityLabel(layer.content ?? "")
     }
 }
+
+
+/// One non-destructive brush command in the element's unscaled, unrotated
+/// center-relative logical coordinate system. It is a value, not shared art.
+struct JournalTextMaskStroke:Codable,Equatable {
+    var points:[LayerPoint]
+    var radius:Double
+    var hardness:Double
+    var restore:Bool
+    static let maxPoints=2048
+    static let maxStrokes=256
+    var valid:Bool {
+        !points.isEmpty && points.count<=Self.maxPoints &&
+        radius.isFinite && (0.1...500).contains(radius) &&
+        hardness.isFinite && (0...1).contains(hardness) &&
+        points.allSatisfy { $0.x.isFinite && $0.y.isFinite && abs($0.x)<=20_000 && abs($0.y)<=20_000 }
+    }
+    mutating func append(_ point:LayerPoint) {
+        if let last=points.last,hypot(last.x-point.x,last.y-point.y)<max(0.1,radius*0.12) {return}
+        if points.count>=Self.maxPoints {
+            points=points.enumerated().compactMap { $0.offset.isMultiple(of:2) ? $0.element:nil }
+        }
+        points.append(point)
+    }
+}
+
+struct JournalTextAlphaMask:View {
+    let strokes:[JournalTextMaskStroke]
+    let factor:CGFloat
+    var body:some View {
+        Canvas { context,size in
+            context.drawLayer { canvas in
+                canvas.fill(Path(CGRect(origin:.zero,size:size)),with:.color(.white))
+                for stroke in strokes where stroke.valid {
+                    canvas.blendMode=stroke.restore ? .normal:.destinationOut
+                    let radius=stroke.radius*factor
+                    func screen(_ point:LayerPoint)->CGPoint {
+                        CGPoint(x:size.width/2+point.x*factor,y:size.height/2+point.y*factor)
+                    }
+                    let points=stroke.points.map(screen)
+                    guard let first=points.first else{continue}
+                    if stroke.hardness>=0.999 {
+                        var path=Path()
+                        path.move(to:first)
+                        for point in points.dropFirst() {path.addLine(to:point)}
+                        canvas.stroke(path,with:.color(.white),style:StrokeStyle(lineWidth:radius*2,lineCap:.round,lineJoin:.round))
+                        canvas.fill(Path(ellipseIn:CGRect(x:first.x-radius,y:first.y-radius,width:radius*2,height:radius*2)),with:.color(.white))
+                    } else {
+                        func dab(_ point:CGPoint) {
+                            let gradient=Gradient(stops:[.init(color:.white,location:0),
+                                .init(color:.white,location:stroke.hardness),
+                                .init(color:.clear,location:1)])
+                            canvas.fill(Path(ellipseIn:CGRect(x:point.x-radius,y:point.y-radius,width:radius*2,height:radius*2)),
+                                with:.radialGradient(gradient,center:point,startRadius:0,endRadius:radius))
+                        }
+                        dab(first)
+                        for index in 1..<points.count {
+                            let from=points[index-1],to=points[index]
+                            let distance=hypot(to.x-from.x,to.y-from.y)
+                            let count=max(1,min(1024,Int(ceil(distance/max(0.5,radius*0.22)))))
+                            for step in 1...count {
+                                let t=CGFloat(step)/CGFloat(count)
+                                dab(CGPoint(x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t))
+                            }
+                        }
+                    }
+                }
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+struct JournalTextMaskModifier:ViewModifier {
+    let layer:PersonalLayer
+    let unit:CGFloat
+    @ViewBuilder func body(content:Content)->some View {
+        if let strokes=layer.textMask,!strokes.isEmpty {
+            content.mask(JournalTextAlphaMask(strokes:strokes,factor:unit*layer.displayScale))
+        } else {content}
+    }
+}
+
+/// Interactive brush overlay lives above the entire paper but only sends
+/// local alpha operations for the specified immutable target.
+struct JournalTextEraseSurface:View {
+    let target:PersonalLayer
+    let center:CGPoint
+    let unit:CGFloat
+    let diameter:Double
+    let hardness:Double
+    let restore:Bool
+    let canDraw:()->Bool
+    let preview:(PersonalLayer)->Void
+    let finish:()->Void
+    let cancel:()->Void
+    let limit:()->Void
+    @State private var active:JournalTextMaskStroke?
+    @State private var baseline:PersonalLayer?
+    @State private var cursor:CGPoint?
+    @GestureState private var tracking=false
+
+    private func local(_ point:CGPoint)->LayerPoint {
+        let factor=max(0.001,unit*target.displayScale)
+        let angle=target.angle*Double.pi/180
+        let x=(point.x-center.x)/factor,y=(point.y-center.y)/factor
+        return LayerPoint(x:x*cos(angle)+y*sin(angle),y:-x*sin(angle)+y*cos(angle))
+    }
+    private func clear() {active=nil;baseline=nil;cursor=nil}
+    var body:some View {
+        Rectangle().fill(.clear).contentShape(Rectangle())
+            .overlay {
+                if let cursor {
+                    Circle().strokeBorder(.white,lineWidth:1.5)
+                        .overlay {Circle().strokeBorder(.black.opacity(0.5),lineWidth:0.5).padding(2)}
+                        .frame(width:diameter,height:diameter).position(cursor).allowsHitTesting(false)
+                }
+            }
+            .highPriorityGesture(DragGesture(minimumDistance:0,coordinateSpace:.local)
+                .updating($tracking){_,state,transaction in state=true;transaction.animation=nil}
+                .onChanged { value in
+                    guard canDraw() else {if active != nil {cancel();clear()};return}
+                    if baseline==nil {
+                        guard (target.textMask?.count ?? 0)<JournalTextMaskStroke.maxStrokes else {return}
+                        baseline=target
+                        active=JournalTextMaskStroke(points:[],radius:max(0.1,min(500,diameter/(2*max(0.001,unit*target.displayScale)))),hardness:hardness,restore:restore)
+                    }
+                    guard let baseline,var stroke=active else{return}
+                    stroke.append(local(value.location));active=stroke;cursor=value.location
+                    var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
+                    preview(next)
+                }.onEnded { _ in
+                    if active != nil {
+                        if canDraw(){finish()}else{cancel()}
+                    } else if (target.textMask?.count ?? 0)>=JournalTextMaskStroke.maxStrokes {limit()}
+                    clear()
+                })
+            .onChange(of:tracking){was,now in
+                if was && !now {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !tracking && active != nil {cancel();clear()}
+                    }
+                }
+            }
+            .onDisappear {if active != nil {cancel();clear()}}
+            .accessibilityLabel("Text eraser canvas")
+    }
+}
