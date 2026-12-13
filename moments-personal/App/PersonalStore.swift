@@ -506,6 +506,21 @@ struct PersonalPage: Codable, Equatable {
         return occupied.isNull || tolerance.contains(occupied)
     }
 
+    /// An authored overflow marker never exempts newly generated layout geometry.
+    func containsNewLayoutGeometry(from source:PersonalPage)->Bool {
+        guard let paper=fixedBounds else{return true}
+        let before=Dictionary(grouping:source.items,by:\.id)
+        return items.allSatisfy { item in
+            guard item.supportsAuthoredMediaOverflow else{return true}
+            if let old=before[item.id]?.first,old.at==item.at,old.scale==item.scale,old.angle==item.angle,old.logicalSize()==item.logicalSize() {return true}
+            return JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([item]))
+        }
+    }
+    var authoredClippedItems:[PersonalLayer] {
+        guard let paper=fixedBounds else{return []}
+        return items.filter{$0.permitsAuthoredMediaOverflow && !JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([$0]))}
+    }
+
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
     private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults }
@@ -3722,7 +3737,7 @@ final class PersonalStore: ObservableObject {
                   proposed.items.map(\.id) == source.items.map(\.id),
                   proposed.finish == source.finish, proposed.representative == source.representative,
                   proposed.offPaperMedia == source.offPaperMedia,proposed.studioMediaOrder == source.studioMediaOrder,
-                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.calendarSheet==source.calendarSheet,proposed.studio==source.studio,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {
+                  proposed.paperColor == source.paperColor,proposed.compositionPaper == source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.backgroundFraming==source.backgroundFraming,proposed.revealRecipe==source.revealRecipe,proposed.frozenLayout==source.frozenLayout,proposed.calendarSheet==source.calendarSheet,proposed.studio==source.studio,proposed.pageGrade==source.pageGrade,proposed.fitsPaper,proposed.containsNewLayoutGeometry(from:source) else {
                 throw PersonalStorageError.invalid
             }
             for (before, after) in zip(source.items, proposed.items) {
@@ -3743,7 +3758,7 @@ final class PersonalStore: ObservableObject {
         guard options.recipe==nil,displayPage(day)==source else {throw PersonalStorageError.invalid}
         var next=try JournalFixedLayout.arrange(source,ratio:source.paperRatio ?? .portrait,options:options)
         next.layoutApplied=true
-        guard next.items.map(\.id)==source.items.map(\.id),next.fitsPaper else {throw PersonalStorageError.invalid}
+        guard next.items.map(\.id)==source.items.map(\.id),next.fitsPaper,next.containsNewLayoutGeometry(from:source) else {throw PersonalStorageError.invalid}
         try write { value in
             guard Self.openPage(day,in:value)==source else {throw PersonalStorageError.invalid}
             try Self.save(next,day:day,in:&value)
