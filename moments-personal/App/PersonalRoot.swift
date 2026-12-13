@@ -4481,7 +4481,7 @@ struct PersonalRoot: View {
         } else {
             // Selection and gesture frames must not change the decode tier.
             // The crop workspace owns its separate detail request.
-            JournalPaperMedia(store:store,key:layer.sticker,tier:editing ? .medium:.detail) {image in
+            JournalPaperMedia(store:store,key:layer.sticker,tier:editing && editorSession.cropOriginal?.id != layer.id ? .medium:.detail) {image in
                 paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
             }
         }
@@ -5046,16 +5046,15 @@ struct PersonalRoot: View {
         let positioned = AnyView(artwork.scaleEffect(objectScale * landing)
             .rotationEffect(.degrees(angle))
             .position(x: center.x + translation.width, y: center.y + translation.height))
-        let tapped = AnyView(positioned.onTapGesture(count: 2) {
+        let tapped = AnyView(positioned.gesture(TapGesture(count:2).onEnded {
                 guard !paperTouches.blocked,!paperPinching else { return }
                 if layer.isText {
                     if editing && layer.isPrimary && layer.locked != true && commitEditorProposal(day) && finishInline(day) { selection = layer.id; typing = true }
                     else if editing { beginInline(layer, day: day) }
                 }
                 else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
-                else if editing {selectDirectObject(layer.id,day:day)}
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
-            }
+            },including:layer.isText || layer.isEmptyPhotoFrame || !editing ? .all:.none)
             .onTapGesture {
                 guard !paperTouches.blocked,!paperPinching else { return }
                 if editing && commitEditorProposal(day) && finishInline(day) {
