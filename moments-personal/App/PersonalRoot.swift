@@ -3387,7 +3387,7 @@ struct PersonalRoot: View {
                                 let staged=try store.stageLayoutMedia(keys,day:day,appending:stagedLayoutMedia)
                                 if calendarDraft != nil || calendarLayoutDay==day {
                                     try updateStagedLayout(staged,day:day)
-                                    selection=nil;editorSession.editorInspector = .pageLayout
+                                    selection=nil;editorSession.editorInspector = .studio
                                 } else {
                                     let added=try store.commitStagedDirectBatch(staged,day:day)
                                     stagedLayoutMedia=nil;layoutDraft=nil
@@ -5454,19 +5454,6 @@ struct PersonalRoot: View {
     // Separate the inspector and dock at their construction boundaries, rather
     // than erasing only the already-built outer toolbar. Empty pages never
     // construct an inspector; keep the existing conditional layout and IDs.
-    private func layoutMode(_ day:String)->some View {
-        Picker(MomentL10n.text("Layout"),selection:Binding(get:{calendarLayoutDay==day},set:{calendar in
-            guard (calendarLayoutDay==day) != calendar else{return}
-            invalidateArrangementImports()
-            layoutDraft=nil;calendarDraft=nil;layoutFailure=nil
-            calendarLayoutDay=calendar ? day:nil
-            UISelectionFeedbackGenerator().selectionChanged()
-        })) {
-            Text(MomentL10n.text("Regular")).tag(false)
-            Text(MomentL10n.text("Calendar")).tag(true)
-        }.pickerStyle(.segmented)
-    }
-
     private var activeStudioTool: StudioTool? {
         switch editorSession.editorInspector {
         case .studio: return .template
@@ -5539,24 +5526,89 @@ struct PersonalRoot: View {
         show(MomentL10n.text("Photos added."))
     }
 
-    private func studioPanel(_ day:String,surface:EditorV3Surface)->some View {
-        EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true) {
-            StudioPicker(page:store.displayPage(day),store:store,drawing:$studioDrawing,apply:{ value,keeping,metadata in
-                guard capture.route == .paper(day),editing else{return}
-                perform {
-                    try store.applyStudio(value,day:day,keeping:keeping,metadata:metadata)
-                    selection=nil
-                    if !metadata {revealReplay=reduceMotion ? nil:UUID()}
+    @ViewBuilder private func studioPanel(_ day:String,surface:EditorV3Surface) -> some View {
+        let source=calendarDraft?.source ?? layoutBaseline(day)
+        if calendarLayoutDay==day {
+            EditorV3Panel(title:"Calendar",surface:surface,close:{closeEditorInspector(day)}) {
+                CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments,overflowIDs in
+                    guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
+                    calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed,rebuilding:source.calendarSheet != nil,draftID:draftID,assignments:assignments,overflowIDs:overflowIDs)
+                    layoutFailure=nil
+                },discard:{invalidateArrangementImports();calendarDraft=nil;layoutFailure=nil},chooseMedia:{
+                    if calendarDraft != nil {layoutSourceMenuAction(day)}
+                    else {show(studioText("先选择日历模板","Choose a calendar template first"))}
+                },canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasOverflowIDs:calendarDraft?.overflowIDs,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
+                if calendarDraft != nil {layoutSourceMenu(day)}
+                layoutDraftActions(day);layoutRecovery(day)
+            }
+        } else if let calendar=source.calendarSheet {
+            EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)}) {
+                HStack {
+                    Button {perform {try store.navigateCalendar(day,delta:-1)}} label:{Image(systemName:"chevron.left").frame(minWidth:44,minHeight:44)}
+                    Spacer()
+                    Text(calendar.title).font(.caption.weight(.medium))
+                    Spacer()
+                    Button {perform {try store.navigateCalendar(day,delta:1)}} label:{Image(systemName:"chevron.right").frame(minWidth:44,minHeight:44)}
+                }.buttonStyle(.plain)
+                Text(calendar.subtitle).font(.caption2).foregroundStyle(.secondary)
+                Button(studioText("整体编辑","Edit template group")) {selectTemplateGroup(day)}.frame(minHeight:44)
+                    .disabled(source.editableTemplateMemberIDs.count<2).accessibilityIdentifier("template-group-select")
+                Button(studioText("重新套用日历","Reapply calendar")){calendarRebuildConfirm=true}.frame(minHeight:44)
+                    .confirmationDialog(studioText("重新套用日历？","Reapply calendar?"),isPresented:$calendarRebuildConfirm,titleVisibility:.visible) {
+                        Button(studioText("预览模板","Preview template")){calendarLayoutDay=day}
+                        Button(studioText("取消","Cancel"),role:.cancel){}
+                    } message:{Text(studioText("重新套用会整理模板元素；换期不会重置手工调整。","Reapplying rebuilds the template. Period navigation preserves authored edits."))}
+                ScrollView(.horizontal) {
+                    HStack(spacing:8) {
+                        ForEach(source.items.filter{$0.calendarSlotDate != nil},id:\.id) {slot in
+                            Button {
+                                editorSession.editorInspector=nil;selection=slot.id
+                            } label:{
+                                VStack(spacing:3) {
+                                    Image(systemName:slot.isEmptyPhotoFrame ? "plus.rectangle":"photo")
+                                    Text(slot.calendarSlotDate ?? "").font(.caption2)
+                                }.padding(8)
+                            }.buttonStyle(.bordered)
+                        }
+                    }
                 }
-            },preview:{recipe,keeping,package,preserveGrid in
-                stageStudio(recipe,keeping:keeping,day:day,package:package,preserveGrid:preserveGrid)
-            },commitPreview:{
-                commitEditorProposal(day,applyArrangement:true)
-            },discardPreview:{
-                invalidateArrangementImports();studioDraft=nil;layoutFailure=nil
-            },media:{beginStudioFill(day)},error:{show($0)})
-            layoutRecovery(day)
+                layoutRecovery(day)
+            }
+        } else {
+            EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:false) {
+                HStack(spacing:12) {
+                    Button(studioText("日历模板","Calendar templates")) {
+                        guard !promptBeforeDraftExit(day,{calendarLayoutDay=day}) else{return}
+                        calendarLayoutDay=day
+                    }.disabled(source.paperRatio==nil || source.studio != nil || source.compositionPaper != nil)
+                        .frame(minHeight:44).accessibilityIdentifier("template-calendar")
+                    if source.studio != nil {
+                        Button(studioText("整体编辑","Edit template group")){selectTemplateGroup(day)}
+                            .disabled(source.editableTemplateMemberIDs.count<2).frame(minHeight:44)
+                            .accessibilityIdentifier("template-group-select")
+                    }
+                }
+                StudioPicker(page:store.displayPage(day),store:store,drawing:$studioDrawing,apply:{value,keeping,metadata in
+                    guard capture.route == .paper(day),editing else{return}
+                    perform {
+                        try store.applyStudio(value,day:day,keeping:keeping,metadata:metadata)
+                        selection=nil
+                        if !metadata {revealReplay=reduceMotion ? nil:UUID()}
+                    }
+                },preview:{recipe,keeping,package,preserveGrid in
+                    stageStudio(recipe,keeping:keeping,day:day,package:package,preserveGrid:preserveGrid)
+                },commitPreview:{commitEditorProposal(day,applyArrangement:true)},discardPreview:{
+                    invalidateArrangementImports();studioDraft=nil;layoutFailure=nil
+                },media:{beginStudioFill(day)},error:{show($0)})
+                .frame(minHeight:220)
+                layoutRecovery(day)
+            }
         }
+    }
+
+    private func layoutSourceMenuAction(_ day:String) {
+        calendarSlotImportTarget=nil
+        beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)
     }
 
     private func paperInspectorContent(_ section:EditorV3Section,day:String,page:PersonalPage,selected:PersonalLayer?,surface:EditorV3Surface)->AnyView {
@@ -5564,52 +5616,9 @@ struct PersonalRoot: View {
             if section == .studio {
                 studioPanel(day,surface:surface)
             } else if section == .pageLayout {
-                EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)},advance:{chooseStudioTool(.style,day:day)}) {
-                    let source=calendarDraft?.source ?? layoutDraft?.source ?? layoutBaseline(day)
-                    if activeDirectGroup==nil && source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
-                    if activeDirectGroup==nil && (!source.items.isEmpty && stagedLayoutMedia != nil || layoutDraft != nil || calendarDraft != nil) {layoutSourceMenu(day)}
-                    if source.paperRatio != nil && calendarLayoutDay==day {
-                        CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments,overflowIDs in
-                            guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
-                            calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:autoFill,proposed:proposed,rebuilding:source.calendarSheet != nil,draftID:draftID,assignments:assignments,overflowIDs:overflowIDs)
-                            layoutFailure=nil
-                        },discard:{invalidateArrangementImports();calendarDraft=nil;layoutFailure=nil},chooseMedia:{
-                            calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
-                            if source.items.isEmpty {
-                                editorSession.editorInspector=nil
-                                layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
-                            }
-                        },canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasOverflowIDs:calendarDraft?.overflowIDs,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
-                    } else if source.calendarSheet != nil && !source.items.contains(where:{$0.directLayoutGroup != nil && $0.directLayoutGroup==directLayoutGroupSelection}) {
-                        VStack(alignment:.leading,spacing:8) {
-                            Text("Calendar structure is saved. Select a date to edit its photo.").font(.caption)
-                            Button("Rebuild calendar"){calendarRebuildConfirm=true}.font(.caption).frame(minHeight:44)
-                                .confirmationDialog("Rebuild calendar?",isPresented:$calendarRebuildConfirm,titleVisibility:.visible) {
-                                    Button("Preview rebuild") {
-                                        guard commitEditorProposal(day) else{return}
-                                        calendarLayoutDay=day
-                                    }
-                                } message:{Text("Dates and generated labels will be rebuilt. Matching date media are retained, and unmatched photos stay on the paper.")}
-                            ScrollView(.horizontal) {
-                                HStack(spacing:8) {
-                                    ForEach(source.items.filter{$0.calendarSlotDate != nil},id:\.id) { slot in
-                                        Button {
-                                            guard commitEditorProposal(day) else{return}
-                                            editorSession.editorInspector=nil;selection=slot.id
-                                        } label:{
-                                            VStack(spacing:3) {
-                                                Image(systemName:slot.isEmptyPhotoFrame ? "plus.rectangle":"photo")
-                                                Text(slot.calendarSlotDate ?? "").font(.caption2)
-                                            }.padding(8)
-                                        }.buttonStyle(.bordered)
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        directLayoutLibrary(day,page:source)
-                    }
-                    layoutDraftActions(day)
+                EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
+                    let source=layoutBaseline(day)
+                    directLayoutLibrary(day,page:source)
                     layoutRecovery(day)
                 }
             } else if section == .pageStyle,let draft=pageStyleDraft {
@@ -6258,18 +6267,7 @@ struct PersonalRoot: View {
             }
             if editorSession.editorInspector == .pageLayout,pageStyleDraft==nil {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)}) {
-                    let source=calendarDraft?.source ?? layoutDraft?.source ?? layoutBaseline(day)
-                    if activeDirectGroup==nil && source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
-                    if calendarLayoutDay==day && source.calendarSheet==nil {
-                        CalendarLayoutPanel(source:source,store:store,ink:theme.ink,stage:{recipe,_,proposed,draftID,assignments,overflowIDs in
-                            guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
-                            calendarDraft=CalendarDraft(day:day,source:source,recipe:recipe,autoFill:false,proposed:proposed,rebuilding:false,draftID:draftID,assignments:assignments,overflowIDs:overflowIDs)
-                            layoutFailure=nil
-                        },discard:{invalidateArrangementImports();calendarDraft=nil;layoutFailure=nil},chooseMedia:{calendarDraft=nil;calendarLayoutDay=nil},selectedIDs:current,selectedOrder:paperMultiOrder,canvasTransform:calendarDraft?.recipe.draftTransform,canvasRecipe:calendarDraft?.recipe,canvasAssignments:calendarDraft?.assignments,canvasOverflowIDs:calendarDraft?.overflowIDs,canvasDraftID:calendarDraft?.draftID,previewImage:{stagedLayoutMedia?.previewImage($0)})
-                    } else {
-                        directLayoutLibrary(day,page:source,explicit:current)
-                    }
-                    layoutDraftActions(day)
+                    directLayoutLibrary(day,page:layoutBaseline(day),explicit:current)
                     layoutRecovery(day)
                 }
             }
@@ -7094,7 +7092,7 @@ struct PersonalRoot: View {
             let staged=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia,cameraAspect:cameraAspect)
             if calendarDraft != nil || calendarLayoutDay==day {
                 try updateStagedLayout(staged,day:day)
-                selection=nil;editorSession.editorInspector = .pageLayout
+                selection=nil;editorSession.editorInspector = .studio
             } else {
                 let added=try store.commitStagedDirectBatch(staged,day:day)
                 stagedLayoutMedia=nil;layoutDraft=nil
@@ -7194,8 +7192,7 @@ struct PersonalRoot: View {
                 backgroundPreview=try store.previewStudioPackage(retainedPackage)
             } else {backgroundPreview=nil}
             let proposed:PersonalPage
-            if recipe==source.studio && keeping==nil {proposed=source}
-            else {proposed=try store.studioProposal(recipe,source:source,keeping:keeping,preserveLamplightGrid:preserveGrid)}
+            proposed=try store.studioProposal(recipe,source:source,keeping:keeping,preserveLamplightGrid:preserveGrid)
             studioDraft=StudioDraft(day:day,source:source,proposed:proposed,recipe:recipe,keeping:keeping,package:retainedPackage,importedBackgroundPreview:backgroundPreview,preserveGrid:preserveGrid)
             layoutFailure=nil
             return proposed.offPaperMedia.count
@@ -7371,7 +7368,7 @@ struct PersonalRoot: View {
             do {
                 try store.applyCalendarRecipe(draft.recipe,source:draft.source,day:day,autoFill:draft.autoFill,rebuilding:draft.rebuilding,draftID:draft.draftID,assignments:draft.assignments,overflowIDs:draft.overflowIDs,staged:stagedLayoutMedia)
                 invalidateArrangementImports();stagedLayoutMedia=nil;calendarDraft=nil;calendarLayoutDay=nil;layoutFailure=nil
-                leaveLayoutGroup()
+                leaveLayoutGroup();editorSession.editorInspector = .studio
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=layoutDraft {
