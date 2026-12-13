@@ -428,6 +428,7 @@ struct DynamicStickerBatchEditor:View {
 
 struct DynamicStickerEditor:View {
     var initialSource:PickedPaperBackground?=nil
+    var allowSourceChange=true
     let save:(DynamicStickerResult)throws->Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var session=DynamicStickerSession()
@@ -481,7 +482,7 @@ struct DynamicStickerEditor:View {
                     }
                     if session.working {ProgressView(value:session.progress);Text("Processing locally").font(.caption)}
                     if let error=session.error ?? saveError {Text(error).font(.footnote).foregroundStyle(.red)}
-                    Button("Choose Live Photo"){picker=true}.disabled(session.working)
+                    if allowSourceChange {Button("Choose Live Photo"){picker=true}.disabled(session.working)}
                 }.padding()
             }.navigationTitle("Dynamic Sticker").navigationBarTitleDisplayMode(.inline)
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("Cancel"){session.cancel();dismiss()}}}
