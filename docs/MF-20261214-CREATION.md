@@ -326,3 +326,10 @@ flowchart TD
 | V30 | 复用原视口与 JournalMotion；需真机验证进出和触觉。 |
 | V31 | 读取的原基线 CI 显示历史 UI 失败仍开，旧作品相关完整回归未执行。 |
 | V32 | 同源全量 [49148866029](https://github.com/EvieHe/moments/actions/runs/49148866029)，回写时状态 `in_progress`。尚无同源可装包和真机证据。 |
+
+
+### 累计修复检查点
+
+- `b6074180092a29d2b60720243e9e9ae14997fa23` 的 [49148866029](https://github.com/EvieHe/moments/actions/runs/49148866029) Linux 已通过。[Native build 151191038356](https://github.com/EvieHe/moments/actions/runs/49148866029/job/151191038356) 在 Swift 模板素材区合并处报换行的 `+` 被视为后缀运算符。已将两部分的合并拆成明确表达式。
+- 累计候选 `a244f75e17c42a36bebc3f209b05081a36113c3a` 保留并行提交 `acaba7c` 的纸边回归用例。自由构图候选现在显示同一求解器的几何缩略图，放不下的候选禁用；已接按日保存静态/动态贴纸、背景相机专用取景，以及读取真实存储帧生成的动贴 APNG 分享。编码后校验帧数，拒绝静默输出单帧。新增动贴分享和按日去重 XCTest，计 7 个新增测试。构图仍需核验真机整体间距和对齐。背景相机、动态日记与 APNG 需原生执行和设备复验；产品通过分子保持不变。
+- 当前候选同源全量 [49149644299](https://github.com/EvieHe/moments/actions/runs/49149644299)，回读状态 `queued`。TestFlight 仍以此候选的精确原生门禁为前置条件。
