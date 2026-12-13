@@ -5013,6 +5013,7 @@ struct PersonalRoot: View {
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
+        .environment(\.journalMotionLoad,editing ? 1:page.items.filter(JournalPlaybackBudget.playsInReader).count+(page.paperBackground?.movie == nil ? 0:1))
         .personalBoard(day, board: board)
         })
     }
