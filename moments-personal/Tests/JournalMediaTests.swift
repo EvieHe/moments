@@ -27,6 +27,14 @@ final class JournalMediaTests: XCTestCase {
         }
     }
 
+    func testMotionSamplingPreservesAllClipsAtBoundedCadence() {
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:1,preferred:24),24)
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:5,preferred:24),20)
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:10,preferred:24),15)
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:30,preferred:24),12)
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:30,preferred:8),8)
+        XCTAssertEqual(JournalPlaybackBudget.sampleRate(activeCount:0,preferred:0),1)
+    }
     func testMovieConversionBudgetUsesDisplayedPixelsAndKeepsAllTiersBounded() throws {
         XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:70,height:65,displayScale:3),240)
         XCTAssertEqual(PaperRasterMovieGeometry.previewMaxPixel(width:100,height:90,displayScale:3),360)
