@@ -166,6 +166,26 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertNotNil(pausedFrame.trim[layer.id])
     }
 
+    func testPaperColorMotionDurationUsesRealSequenceAndIgnoresPausedLayers() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let a=String(repeating:"a",count:64),b=String(repeating:"b",count:64)
+        var active=PersonalLayer(sticker:a,at:.center)
+        active.dynamicSticker=JournalDynamicSticker(frames:[a,b],fps:2,sourceMovie:String(repeating:"c",count:64))
+        var paused=active
+        paused.id=UUID();paused.motionPaused=true
+        paused.dynamicSticker=JournalDynamicSticker(frames:[a,b,a,b],fps:2,sourceMovie:String(repeating:"d",count:64))
+        var page=PersonalPage();page.items=[active,paused]
+        let duration=try await StudioMovie.previewDuration(page:page,store:store)
+        XCTAssertEqual(duration,1,accuracy:0.0001)
+        page.items[0].motionPaused=true
+        do {
+            _=try await StudioMovie.previewDuration(page:page,store:store)
+            XCTFail("Paused media must not supply a moving preview")
+        } catch {}
+    }
+
     func testMovieBackgroundSampleDoesNotReplaceAStaticPhotoWithTheSamePoster() throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
