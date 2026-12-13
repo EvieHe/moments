@@ -6,6 +6,9 @@ BUNDLE="${MOMENTS_SMOKE_BUNDLE:-com.eviehe.moments.personal}"
 ROOT="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
 BUILD="$ROOT/MomentsReleaseSmoke"
 UDID=""
+# Sim-only fixture support; no fixture is loaded on the cold-launch path.
+# Use identical settings below so the UI step reuses the optimized build.
+FIXTURE_FLAGS='$(inherited) MOMENTS_RELEASE_UI_FIXTURES'
 cleanup() {
   if [[ -n "$UDID" ]]; then
     xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
@@ -25,7 +28,7 @@ UDID="$(xcrun simctl create Moments-Release-Smoke "$DEVICE" "$RUNTIME")"
 xcrun simctl boot "$UDID"
 xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
   -configuration Release -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath "$BUILD" ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO build \
+  -derivedDataPath "$BUILD" ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS="$FIXTURE_FLAGS" build \
   2>&1 | tee "$ROOT/MomentsReleaseSmoke-build.log"
 APP="$BUILD/Build/Products/Release-iphonesimulator/MomentsPersonal.app"
 test -d "$APP"
@@ -67,7 +70,7 @@ echo "Verified Release launch: three cold starts, including same-container relau
 xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
 xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonalReleaseSmoke \
   -configuration Release -destination "platform=iOS Simulator,id=$UDID" \
-  -derivedDataPath "$BUILD" CODE_SIGNING_ALLOWED=NO -parallel-testing-enabled NO \
+  -derivedDataPath "$BUILD" CODE_SIGNING_ALLOWED=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS="$FIXTURE_FLAGS" -parallel-testing-enabled NO \
   -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testKitPhotoLayoutSeparateFromStickerTemplates \
   -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testAppliedMultiLayoutRestoresIndividualPhotoAndStickerEditing \
   -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testPhotoReaderPreviewAndStyleCancelPreserveOriginal \
