@@ -159,6 +159,52 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertFalse(JournalTextMaskStroke(points:[],radius:1,hardness:1,restore:false).valid)
     }
 
+    @MainActor func testCachedMaskHistoryMatchesVectorAndInvalidatesOnEdit() throws {
+        // Asymmetric positions catch vertical flips; a mixed prefix exercises
+        // destinationOut, restoration and the soft-ring transparency group.
+        func stroke(_ x:Double,_ y:Double,_ radius:Double,_ hardness:Double,_ restore:Bool)->JournalTextMaskStroke {
+            JournalTextMaskStroke(points:[LayerPoint(x:x,y:y)],radius:radius,hardness:hardness,restore:restore)
+        }
+        var commands=[
+            stroke(-16,-12,9,1,false),stroke(-16,-12,3,1,true),
+            stroke(13,15,11,0.3,false),stroke(13,15,4,0.4,true),
+            stroke(20,-20,4,1,false),stroke(-22,17,3,1,false),
+            stroke(0,0,6,0.6,false),stroke(0,0,2,1,true),
+            stroke(25,0,3,1,false)
+        ]
+        func pixels(_ commands:[JournalTextMaskStroke],cached:Bool)throws->[UInt8] {
+            let view=JournalTextAlphaMask(strokes:commands,factor:1,cacheHistory:cached)
+                .frame(width:64,height:64).environment(\.displayScale,1)
+            let renderer=ImageRenderer(content:view)
+            renderer.scale=1
+            let image=try XCTUnwrap(renderer.uiImage?.cgImage)
+            var bytes=[UInt8](repeating:0,count:64*64*4)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context=try XCTUnwrap(CGContext(data:buffer.baseAddress,width:64,height:64,bitsPerComponent:8,bytesPerRow:64*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(image,in:CGRect(x:0,y:0,width:64,height:64))
+            }
+            return stride(from:3,to:bytes.count,by:4).map{bytes[$0]}
+        }
+        func compare(_ commands:[JournalTextMaskStroke])throws {
+            let vector=try pixels(commands,cached:false)
+            let cached=try pixels(commands,cached:true)
+            XCTAssertEqual(vector.count,cached.count)
+            let differences=zip(vector,cached).map{abs(Int($0.0)-Int($0.1))}
+            XCTAssertLessThan(Double(differences.reduce(0,+))/Double(differences.count),3,
+                              "Cached screen mask must match vector coverage")
+            XCTAssertLessThan(differences.filter{$0>24}.count,64,
+                              "Allow antialiasing differences, not flipped or lost strokes")
+        }
+        try compare(commands)
+        // Change an interior command while keeping the boundary hash equal.
+        // Exact prefix equality must invalidate the cached image.
+        commands[2]=stroke(9,-18,11,0.3,false)
+        try compare(commands)
+        commands[8]=stroke(-25,0,3,1,true)
+        try compare(commands)
+        XCTAssertNil(JournalTextMaskPrefixCache.image(strokes:commands,size:CGSize(width:4096,height:4096),factor:1,displayScale:3))
+    }
+
     @MainActor func testMaskRenderErasesAndRestoresOnlyItsLocalRegion() throws {
         let erase=JournalTextMaskStroke(points:[LayerPoint(x:0,y:0)],radius:10,hardness:1,restore:false)
         let restore=JournalTextMaskStroke(points:[LayerPoint(x:0,y:0)],radius:3,hardness:1,restore:true)
