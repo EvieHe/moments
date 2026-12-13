@@ -52,6 +52,23 @@ struct PaperBoardGeometry: Equatable {
                                      width: size.width, height: size.height))
         }
     }
+    /// A free edit can cross any edge without resizing or moving its artwork.
+    /// Bound hidden coordinates to a generous local envelope so a corrupt or
+    /// runaway gesture cannot create extreme render coordinates.
+    static func validAuthoredPlacement(_ item:PersonalLayer,in paper:CGRect)->Bool {
+        let size=item.rotatedSize(item.logicalSize())
+        let center=CGPoint(x:item.at.x*basis,y:item.at.y*basis)
+        guard [center.x,center.y,size.width,size.height].allSatisfy(\.isFinite),
+              item.angle.isFinite, size.width>0,size.height>0,
+              limit.contains(item.at.x),limit.contains(item.at.y) else{return false}
+        return paper.insetBy(dx:-2*paper.width,dy:-2*paper.height).contains(center)
+    }
+    static func authoredPlacement(_ layer:PersonalLayer,in paper:CGRect?)->PersonalLayer {
+        guard layer.supportsAuthoredMediaOverflow,let paper else{return layer}
+        var next=layer
+        next.authoredPaperOverflow=paper.insetBy(dx:-0.01,dy:-0.01).contains(occupied([layer])) ? nil:true
+        return next
+    }
     static func fitted(_ items: [PersonalLayer]) -> CGRect {
         let occupied = occupied(items)
         return occupied.isNull ? initial : occupied.insetBy(dx: -24, dy: -24)
@@ -282,7 +299,7 @@ enum PaperPairGeometry {
         return 2.5/item.displayScale
     }
 
-    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize)throws->PersonalPage {
+    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize,allowIndividualOverflow:Bool=false)throws->PersonalPage {
         guard !ids.isEmpty,factor.isFinite,factor>0,radians.isFinite,
               [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite) else{throw PersonalStorageError.invalid}
         let moving=source.items.filter{ids.contains($0.id) && $0.locked != true}
@@ -290,6 +307,7 @@ enum PaperPairGeometry {
         let lower=moving.map{minimumScaleFactor($0)}.max() ?? 1
         var upper=moving.map{maximumScaleFactor($0)}.min() ?? 1
         let clipText=ids.count==1 && moving.first?.permitsTextPaperClipping == true
+        let clipMedia=allowIndividualOverflow && ids.count==1 && moving.first?.supportsAuthoredMediaOverflow == true
         let angle=ids.count==1 ? rotation(radians):0
         if abs(factor-1)<0.000001,angle==0,abs(translation.width)<0.000001,abs(translation.height)<0.000001 {return source}
         // Rotation may change the bounding box. Determine legal scale at the
@@ -301,7 +319,7 @@ enum PaperPairGeometry {
             next.at=LayerPoint(x:c.x/340,y:c.y/340)
             return next
         }
-        if let paper=source.fixedBounds,!clipText {
+        if let paper=source.fixedBounds,!clipText,!clipMedia {
             let b=PaperBoardGeometry.occupied(rotated)
             upper=min(upper,Double(paper.width/max(0.001,b.width)),Double(paper.height/max(0.001,b.height)))
         }
@@ -330,6 +348,10 @@ enum PaperPairGeometry {
             for i in next.items.indices where ids.contains(next.items[i].id) {
                 let p=next.items[i].at
                 next.items[i].at=LayerPoint(x:min(paper.maxX,max(paper.minX,p.x*340))/340,y:min(paper.maxY,max(paper.minY,p.y*340))/340)
+            }
+        } else if clipMedia {
+            for i in next.items.indices where ids.contains(next.items[i].id) {
+                next.items[i]=PaperBoardGeometry.authoredPlacement(next.items[i],in:source.fixedBounds)
             }
         } else if let paper=source.fixedBounds {
             let b=PaperBoardGeometry.occupied(next.items.filter{ids.contains($0.id)})
