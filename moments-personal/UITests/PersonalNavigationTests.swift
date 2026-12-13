@@ -40,7 +40,9 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     private func openSelectedDailyJournal(_ app:XCUIApplication) {
         XCTAssertFalse(app.buttons["journal-done"].exists,"Selecting a date must not open or create a journal")
-        revealDailyAction(app,"daily-open-journal")
+        revealDailyAction(app,"daily-banner-options")
+        let action=app.buttons["daily-open-journal"]
+        XCTAssertTrue(action.waitForExistence(timeout:5));XCTAssertTrue(action.isHittable);action.tap()
     }
 
     // Text-only creation uses the explicit journal action, not global +.
@@ -396,7 +398,8 @@ final class PersonalNavigationTests: XCTestCase {
         }
         XCTAssertEqual(seen,Set(recordIDs.map{"daily-ribbon-record-"+$0}))
         XCTAssertTrue(strip.exists,"Same-day scroll must not leave the selected date")
-        XCTAssertTrue(app.buttons["daily-open-journal"].exists)
+        XCTAssertFalse(app.buttons["daily-open-journal"].exists,"No persistent journal button below the ribbon")
+        XCTAssertTrue(app.buttons["daily-banner-options"].exists)
 
         let dayFormatter=DateFormatter()
         dayFormatter.calendar=Calendar(identifier:.gregorian)
