@@ -1,6 +1,7 @@
 import SwiftUI
 import PhotosUI
 import AVFoundation
+import ImageIO
 
 /// A system picker child, not a second photo library. The coordinator retains
 /// providers for the selected IDs when an incremental callback omits them.
@@ -76,6 +77,42 @@ struct JournalImportedPage {
     let layers:[PersonalLayer]
 }
 
+/// Keep previews small and separate from original import bytes. The system
+/// picker owns library previews; only in-app camera captures need our decode.
+enum JournalImportPreview {
+    static func thumbnail(_ data:Data,maxPixel:Int=160)->CGImage? {
+        guard let source=CGImageSourceCreateWithData(data as CFData,[kCGImageSourceShouldCache:false] as CFDictionary) else{return nil}
+        return CGImageSourceCreateThumbnailAtIndex(source,0,[
+            kCGImageSourceCreateThumbnailFromImageAlways:true,
+            kCGImageSourceCreateThumbnailWithTransform:true,
+            kCGImageSourceThumbnailMaxPixelSize:max(1,min(512,maxPixel)),
+            kCGImageSourceShouldCacheImmediately:true
+        ] as CFDictionary)
+    }
+}
+
+struct JournalImportProgress:Equatable {
+    let total:Int
+    let completed:Int
+    var fraction:Double {Double(min(max(0,completed),max(0,total)))/Double(max(1,total))}
+}
+
+@MainActor
+private struct JournalImportCapture:Identifiable {
+    let id=UUID()
+    let media:PickedPaperBackground
+    let thumbnail:UIImage?
+}
+
+private struct JournalImportBookRow:Identifiable {
+    let ref:NotebookRef
+    let name:String
+    let coverKey:String?
+    let ratio:JournalPaperRatio
+    let preferred:Bool
+    var id:String {ref.id}
+}
+
 @MainActor
 struct JournalNewPageImportFlow:View {
     @ObservedObject var store:PersonalStore
@@ -87,7 +124,13 @@ struct JournalNewPageImportFlow:View {
     var limit=12
     var photosOnly=false
     @State private var providers:[NSItemProvider]=[]
-    @State private var shots:[PickedPaperBackground]=[]
+    @State private var shots:[JournalImportCapture]=[]
+    @State private var bookRows:[JournalImportBookRow]=[]
+    @State private var preparingShot=false
+    @State private var committing=false
+    @State private var saveError=false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var step=0
     @State private var camera=false
     @State private var permission=false
@@ -107,7 +150,9 @@ struct JournalNewPageImportFlow:View {
     @State private var token=UUID()
     @State private var finished=false
     private var count:Int {providers.count+shots.count}
-    private var busy:Bool {task != nil}
+    private var busy:Bool {task != nil || committing}
+    private var total:Int {frozenProviders.count+frozenShots.count}
+    private var importProgress:JournalImportProgress {JournalImportProgress(total:total,completed:progress)}
     private var refs:[NotebookRef] {
         let all:[NotebookRef]=[.diary]+store.books.map{.custom($0.id)}
         guard let preferred=request.preferred,all.contains(preferred) else{return all}
@@ -117,140 +162,223 @@ struct JournalNewPageImportFlow:View {
         VStack(spacing:0) {
             header
             ZStack {
-                pickerPage.opacity(step==0 ? 1:0).allowsHitTesting(step==0).accessibilityHidden(step != 0)
-                if step==1 {notebookPage}
-                if step==2 {newNotebookPage}
-                if busy {progressOverlay}
+                pickerPage.opacity(step==0 ? 1:0).allowsHitTesting(step==0 && !busy).accessibilityHidden(step != 0 || busy)
+                if step==1 {notebookPage.accessibilityHidden(busy)}
+                if step==2 {newNotebookPage.accessibilityHidden(busy)}
+                if busy {progressOverlay.zIndex(1)}
             }
         }
+        .background(Color(uiColor:.systemBackground))
         .interactiveDismissDisabled(true)
         .fullScreenCover(isPresented:$camera) {
             JournalCaptureCamera(allowLive:!photosOnly,onGallery:{camera=false},onCancel:{camera=false},onPhoto:acceptShot)
         }
-        .alert("Could not import media",isPresented:Binding(get:{errorMessage != nil},set:{if !$0 {errorMessage=nil}})) {
-            if loadError {
-                Button("Retry") {startLoad(indices:missing)}
-                if !ordered.entries.isEmpty {Button("Use loaded items") {commitLoaded()}}
+        .alert(MomentL10n.text(saveError ? "Could not save page":"Could not import media"),isPresented:Binding(get:{errorMessage != nil},set:{if !$0 {errorMessage=nil}})) {
+            if saveError {
+                Button(MomentL10n.text("Retry")) {commitLoaded()}
+            } else if loadError {
+                Button(MomentL10n.text("Retry")) {startLoad(indices:missing)}
+                if !ordered.entries.isEmpty {Button(MomentL10n.text("Use loaded items")) {commitLoaded()}}
             }
-            Button("Cancel",role:.cancel) {errorMessage=nil}
+            Button(MomentL10n.text("Cancel"),role:.cancel) {errorMessage=nil}
         } message:{Text(errorMessage ?? "")}
         .onDisappear {if !camera {token=UUID();task?.cancel();task=nil}}
     }
     private var header:some View {
-        HStack {
+        HStack(spacing:8) {
             Button {
                 if busy {cancelLoad();return}
                 if step>0 {step-=1} else {close()}
-            } label:{Image(systemName:step>0 ? "chevron.left":"xmark").frame(width:44,height:44)}
+            } label:{Image(systemName:step>0 ? "chevron.left":"xmark").font(.system(size:18,weight:.medium)).frame(width:44,height:44).contentShape(Rectangle())}
             .accessibilityLabel(MomentL10n.text(step>0 ? "Back":"Cancel"))
             .accessibilityIdentifier(step>0 ? "import-back":"import-cancel")
-            Spacer()
+            .disabled(committing)
+            Spacer(minLength:0)
             Text(MomentL10n.text(step==0 ? "Select photos":step==1 ? "Choose notebook":"New notebook"))
-                .font(.headline).lineLimit(1)
-            Spacer()
+                .font(.headline).lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+            Spacer(minLength:0)
             if step==0 {
-                Button(action:openCamera) {Image(systemName:"camera").frame(width:44,height:44)}
-                    .disabled(count>=limit || permission)
-                    .accessibilityIdentifier("import-camera")
+                Button(action:openCamera) {
+                    Image(systemName:"camera").font(.system(size:20,weight:.medium))
+                        .frame(width:44,height:44).contentShape(Rectangle())
+                }
+                .disabled(count>=limit || permission || preparingShot || busy)
+                .accessibilityLabel(MomentL10n.text("Camera"))
+                .accessibilityIdentifier("import-camera")
             } else {
-                Button {if busy {cancelLoad()};close()} label:{Image(systemName:"xmark").frame(width:44,height:44)}
-                    .accessibilityLabel("Cancel").accessibilityIdentifier("import-close")
+                Button {if busy {cancelLoad()};close()} label:{Image(systemName:"xmark").frame(width:44,height:44).contentShape(Rectangle())}
+                    .disabled(committing)
+                    .accessibilityLabel(MomentL10n.text("Cancel")).accessibilityIdentifier("import-close")
             }
-        }.padding(.horizontal,8)
+        }.buttonStyle(.plain).padding(.horizontal,12).padding(.vertical,4)
     }
     private var pickerPage:some View {
-        VStack(spacing:8) {
+        VStack(spacing:0) {
             JournalInlinePhotoPicker(limit:max(1,limit-shots.count),mixed:mixed,photosOnly:photosOnly,changed:{if step==0 && !busy && !finished {providers=$0}})
-                .allowsHitTesting(shots.count<limit)
+                .allowsHitTesting(shots.count<limit && !preparingShot)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
-            if !shots.isEmpty {
-                ScrollView(.horizontal,showsIndicators:false) {
-                    HStack {
-                        ForEach(shots.indices,id:\.self) {index in
-                            Button {
-                                guard shots.indices.contains(index) else{return}
-                                shots.remove(at:index)
-                            } label:{
-                                Label("Photo \(index+1)",systemImage:"xmark.circle")
-                                    .font(.caption).padding(10)
-                            }.buttonStyle(.bordered)
-                            .accessibilityLabel("Remove captured photo \(index+1)")
-                        }
-                    }.padding(.horizontal,12)
-                }
+            if !shots.isEmpty || preparingShot {captureStrip}
+            selectionBar
+        }
+    }
+    private var captureStrip:some View {
+        VStack(alignment:.leading,spacing:6) {
+            Text(MomentL10n.text("Captured photos")).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                .padding(.horizontal,16)
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:10) {
+                    ForEach(shots) {shot in
+                        Button {
+                            shots.removeAll{$0.id==shot.id}
+                        } label:{
+                            ZStack(alignment:.topTrailing) {
+                                Group {
+                                    if let image=shot.thumbnail {Image(uiImage:image).resizable().scaledToFill()}
+                                    else {Image(systemName:"photo").frame(maxWidth:.infinity,maxHeight:.infinity).background(.quaternary)}
+                                }.frame(width:56,height:56).clipped().clipShape(RoundedRectangle(cornerRadius:8))
+                                if shot.media.movie != nil {
+                                    Image(systemName:"livephoto").font(.caption2).padding(4).foregroundStyle(.white)
+                                        .background(.black.opacity(0.5),in:Circle()).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
+                                }
+                                Image(systemName:"xmark.circle.fill").font(.system(size:19)).symbolRenderingMode(.palette)
+                                    .foregroundStyle(.white,.black.opacity(0.7)).padding(3)
+                            }.frame(width:56,height:56).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Remove captured photo"))
+                    }
+                    if preparingShot {ProgressView().frame(width:56,height:56)}
+                }.padding(.horizontal,16).padding(.vertical,3)
             }
-            HStack {
-                Text("\(count) / \(limit)").font(.subheadline).foregroundStyle(.secondary)
-                Spacer()
-                Button(MomentL10n.text(requiresNotebook ? "Next":"Add")) {
-                    if requiresNotebook {step=1} else {select(.diary,new:nil)}
-                }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(count==0 || count>limit || permission)
-                    .accessibilityIdentifier("import-next")
-            }.padding(.horizontal,16).padding(.bottom,12)
+        }.padding(.top,8)
+    }
+    private var selectionBar:some View {
+        ViewThatFits(in:.horizontal) {
+            HStack(spacing:12) {
+                selectionSummary
+                Spacer(minLength:8)
+                nextButton
+            }
+            VStack(alignment:.leading,spacing:8) {
+                selectionSummary
+                nextButton.frame(maxWidth:.infinity)
+            }
+        }.padding(.horizontal,16).padding(.vertical,12)
+            .background(.regularMaterial)
+    }
+    private var selectionSummary:some View {
+        VStack(alignment:.leading,spacing:3) {
+            Text(MomentL10n.format("%lld selected",Int64(count))).font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("import-selected-count")
+            Text(count>=limit ? MomentL10n.text("Selection is full."):MomentL10n.format("Up to %lld items",Int64(limit)))
+                .font(.caption).foregroundStyle(.secondary)
+        }.fixedSize(horizontal:true,vertical:false)
+    }
+    private var nextButton:some View {
+        Button {
+            if requiresNotebook {
+                refreshBookRows()
+                withAnimation(reduceMotion ? nil:.easeInOut(duration:0.18)) {step=1}
+            } else {select(.diary,new:nil)}
+        } label:{
+            Text(MomentL10n.text(requiresNotebook ? "Next":"Add")).font(.body.weight(.semibold))
+                .lineLimit(1).padding(.horizontal,18).frame(minHeight:44)
+        }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:13))
+            .controlSize(.regular)
+            .disabled(count==0 || count>limit || permission || preparingShot || busy)
+            .accessibilityIdentifier("import-next")
+    }
+    private func refreshBookRows() {
+        // Snapshot once per entry, instead of scanning each book's page order
+        // every time picker selection or progress changes.
+        bookRows=refs.map {ref in
+            let coverKey=store.lastPage(ref).flatMap{key in store.displayPage(key).items.first(where:{$0.hasMedia})?.sticker}
+            return JournalImportBookRow(ref:ref,name:store.bookName(ref),coverKey:coverKey,
+                                        ratio:store.bookPaperRatio(ref),preferred:ref==request.preferred)
         }
     }
     private var notebookPage:some View {
-        List {
-            Section {
-                ForEach(refs) {ref in
-                    Button {
-                        select(ref,new:nil)
-                    } label:{
-                        HStack(spacing:12) {
-                            notebookIcon(ref)
-                            Text(store.bookName(ref)).foregroundStyle(.primary)
-                            Spacer()
-                            Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
-                        }.frame(minHeight:44)
-                    }.buttonStyle(.plain).accessibilityIdentifier("import-book-"+ref.id)
+        ScrollView {
+            LazyVStack(alignment:.leading,spacing:0) {
+                VStack(alignment:.leading,spacing:5) {
+                    Text(MomentL10n.format("%lld selected",Int64(count))).font(.title2.weight(.semibold))
+                    Text(MomentL10n.text("Choose where to create your new page.")).font(.subheadline).foregroundStyle(.secondary)
+                }.padding(.bottom,18)
+                ForEach(bookRows) {row in
+                    Button {select(row.ref,new:nil)} label:{notebookRow(row)}
+                        .buttonStyle(.plain).accessibilityIdentifier("import-book-"+row.id)
+                    Divider().padding(.leading,68)
                 }
                 Button {name="";ratio = .portrait;finish=store.notebook.defaultFinish ?? .fine;step=2} label:{
-                    Label("New notebook",systemImage:"plus").frame(minHeight:44)
-                }.accessibilityIdentifier("import-new-book")
-            } header:{Text(MomentL10n.format("%lld selected",Int64(count)))}
-        }.listStyle(.insetGrouped)
+                    HStack(spacing:12) {
+                        Image(systemName:"plus").font(.title3.weight(.medium)).frame(width:48,height:58)
+                            .background(.quaternary,in:RoundedRectangle(cornerRadius:8))
+                        Text(MomentL10n.text("New notebook")).font(.body.weight(.medium))
+                        Spacer()
+                        Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }.padding(.vertical,12).frame(minHeight:58).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("import-new-book")
+            }.padding(.horizontal,20).padding(.vertical,16)
+        }.background(Color(uiColor:.systemBackground))
+            .onAppear {refreshBookRows()}
     }
-    @ViewBuilder private func notebookIcon(_ ref:NotebookRef)->some View {
-        if let key=store.lastPage(ref),let first=store.displayPage(key).items.first(where:{$0.hasMedia}) {
-            JournalThumbnail(store:store,key:first.sticker,tier:.small,showProgress:false) {image in
-                Image(uiImage:image).resizable().scaledToFill()
-            }.frame(width:32,height:42).clipShape(RoundedRectangle(cornerRadius:4))
-        } else {
-            Image(systemName:"book.closed").font(.title2).frame(width:32,height:42)
-        }
+    private func notebookRow(_ row:JournalImportBookRow)->some View {
+        HStack(spacing:12) {
+            ZStack(alignment:.leading) {
+                RoundedRectangle(cornerRadius:7).fill(Color(uiColor:.secondarySystemBackground))
+                if let key=row.coverKey {
+                    JournalThumbnail(store:store,key:key,tier:.small,showProgress:false) {image in
+                        Image(uiImage:image).resizable().scaledToFill()
+                    }.frame(width:48,height:58).clipped().clipShape(RoundedRectangle(cornerRadius:7))
+                } else {Image(systemName:"book.closed").frame(maxWidth:.infinity,maxHeight:.infinity).foregroundStyle(.secondary)}
+                Rectangle().fill(.black.opacity(0.1)).frame(width:3).padding(.leading,5).padding(.vertical,2)
+            }.frame(width:48,height:58).accessibilityHidden(true)
+            VStack(alignment:.leading,spacing:4) {
+                Text(row.name).font(.body.weight(.medium)).foregroundStyle(.primary)
+                HStack(spacing:6) {
+                    Text(row.ratio.rawValue)
+                    if row.preferred {Text("·");Text(MomentL10n.text("Current notebook"))}
+                }.font(.caption).foregroundStyle(.secondary)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            Image(systemName:"chevron.right").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+        }.padding(.vertical,10).frame(minHeight:64).contentShape(Rectangle())
     }
     private var newNotebookPage:some View {
         Form {
-            TextField("Notebook name",text:$name)
-            Picker("Paper size",selection:$ratio) {
+            TextField(MomentL10n.text("Notebook name"),text:$name)
+            Picker(MomentL10n.text("Paper size"),selection:$ratio) {
                 ForEach(JournalPaperRatio.allCases) {value in Text(value.rawValue).tag(value)}
             }
-            Picker("Paper",selection:$finish) {
+            Picker(MomentL10n.text("Paper"),selection:$finish) {
                 ForEach(PaperFinish.allCases,id:\.self) {value in Text(MomentL10n.text(value.rawValue)).tag(value)}
             }
-            Button("Create") {
+            Button(MomentL10n.text("Create")) {
                 let title=name.trimmingCharacters(in:.whitespacesAndNewlines)
                 guard !title.isEmpty else{return}
                 let book=JournalBook(name:String(title.prefix(80)),finish:finish,paperRatio:ratio)
                 select(.custom(book.id),new:book)
             }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-        }
+        }.scrollContentBackground(.hidden).background(Color(uiColor:.systemBackground))
     }
     private var progressOverlay:some View {
         ZStack {
-            Color.black.opacity(0.12).ignoresSafeArea()
-            VStack(spacing:12) {
-                ProgressView(value:Double(progress),total:Double(max(1,count)))
-                Text(MomentL10n.format("Importing %lld / %lld",Int64(progress),Int64(count))).font(.subheadline)
-                Button("Cancel",role:.cancel,action:cancelLoad)
-            }.padding(24).frame(maxWidth:280)
-                .background(.regularMaterial,in:RoundedRectangle(cornerRadius:18))
+            Color.black.opacity(0.14).ignoresSafeArea()
+            VStack(alignment:.leading,spacing:14) {
+                if committing {ProgressView().frame(maxWidth:.infinity)}
+                else {ProgressView(value:importProgress.fraction).accessibilityIdentifier("import-progress")}
+                Text(MomentL10n.text(committing ? "Saving your page…":"Preparing your media…")).font(.headline)
+                Text(committing ? MomentL10n.text("Keeping your original media."):MomentL10n.format("Importing %lld / %lld",Int64(progress),Int64(total)))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if !committing {
+                    Button(MomentL10n.text("Cancel"),role:.cancel,action:cancelLoad)
+                        .frame(minHeight:44).frame(maxWidth:.infinity)
+                }
+            }.padding(22).frame(maxWidth:300)
+                .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:20))
+                .padding(20).accessibilityElement(children:.contain)
+                .accessibilityIdentifier("import-loading")
         }
     }
     private func openCamera() {
-        guard !permission,!camera,count<limit else{return}
+        guard !permission,!camera,!preparingShot,!busy,count<limit else{return}
         guard AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back) != nil else {
             loadError=false;errorMessage=MomentL10n.text("Camera unavailable. Choose a photo from your library.");return
         }
@@ -267,23 +395,36 @@ struct JournalNewPageImportFlow:View {
     }
     private func acceptShot(_ shot:JournalCameraResult) {
         camera=false
-        guard count<limit else{loadError=false;errorMessage=MomentL10n.text("Selection is full.");return}
-        guard photosOnly || mixed || shot.movie != nil else {loadError=false;errorMessage=MomentL10n.text("Turn on Live Photo to add a moving photo.");return}
-        do {
-            let bytes:Data
-            if shot.movie==nil {bytes=try shot.aspect.staticData(shot.still)} else {bytes=shot.still}
-            shots.append(PickedPaperBackground(still:bytes,movie:shot.movie,cameraAspect:shot.movie == nil ? nil:shot.aspect))
-        } catch {loadError=false;errorMessage=error.localizedDescription}
+        guard count<limit,!preparingShot else{loadError=false;saveError=false;errorMessage=MomentL10n.text("Selection is full.");return}
+        guard photosOnly || mixed || shot.movie != nil else {loadError=false;saveError=false;errorMessage=MomentL10n.text("Turn on Live Photo to add a moving photo.");return}
+        preparingShot=true
+        let epoch=token
+        Task { @MainActor in
+            do {
+                let (bytes,preview)=try await Task.detached(priority:.userInitiated) {
+                    let bytes=try shot.movie == nil ? shot.aspect.staticData(shot.still):shot.still
+                    return (bytes,JournalImportPreview.thumbnail(bytes))
+                }.value
+                guard token==epoch,!finished else{return}
+                preparingShot=false
+                guard count<limit else{loadError=false;saveError=false;errorMessage=MomentL10n.text("Selection is full.");return}
+                let media=PickedPaperBackground(still:bytes,movie:shot.movie,cameraAspect:shot.movie == nil ? nil:shot.aspect)
+                shots.append(JournalImportCapture(media:media,thumbnail:preview.map{UIImage(cgImage:$0)}))
+            } catch {
+                guard token==epoch,!finished else{return}
+                preparingShot=false;loadError=false;saveError=false;errorMessage=error.localizedDescription
+            }
+        }
     }
     private func select(_ ref:NotebookRef,new:JournalBook?) {
-        guard !busy,!finished,(1...limit).contains(count) else{return}
+        guard !busy,!finished,!preparingShot,(1...limit).contains(count) else{return}
         destination=ref;newBook=new
-        ordered = .init();missing=[];frozenProviders=providers;frozenShots=shots
+        ordered = .init();missing=[];frozenProviders=providers;frozenShots=shots.map(\.media)
         startLoad(indices:Array(0..<count))
     }
     private func startLoad(indices:[Int]) {
         guard !busy,!finished,destination != nil else{return}
-        errorMessage=nil;loadError=false
+        errorMessage=nil;loadError=false;saveError=false
         let frozen=frozenProviders,photos=frozenShots,epoch=UUID()
         token=epoch;progress=ordered.entries.count
         task=Task { @MainActor in
@@ -310,16 +451,28 @@ struct JournalNewPageImportFlow:View {
         }
     }
     private func cancelLoad() {
+        guard !committing else{return}
         token=UUID();task?.cancel();task=nil
+        errorMessage=nil;loadError=false;saveError=false;progress=0
         ordered = .init();missing=[];destination=nil;newBook=nil;frozenProviders=[];frozenShots=[]
     }
     private func commitLoaded() {
-        guard !finished,let destination,!ordered.ordered.isEmpty else{return}
-        do {
-            try commit(destination,newBook,ordered.ordered)
-            finished=true;close()
-        } catch {
-            loadError=true;missing=[];errorMessage=error.localizedDescription
+        guard !busy,!finished,let destination,!ordered.ordered.isEmpty else{return}
+        let media=ordered.ordered,book=newBook,epoch=token
+        committing=true;errorMessage=nil;loadError=false;saveError=false
+        // Yield the saving phase to SwiftUI before the single synchronous
+        // manifest transaction. Never offer cancellation once it starts.
+        Task { @MainActor in
+            await Task.yield()
+            guard token==epoch,!finished else{committing=false;return}
+            do {
+                guard scenePhase == .active else{throw PersonalStorageError.invalid}
+                try commit(destination,book,media)
+                finished=true;committing=false;close()
+            } catch {
+                committing=false;saveError=true;errorMessage=error.localizedDescription
+                if requiresNotebook && step==1 {refreshBookRows()}
+            }
         }
     }
 }
