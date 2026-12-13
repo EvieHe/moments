@@ -1178,10 +1178,10 @@
             "observed": "Paper sampling area absent after opening picker; canvas geometry not exercised."
           }
         ],
-        "verification_source": "9ccdda2e3eb55476f3fe558c0e694857cd3857c6",
-        "verification_run": 49123079663,
+        "verification_source": "a6705e893c6a8b7303376437c4b6dd66edaf34ea",
+        "verification_run": 49124569533,
         "state": "in_progress",
-        "note": "Actual push CI only; parallel draft PR is not native validation. Await original two cases and Release; earlier checkpoints superseded."
+        "note": "Both compilers passed; original two UI cases still pending in this run."
       }
     },
     {
@@ -1204,26 +1204,33 @@
     },
     {
       "id": "ci-49121246996-arm64-manual-subject-typecheck",
-      "status": "repair_committed_verification_pending",
+      "status": "verified_passed",
       "failed_source": "0f642797b480ef9e0a51434a80edd7e5a7a067f2",
       "failed_run": 49121246996,
       "job": 151103003416,
       "observed": "DynamicStickerEditor.swift:313 compiler type-check timeout on unsigned arm64.",
       "repair_source": "51c9827262ef95d0e13e20eb759ab79c91ad00ce",
       "next": "In-progress exact cumulative ARM64 job 151108744022; check raw result and original failure before closing. Do not repeat.",
-      "verification_source": "9ccdda2e3eb55476f3fe558c0e694857cd3857c6",
-      "verification_run": 49123079663
+      "verification_source": "a6705e893c6a8b7303376437c4b6dd66edaf34ea",
+      "verification_run": 49124569533,
+      "evidence": {
+        "device_job": 151113466485,
+        "simulator_job": 151113466422,
+        "scope": "Both device and simulator compiler jobs passed. UI/Release not verified by this step."
+      }
     },
     {
       "id": "ci-49122348412-independent-handle-geometry",
-      "status": "open",
+      "status": "repair_committed_verification_pending",
       "failed_source": "67e39825c2e6c2c694ad342b716d521683a18e00",
       "failed_run": 49122348412,
       "job": 151106285027,
       "observed": "On the independent PR #10 branch, PaperBoardGeometry.swift:51 (mediaHandleCenters) fails ARM64 type-check. Integration does not contain this helper. Next independent candidate 3fa441e still has the same expression.",
       "verification_source": "3fa441ee00d9c3154f5ef46553bccf7379e5df1d",
       "verification_run": 49124677299,
-      "next": "Do not touch the integration branch for this issue. If owner has not addressed and no exact native run would be displaced, independently type the trigonometric values as CGFloat and split transformed points into named intermediates in the independent branch; preserve handle tests and validate latest ARM64."
+      "next": "Reuse ongoing diagnostics, then coordinate one native run for the latest independent branch. Do not publish or merge PR #10.",
+      "repair_source": "b2ba101f48075b6fa0f08867dbad44f4098b6ce5",
+      "repair": "Typed trigonometry as CGFloat and split expression; 46,144 arithmetic points matched previous formula. Prior Release job 151110687279 confirmed the same failure. Native verification required on updated candidate."
     }
   ],
   "audit": {
