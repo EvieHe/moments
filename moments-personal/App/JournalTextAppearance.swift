@@ -210,7 +210,18 @@ enum JournalTextBackgroundGeometry {
                     let middle=(y+bottom)/2
                     let active=rects.filter{$0.minY<=middle && $0.maxY>=middle}
                     guard let left=active.map(\.minX).min(),let right=active.map(\.maxX).max() else {flush();continue}
-                    slabs.append(CGRect(x:left,y:y,width:right-left,height:bottom-y))
+                    let next=CGRect(x:left,y:y,width:right-left,height:bottom-y)
+                    if let last=slabs.last {
+                        // Do not join two labels that only touch at a point,
+                        // or whose horizontal intervals do not meet.
+                        if min(last.maxX,next.maxX)-max(last.minX,next.minX)<=0.0001 {
+                            flush()
+                        } else if abs(last.minX-next.minX)<0.0001 && abs(last.maxX-next.maxX)<0.0001 {
+                            slabs[slabs.count-1]=last.union(next)
+                            continue
+                        }
+                    }
+                    slabs.append(next)
                 }
             }
             flush()
@@ -219,7 +230,25 @@ enum JournalTextBackgroundGeometry {
         var transpose=CGAffineTransform(a:0,b:1,c:1,d:0,tx:0,ty:0)
         return result.copy(using:&transpose) ?? result
     }
-    private static func addRounded(_ vertices:[CGPoint],to path:CGMutablePath,radius:CGFloat) {
+    private static func addRounded(_ rawVertices:[CGPoint],to path:CGMutablePath,radius:CGFloat) {
+        // A sweep may emit coincident or straight-through vertices.
+        // Remove them so a tiny intermediate edge cannot limit a real corner.
+        var vertices:[CGPoint]=[]
+        for p in rawVertices {
+            if let last=vertices.last,hypot(p.x-last.x,p.y-last.y)<0.0001 {continue}
+            vertices.append(p)
+        }
+        if let first=vertices.first,let last=vertices.last,vertices.count>1,
+           hypot(first.x-last.x,first.y-last.y)<0.0001 {vertices.removeLast()}
+        guard vertices.count>=3 else{return}
+        let source=vertices
+        vertices=source.indices.compactMap { index in
+            let p=source[(index+source.count-1)%source.count]
+            let c=source[index],n=source[(index+1)%source.count]
+            let a=CGPoint(x:c.x-p.x,y:c.y-p.y),b=CGPoint(x:n.x-c.x,y:n.y-c.y)
+            let cross=a.x*b.y-a.y*b.x,dot=a.x*b.x+a.y*b.y
+            return abs(cross)<0.0001 && dot>=0 ? nil:c
+        }
         guard vertices.count>=3 else{return}
         func point(_ from:CGPoint,toward to:CGPoint,distance:CGFloat)->CGPoint {
             let length=hypot(to.x-from.x,to.y-from.y)
@@ -271,12 +300,18 @@ struct JournalExplicitTextArt:View {
                     .underlineStyle:layer.underlined == true ? NSUnderlineStyle.single.rawValue:0,
                     .strikethroughStyle:layer.struckThrough == true ? NSUnderlineStyle.single.rawValue:0
                 ]
-                func draw(_ color:UIColor,stroke:UIColor?=nil,width:Double=0) {
+                func draw(_ color:UIColor,stroke:UIColor?=nil,width:Double=0,outlineOnly:Bool=false) {
                     var attributes=base
                     attributes[.foregroundColor]=color
                     if let stroke,width>0 {
                         attributes[.strokeColor]=stroke
-                        attributes[.strokeWidth] = -100*width/max(1,Double(layout.font.pointSize))
+                        // Positive stroke width draws only the outline. Keep
+                        // glyph opacity independent from the outline's alpha.
+                        attributes[.strokeWidth] = (outlineOnly ? 100.0:-100.0)*width/max(1,Double(layout.font.pointSize))
+                        if outlineOnly {
+                            attributes[.underlineStyle]=0
+                            attributes[.strikethroughStyle]=0
+                        }
                     }
                     for run in layout.runs where !run.text.isEmpty {
                         if run.rotated {
@@ -296,19 +331,25 @@ struct JournalExplicitTextArt:View {
                     let color=UIColor(effects.glowColor?.color ?? .white).withAlphaComponent(effects.glowOpacity ?? 0.6)
                     cg.saveGState()
                     cg.setShadow(offset:.zero,blur:effects.glowBlur ?? 3,color:color.cgColor)
-                    draw(.clear,stroke:color,width:effects.glowWidth ?? 2)
+                    draw(.clear,stroke:color,width:effects.glowWidth ?? 2,outlineOnly:true)
                     cg.restoreGState()
+                }
+                func drawText() {
+                    if effects.activeStroke>0 {
+                        draw(.clear,stroke:outline,width:effects.activeStroke,outlineOnly:true)
+                    }
+                    draw(ink)
                 }
                 if effects.hasShadow {
                     let color=UIColor(effects.shadowColor?.color ?? .black).withAlphaComponent(effects.shadowOpacity ?? 0.28)
                     cg.saveGState()
                     cg.setShadow(offset:effects.shadowOffset,blur:effects.activeShadow/2,color:color.cgColor)
                     cg.beginTransparencyLayer(auxiliaryInfo:nil)
-                    draw(ink,stroke:outline,width:effects.activeStroke)
+                    drawText()
                     cg.endTransparencyLayer()
                     cg.restoreGState()
                 } else {
-                    draw(ink,stroke:outline,width:effects.activeStroke)
+                    drawText()
                 }
             }
         }
