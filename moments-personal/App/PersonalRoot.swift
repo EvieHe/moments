@@ -6569,7 +6569,7 @@ struct PersonalRoot: View {
                             return commitEditorProposal(day)
                         },
                         discard: {
-                            if !layer.isText || canEditTextInspector(layer.id,day:day,section:section) {editorSession.discardProposal()}
+                            discardEditorInspectorPreview(layer, day: day, section: section)
                         },comparePhoto:{active in
                             comparingPhotoID=active ? layer.id:nil
                         },componentText:Binding(get:{
@@ -8727,6 +8727,16 @@ struct PersonalRoot: View {
         }
         editorSession.inspectorProposal = value.isText ? previous.anchoredLayout(value) : value
         editorSession.inspectorFailed = false
+    }
+
+    private func discardEditorInspectorPreview(_ layer: PersonalLayer, day: String, section: EditorV3Section) {
+        if layer.isText {
+            // Cancel belongs to the same draft even after a failed write.
+            // Guard the exact page, layer, and tool against delayed dismissal.
+            guard capture.route == .paper(day), selection == layer.id, editorSession.editorInspector == section,
+                  editorSession.inspectorDay == day, editorSession.inspectorProposal?.id == layer.id else { return }
+        }
+        editorSession.discardProposal()
     }
 
     private func canEditTextInspector(_ id:UUID,day:String,section:EditorV3Section)->Bool {

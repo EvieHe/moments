@@ -5,6 +5,56 @@ import UIKit
 @MainActor
 final class PersonalStoreTests: XCTestCase {
 
+    func testErasedTextSurvivesStyleTransformUndoColdOpenAndBackup() throws {
+        let root = directory(), restoredRoot = directory(), day = PersonalDay.today
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: restoredRoot)
+        }
+        let store = PersonalStore(root: root)
+        var draft = PersonalLayer(sticker: "", at: .center, kind: .text)
+        draft.explicitTextLines = true
+        let title = try XCTUnwrap(store.commitTextInput(draft, text: "Title", creating: true, day: day))
+        store.beginHistory()
+        let erase = JournalTextMaskStroke(points: [.init(x: 0, y: 0)], radius: 400, hardness: 1, restore: false)
+        var masked = title
+        masked.textMask = [erase]
+        try store.update(masked, day: day, expected: title)
+        let erasedPage = store.displayPage(day)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items.first { $0.id == title.id }?.textMask, nil)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day), erasedPage)
+
+        let previous = try XCTUnwrap(erasedPage.items.first { $0.id == title.id })
+        var styled = JournalTextPreset.paperLabel.apply(to: previous)
+        styled.at = .init(x: 0.55, y: 0.6)
+        styled.angle = 25
+        styled.scale = 1.3
+        styled.alignment = .trailing
+        try store.update(styled, day: day, expected: previous)
+        let savedStyle = try XCTUnwrap(store.displayPage(day).items.first { $0.id == title.id })
+        let updated = try XCTUnwrap(store.commitTextInput(savedStyle, text: "A new title\n第二行", creating: false, day: day))
+        XCTAssertEqual(updated.textMask, [erase])
+        let saved = store.displayPage(day)
+        let cold = PersonalStore(root: root)
+        XCTAssertEqual(cold.displayPage(day), saved)
+        let restored = PersonalStore(root: restoredRoot)
+        try restored.restore(cold.backup())
+        XCTAssertEqual(restored.displayPage(day), saved)
+
+        var reinstated = updated
+        var restore = erase
+        restore.restore = true
+        reinstated.textMask = [erase, restore]
+        try restored.update(reinstated, day: day, expected: updated)
+        let recovered = restored.displayPage(day)
+        XCTAssertEqual(recovered.items.first { $0.id == title.id }?.textMask, [erase, restore])
+        let erased = try JournalExport.render(day: day, page: saved, theme: .coffee, images: [:])
+        let visible = try JournalExport.render(day: day, page: recovered, theme: .coffee, images: [:])
+        XCTAssertNotEqual(try XCTUnwrap(erased.pngData()), try XCTUnwrap(visible.pngData()))
+    }
+
     func testLocalDamagedMaskRecoversTextAndPreservesOriginalManifest() throws {
         let root = directory()
         let day = PersonalDay.today

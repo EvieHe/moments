@@ -3218,7 +3218,7 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testTextPaperColorSamplingDoesNotShiftCanvas() {
+    func testTextPaperColorSamplingDoesNotShiftCanvas() throws {
         continueAfterFailure=false
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
@@ -3253,6 +3253,34 @@ final class PersonalNavigationTests: XCTestCase {
         captureScreenshot(app,name:"Text-paper-color-sampling-stable")
         apply.tap()
         XCTAssertTrue(app.buttons["Edit text on paper"].waitForExistence(timeout:5))
+
+        let custom = palette.buttons["Custom color"].firstMatch
+        let hex = app.textFields["editor-custom-color-hex"].firstMatch
+        func openCustomColor() {
+            if !custom.isHittable { palette.swipeRight() }
+            XCTAssertTrue(custom.isHittable)
+            custom.tap()
+            XCTAssertTrue(hex.waitForExistence(timeout: 5))
+        }
+        func enterHex(_ value: String) throws {
+            let old = try XCTUnwrap(hex.value as? String)
+            hex.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            hex.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + value)
+            XCTAssertEqual(hex.value as? String, value)
+        }
+        openCustomColor()
+        try enterHex("#12AB34")
+        app.buttons["Apply"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Edit text on paper"].waitForExistence(timeout: 5))
+        openCustomColor()
+        XCTAssertEqual(hex.value as? String, "#12AB34")
+        try enterHex("#654321")
+        app.buttons["Set"].firstMatch.tap()
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Edit text on paper"].waitForExistence(timeout: 5))
+        openCustomColor()
+        XCTAssertEqual(hex.value as? String, "#12AB34")
+        app.buttons["Cancel"].firstMatch.tap()
     }
 
     @MainActor

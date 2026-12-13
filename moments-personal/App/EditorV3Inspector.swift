@@ -300,7 +300,11 @@ struct EditorV3Inspector: View {
                 }
                 ForEach(paletteColors.indices,id:\.self) { index in
                     let color=paletteColors[index]
-                    Button { remember(color); set { value in update(&value,color) } } label: {
+                    Button {
+                        var next = layer
+                        update(&next, color)
+                        if next == layer || change(next) { remember(color) }
+                    } label: {
                         Circle().fill(color.color).frame(width:25,height:25)
                             .overlay { Circle().strokeBorder(ink.opacity(0.24),lineWidth:0.8) }
                             .overlay { if selected == color { Circle().strokeBorder(ink,lineWidth:2).padding(-3) } }
@@ -775,13 +779,14 @@ struct EditorV3Inspector: View {
                 HStack {
                     Text("HEX").font(.caption)
                     TextField("#RRGGBB",text:$customHex)
+                        .accessibilityIdentifier("editor-custom-color-hex")
                         .textInputAutocapitalization(.characters).autocorrectionDisabled()
                         .font(.system(.body,design:.monospaced))
                         .onSubmit { if let rgb=parseHex(customHex) { customColor=rgb.color; stageColor(rgb) } }
                     Button("Set") { if let rgb=parseHex(customHex) { customColor=rgb.color; stageColor(rgb) } }
                         .disabled(parseHex(customHex) == nil)
                 }.frame(minHeight:44)
-                RoundedRectangle(cornerRadius:10).fill(customColor).frame(height:42)
+                RoundedRectangle(cornerRadius:10).fill(parseHex(customHex)?.color ?? customColor).frame(height:42)
             }.padding(20)
                 .presentationDetents([.height(270),.large])
                 .presentationDragIndicator(.visible)
