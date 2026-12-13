@@ -67,6 +67,7 @@ struct JournalImportRequest:Identifiable {
     let day:String
     let preferred:NotebookRef?
     var collectsStickers=false
+    var recordsDaily=false
     var collectionScope:UUID?=nil
 }
 
@@ -151,7 +152,10 @@ struct JournalNewPageImportFlow:View {
                 Button(action:openCamera) {Image(systemName:"camera").frame(width:44,height:44)}
                     .disabled(count>=limit || permission)
                     .accessibilityIdentifier("import-camera")
-            } else {Color.clear.frame(width:44,height:44)}
+            } else {
+                Button {if busy {cancelLoad()};close()} label:{Image(systemName:"xmark").frame(width:44,height:44)}
+                    .accessibilityLabel("Cancel").accessibilityIdentifier("import-close")
+            }
         }.padding(.horizontal,8)
     }
     private var pickerPage:some View {
@@ -256,13 +260,14 @@ struct JournalNewPageImportFlow:View {
             let allowed=await AVCaptureDevice.requestAccess(for:.video)
             guard token==epoch,!finished else{return}
             permission=false
-            if allowed {camera=true}
+            if allowed,count<limit {camera=true}
+            else if allowed {loadError=false;errorMessage="Selection is full."}
             else {loadError=false;errorMessage="Camera access is off. Choose a photo instead."}
         }
     }
     private func acceptShot(_ shot:JournalCameraResult) {
         camera=false
-        guard count<limit else{return}
+        guard count<limit else{loadError=false;errorMessage="Selection is full.";return}
         guard photosOnly || mixed || shot.movie != nil else {loadError=false;errorMessage="Turn on Live Photo to add a moving photo.";return}
         do {
             let bytes:Data
