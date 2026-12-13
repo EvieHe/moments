@@ -196,6 +196,43 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day).items,[original,edited])
     }
 
+    func testIndependentMediaClipsAtPaperEdgeWithoutLosingTransformOrResources() throws {
+        let root=directory(),restoredRoot=directory(),day=PersonalDay.today
+        defer {for url in [root,restoredRoot] {try? FileManager.default.removeItem(at:url)}}
+        let store=PersonalStore(root:root)
+        let photos=try store.keepPhotos([png(.blue)],day:day)
+        let photo=try XCTUnwrap(photos.first)
+        let sticker=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let baseline=store.displayPage(day)
+        let bounds=try XCTUnwrap(baseline.fixedBounds)
+        let photoOriginal=try XCTUnwrap(baseline.items.first(where:{$0.id==photo.id}))
+        let stickerOriginal=try XCTUnwrap(baseline.items.first(where:{$0.id==sticker.id}))
+        store.beginHistory()
+        var p=photoOriginal;p.at=LayerPoint(x:0.98,y:0.90);p.angle=37
+        try store.update(p,day:day,expected:photoOriginal)
+        var t=stickerOriginal;t.at=LayerPoint(x:0.04,y:0.06);t.angle=43
+        try store.update(t,day:day,expected:stickerOriginal)
+        let clipped=store.displayPage(day)
+        XCTAssertTrue(clipped.fitsPaper)
+        XCTAssertGreaterThan(PaperBoardGeometry.occupied([p]).maxX,bounds.maxX)
+        XCTAssertLessThan(PaperBoardGeometry.occupied([t]).minX,bounds.minX)
+        XCTAssertEqual(clipped.items.first(where:{$0.id==p.id})?.at,p.at)
+        XCTAssertEqual(clipped.items.first(where:{$0.id==t.id})?.angle,t.angle)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),clipped)
+        let restored=PersonalStore(root:restoredRoot)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.displayPage(day),clipped)
+        XCTAssertEqual(restored.bytes(p.sticker),store.bytes(p.sticker))
+        XCTAssertEqual(restored.bytes(t.sticker),store.bytes(t.sticker))
+        var lost=t;lost.at.x = -0.6
+        XCTAssertThrowsError(try store.update(lost,day:day,expected:t))
+        XCTAssertEqual(store.displayPage(day),clipped)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==t.id}),stickerOriginal)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),baseline)
+    }
+
     func testExplicitTitlePartiallyOutsidePaperPersistsAndUndoRestoresPosition() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
