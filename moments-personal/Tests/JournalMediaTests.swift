@@ -4,6 +4,24 @@ import UIKit
 
 @MainActor
 final class JournalMediaTests: XCTestCase {
+    func testLayoutHitUsesVisibleAlphaNotTransparentBoundingBox() throws {
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:80,height:60),format:format).image {ctx in
+            UIColor.red.setFill()
+            ctx.cgContext.fill(CGRect(x:10,y:8,width:22,height:18))
+            UIColor.blue.setFill()
+            ctx.cgContext.fill(CGRect(x:56,y:42,width:16,height:12))
+        }
+        let pixels=try XCTUnwrap(image.cgImage)
+        XCTAssertTrue(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:0.25,y:0.25)))
+        XCTAssertTrue(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:0.8,y:0.8)))
+        XCTAssertFalse(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:0.8,y:0.25)))
+        XCTAssertFalse(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:0.5,y:0.5)))
+        XCTAssertFalse(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:-0.1,y:0.5)))
+        XCTAssertFalse(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:1,y:0.5)))
+    }
+
     func testLiveRasterUsesSameQuarterTurnAndMirrorAsVideoTrack() {
         let raw = CGRect(x:0,y:0,width:120,height:80)
         let marker = CGPoint(x:12,y:25)
