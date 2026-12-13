@@ -1509,6 +1509,24 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day),committed)
     }
 
+    func testInvalidOriginalFallbackDoesNotWritePartialMixedBatch() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),baseline=store.displayPage(day)
+        let original=try png(.green),cutout=try png(.red)
+        let input:[JournalLayoutPreparedMedia]=[
+            .sticker(.still(original:original,cutout:cutout)),
+            .photo(.init(still:Data([0,1,2]),movie:nil))
+        ]
+        store.beginHistory()
+        XCTAssertThrowsError(try store.commitImportedLayoutMedia(input,day:day,group:nil,expected:baseline))
+        XCTAssertEqual(store.displayPage(day),baseline)
+        XCTAssertNil(store.bytes(PersonalStore.digest(cutout)))
+        XCTAssertNil(store.bytes(PersonalStore.digest(original)))
+        XCTAssertFalse(store.canUndoEdit)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),baseline)
+    }
+
     func testInvalidExtractedBatchDoesNotWritePartialPage() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
