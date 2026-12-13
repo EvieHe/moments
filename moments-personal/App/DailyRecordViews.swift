@@ -129,16 +129,19 @@ struct DailyCaptureDraft: Identifiable {
     var cameraData: Data? = nil
     var capturedAt: Date? = nil
     var cameraMetadata:DailyPhotoMetadata?=nil
-    var count: Int { cameraData == nil ? items.count : 1 }
+    var preparedData:[Data]=[]
+    var count: Int { !preparedData.isEmpty ? preparedData.count : (cameraData == nil ? items.count : 1) }
     func retryDraft(indices:[Int])->DailyCaptureDraft? {
         let requested=Array(Set(indices)).sorted().filter{(0..<count).contains($0)}
         guard !requested.isEmpty else {return nil}
+        if !preparedData.isEmpty {return DailyCaptureDraft(day:day,preparedData:requested.map{preparedData[$0]})}
         if let cameraData {
             return DailyCaptureDraft(day:day,cameraData:cameraData,capturedAt:capturedAt,cameraMetadata:cameraMetadata)
         }
         return DailyCaptureDraft(day:day,items:requested.map{items[$0]})
     }
     func data(at index: Int) async throws -> Data {
+        if preparedData.indices.contains(index) {return preparedData[index]}
         if let cameraData, index == 0 { return cameraData }
         guard items.indices.contains(index), let data = try await items[index].loadTransferable(type: Data.self) else {
             throw PersonalStorageError.invalid
