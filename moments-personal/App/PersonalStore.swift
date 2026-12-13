@@ -139,6 +139,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var autoTextWidth: Bool?
     var italic: Bool?
     var underlined: Bool?
+    var struckThrough: Bool?
+    var explicitTextLines: Bool?
     var customInk: JournalRGB?
     var highlight: JournalRGB?
     var textBackground: JournalRGB?
@@ -254,6 +256,9 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     }
     var hasMedia: Bool { (isPhoto && !isEmptyPhotoFrame) || isSticker }
     var noteWidth: Double {
+        if explicitTextLines == true {
+            return JournalTextMetrics.explicitSize(self).width
+        }
         if autoTextWidth == true {
             return JournalTextMetrics.width(text: content ?? "", size: noteSize,
                 typeface: typeface ?? .system, bold: bold == true, italic: italic == true,
@@ -320,6 +325,11 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
             let value = decoration ?? .preset(.rectangle,date:"")
             return CGSize(width:value.width*displayScale,height:value.height*displayScale)
         case .text:
+            if explicitTextLines == true && templateCompactText != true && compositionTextCurve == nil {
+                let size=JournalTextMetrics.explicitSize(self)
+                let margin=textEffects.extent*2
+                return CGSize(width:(size.width+margin)*displayScale,height:(size.height+margin)*displayScale)
+            }
             let height = JournalTextMetrics.height(text: content ?? "", width: noteWidth, size: noteSize,
                                                   typeface: typeface ?? .system, bold: bold == true,
                                                   italic: italic == true, spacing: letterSpacing ?? 0,
@@ -352,6 +362,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     }
 
     func anchoredLayout(_ value: PersonalLayer) -> PersonalLayer {
+        if explicitTextLines == true { return value }
         var next = value
         let center = EditorV3Geometry.anchoredCenter(x: at.x, y: at.y, angle: angle,
             before: logicalSize(), after: next.logicalSize())
@@ -2154,6 +2165,7 @@ final class PersonalStore: ObservableObject {
         object.kind = .text
         object.content = text
         object.autoTextWidth = true
+        object.explicitTextLines = true
         return try addTextObject(object, day: day)
     }
 
@@ -4786,8 +4798,8 @@ final class PersonalStore: ObservableObject {
                       item.templateStickerTrim.map({ item.isSticker && $0.valid && item.stickerAspect != nil }) ?? true,
                       item.cornerFraction.map({ $0.isFinite && (0...0.5).contains($0) }) ?? true,
                       item.objectOpacity.map({ $0.isFinite && (0.15...1).contains($0) }) ?? true,
-                      item.letterSpacing.map({ $0.isFinite && (0...5).contains($0) }) ?? true,
-                      item.lineSpacing.map({ $0.isFinite && (0...12).contains($0) }) ?? true,
+                      item.letterSpacing.map({ $0.isFinite && (-5...5).contains($0) }) ?? true,
+                      item.lineSpacing.map({ $0.isFinite && (-36...36).contains($0) }) ?? true,
                       item.photoBrightness.map({ $0.isFinite && (-0.25...0.25).contains($0) }) ?? true,
                       item.photoSaturation.map({ $0.isFinite && (0...2).contains($0) }) ?? true,
                       item.photoGrade.map({item.isPhoto && $0.journalValid}) ?? true,
