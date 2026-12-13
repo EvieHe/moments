@@ -692,3 +692,25 @@
 "Preparing your media…" = "Preparing your media…";
 "Keeping your original media." = "Keeping your original media.";
 "Captured media exceeds the import limit. Remove an item and try again." = "Captured media exceeds the import limit. Remove an item and try again.";
+
+"Glow" = "Glow";
+"Align" = "Align";
+"Eraser" = "Eraser";
+"Text eraser" = "Text eraser";
+"Choose a color" = "Choose a color";
+"Curated" = "Curated";
+"Favorites" = "Favorites";
+"Substitute" = "Substitute";
+"Favorite" = "Favorite";
+"Unfavorite" = "Unfavorite";
+"Top" = "Top";
+"Middle" = "Middle";
+"Bottom" = "Bottom";
+"Right to left" = "Right to left";
+"Left to right" = "Left to right";
+"Discard text edits" = "Discard text edits";
+"Discard text edits?" = "Discard text edits?";
+"Text outline" = "Text outline";
+"Horizontal text" = "Horizontal text";
+"Vertical text" = "Vertical text";
+"Some characters use fallback" = "Some characters use fallback";
