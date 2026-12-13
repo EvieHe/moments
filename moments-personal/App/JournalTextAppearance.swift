@@ -40,6 +40,14 @@ struct JournalTextAppearance:Codable,Equatable {
     var hasShadow:Bool { shadowEnabled ?? (shadow>0) }
     var activeGlow:Double { glowEnabled == true ? (glowWidth ?? 0)+(glowBlur ?? 0)*2:0 }
     var extent:Double { max(max(activeStroke,hasShadow ? activeShadow*2+(shadowDistance ?? 0):0),activeGlow)+(backgroundEnabled == false ? 0:padding) }
+    // Explicit text needs room for the outlined glyph *and* its shadow.
+    // Keep the legacy extent unchanged for old template geometry.
+    var explicitExtent:Double {
+        let outline=activeStroke
+        let shadow=hasShadow ? outline+activeShadow*3+(shadowDistance ?? 0):0
+        let glow=glowEnabled == true ? (glowWidth ?? 0)+(glowBlur ?? 0)*3:0
+        return max(extent,max(max(outline,shadow),max(glow,backgroundEnabled == false ? 0:padding)))
+    }
     var shadowOffset:CGSize {
         let radians=(shadowAngle ?? 90)*Double.pi/180
         let distance=shadowDistance ?? shadow/2
@@ -242,13 +250,21 @@ struct JournalExplicitTextArt:View {
             context.withCGContext { cg in
                 cg.saveGState()
                 cg.scaleBy(x:factor,y:factor)
-                cg.translateBy(x:effects.extent,y:effects.extent)
+                cg.translateBy(x:effects.explicitExtent,y:effects.explicitExtent)
                 UIGraphicsPushContext(cg)
                 defer { UIGraphicsPopContext();cg.restoreGState() }
                 if effects.backgroundEnabled != false,let color=layer.textBackground {
                     // Fill the union once, not one translucent box per line.
-                    let rectangles=layout.lines.filter{!$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
-                        .map{$0.rect.insetBy(dx:-effects.padding,dy:-effects.padding)}
+                    let rectangles=layout.lines.compactMap { line -> CGRect? in
+                        let visible=line.text.replacingOccurrences(of:"\\s+$",with:"",options:.regularExpression)
+                        guard !visible.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{return nil}
+                        var bounds=line.rect
+                        if layer.verticalText != true {
+                            let width=ceil((visible as NSString).size(withAttributes:[.font:layout.font,.kern:layer.letterSpacing ?? 0]).width)
+                            bounds.size.width=max(0,min(bounds.width,width))
+                        }
+                        return bounds.insetBy(dx:-effects.padding,dy:-effects.padding)
+                    }
                     cg.addPath(JournalTextBackgroundGeometry.path(rectangles:rectangles,radius:effects.corner,vertical:layer.verticalText == true))
                     cg.setFillColor(UIColor(color.color).withAlphaComponent(effects.opacity).cgColor)
                     cg.fillPath()
@@ -303,7 +319,7 @@ struct JournalExplicitTextArt:View {
                 }
             }
         }
-        .frame(width:(layout.size.width+effects.extent*2)*factor,height:(layout.size.height+effects.extent*2)*factor)
+        .frame(width:(layout.size.width+effects.explicitExtent*2)*factor,height:(layout.size.height+effects.explicitExtent*2)*factor)
         .accessibilityElement(children:.ignore)
         .accessibilityLabel(layer.content ?? "")
         .accessibilityAddTraits(.isStaticText)
@@ -326,8 +342,9 @@ struct JournalTextMaskStroke:Codable,Equatable {
         hardness.isFinite && (0...1).contains(hardness) &&
         points.allSatisfy { $0.x.isFinite && $0.y.isFinite && abs($0.x)<=20_000 && abs($0.y)<=20_000 }
     }
-    mutating func append(_ point:LayerPoint) {
-        if let last=points.last,hypot(last.x-point.x,last.y-point.y)<max(0.1,radius*0.12) {return}
+    mutating func append(_ point:LayerPoint, force:Bool=false) {
+        guard point.x.isFinite,point.y.isFinite,abs(point.x)<=20_000,abs(point.y)<=20_000 else{return}
+        if !force,let last=points.last,hypot(last.x-point.x,last.y-point.y)<max(0.1,radius*0.12) {return}
         if points.count>=Self.maxPoints {
             points=points.enumerated().compactMap { $0.offset.isMultiple(of:2) ? $0.element:nil }
         }
@@ -425,8 +442,10 @@ struct JournalTextEraseSurface:View {
         Rectangle().fill(.clear).contentShape(Rectangle())
             .overlay {
                 if let cursor {
-                    Circle().strokeBorder(.white,lineWidth:1.5)
+                    Circle().fill(.white.opacity(0.08))
+                        .overlay {Circle().strokeBorder(.white,lineWidth:1.5)}
                         .overlay {Circle().strokeBorder(.black.opacity(0.5),lineWidth:0.5).padding(2)}
+                        .overlay {if hardness<0.98 {Circle().strokeBorder(.white.opacity(0.65),style:StrokeStyle(lineWidth:0.8,dash:[2,2])).padding(diameter*(1-hardness)/2)}}
                         .frame(width:diameter,height:diameter).position(cursor).allowsHitTesting(false)
                 }
             }
@@ -443,9 +462,15 @@ struct JournalTextEraseSurface:View {
                     stroke.append(local(value.location));active=stroke;cursor=value.location
                     var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
                     preview(next)
-                }.onEnded { _ in
-                    if active != nil {
-                        if canDraw(){finish()}else{cancel()}
+                }.onEnded { value in
+                    if let baseline,var stroke=active {
+                        if canDraw(){
+                            stroke.append(local(value.location),force:true)
+                            if stroke.valid {
+                                var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
+                                preview(next);finish()
+                            } else {cancel()}
+                        }else{cancel()}
                     } else if (target.textMask?.count ?? 0)>=JournalTextMaskStroke.maxStrokes {limit()}
                     clear()
                 })
