@@ -28,12 +28,15 @@ final class EditorR6Tests:XCTestCase {
         let free=try PaperPairGeometry.transformed(source,ids:[photo.id],anchor:anchor,factor:1,rotation:Double.pi/4,translation:offset,allowIndividualOverflow:true)
         let result=try XCTUnwrap(free.items.first)
         XCTAssertEqual(result.at.x,(paper.maxX+12)/340,accuracy:0.001)
-        XCTAssertEqual(result.angle,45,accuracy:0.001)
+        XCTAssertEqual(result.angle,42,accuracy:0.001) // Existing 3° rotation dead zone.
         XCTAssertEqual(result.displayScale,photo.displayScale)
         XCTAssertTrue(result.permitsAuthoredMediaOverflow);XCTAssertTrue(free.fitsPaper)
         XCTAssertEqual(try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(free)),free)
         var unapproved=free;unapproved.items[0].authoredPaperOverflow=nil
         XCTAssertFalse(unapproved.fitsPaper)
+        XCTAssertFalse(free.containsNewLayoutGeometry(from:source))
+        XCTAssertTrue(free.containsNewLayoutGeometry(from:free))
+        XCTAssertEqual(free.authoredClippedItems.map(\.id),[photo.id])
         let strict=try PaperPairGeometry.transformed(source,ids:[photo.id],anchor:anchor,factor:1,rotation:Double.pi/4,translation:offset)
         XCTAssertTrue(paper.insetBy(dx:-0.01,dy:-0.01).contains(PaperBoardGeometry.occupied(strict.items)))
         XCTAssertNotEqual(strict.items[0].at,result.at)
