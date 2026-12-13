@@ -81,7 +81,7 @@ jobs:
             const deadline = Date.now() + 9 * 60 * 1000;
             while (true) {
               const {data} = await github.rest.actions.listWorkflowRuns({
-                ...repo, workflow_id: 'moments-testflight.yml', branch, per_page: 20
+                ...repo, workflow_id: 'moments-testflight.yml', branch: 'release/ios-testflight', per_page: 20
               });
               const outstanding = data.workflow_runs.filter(run => active.has(run.status));
               if (!outstanding.length) {
