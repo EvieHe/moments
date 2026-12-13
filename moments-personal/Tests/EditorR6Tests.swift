@@ -43,6 +43,48 @@ final class EditorR6Tests:XCTestCase {
         var corrupt=free;corrupt.items[0].at.x=999
         XCTAssertFalse(corrupt.fitsPaper)
     }
+    func testGroupTransformCannotReuseIndividualOverflowPermission() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        for color in [UIColor.red,UIColor.blue] {
+            let image=UIGraphicsImageRenderer(size:CGSize(width:80,height:80)).image { context in
+                color.setFill();context.fill(CGRect(x:0,y:0,width:80,height:80))
+            }
+            try store.keepPhoto(try XCTUnwrap(image.pngData()),day:day)
+        }
+        let page=store.displayPage(day),paper=try XCTUnwrap(page.fixedBounds)
+        let photos=page.items.filter(\.isPhoto)
+        XCTAssertEqual(photos.count,2)
+        guard photos.count==2 else{return}
+        for (index,original) in photos.enumerated() {
+            var photo=original
+            photo.photoFrameWidth=60;photo.photoFrameHeight=60;photo.scale=1;photo.angle=0
+            photo.at=LayerPoint(x:(paper.maxX+(index==0 ? -70:20))/340,y:index==0 ? 0.4:0.6)
+            try store.update(photo,day:day,expected:original)
+        }
+        let source=store.displayPage(day),ids=Set(photos.map(\.id))
+        let outside=try XCTUnwrap(source.items.firstIndex(where:{$0.id==photos[1].id}))
+        XCTAssertTrue(source.items[outside].permitsAuthoredMediaOverflow)
+        store.beginHistory()
+        let priorUndo=store.canUndoEdit
+        var invalid=source
+        invalid.items[outside].at.x += 12/340
+        XCTAssertTrue(invalid.fitsPaper,"Individual overflow is valid in a saved free edit")
+        XCTAssertThrowsError(try store.applySelectionTransform(invalid,source:source,ids:ids,day:day))
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertEqual(store.canUndoEdit,priorUndo)
+        let recovered=try PaperPairGeometry.transformed(source,ids:ids,anchor:.zero,factor:1,rotation:0,
+            translation:CGSize(width:-100,height:0),allowIndependentClipping:false)
+        XCTAssertTrue(JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied(recovered.items.filter{ids.contains($0.id)})))
+        XCTAssertTrue(recovered.items.filter{ids.contains($0.id)}.allSatisfy{$0.authoredPaperOverflow==nil})
+        try store.applySelectionTransform(recovered,source:source,ids:ids,day:day)
+        XCTAssertEqual(store.displayPage(day),recovered)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),source)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),recovered)
+    }
     func testAuthoredDecorOverflowUndoReopenBackupAndRecover() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let restoreRoot=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

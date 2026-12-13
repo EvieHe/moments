@@ -3832,6 +3832,13 @@ final class PersonalStore: ObservableObject {
             geometryOnly.items[i].directLayoutOuterBounds=source.items[i].directLayoutOuterBounds
         }
         guard ids.isSubset(of:Set(source.items.filter{$0.locked != true}.map(\.id))),allowed==geometryOnly,allowed.items.allSatisfy(\.editorPropertiesValid) else{throw PersonalStorageError.invalid}
+        // Individual overflow permission is not a group-layout permission.
+        // Validate the actual transformed bounds at the durable write boundary,
+        // including old overflow markers that did not change in the proposal.
+        if ids.count>1,allowed != source,let paper=source.fixedBounds {
+            let occupied=PaperBoardGeometry.occupied(allowed.items.filter{ids.contains($0.id)})
+            guard JournalRecipeGeometry.contains(paper,occupied) else{throw PersonalStorageError.paperOverflow}
+        }
         JournalDirectLayout.updateOuterBounds(source:source,proposed:&allowed,ids:ids)
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}

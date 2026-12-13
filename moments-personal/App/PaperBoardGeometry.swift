@@ -405,6 +405,13 @@ enum PaperPairGeometry {
                 next.items[i]=PaperBoardGeometry.authoredPlacement(next.items[i],in:paper)
             }
         }
+        // A strict group transform must contain its actual rendered geometry.
+        // fitsPaper deliberately accepts legacy and authored individual overflow,
+        // so it cannot be the only postcondition for a generated group transform.
+        if let paper=source.fixedBounds,!clipText,!clipMedia {
+            let bounds=PaperBoardGeometry.occupied(next.items.filter{ids.contains($0.id)})
+            guard JournalRecipeGeometry.contains(paper,bounds) else{throw PersonalStorageError.paperOverflow}
+        }
         JournalDirectLayout.updateOuterBounds(source:source,proposed:&next,ids:ids)
         guard next.fitsPaper,next.items.allSatisfy({PaperBoardGeometry.limit.contains($0.at.x) && PaperBoardGeometry.limit.contains($0.at.y)}) else{throw PersonalStorageError.paperOverflow}
         return next

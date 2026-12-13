@@ -8222,11 +8222,19 @@ struct PersonalRoot: View {
     }
 
     private func endDirectGroupDrag(_ value:DragGesture.Value,day:String,corner:Int?,body:Bool) {
-        guard let seed=directGroupGesture,seed.day==day,seed.corner==corner else{return}
+        guard let initial=directGroupGesture,initial.day==day,initial.corner==corner else{return}
+        guard !paperTouches.blocked,!paperPinching,capture.route == .paper(day),
+              initial.revision==store.manifestRevision,store.displayPage(day)==initial.source else{
+            clearDirectGroupInteraction();return
+        }
+        // SwiftUI may deliver the final translation only to onEnded. Recompute
+        // from the immutable gesture seed before consuming it; never commit a
+        // stale preview or a late event from an already cancelled touch.
+        updateDirectGroupDrag(value,day:day,source:initial.source,ids:initial.ids,box:initial.box,
+                              unit:initial.unit,corner:corner,body:body)
+        guard let seed=directGroupGesture,seed.token==initial.token else{return}
         let proposed=multiTransformPreview
         clearDirectGroupInteraction()
-        guard !paperTouches.blocked,!paperPinching,capture.route == .paper(day),
-              seed.revision==store.manifestRevision,store.displayPage(day)==seed.source else{return}
         if seed.swapping,let hit=seed.hit {
             let point=CGPoint(x:seed.box.minX+value.location.x/seed.unit,y:seed.box.minY+value.location.y/seed.unit)
             if let target=directSlotHit(point,page:seed.source,ids:seed.ids),target != hit {
