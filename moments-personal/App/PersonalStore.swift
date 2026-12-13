@@ -1086,6 +1086,7 @@ final class PersonalStore: ObservableObject {
     }
 
     @Published private(set) var notebook = PersonalNotebook()
+    private(set) var manifestRevision:UInt64=0
     @Published private(set) var openingError: String?
     @Published private(set) var canUndoEdit = false
     @Published private(set) var canRedoEdit = false
@@ -1129,6 +1130,7 @@ final class PersonalStore: ObservableObject {
         redoHistory.append(current)
         lastDraftDay = nil
         notebook = previous
+        manifestRevision &+= 1
         publishHistory()
     }
 
@@ -1143,6 +1145,7 @@ final class PersonalStore: ObservableObject {
         undoHistory.append(current)
         lastDraftDay = nil
         notebook = next
+        manifestRevision &+= 1
         publishHistory()
     }
     let root: URL
@@ -1506,6 +1509,7 @@ final class PersonalStore: ObservableObject {
             lastDraftDay = draftDay
         }
         notebook = next
+        manifestRevision &+= 1
         publishHistory()
     }
 
@@ -3314,9 +3318,9 @@ final class PersonalStore: ObservableObject {
             }
         }
         guard ids.isSubset(of:Set(source.items.filter{$0.locked != true}.map(\.id))),allowed==proposed,proposed.items.allSatisfy(\.editorPropertiesValid) else{throw PersonalStorageError.invalid}
-        guard proposed != source else{return}
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
+            guard proposed != source else{return}
             try Self.save(proposed,day:day,in:&value)
             try Self.validateNotebook(value)
         }
@@ -3703,7 +3707,7 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func update(_ layer: PersonalLayer, day: String) throws {
+    func update(_ layer: PersonalLayer, day: String, expected:PersonalLayer?=nil) throws {
         // Keep validation local on high-frequency property commits. Full
         // notebook validation remains at archive/import and batch boundaries.
         guard layer.editorPropertiesValid else{throw PersonalStorageError.invalid}
@@ -3712,7 +3716,8 @@ final class PersonalStore: ObservableObject {
         }
         try write {
             var page = Self.openPage(day, in: $0)
-            guard let index = page.items.firstIndex(where: { $0.id == layer.id }) else { throw PersonalStorageError.invalid }
+            guard let index = page.items.firstIndex(where: { $0.id == layer.id }),
+                  expected.map({page.items[index]==$0}) ?? true else { throw PersonalStorageError.invalid }
             if layer.isText && (layer.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 page.items.remove(at: index)
             } else {
@@ -4952,6 +4957,7 @@ final class PersonalStore: ObservableObject {
         try JSONEncoder().encode(hydrated).write(to: manifest, options: .atomic)
         endHistory()
         notebook = hydrated
+        manifestRevision &+= 1
         openingError = nil
         cache.removeAllObjects()
         thumbnailLoader.clear()
@@ -4996,11 +5002,30 @@ extension PersonalLayer {
 extension PersonalPage {
     /// A layout is page-local metadata, not a second owner of the media.
     mutating func normalizeDirectLayoutGroups() {
-        let groups=Dictionary(grouping:items.filter{$0.hasMedia && $0.directLayoutGroup != nil},by:{ $0.directLayoutGroup! })
+        // Repair optional metadata only; never move or replace legacy objects.
         for index in items.indices {
-            guard let id=items[index].directLayoutGroup else{continue}
-            if (groups[id]?.count ?? 0)<2 || !items[index].hasMedia {
-                items[index].clearDirectLayoutGroup()
+            let item=items[index]
+            guard item.directLayoutGroup != nil,item.hasMedia,
+                  item.calendarSlotDate==nil,item.studioSlotIndex==nil,item.studioInstanceMember != true,
+                  JournalDirectLayout.choice(item.directLayoutChoice) != nil,
+                  item.directLayoutGap.map({$0.isFinite && (0...30).contains($0)}) ?? true,
+                  item.directLayoutMargin.map({$0.isFinite && (0...70).contains($0)}) ?? true else{
+                items[index].clearDirectLayoutGroup();continue
+            }
+        }
+        let groups=Dictionary(grouping:items.indices.compactMap{index in items[index].directLayoutGroup.map{(id:$0,index:index)}},by:{ $0.id })
+        for group in groups.values {
+            guard group.count>=2 else {
+                for entry in group {items[entry.index].clearDirectLayoutGroup()}
+                continue
+            }
+            let sorted=group.sorted { a,b in
+                let x=items[a.index].directLayoutOrder ?? a.index,y=items[b.index].directLayoutOrder ?? b.index
+                return x==y ? a.index<b.index:x<y
+            }
+            let orders=sorted.compactMap{items[$0.index].directLayoutOrder}
+            if orders.count != group.count || Set(orders).count != group.count || orders.contains(where:{$0<0}) {
+                for (rank,entry) in sorted.enumerated(){items[entry.index].directLayoutOrder=rank}
             }
         }
         // The tray keeps media, not stale selection/group ownership.
