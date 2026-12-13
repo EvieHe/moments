@@ -1315,20 +1315,29 @@
     },
     {
       "id": "ci-49124569533-3group-init-crash",
-      "status": "open",
+      "status": "verified",
       "failed_source": "a6705e893c6a8b7303376437c4b6dd66edaf34ea",
       "failed_run": 49124569533,
       "job": 151119631059,
       "test": "testPaperTapSwitchesThreeGroupsWithoutChangingToolOrHistory",
       "observed": "XCTest reports specialized MomentsPersonalApp.init() crash during launch, before any group interaction. Same source Release three standard cold starts and 3 focused edit cases pass; they do not exercise this launch fixture. Exact failure class unknown.",
       "artifact": 16682203140,
-      "release_hold": true,
+      "release_hold": false,
       "repair_source": "71bb140ef76948dac5cb34424f0987680f9e1d0c",
       "repair_run": 49132511269,
       "diagnosis": "Source establishes an invalid fixture: setting paperRatio activates requiresCaptureReader, which rejects the inherited v2 backup before restore; the simulator-only startup fixture handler fatally traps on restore errors. Changed only this fixture to v4 and preserved all assertions. Original crash attachment not read; native retest pending.",
-      "next": "Follow focused run 49132511269 to the exact test result. If application still crashes, extract xcresult evidence and investigate the next failure. Keep release hold pending native verification; other text, crop and CI failures remain open."
+      "verified_job": 151138741265,
+      "verification": "Original three-group UI test passed 1/1 with unchanged assertions; exact test-only v4 fixture removed launch failure.",
+      "next": "No rerun on the old source. Follow later integration for regressions."
     }
   ],
+  "integration_ci_handoff": {
+    "source": "af0a03a16f2c97ba9e9b6bd46dc387938303c424",
+    "run": 49135720384,
+    "state": "pending at 00:42 Asia/Shanghai; follow latest only while parallel Agent integrates",
+    "verify": ["ef0ebdd9: full styled text mask erase/restore pixels", "56ca5101: paper color sampling and opacity undo", "93d45e51: grade brightness settles, undo/reopen", "af0a03a1: group paper containment and final drag; photo crop and spacing separately", "b2ba101f: device and Release Swift type check on merged source"],
+    "separate_personal_release": 49135283337
+  },
   "audit": {
     "automation_runs": [
       "87cdd670-87e4-8324-9e27-46082f0eec63",
