@@ -2,6 +2,37 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 49103726040,
+      "attempt": 1,
+      "source": "dc0359cd19974d1ecdab7dee20eccecbff5033f7",
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 151050123635,
+          "name": "Test (ui-1)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 151050123680,
+          "name": "Test (ui-2)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 151050123750,
+          "name": "Test (ui-3)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 151050123822,
+          "name": "Test (ui-0)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-13T12:12:56Z"
+    },
+    {
       "run": 49101029868,
       "attempt": 1,
       "source": "8cd6c73940381a026654462560dc3145b473c46e",
@@ -475,22 +506,6 @@
       "full_gate": false,
       "failed_jobs": [],
       "completed_at": "2026-12-13T02:12:16Z"
-    },
-    {
-      "run": 49049348031,
-      "attempt": 1,
-      "source": "407a9451ffdad02c8dc7c90fafaf7dbf190acf41",
-      "branch": "integration/ios-v1",
-      "conclusion": "failure",
-      "full_gate": false,
-      "failed_jobs": [
-        {
-          "id": 150877821686,
-          "name": "Test (ui-1)",
-          "conclusion": "failure"
-        }
-      ],
-      "completed_at": "2026-12-13T01:51:28Z"
     }
   ]
 }
