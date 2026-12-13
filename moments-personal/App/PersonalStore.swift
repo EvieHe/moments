@@ -4591,10 +4591,13 @@ final class PersonalStore: ObservableObject {
         copy.at = LayerPoint(x: PaperBoardGeometry.clamp(layer.at.x + 0.04), y: PaperBoardGeometry.clamp(layer.at.y + 0.04))
         try write {
             var page = Self.openPage(day, in: $0)
-            guard let point = page.clampedFixedPosition(for: copy, near: copy.at) else {
-                throw PersonalStorageError.paperOverflow
+            if layer.permitsAuthoredMediaOverflow,let paper=page.fixedBounds {
+                if !PaperBoardGeometry.validAuthoredPlacement(copy,in:paper) {copy.at=LayerPoint(x:paper.midX/340,y:paper.midY/340)}
+                copy=PaperBoardGeometry.authoredPlacement(copy,in:paper)
+            } else {
+                guard let point = page.clampedFixedPosition(for: copy, near: copy.at) else {throw PersonalStorageError.paperOverflow}
+                copy.at=point;copy.authoredPaperOverflow=nil
             }
-            copy.at = point
             page.items.append(copy)
             try Self.save(page, day: day, in: &$0)
         }
