@@ -334,3 +334,4 @@ flowchart TD
 - 第三候选 `a244f75e17c42a36bebc3f209b05081a36113c3a` 保留并行提交 `acaba7c` 的纸边回归用例。新增同解几何缩略图、按日保存静态/动态贴纸、背景相机取景、真实帧 APNG 分享及对应测试。新增 XCTest 共七个，更新四条已有 UI 用例。
 - 当前冻结源码 `4134b3dc44d841b892353681dafc11dd0819bade` 修复试选模板返回后，选择空白或从贴纸创作可能复用上一次用途的问题。模板专用补材限制相册与贴纸总量，不额外选择用途。全量 CI [49149913918](https://github.com/EvieHe/moments/actions/runs/49149913918) 已建立并取代旧验证。原生与实机证据单列，不继承旧源码结果。
 - 补充本地运行生产 `JournalImportRecovery`：保留 2 个仍被引用的资源，清理 36 个未引用暂存文件，拒绝含异常条目的清单且未发生部分删除。预算检查覆盖满额、超额与整数边界。该项为事务恢复子用例，尚不足以通过完整 V25 或 V26。
+- 同源 [Linux 151194306779](https://github.com/EvieHe/moments/actions/runs/49149913918/job/151194306779) 和 [Native build 151194360340](https://github.com/EvieHe/moments/actions/runs/49149913918/job/151194360340) 已通过。原生 Job 构建了 iOS 应用和两个测试包。四个 XCTest 分组已启动。设备 Release 编译仍在运行，Release 冷启动 Job 排队。完整验收通过分子不增加。
