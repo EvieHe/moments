@@ -1,7 +1,7 @@
 # Screenshot geometry reference v2 — 2026-12-13
 # id source(IMG_number/visible row,column) estimated ratio x-boundaries|y-boundaries|cell labels
 # Coordinate range 0..100, labels repeated across adjacent atomic cells describe ONE rectangular slot.
-# P = marked special reference; geometry/layer semantics unconfirmed, not regular layout.
+# P = non-partition reference (VIP marked or unmarked). User confirmed large intentional whitespace for VIP; exact inset/overlay semantics remain provisional.
 # ALL filter screenshots only; ratio assignments inferred from glyph silhouette and provisional.
 # Preserve all IDs including near-duplicates until ratio/filter confirmed; do not dedup by topology alone.
 # 5 and 6: top screenshot prefix + next scrolled screenshot, omit overlapping viewport rows.
@@ -209,3 +209,132 @@ L12-21 5503/51 3:2 0,20,40,50,61,81,100|0,27,73,100|ABCCDE/FFFGGG/HIJJKL
 L12-22 5503/52 3:2 0,27,51,75,100|0,25,50,75,100|ABCD/EFCD/GHIJ/GHKL
 L12-23 5503/53 3:2 0,16,33,50,67,84,100|0,35,66,100|ABBCCD/EBBCCF/GHIJKL
 L12-24 5503/54 3:2 0,26,51,75,100|0,25,50,75,100|ABCD/EBCF/GHIJ/KHIL
+
+# r3 supplementary 2–4 photo lists, 2026-12-13.
+# P = non-partition layout (marked OR unmarked), intentional whitespace / possibly inset or overlay.
+# User confirmed pink diamond = VIP and large whitespace. Exact z-order of nested glyphs remains unverified.
+# Ratio labels are provisional nearest silhouette, not filter membership evidence. Preserve source order.
+# 3 and 4: use first screenshot rows 1–6 and scrolled screenshot rows 5 onward; repeated rows omitted.
+L02-01 5488/11 3:4 0,100|0,50,100|A/B
+L02-02 5488/12 P
+L02-03 5488/13 3:4 0,50,100|0,100|AB
+L02-04 5488/14 P
+L02-05 5488/15 P
+L02-06 5488/21 4:5 0,100|0,50,100|A/B
+L02-07 5488/22 3:4 0,50,100|0,100|AB
+L02-08 5488/23 P
+L02-09 5488/24 1:1 0,50,100|0,100|AB
+L02-10 5488/25 P
+L02-11 5488/31 1:1 0,100|0,50,100|A/B
+L02-12 5488/32 4:3 0,50,100|0,100|AB
+L02-13 5488/33 4:3 0,100|0,50,100|A/B
+L02-14 5488/34 P
+L02-15 5488/35 2:3 0,100|0,50,100|A/B
+L02-16 5488/41 P
+L02-17 5488/42 2:3 0,50,100|0,100|AB
+L02-18 5488/43 3:2 0,50,100|0,100|AB
+L02-19 5488/44 3:2 0,100|0,50,100|A/B
+L02-20 5488/45 9:16 0,100|0,50,100|A/B
+L02-21 5488/51 P
+L02-22 5488/52 9:16 0,50,100|0,100|AB
+L02-23 5488/53 16:9 0,50,100|0,100|AB
+L02-24 5488/54 2:3 0,100|0,50,100|A/B
+L02-25 5488/55 16:9 0,50,100|0,100|AB
+L02-26 5488/61 9:16 0,100|0,50,100|A/B
+L02-27 5488/62 P
+L02-28 5488/63 P
+L02-29 5488/64 P
+L03-01 5490/11 3:4 0,50,100|0,64,100|AA/BC
+L03-02 5490/12 P
+L03-03 5490/13 3:4 0,33,67,100|0,100|ABC
+L03-04 5490/14 3:4 0,33,67,100|0,100|ABC
+L03-05 5490/15 P
+L03-06 5490/21 4:5 0,100|0,33,67,100|A/B/C
+L03-07 5490/22 16:9 0,33,67,100|0,100|ABC
+L03-08 5490/23 3:4 0,50,100|0,50,100|AB/AC
+L03-09 5490/24 3:4 0,100|0,31,69,100|A/B/C
+L03-10 5490/25 P
+L03-11 5490/31 1:1 0,50,100|0,50,100|AB/AC
+L03-12 5490/32 1:1 0,50,100|0,50,100|AA/BC
+L03-13 5490/33 1:1 0,100|0,30,67,100|A/B/C
+L03-14 5490/34 P
+L03-15 5490/35 1:1 0,33,67,100|0,100|ABC
+L03-16 5490/41 4:3 0,50,100|0,50,100|AB/AC
+L03-17 5490/42 4:3 0,30,68,100|0,100|ABC
+L03-18 5490/43 4:3 0,50,100|0,50,100|AB/CB
+L03-19 5490/44 2:3 0,50,100|0,50,100|AB/CC
+L03-20 5490/45 2:3 0,50,100|0,50,100|AB/CB
+L03-21 5490/51 2:3 0,50,100|0,66,100|AA/BC
+L03-22 5490/52 2:3 0,100|0,33,67,100|A/B/C
+L03-23 5490/53 3:2 0,50,100|0,50,100|AB/CB
+L03-24 5490/54 3:2 0,50,100|0,50,100|AB/CC
+L03-25 5490/55 3:2 0,65,100|0,50,100|AB/AC
+L03-26 5490/61 3:2 0,33,67,100|0,100|ABC
+L03-27 5490/62 2:3 0,100|0,33,67,100|A/B/C
+L03-28 5490/63 9:16 0,50,100|0,66,100|AA/BC
+L03-29 5490/64 9:16 0,50,100|0,50,100|AB/CB
+L03-30 5490/65 9:16 0,50,100|0,50,100|AB/CC
+L03-31 5492/51 16:9 0,50,100|0,50,100|AB/CC
+L03-32 5492/52 16:9 0,35,100|0,50,100|AB/CB
+L03-33 5492/53 16:9 0,33,67,100|0,100|ABC
+L03-34 5492/54 16:9 0,50,100|0,50,100|AB/AC
+L03-35 5492/55 9:16 0,100|0,33,67,100|A/B/C
+L03-36 5492/61 2:3 0,50,100|0,66,100|AA/BC
+L03-37 5492/62 9:16 0,100|0,31,69,100|A/B/C
+L03-38 5492/63 16:9 0,33,67,100|0,100|ABC
+L03-39 5492/64 P
+L03-40 5492/65 P
+L04-01 5486/11 3:4 0,50,100|0,50,100|AB/CD
+L04-02 5486/12 P
+L04-03 5486/13 P
+L04-04 5486/14 3:4 0,25,50,75,100|0,100|ABCD
+L04-05 5486/15 3:4 0,50,100|0,50,100|AB/CD
+L04-06 5486/21 4:5 0,100|0,25,50,75,100|A/B/C/D
+L04-07 5486/22 P
+L04-08 5486/23 16:9 0,25,50,75,100|0,100|ABCD
+L04-09 5486/24 P
+L04-10 5486/25 3:4 0,50,100|0,33,67,100|AB/AC/AD
+L04-11 5486/31 3:4 0,33,67,100|0,50,100|ABB/CCD
+L04-12 5486/32 3:4 0,100|0,25,50,75,100|A/B/C/D
+L04-13 5486/33 P
+L04-14 5486/34 1:1 0,50,100|0,50,100|AB/CD
+L04-15 5486/35 1:1 0,30,70,100|0,50,100|ABB/CCD
+L04-16 5486/41 P
+L04-17 5486/42 1:1 0,50,100|0,33,67,100|AB/AC/AD
+L04-18 5486/43 1:1 0,100|0,25,50,75,100|A/B/C/D
+L04-19 5486/44 P
+L04-20 5486/45 1:1 0,25,50,75,100|0,100|ABCD
+L04-21 5486/51 4:3 0,50,100|0,33,67,100|AB/AC/AD
+L04-22 5486/52 4:3 0,50,100|0,50,100|AB/CD
+L04-23 5486/53 4:3 0,50,100|0,33,67,100|AB/CB/DB
+L04-24 5486/54 4:3 0,33,67,100|0,67,100|ABC/DDD
+L04-25 5486/55 4:3 0,25,50,75,100|0,100|ABCD
+L04-26 5486/61 2:3 0,50,100|0,50,100|AB/CD
+L04-27 5486/62 2:3 0,50,100|0,25,50,100|AB/AC/DD
+L04-28 5486/63 2:3 0,50,100|0,33,67,100|AA/BC/DD
+L04-29 5486/64 2:3 0,50,100|0,33,67,100|AB/CB/DB
+L04-30 5486/65 3:2 0,50,100|0,50,100|AB/CD
+L04-31 5487/31 3:2 0,50,100|0,33,67,100|AB/CB/DB
+L04-32 5487/32 3:2 0,50,75,100|0,50,100|ABB/ACD
+L04-33 5487/33 3:2 0,33,67,100|0,50,100|ABC/ADC
+L04-34 5487/34 3:2 0,33,67,100|0,50,100|ABC/DDD
+L04-35 5487/35 9:16 0,50,100|0,25,50,100|AB/AC/DD
+L04-36 5487/41 9:16 0,50,100|0,50,100|AB/CD
+L04-37 5487/42 9:16 0,50,100|0,33,67,100|AA/BC/DD
+L04-38 5487/43 9:16 0,100|0,25,50,75,100|A/B/C/D
+L04-39 5487/44 16:9 0,50,100|0,50,100|AB/CD
+L04-40 5487/45 16:9 0,33,67,100|0,50,100|ABC/ADC
+L04-41 5487/51 16:9 0,25,50,75,100|0,100|ABCD
+L04-42 5487/52 16:9 0,50,100|0,33,67,100|AB/CB/DB
+L04-43 5487/53 16:9 0,33,67,100|0,67,100|ABC/DDD
+L04-44 5487/54 9:16 0,100|0,25,50,75,100|A/B/C/D
+L04-45 5487/55 9:16 0,100|0,25,50,75,100|A/B/C/D
+L04-46 5487/61 16:9 0,25,50,75,100|0,100|ABCD
+L04-47 5487/62 P
+# Confirmed actual example for L04-02 (IMG_1674, perspective photograph):
+# canvas approximate 3:4, 4 independent slots [x,y,w,h] normalized to outer canvas:
+# [35,13,28,21], [23,35,25,22], [50,35,25,22], [16,59,64,27].
+# Rounded corners, generous intentional white/neutral space. Approximate from photograph, not exact measurements.
+# IMG_4265: 6 photo, 3:4 result, 2 columns x 3 rows, white, x margin about 4% width,
+# x gap about 2.4% width, vertical gap about 2.4% width, corner radius about 4% slot short edge.
+# 1 photo: user-confirmed independent product default, rounded, small margin, fit aspect. Not a Meitu candidate.
