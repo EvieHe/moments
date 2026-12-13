@@ -3723,7 +3723,7 @@ struct PersonalRoot: View {
                 if !commitEditorProposal(day) {selection=previous;return}
             }
             let fillingNewFrame=editorSession.editorInspector == .shape && page.items.contains{$0.id==next && $0.isEmptyPhotoFrame}
-            let keepText=next != nil && textInspectorOpen && page.items.contains{$0.id==next && $0.isText}
+            let keepText=next != nil && textInspectorOpen && store.displayPage(day).items.contains{$0.id==next && $0.isText}
             if previous != next {
                 if keepText,let target=store.displayPage(day).items.first(where:{$0.id==next}) {
                     if textEditCheckpoint?.id != target.id || textEditCheckpoint?.day != day {
@@ -6353,7 +6353,7 @@ struct PersonalRoot: View {
                     editorLayerStrip(day,page:page,selected:layer)
                 }
             } else if let layer = selected, layer.locked != true {
-                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && [.style,.font,.textPreset].contains(section),confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
+                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && [.style,.font,.textPreset].contains(section),fixedTextTabs:layer.isText && section == .style,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
                     if layer.isText && editorSession.inspectorFailed {textSaveRecovery(day)}
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
                         change: { commitEditorStyle($0, day: day,expected:layer) },
