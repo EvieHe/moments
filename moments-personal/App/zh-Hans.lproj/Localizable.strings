@@ -685,3 +685,14 @@
 "%lld of %lld items could not be loaded." = "%lld / %lld 项素材读取失败。";
 "Add" = "添加";
 "Paper size" = "纸张比例";
+
+/* Shared import experience */
+"Could not save page" = "无法保存手帐";
+"Captured photos" = "已拍摄素材";
+"Remove captured photo" = "移除拍摄素材";
+"Up to %lld items" = "最多选择 %lld 项";
+"Choose where to create your new page." = "选择新手帐页面的归属。";
+"Current notebook" = "当前手帐本";
+"Saving your page…" = "正在保存手帐…";
+"Preparing your media…" = "正在准备素材…";
+"Keeping your original media." = "正在保留原始素材。";
