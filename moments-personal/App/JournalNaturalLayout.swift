@@ -106,6 +106,7 @@ struct JournalCollageGeometry: Codable, Equatable {
     let frame:JournalNaturalSourceFrame
     let groupContain:Bool?
     let containOverride:Bool?
+    let coverCrop:PhotoCrop?
 
     init(_ layer:PersonalLayer) {
         group=layer.directLayoutGroup;choice=layer.directLayoutChoice;index=layer.directLayoutOrder
@@ -113,6 +114,7 @@ struct JournalCollageGeometry: Codable, Equatable {
         outer=layer.directLayoutOuterBounds;at=layer.at;scale=layer.displayScale;angle=layer.angle
         frame=JournalNaturalSourceFrame(layer)
         groupContain=layer.directLayoutGroupContain;containOverride=layer.directLayoutContainOverride
+        coverCrop=layer.directLayoutCoverCrop
     }
 
     func applying(to item:PersonalLayer)->PersonalLayer {
@@ -123,6 +125,7 @@ struct JournalCollageGeometry: Codable, Equatable {
         layer.directLayoutGap=gap;layer.directLayoutMargin=margin;layer.directLayoutSlotFit=slotFit
         layer.directLayoutOuterBounds=outer;layer.at=at;layer.scale=scale;layer.angle=angle
         layer.directLayoutGroupContain=groupContain;layer.directLayoutContainOverride=containOverride
+        layer.directLayoutCoverCrop=coverCrop
         frame.apply(to:&layer)
         return layer
     }

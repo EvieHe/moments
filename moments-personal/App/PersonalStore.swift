@@ -202,6 +202,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var directLayoutSlotFit:CGSize?
     var directLayoutGroupContain:Bool?
     var directLayoutContainOverride:Bool?
+    var directLayoutCoverCrop:PhotoCrop?
     var naturalSourceFrame:JournalNaturalSourceFrame?
     var previousCollage:JournalCollageGeometry?
     var directLayoutContainsPhoto:Bool {directLayoutContainOverride ?? directLayoutGroupContain ?? false}
@@ -3908,11 +3909,12 @@ final class PersonalStore: ObservableObject {
     /// Explicit template fill never reflows already placed objects, nor changes
     /// the user's current preset. Import and manifest commit are one transaction.
     @discardableResult
-    func fillStudioFromStage(_ staged:StagedLayoutMedia,day:String) throws -> [PersonalLayer] {
+    func fillStudioFromStage(_ staged:StagedLayoutMedia,day:String,slot:Int?=nil) throws -> [PersonalLayer] {
         try validateLayoutMedia(staged,source:staged.source,day:day,in:notebook)
         let page=staged.baseline
         guard let recipe=page.studio,let paper=page.fixedBounds else{throw PersonalStorageError.invalid}
-        let slots=studioVacantSlots(in:page)
+        let vacant=studioVacantSlots(in:page)
+        let slots=slot.map{vacant.contains($0) ? [$0]:[]} ?? vacant
         guard !staged.layers.isEmpty,staged.layers.count<=slots.count else{throw PersonalStorageError.paperOverflow}
         let placed=try zip(slots,staged.layers).map {index,item in
             try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
@@ -5894,7 +5896,8 @@ extension PersonalLayer {
     mutating func clearDirectLayoutGroup() {
         directLayoutGroup=nil;directLayoutChoice=nil;directLayoutOrder=nil
         directLayoutGap=nil;directLayoutMargin=nil;directLayoutSlotFit=nil;directLayoutOuterBounds=nil
-        directLayoutGroupContain=nil;directLayoutContainOverride=nil;naturalSourceFrame=nil;previousCollage=nil
+        directLayoutGroupContain=nil;directLayoutContainOverride=nil;directLayoutCoverCrop=nil
+        naturalSourceFrame=nil;previousCollage=nil
     }
 }
 

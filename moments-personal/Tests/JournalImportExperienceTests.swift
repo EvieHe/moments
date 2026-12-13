@@ -226,7 +226,10 @@ final class JournalImportExperienceTests:XCTestCase {
                     XCTAssertEqual(frames,JournalNaturalPacking.frames(for:sizes,in:paper,composition:composition))
                     XCTAssertEqual(frames.count,count)
                     for (index,frame) in frames.enumerated() {
-                        XCTAssertTrue(paper.insetBy(dx:-0.01,dy:-0.01).contains(frame))
+                        XCTAssertGreaterThanOrEqual(frame.minX,paper.minX-0.01)
+                        XCTAssertGreaterThanOrEqual(frame.minY,paper.minY-0.01)
+                        XCTAssertLessThanOrEqual(frame.maxX,paper.maxX+0.01)
+                        XCTAssertLessThanOrEqual(frame.maxY,paper.maxY+0.01)
                         XCTAssertEqual(frame.width/frame.height,sizes[index].width/sizes[index].height,accuracy:0.001)
                         XCTAssertTrue(frames.dropFirst(index+1).allSatisfy{!$0.intersects(frame)})
                     }

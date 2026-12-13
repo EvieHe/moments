@@ -386,6 +386,7 @@ struct PersonalRoot: View {
     }
     @EditorHeapState private var studioDraft:StudioDraft? = nil
     @State private var studioFillDay:String?
+    @EditorHeapState private var studioFillSlot:Int? = nil
     private struct OffPaperDrag {
         let day:String
         let layer:PersonalLayer
@@ -399,7 +400,9 @@ struct PersonalRoot: View {
     @State private var studioFillChoice=false
     private var studioFillRemaining:Int? {
         guard let day=studioFillDay,capture.route == .paper(day),let baseline=studioFillBaseline else{return nil}
-        return store.studioVacantSlots(in:baseline).count
+        let vacant=store.studioVacantSlots(in:baseline)
+        if let studioFillSlot {return vacant.contains(studioFillSlot) ? 1:0}
+        return vacant.count
     }
     @State private var pendingDraftExit:(() -> Void)?
     @State private var confirmingDraftExit=false
@@ -6313,24 +6316,25 @@ struct PersonalRoot: View {
     }
 
     private func clearStudioFill() {
-        studioFillDay=nil;studioFillBaseline=nil;studioFillChoice=false
+        studioFillDay=nil;studioFillBaseline=nil;studioFillSlot=nil;studioFillChoice=false
     }
 
-    private func beginStudioFill(_ day:String) {
-        guard !promptBeforeDraftExit(day,{beginStudioFill(day)}),commitEditorProposal(day),finishInline(day) else{return}
+    private func beginStudioFill(_ day:String,slot:Int?=nil) {
+        guard !promptBeforeDraftExit(day,{beginStudioFill(day,slot:slot)}),commitEditorProposal(day),finishInline(day) else{return}
         let source=store.displayPage(day)
         guard source.studio != nil else{chooseStudioTool(.media,day:day);return}
-        guard !store.studioVacantSlots(in:source).isEmpty else {
-            show(MomentL10n.format("Fill %lld template slots",Int64(0)));return
+        let vacant=store.studioVacantSlots(in:source)
+        guard !vacant.isEmpty,slot.map(vacant.contains) ?? true else {
+            show(studioText("模板已满，可从内容工具继续添加。","Template slots are full. Add independent media from Content."));return
         }
         invalidateArrangementImports()
-        studioFillDay=day;studioFillBaseline=source;studioFillChoice=true
+        studioFillDay=day;studioFillBaseline=source;studioFillSlot=slot;studioFillChoice=true
     }
 
     private func finishStudioFill(_ staged:PersonalStore.StagedLayoutMedia,day:String)throws {
         guard studioFillDay==day,let expected=studioFillBaseline,expected==staged.baseline,
               store.displayPage(day)==expected else{throw PersonalStorageError.invalid}
-        _=try store.fillStudioFromStage(staged,day:day)
+        _=try store.fillStudioFromStage(staged,day:day,slot:studioFillSlot)
         clearStudioFill()
         selection=nil;editorSession.editorInspector = .studio
         show(MomentL10n.text("Photos added."))
@@ -6397,9 +6401,6 @@ struct PersonalRoot: View {
                             .disabled(source.editableTemplateMemberIDs.count<2).frame(minHeight:44)
                             .accessibilityIdentifier("template-group-select")
                         Menu {
-                            Button(studioText("解除模板布局","Detach template layout")) {
-                                perform {try store.detachStudioLayout(day:day,expected:source)}
-                            }
                             Button(studioText("移除模板主题","Remove template theme"),role:.destructive) {
                                 templateThemeRemovalDay=day
                             }
@@ -6414,6 +6415,9 @@ struct PersonalRoot: View {
                             perform {try store.removeStudioTheme(day:day,expected:source)}
                         }
                     } message:{Text(studioText("保留素材、手动内容和已更换的背景。","Keeps media, authored content and any background you replaced."))}
+                if source.studio != nil && studioDraft==nil {
+                    StartupDeferredView {AnyView(studioVacantSlotButtons(day,page:source))}
+                }
                 StudioPicker(page:store.displayPage(day),store:store,drawing:$studioDrawing,apply:{value,keeping,metadata in
                     guard capture.route == .paper(day),editing else{return}
                     perform {
@@ -6431,6 +6435,19 @@ struct PersonalRoot: View {
                 layoutRecovery(day)
             }
         }
+    }
+
+    private func studioVacantSlotButtons(_ day:String,page:PersonalPage)->some View {
+        ScrollView(.horizontal) {
+            HStack(spacing:8) {
+                ForEach(store.studioVacantSlots(in:page),id:\.self) {slot in
+                    Button {beginStudioFill(day,slot:slot)} label:{
+                        Label(studioText("槽位 ","Slot ")+String(slot+1),systemImage:"plus.rectangle")
+                            .font(.caption.weight(.medium)).frame(minHeight:44)
+                    }.buttonStyle(.bordered).accessibilityIdentifier("studio-fill-slot-"+String(slot))
+                }
+            }
+        }.scrollBounceBehavior(.basedOnSize)
     }
 
     private func layoutSourceMenuAction(_ day:String) {
@@ -8737,7 +8754,7 @@ struct PersonalRoot: View {
         let epoch=arrangementEpoch,baseline=store.displayPage(day)
         let priorStage=stagedLayoutMedia?.source,calendarID=calendarDraft?.draftID
         let calendarDay=calendarLayoutDay,target=calendarSlotImportTarget
-        let forFill=studioFillDay==day,fillBaseline=studioFillBaseline
+        let forFill=studioFillDay==day,fillBaseline=studioFillBaseline,fillSlot=studioFillSlot
         let group=directImportGroup,inspector=editorSession.editorInspector
         do {
             if forFill {
@@ -8762,7 +8779,7 @@ struct PersonalRoot: View {
                     show(studioText("页面或导入目标已改变，请重新选择素材。","Page or import target changed. Select media again."))
                     return
                 }
-                if forFill {studioFillDay=day;studioFillBaseline=fillBaseline}
+                if forFill {studioFillDay=day;studioFillBaseline=fillBaseline;studioFillSlot=fillSlot}
                 calendarSlotImportTarget=target;directImportGroup=group
                 _=acceptLayoutPhotos(entries,day:day,cameraAspect:cameraAspect)
             })
@@ -8773,7 +8790,7 @@ struct PersonalRoot: View {
     private func presentOrderedImport(day:String,epoch:UUID?,baseline:PersonalPage,forFill:Bool,target:String?,
                                       loaded:[PickedPaperBackground],missingCount:Int,retry:@escaping ()->Void) {
         let expectedStage=stagedLayoutMedia?.source
-        let expectedCalendar=calendarDraft?.draftID
+        let expectedCalendar=calendarDraft?.draftID,expectedStudioSlot=studioFillSlot
         // Keep successful bytes in the pending transaction. Retrying fills
         // the original selection indices; never append a successful suffix
         // ahead of a failed earlier item.
@@ -8783,7 +8800,7 @@ struct PersonalRoot: View {
                   stagedLayoutMedia?.source==expectedStage,calendarDraft?.draftID==expectedCalendar else{return false}
             if forFill {
                 guard editorSession.editorInspector == .studio else{return false}
-                studioFillDay=day;studioFillBaseline=baseline
+                studioFillDay=day;studioFillBaseline=baseline;studioFillSlot=expectedStudioSlot
             } else {guard editorSession.editorInspector == .pageLayout else{return false}}
             layoutExternalImportDay=day;layoutImportEpoch=epoch;calendarSlotImportTarget=target
             return true
@@ -10960,7 +10977,7 @@ struct PersonalRoot: View {
                     if let replacement {try store.replacePhoto(first,objectID:replacement,day:day)}
                     else if opensSinglePhoto {openPhoto(first,day:day)}
                     else {
-                        let added=try store.keepPhotos(loaded.map(\.still),day:day,automatic:true)
+                        let added=try store.keepMediaBatch(loaded,day:day,automatic:false,natural:true)
                         finishOrdinaryImport(added,day:day)
                         if added.count==1 {revealPaperEnd=UUID()}
                     }

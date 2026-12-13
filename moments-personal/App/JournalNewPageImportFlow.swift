@@ -470,6 +470,8 @@ struct JournalNewPageImportFlow:View {
         switch creationScreen {
         case .entry:
             creationMenu
+        case .album:
+            EmptyView()
         case .journal:
             ScrollView {
                 VStack(spacing:8) {
@@ -873,16 +875,19 @@ struct JournalNewPageImportFlow:View {
         case .first,.last,.premultipliedFirst,.premultipliedLast,.alphaOnly:break
         default:return false
         }
-        var alpha=[UInt8](repeating:0,count:image.width*image.height)
-        let rendered=alpha.withUnsafeMutableBytes { pixels -> Bool in
+        var rgba=[UInt8](repeating:0,count:image.width*image.height*4)
+        let rendered=rgba.withUnsafeMutableBytes { pixels -> Bool in
+            let flags=CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
             guard let context=CGContext(data:pixels.baseAddress,width:image.width,height:image.height,
-                bitsPerComponent:8,bytesPerRow:image.width,space:nil,bitmapInfo:CGImageAlphaInfo.alphaOnly.rawValue) else{return false}
+                bitsPerComponent:8,bytesPerRow:image.width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:flags) else{return false}
             context.setBlendMode(.copy)
             context.draw(image,in:CGRect(x:0,y:0,width:CGFloat(image.width),height:CGFloat(image.height)))
             context.flush()
             return true
         }
-        return rendered && alpha.contains(where:{$0<250}) && alpha.contains(where:{$0>5})
+        guard rendered else{return false}
+        let alpha=stride(from:3,to:rgba.count,by:4)
+        return alpha.contains(where:{rgba[$0]<250}) && alpha.contains(where:{rgba[$0]>5})
     }
 
     private func saveSubject(_ subject:JournalLayoutPreparedSticker,edit:SubjectEdit)throws {

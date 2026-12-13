@@ -697,7 +697,10 @@ enum JournalDirectLayout {
                 let width=min(availableWidth,availableHeight*aspect)
                 fit=CGSize(width:width,height:width/aspect)
                 layer.crop=layer.naturalSourceFrame?.crop
-            } else {fit=CGSize(width:availableWidth,height:availableHeight)}
+            } else {
+                fit=CGSize(width:availableWidth,height:availableHeight)
+                if let cover=layer.directLayoutCoverCrop {layer.crop=cover}
+            }
             let w=Double(fit.width),h=Double(fit.height)
             let minimum=layer.directLayoutContainsPhoto ? 0.1:12.0
             guard (minimum...680).contains(w),(minimum...680).contains(h) else{throw PersonalStorageError.paperOverflow}
@@ -1159,6 +1162,8 @@ extension JournalDirectLayout {
             if item.isPhoto,item.displayPhotoShape.isRectangular,item.photoContour==nil,
                original.directLayoutContainsPhoto != item.directLayoutContainsPhoto,
                let choice=item.directLayoutChoice {
+                if item.directLayoutContainsPhoto {item.directLayoutCoverCrop=original.normalizedCrop}
+                else if let cover=item.directLayoutCoverCrop {item.crop=cover;item.directLayoutCoverCrop=nil}
                 let size=item.logicalSize(),fit=item.directLayoutSlotFit ?? CGSize(width:1,height:1)
                 let frame=CGRect(x:CGFloat(item.at.x*340)-size.width*fit.width/2,
                                  y:CGFloat(item.at.y*340)-size.height*fit.height/2,
