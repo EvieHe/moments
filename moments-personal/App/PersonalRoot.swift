@@ -312,6 +312,27 @@ struct PersonalRoot: View {
     @StateObject private var boardScroll = PaperBoardScroll()
     @StateObject private var targetListScroll = PaperBoardScroll()
     @State private var paperPinching = false
+    private struct PaperPairSession {
+        let day:String
+        let source:PersonalPage
+        let owner:PaperPairGeometry.Owner
+        let anchor:CGPoint
+        let unit:CGFloat
+        var ids:Set<UUID> {
+            switch owner {
+            case .object(let id):return [id]
+            case .group(let ids):return ids
+            case .viewport:return []
+            }
+        }
+    }
+    @State private var paperPairSession:PaperPairSession?
+    @State private var paperPairPreview:PersonalPage?
+    @State private var selectionModeBeforeTouch:DirectLayoutSelection = .none
+    private func cancelPaperPair() {
+        paperPairSession=nil;paperPairPreview=nil;paperPinching=false
+        paperPinchAnchor=nil;paperFeedback.reset()
+    }
     @State private var paperPinchAnchor: LayerPoint?
     @State private var boardFitting = false
     @GestureState private var objectGestureActive = false
@@ -854,9 +875,7 @@ struct PersonalRoot: View {
             paperBackgroundImport=nil
             photoReadTask?.cancel();livePhotoImportTask?.cancel();livePhotoImportDay=nil;livePhotoReplacement=nil
             paperPreview = nil
-            paperPinchAnchor = nil
-            paperPinching = false
-            paperFeedback.reset()
+            cancelPaperPair()
             boardFitting = false
             stylePreview = nil
             cancelPageStyle()
@@ -933,6 +952,7 @@ struct PersonalRoot: View {
                 if capture.held != nil || capture.isTracking { capture.cancel() }
                 if case .paper(let day) = capture.route { _ = finishInline(day) }
                 cancelArrangementGesture()
+                cancelPaperPair()
                 resetTransform()
             }
         }
@@ -3462,7 +3482,7 @@ struct PersonalRoot: View {
 
     private func paper(_ day: String) -> AnyView {
         let stagedSource = editorSession.editorInspector == .pageLayout ? layoutBaseline(day) : store.displayPage(day)
-        var page=directParameterPreview ?? multiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? stagedSource
+        var page=paperPairPreview ?? directParameterPreview ?? multiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? stagedSource
         if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
@@ -3783,7 +3803,7 @@ struct PersonalRoot: View {
                 ScrollViewReader { scroll in
                     let availableWidth = max(1, geometry.size.width - (page.paperRatio == nil ? 50 : 20))
                     let width = readerPaperWidth(page, viewport: fitViewport)
-                    let extentItems = page.items.map { item in
+                    let extentItems = (paperPairSession?.source.items ?? page.items).map { item in
                         if let original = editorSession.cropOriginal, original.id == item.id { return original }
                         if let original = widthOriginal, original.id == item.id { return original }
                         return item
@@ -4278,43 +4298,16 @@ struct PersonalRoot: View {
         .background {
             InteractionTouchProbe(gate:paperTouches,
                 enabled:!framingPaper && capture.route == .paper(day) && capture.held == nil && editorSession.cropOriginal == nil,
-                first:{ selectionBeforeTouch=selection },
-                begin:{ point in
-                    // Revoke the first finger's tentative object or handle
-                    // transform even if it already began before finger two.
-                    cancelArrangementGesture()
-                    clearDirectGroupInteraction()
-                    resetTransform()
-                    selection=selectionBeforeTouch
-                    guard !typing,inlineText==nil,editorSession.inspectorProposal==nil,
-                          let viewport=capture.frames[.viewport],let paper=capture.frames[.paper(day)],
-                          paper.width>0,paper.height>0 else { return }
-                    let local=CGPoint(x:viewport.minX+point.x-paper.minX,y:viewport.minY+point.y-paper.minY)
-                    paperPinchAnchor=board.logical(local)
-                    paperFeedback.begin(anchor:UnitPoint(x:local.x/paper.width,y:local.y/paper.height))
-                    paperPinching=true
+                first:{
+                    selectionBeforeTouch=selection
+                    selectionModeBeforeTouch=directSelection
                 },
-                changed:{ scale,translation in
-                    guard paperPinching else { return }
-                    paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
-                },
-                ended:{ scale,translation,cancelled in
-                    guard paperPinching else { return }
-                    var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-                    withTransaction(transaction) {
-                        if !cancelled && capture.route == .paper(day) {
-                            let fixed=page.paperRatio != nil
-                            paperZoom=fixed ? min(3,max(1,paperZoom*scale)):min(4,max(0.00001,paperZoom*scale))
-                            boardScroll.preserveOrigin(delta:CGPoint(x:-translation.width,y:-translation.height))
-                        }
-                        paperFeedback.reset()
-                        paperPinching=false
-                    }
-                    Task { @MainActor in
-                        await Task.yield()
-                        if !paperPinching { paperPinchAnchor=nil }
-                    }
+                pairBegan:{a,b in beginPaperPair(day,board:board,a:a,b:b)},
+                pairChanged:{scale,translation,rotation in updatePaperPair(day,scale:scale,translation:translation,rotation:rotation)},
+                pairEnded:{scale,translation,rotation,cancelled in
+                    endPaperPair(day,scale:scale,translation:translation,rotation:rotation,cancelled:cancelled)
                 })
+
         }
         // A body drag has priority on the artwork itself; toggling the native
         // scroll recognizer mid-sequence can cancel its active gesture.
@@ -4325,6 +4318,89 @@ struct PersonalRoot: View {
             // number of neighboring medium previews is warmed.
             await Task.yield()
             await store.prefetchPaperNeighbours(day)
+        }
+    }
+
+    private func beginPaperPair(_ day:String,board:PaperBoardGeometry,a:CGPoint,b:CGPoint) {
+        let mode=selectionModeBeforeTouch
+        // Revoke uncommitted single-finger previews. The saved page is the
+        // sole transform baseline; neither late drag end nor a third finger
+        // can change the owner of this physical pair.
+        cancelArrangementGesture();clearDirectGroupInteraction();resetTransform()
+        guard !typing,inlineText==nil,editorSession.inspectorProposal==nil,
+              let viewport=capture.frames[.viewport],let paper=capture.frames[.paper(day)],
+              paper.width>0,paper.height>0,board.unit>0 else{return}
+        let source=store.displayPage(day)
+        func logical(_ p:CGPoint)->CGPoint {
+            CGPoint(x:(viewport.minX+p.x-paper.minX)/board.unit+board.extent.minX,
+                    y:(viewport.minY+p.y-paper.minY)/board.unit+board.extent.minY)
+        }
+        let first=logical(a),second=logical(b)
+        let center=CGPoint(x:(first.x+second.x)/2,y:(first.y+second.y)/2)
+        var group:Set<UUID>?
+        switch mode {
+        case .layout(let id):group=Set(JournalDirectLayout.members(source,group:id).map(\.id))
+        case .multi(let ids):group=ids.intersection(Set(source.items.filter{$0.locked != true}.map(\.id)))
+        default:break
+        }
+        let bounds=group.map{ids in PaperBoardGeometry.occupied(source.items.filter{ids.contains($0.id)})}
+        let inside=bounds.map{$0.contains(first) && $0.contains(second)} ?? false
+        let canEdit=editing && calendarDraft==nil && layoutDraft==nil && studioDraft==nil &&
+            stagedLayoutMedia==nil && pageStyleDraft?.hasChanges != true && pageStyleSaveTask==nil
+        let editable=Set(source.items.filter{$0.locked != true}.map(\.id))
+        let owner:PaperPairGeometry.Owner = canEdit ?
+            PaperPairGeometry.owner(first:directGroupHit(first,page:source),second:directGroupHit(second,page:source),
+                editable:editable,group:group,insideGroup:inside):.viewport
+        // Restore the selection existing before the tentative first drag.
+        if case .single(let id)=mode {selection=id}
+        else if case .none=mode {selection=nil}
+        if case .object(let id)=owner {
+            paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
+            editorSession.editorInspector=nil;selection=id
+        }
+        paperPairSession=PaperPairSession(day:day,source:source,owner:owner,anchor:center,unit:board.unit)
+        if owner == .viewport {
+            let local=CGPoint(x:(a.x+b.x)/2+viewport.minX-paper.minX,y:(a.y+b.y)/2+viewport.minY-paper.minY)
+            paperPinchAnchor=board.logical(local)
+            paperFeedback.begin(anchor:UnitPoint(x:local.x/paper.width,y:local.y/paper.height))
+        }
+        paperPinching=true
+    }
+
+    private func updatePaperPair(_ day:String,scale:CGFloat,translation:CGSize,rotation:Double) {
+        guard let session=paperPairSession,session.day==day,paperPinching,capture.route == .paper(day) else{return}
+        guard session.source==store.displayPage(day) else{cancelPaperPair();return}
+        if session.owner == .viewport {
+            paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
+        } else if let page=try? PaperPairGeometry.transformed(session.source,ids:session.ids,anchor:session.anchor,
+                    factor:Double(scale),rotation:rotation,
+                    translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit)) {
+            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+            withTransaction(transaction){paperPairPreview=page}
+        }
+    }
+
+    private func endPaperPair(_ day:String,scale:CGFloat,translation:CGSize,rotation:Double,cancelled:Bool) {
+        guard let session=paperPairSession,session.day==day else{return}
+        let proposed=paperPairPreview
+        var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+        withTransaction(transaction) {
+            defer {paperPairSession=nil;paperPairPreview=nil;paperFeedback.reset();paperPinching=false}
+            guard !cancelled,capture.route == .paper(day),session.source==store.displayPage(day) else{return}
+            if session.owner == .viewport {
+                paperZoom=session.source.paperRatio != nil ? min(3,max(1,paperZoom*scale)):min(4,max(0.00001,paperZoom*scale))
+                boardScroll.preserveOrigin(delta:CGPoint(x:-translation.width,y:-translation.height))
+            } else if let proposed,proposed != session.source {
+                do {try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day)}
+                catch {show(error.localizedDescription,retry:{
+                    guard capture.route == .paper(day),store.displayPage(day)==session.source else{return}
+                    perform {try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day)}
+                })}
+            }
+        }
+        Task { @MainActor in
+            await Task.yield()
+            if !paperPinching {paperPinchAnchor=nil}
         }
     }
 
@@ -5300,7 +5376,7 @@ struct PersonalRoot: View {
             try store.update(next, day: day)
             // The editing history is the single source of truth. A second
             // inverse write from the toast would itself create a new command.
-            show(MomentL10n.text("Updated."), undo: store.historyActive ? nil : { try store.update(previous, day: day) })
+            if !store.historyActive {show(MomentL10n.text("Updated."), undo: { try store.update(previous, day: day) })}
             return true
         } catch {
             show(error.localizedDescription)
