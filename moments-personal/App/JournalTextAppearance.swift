@@ -401,13 +401,17 @@ struct JournalTextMaskStroke:Codable,Equatable {
             // Only remove non-neighboring interior samples with the lowest
             // geometric error; retain both endpoints and preferentially
             // preserve corners instead of dropping every other point.
-            let candidates=stride(from:1,to:points.count-1,by:2).map { index -> (Int,Double) in
+            var candidates:[(Int,Double)]=[]
+            for index in stride(from:1,to:points.count-1,by:2) {
                 let a=points[index-1],b=points[index],c=points[index+1]
                 let dx=c.x-a.x,dy=c.y-a.y
                 let length=dx*dx+dy*dy
-                let t=length>0 ? min(1,max(0,((b.x-a.x)*dx+(b.y-a.y)*dy)/length)):0
-                return (index,hypot(b.x-a.x-t*dx,b.y-a.y-t*dy))
-            }.sorted { $0.1 == $1.1 ? $0.0<$1.0 : $0.1<$1.1 }
+                let projection=(b.x-a.x)*dx+(b.y-a.y)*dy
+                let t:Double=length>0 ? min(1,max(0,projection/length)):0
+                let ex=b.x-a.x-t*dx,ey=b.y-a.y-t*dy
+                candidates.append((index,hypot(ex,ey)))
+            }
+            candidates.sort { $0.1 == $1.1 ? $0.0<$1.0 : $0.1<$1.1 }
             let remove=Set(candidates.prefix(max(1,candidates.count/2)).map{$0.0})
             points=points.enumerated().compactMap{remove.contains($0.offset) ? nil:$0.element}
         }
