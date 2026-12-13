@@ -339,10 +339,12 @@ struct PersonalRoot: View {
     }
     @State private var pendingOrderedImport:PendingOrderedImport?
     @State private var orderedImportChoice=false
+    @State private var paperLayoutImportToken:UUID?
     private func invalidateArrangementImports() {
         arrangementEpoch=UUID()
         directImportGroup=nil
         pendingOrderedImport=nil;orderedImportChoice=false
+        if paperLayoutImportToken != nil {batchTask?.cancel()}
         if layoutImportEpoch != nil {photoReadTask?.cancel();livePhotoImportTask?.cancel()}
     }
     private func arrangementImportIsCurrent(_ epoch:UUID?,day:String)->Bool {
@@ -1335,7 +1337,7 @@ struct PersonalRoot: View {
             }
             Button(MomentL10n.text("Keep editing"),role:.cancel) {pendingDraftExit=nil}
         }
-        .confirmationDialog(MomentL10n.text("Could not open these photos."),isPresented:$orderedImportChoice,titleVisibility:.visible) {
+        .confirmationDialog(studioText("导入结果","Import results"),isPresented:$orderedImportChoice,titleVisibility:.visible) {
             if let pending=pendingOrderedImport {
                 Button(MomentL10n.text("Retry")) {pendingOrderedImport=nil;pending.retry()}
                 if let useLoaded=pending.useLoaded {
@@ -1344,7 +1346,9 @@ struct PersonalRoot: View {
             }
             Button(MomentL10n.text("Cancel"),role:.cancel) {pendingOrderedImport=nil}
         } message:{
-            if let pending=pendingOrderedImport {Text("\(pending.loaded) / \(pending.total)")}
+            if let pending=pendingOrderedImport {
+                Text(studioText("成功","Loaded")+" "+String(pending.loaded)+" · "+studioText("失败","Failed")+" "+String(max(0,pending.total-pending.loaded)))
+            }
         }
         .confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
             if let day=studioFillDay {
@@ -7220,7 +7224,9 @@ struct PersonalRoot: View {
         let day=livePhotoImportDay,session=livePhotoImportSession
         let replacement=livePhotoReplacement,mixed=mixedForegroundImport
         let photosOnly=livePhotoImportPhotosOnly,extract=livePhotoImportExtract
-        let limit=replacement == nil ? max(1,min(extract ? 30:12,explicitFillRemaining ?? (extract ? 30:12))):1
+        let handoff=paperLayoutImportHandoff(day:day,session:session)
+        let remaining=directImportGroup.map{group in day.map{12-JournalDirectLayout.members(store.displayPage($0),group:group).count} ?? 12} ?? 12
+        let limit=replacement == nil ? max(1,min(extract ? 30:12,explicitFillRemaining ?? (extract ? 30:12),handoff == nil ? 30:remaining)):1
         return JournalNewPageImportFlow(store:store,request:JournalImportRequest(day:day ?? PersonalDay.today,preferred:nil),
             commit:{_,_,media in
                 guard let day,let session,livePhotoImportSession==session,
@@ -7249,7 +7255,133 @@ struct PersonalRoot: View {
                 }
                 livePhotoImportSession=nil
             },close:{if livePhotoImportSession==session || livePhotoImportSession==nil {livePhotoImportOpen=false}},
-            requiresNotebook:false,mixed:mixed,limit:limit,photosOnly:photosOnly).tint(theme.ink)
+            requiresNotebook:false,mixed:mixed,limit:limit,photosOnly:photosOnly,onLayoutSelection:handoff).tint(theme.ink)
+    }
+
+    private struct PaperLayoutImport {
+        let day:String
+        let group:UUID?
+        let epoch:UUID
+        let baseline:PersonalPage
+        let providers:[JournalImportSelection]
+        let shots:[PickedPaperBackground]
+        let mode:JournalLayoutImportMode
+        var count:Int {providers.count+shots.count}
+    }
+    private enum PaperLayoutPrepared {
+        case photo(PickedPaperBackground)
+        case sticker(JournalLayoutPreparedSticker)
+        var byteCount:Int {
+            switch self {
+            case .photo(let item):return item.still.count+(item.movie?.count ?? 0)
+            case .sticker(let item):return item.byteCount
+            }
+        }
+    }
+    private func paperLayoutImportHandoff(day:String?,session:UUID?)->(([JournalImportSelection],[PickedPaperBackground],JournalLayoutImportMode)->Bool)? {
+        guard let day,let session,mixedForegroundImport,!livePhotoImportPhotosOnly,!livePhotoImportExtract,
+              livePhotoReplacement==nil,studioFillDay==nil,studioDraft==nil,calendarDraft==nil,
+              calendarLayoutDay==nil,layoutDraft==nil,stagedLayoutMedia==nil else{return nil}
+        return {providers,shots,mode in
+            guard livePhotoImportSession==session,let baseline=livePhotoImportBaseline,
+                  capture.route == .paper(day),editing,scenePhase == .active,(!privacyEnabled || unlocked),
+                  arrangementEpoch==livePhotoImportStartEpoch,store.displayPage(day)==baseline,
+                  batchTask==nil else{return false}
+            let request=PaperLayoutImport(day:day,group:directImportGroup,epoch:arrangementEpoch,baseline:baseline,
+                                          providers:providers,shots:shots,mode:mode)
+            let existing=request.group.map{JournalDirectLayout.members(baseline,group:$0).count} ?? 0
+            guard request.count>0,request.count+existing<=12 else{
+                show(studioText("每组最多12项素材，请减少选择","A layout holds up to 12 items."));return false
+            }
+            deferredExistingImport={startPaperLayoutImport(request,indices:Array(0..<request.count))}
+            livePhotoImportSession=nil
+            return true
+        }
+    }
+    private func paperLayoutImportIsCurrent(_ request:PaperLayoutImport)->Bool {
+        guard capture.route == .paper(request.day),editing,scenePhase == .active,
+              (!privacyEnabled || unlocked),arrangementEpoch==request.epoch,
+              store.displayPage(request.day)==request.baseline else{return false}
+        if let group=request.group {
+            return !JournalDirectLayout.members(request.baseline,group:group).isEmpty
+        }
+        return true
+    }
+    private func startPaperLayoutImport(_ request:PaperLayoutImport,indices:[Int],prior:[Int:PaperLayoutPrepared]=[:]) {
+        guard batchTask==nil,!indices.isEmpty,paperLayoutImportIsCurrent(request) else{return}
+        let token=UUID()
+        paperLayoutImportToken=token
+        batchImportMessage=nil;batchTotal=request.count;batchCompleted=prior.count
+        batchProgress=studioText("正在导入素材","Importing media")
+        batchTask=Task { @MainActor in
+            defer {
+                if paperLayoutImportToken==token {paperLayoutImportToken=nil;batchTask=nil}
+            }
+            var prepared=prior
+            var failed:[Int]=[]
+            var byteCount=prior.values.reduce(0){$0+$1.byteCount}
+            for index in indices {
+                guard !Task.isCancelled,paperLayoutImportToken==token,paperLayoutImportIsCurrent(request) else{return}
+                do {
+                    let picked:PickedPaperBackground
+                    if request.providers.indices.contains(index) {
+                        picked=try await PaperBackgroundLoader.loadForeground(request.providers[index].provider,mixed:true)
+                    } else {
+                        guard request.shots.indices.contains(index-request.providers.count) else{throw PersonalStorageError.invalid}
+                        picked=request.shots[index-request.providers.count]
+                    }
+                    try Task.checkCancellation()
+                    let result:PaperLayoutPrepared
+                    switch request.mode {
+                    case .photo:
+                        result = .photo(try await Task.detached(priority:.userInitiated){try picked.preparingImportGeometry()}.value)
+                    case .sticker:
+                        result = .sticker(try await JournalLayoutPreparedSticker.extract(picked))
+                    }
+                    try Task.checkCancellation()
+                    guard paperLayoutImportIsCurrent(request) else{return}
+                    guard result.byteCount<=128_000_000-byteCount else{throw PersonalStorageError.invalid}
+                    prepared[index]=result;byteCount+=result.byteCount
+                } catch {
+                    if Task.isCancelled || !paperLayoutImportIsCurrent(request) {return}
+                    failed.append(index)
+                }
+                batchCompleted+=1
+            }
+            guard !Task.isCancelled,paperLayoutImportToken==token,paperLayoutImportIsCurrent(request) else{return}
+            if failed.isEmpty {
+                commitPaperLayoutImport(request,prepared:prepared)
+            } else {
+                let retained=prepared,missing=failed
+                let useLoaded:(()->Void)? = retained.isEmpty ? nil:{commitPaperLayoutImport(request,prepared:retained)}
+                pendingOrderedImport=PendingOrderedImport(retry:{startPaperLayoutImport(request,indices:missing,prior:retained)},
+                    useLoaded:useLoaded,loaded:retained.count,total:request.count)
+                orderedImportChoice=true
+            }
+        }
+    }
+    private func commitPaperLayoutImport(_ request:PaperLayoutImport,prepared:[Int:PaperLayoutPrepared]) {
+        guard !prepared.isEmpty,paperLayoutImportIsCurrent(request) else{return}
+        do {
+            let ordered=prepared.sorted{$0.key<$1.key}.map(\.value)
+            let added:[PersonalLayer]
+            switch request.mode {
+            case .photo:
+                let media=ordered.compactMap{item -> PickedPaperBackground? in if case .photo(let value)=item{return value};return nil}
+                guard media.count==ordered.count else{throw PersonalStorageError.invalid}
+                let staged=try store.stageLayoutPhotos(media,day:request.day)
+                added=try store.commitStagedDirectBatch(staged,day:request.day,group:request.group)
+            case .sticker:
+                let stickers=ordered.compactMap{item -> JournalLayoutPreparedSticker? in if case .sticker(let value)=item{return value};return nil}
+                guard stickers.count==ordered.count else{throw PersonalStorageError.invalid}
+                added=try store.commitImportedLayoutStickers(stickers,day:request.day,group:request.group,expected:request.baseline)
+            }
+            directImportGroup=nil
+            finishOrdinaryImport(added,day:request.day)
+            if !added.isEmpty {show(studioText("已导入","Imported")+" "+String(added.count)+studioText(" 项素材"," items"))}
+        } catch {
+            show(error.localizedDescription,retry:{commitPaperLayoutImport(request,prepared:prepared)})
+        }
     }
 
     private func finishExistingMediaImport() {
