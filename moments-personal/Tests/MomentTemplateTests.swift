@@ -548,3 +548,20 @@ extension MomentTemplateTests {
         XCTAssertEqual(source,repaired)
     }
 }
+
+extension MomentTemplateTests {
+    func testDirectLayoutRejectsNonFiniteAndExtremeGeometry() throws {
+        let paper=JournalPaperRatio.portrait.extent
+        for ratio in [Double.nan,Double.infinity,-1,0,Double.greatestFiniteMagnitude] {
+            XCTAssertTrue(JournalDirectLayout.candidates(count:5,ratio:ratio,in:paper).isEmpty)
+            XCTAssertEqual(JournalDirectLayout.Choice(pattern:.balanced,ratio:ratio).id,"balanced:invalid")
+        }
+        XCTAssertTrue(JournalDirectLayout.frames(count:5,pattern:.balanced,in:CGRect(x:0,y:0,width:CGFloat.infinity,height:100),gap:1).isEmpty)
+        XCTAssertTrue(JournalDirectLayout.frames(count:5,pattern:.balanced,in:paper,gap:CGFloat.nan).isEmpty)
+        var source=page(0)
+        source.items=try JournalDirectLayout.initial(page(4).items,on:source)
+        let ids=Set(source.items.map(\.id))
+        XCTAssertThrowsError(try JournalDirectLayout.styled(source,ids:ids,parameter:.shape,value:Double.greatestFiniteMagnitude))
+        XCTAssertThrowsError(try JournalDirectLayout.styled(source,ids:ids,parameter:.shape,value:Double.nan))
+    }
+}
