@@ -1,7 +1,7 @@
 name: Moments Personal iOS
 on:
   push:
-    branches: ['feat/moments-personal', 'feat/notebooks-architecture', 'feat/vector-template-kit-v1', 'feat/vector-kit-native-components', 'feat/vector-kit-visual-polish', 'feat/sticker-library-batch', 'feat/object-atlas-layout', 'integration/ios-v1', 'feat/sticker-art-rendering', 'feat/art-studio-v6-delivery', 'feat/template-composition-v3']
+    branches: ['feat/moments-personal', 'feat/notebooks-architecture', 'feat/vector-template-kit-v1', 'feat/vector-kit-native-components', 'feat/vector-kit-visual-polish', 'feat/sticker-library-batch', 'feat/object-atlas-layout', 'integration/ios-v1', 'release/ios-testflight', 'feat/sticker-art-rendering', 'feat/art-studio-v6-delivery', 'feat/template-composition-v3']
     paths:
       - 'moments-personal/**'
       - '!moments-personal/docs/**'
@@ -34,10 +34,10 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  # Latest-only across all CI modes on the sole product branch.
-  # Keep PR gates and legacy branches isolated.
-  group: moments-personal-${{ github.ref }}-v2-${{ github.ref == 'refs/heads/integration/ios-v1' && 'latest' || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair-only]')) && 'diagnostic' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration') }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/integration/ios-v1' || (!((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full'))) }}
+  # Use independent latest-only queues for development and frozen personal releases.
+  # A development push must never cancel the release candidate's boot checks.
+  group: moments-personal-${{ github.ref }}-v2-${{ (github.ref == 'refs/heads/integration/ios-v1' || github.ref == 'refs/heads/release/ios-testflight') && 'latest' || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair-only]')) && 'diagnostic' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration') }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/integration/ios-v1' || github.ref == 'refs/heads/release/ios-testflight' || (!((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full'))) }}
 
 jobs:
   latest-source:
