@@ -81,3 +81,5 @@ MOMENTS_RELEASE_V1 {"batch":"MF-20261213-LAYOUT","source":"e112be445b9ef753a614f
 MOMENTS_RELEASE_V1 {"batch":"MF-20261213-LAYOUT","source":"ace20fa0fd1d10c80e7db605f499fa7711eda57e","ci_state":"pending","ci_run":49065022708,"stage":"repair-diagnostic","modules":[{"name":"P0 排版工具栏闪退","change":"基于52.1两份真机栈溢出报告，将整体排版工具栏及其菜单拆成独立轻量视图，保留原有工具及数据。","check":"覆盖更新，不卸载；打开原来已导入的作品，点排版，打开更多菜单、关闭并重新进入；再用独立页导入5张照片。真机修复待确认。"}]}
 
 MOMENTS_RELEASE_V1 {"batch":"MF-20261213-LAYOUT","source":"777cbc335e136bb4f973895b8a27faf56c4a471b","ci_state":"pending","ci_run":49065658080,"stage":"repair-diagnostic","modules":[{"name":"闪退防护","change":"包含52.1已确认排版工具栏栈溢出修复，并隔离单图更多、多选排列/选择、排版导入菜单构建；防止非法几何整数转换异常。","check":"覆盖更新，不卸载；导入多图→整体排版→更多→单图更多→多选排列，重开作品并再进排版。新增Release编辑冒烟仍待完成，不是全量绿包。"}]}
+
+MOMENTS_RELEASE_V1 {"batch":"MF-20261213-LAYOUT","source":"b64d83ceff07a582487b9a0ffda61021a2dba8ca","ci_state":"failed","ci_run":49074591183,"stage":"repair-diagnostic","modules":[{"name":"排版闪退修复","change":"拆开排版工具栏和纸面渲染的同步调用，将编辑器的大块状态移到堆上，减少进入排版时主线程的栈占用。","check":"覆盖更新，不卸载。打开包含照片和贴纸的手账，进入整体排版并打开「更多」，退出并重进；再试单图编辑。Release 模拟器冷启动和三个定向编辑用例通过，真机待验；全量另有三条 UI 用例未过。"}]}
