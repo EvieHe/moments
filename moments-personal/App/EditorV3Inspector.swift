@@ -116,9 +116,14 @@ struct EditorV3Panel<Content: View>: View {
     let close: () -> Void
     var compactContent:Bool=false
     var advance: (() -> Void)? = nil
+    var textInspector:Bool=false
+    var confirmClose:Bool=false
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var typeSize
-    private var panelHeight:CGFloat {typeSize.isAccessibilitySize ? 224:192}
+    private var panelHeight:CGFloat {
+        if textInspector {return typeSize.isAccessibilitySize ? 340:300}
+        return typeSize.isAccessibilitySize ? 224:192
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if compactContent {
@@ -138,10 +143,10 @@ struct EditorV3Panel<Content: View>: View {
                         .accessibilityIdentifier("studio-next")
                 }
                 Button(action: close) {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+                    Image(systemName: confirmClose ? "checkmark":"xmark").font(.system(size: 11, weight: .semibold))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("Close " + title)
+                }.buttonStyle(.plain).accessibilityLabel((confirmClose ? "Done ":"Close ") + title)
             }
             // All ordinary inspectors keep the same height. Only controls
             // scroll, so the paper viewport does not reflow with subtab content.
@@ -218,6 +223,11 @@ struct EditorV3Inspector: View {
                 if !active { _ = finish() }
             })
             .tint(ink).accessibilityLabel(MomentL10n.text(title))
+            if layer.isText {
+                Text(title == "Opacity" ? "\(Int((value*100).rounded()))%":title == "Angle" ? "\(Int(value.rounded()))°":String(format:"%.1f",value))
+                    .font(.caption.monospacedDigit()).frame(width:42,alignment:.trailing)
+                    .foregroundStyle(.secondary)
+            }
         }.frame(minHeight: 38)
     }
     private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -390,13 +400,17 @@ struct EditorV3Inspector: View {
                     HStack(spacing:4) {
                         ForEach(Array(["Text","Outline","Shadow","Glow","Background","Align","Eraser"].enumerated()),id:\.offset) { index,title in
                             Button { if finish() { if index == 6 {openTextErase()} else {subtab=index} } } label: {
-                                Text(MomentL10n.text(title)).font(.caption.weight(subtab == index ? .semibold:.regular))
-                                    .padding(.horizontal,12).frame(minHeight:44)
+                                VStack(spacing:3) {
+                                    Image(systemName:["textformat","circle.dashed","square.on.square","sun.max","rectangle.fill","text.alignleft","eraser"][index])
+                                        .font(.system(size:16))
+                                    Text(MomentL10n.text(title)).font(.system(size:10,weight:subtab == index ? .semibold:.regular))
+                                }.padding(.horizontal,7).frame(minWidth:44,minHeight:44)
                                     .background(subtab == index ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:9))
                             }.buttonStyle(.plain).accessibilityAddTraits(subtab == index ? .isSelected:[])
+                                .accessibilityIdentifier("text-style-tab-"+title)
                         }
                     }
-                }.scrollIndicators(.hidden)
+                }.scrollIndicators(.hidden).accessibilityIdentifier("editor-text-style-tabs")
                 switch subtab {
                 case 1:
                     swatches(selected:layer.textEffects.strokeEnabled == false ? nil:layer.textEffects.strokeColor,allowNone:true) { v,c in
