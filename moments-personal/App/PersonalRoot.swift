@@ -88,6 +88,7 @@ struct PersonalRoot: View {
     @State private var dailyViewport:CGRect = .zero
     @State private var dailyFlightTargets:[UUID:CGRect]=[:]
     @State private var dailyFlightDay:String?
+    @State private var dailyFlightEpoch=UUID()
     @State private var dailyFlights:[DailySubjectFlight]=[]
     @State private var dailyLandingIDs=Set<UUID>()
     @State private var dailyLandingProgress=false
@@ -9028,26 +9029,30 @@ struct PersonalRoot: View {
                         month = PersonalDay.date(day) ?? .now
                     }
                     if !dailyFlights.isEmpty {
+                        let flightEpoch=dailyFlightEpoch
                         // Destination views report their real global geometry.
                         // A bounded wait is presentation-only after durable save.
                         for _ in 0..<20 {
                             let visible=DailyFlightGeometry.visibleTargets(ids:dailyFlights.map(\.id),frames:dailyTargetFrames,viewport:dailyViewport)
                             if visible.count==dailyFlights.count {break}
-                            if Task.isCancelled || dailyFlightDay != day {break}
-                            try? await Task.sleep(for:.milliseconds(25))
+                            if Task.isCancelled || dailyFlightDay != day || dailyFlightEpoch != flightEpoch {break}
+                            do {try await Task.sleep(for:.milliseconds(25))} catch {break}
                         }
-                        if !Task.isCancelled,dailyFlightDay==day,dailyDay==day,dailyExpanded,scenePhase == .active {
+                        if !Task.isCancelled,dailyFlightEpoch==flightEpoch,dailyFlightDay==day,dailyDay==day,dailyExpanded,scenePhase == .active {
                             let targets=DailyFlightGeometry.visibleTargets(ids:dailyFlights.map(\.id),frames:dailyTargetFrames,viewport:dailyViewport)
                             dailyFlightTargets=targets
-                            dailyFlights.removeAll{targets[$0.id]==nil}
-                            dailyLandingIDs=Set(dailyFlights.map(\.id))
+                            // Missing/offscreen targets fade at their source;
+                            // never teleport a cutout to a fabricated destination.
+                            dailyLandingIDs=Set(targets.keys)
                             if !dailyFlights.isEmpty {
                                 await Task.yield()
-                                dailyLandingProgress=true
-                                try? await Task.sleep(for:.milliseconds(650+min(12,dailyFlights.count)*45))
+                                if dailyFlightEpoch==flightEpoch && !Task.isCancelled {
+                                    dailyLandingProgress=true
+                                    try? await Task.sleep(for:.milliseconds(650+min(12,dailyFlights.count)*45))
+                                }
                             }
                         }
-                        clearDailyFlights()
+                        if dailyFlightEpoch==flightEpoch {clearDailyFlights()}
                     }
                     batchImportMessage = nil
                     let skipped=recovery.empty.count
@@ -9102,6 +9107,7 @@ struct PersonalRoot: View {
     }
 
     private func clearDailyFlights() {
+        dailyFlightEpoch=UUID()
         dailyFlights=[];dailyLandingIDs=[];dailyLandingProgress=false
         dailyFlightTargets=[:];dailyFlightDay=nil
     }
@@ -9113,7 +9119,7 @@ struct PersonalRoot: View {
         let sourceKey=PersonalStore.digest(original)
         var flights:[DailySubjectFlight]=[],seen=Set<UUID>()
         for (url,bounds) in zip(source.cutouts,source.sourceBounds) {
-            guard flights.count<4,!bounds.isNull,!bounds.isEmpty,
+            guard flights.count<12,DailyFlightGeometry.validSource(bounds,in:sourceFrame),
                   let bytes=try? Data(contentsOf:url,options:.mappedIfSafe),
                   let record=records.first(where:{$0.source==sourceKey && $0.asset==PersonalStore.digest(bytes)}),
                   seen.insert(record.id).inserted,
