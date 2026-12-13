@@ -86,6 +86,7 @@ struct CanvasStickerArtReview:View {
     @State private var attempt=0
     @State private var saveTask:Task<Void,Never>?
     @State private var previewEpoch:UUID?
+    @State private var previewTask:Task<Void,Never>?
     @State private var zoom:CGFloat=1
     init(request:CanvasStickerArtRequest,store:PersonalStore,theme:PaperTheme,applyTitle:String="Apply",
          configure:((CanvasStickerArtDraft)->Void)?=nil,
@@ -207,15 +208,25 @@ struct CanvasStickerArtReview:View {
         .foregroundStyle(theme.ink).padding(.vertical,12)
         .background(Color(red:0.997,green:0.991,blue:0.979).ignoresSafeArea())
         .interactiveDismissDisabled(saving)
-        .task(id:revision) {await refresh()}
+        .task(id:revision) {
+            previewTask?.cancel()
+            let task=Task {await refresh()};previewTask=task
+            await withTaskCancellationHandler(operation:{await task.value},onCancel:{task.cancel()})
+        }
         .task(id:busy ? revision+"|"+String(done):"idle") {
             guard busy,let epoch=previewEpoch else{return}
             do {try await Task.sleep(for:.seconds(25))} catch {return}
             guard !Task.isCancelled,busy,previewEpoch==epoch else{return}
-            previewEpoch=nil;busy=false;readyRevision=nil
+            previewEpoch=nil;previewTask?.cancel();previewTask=nil;busy=false;readyRevision=nil
             failure=MomentL10n.text("Unable to render this sticker. Try again.")
         }
-        .onDisappear {previewEpoch=nil;saveTask?.cancel()}
+        .task(id:saving ? "save|"+String(done):"idle-save") {
+            guard saving else{return}
+            do {try await Task.sleep(for:.seconds(60))} catch {return}
+            guard !Task.isCancelled,saving else{return}
+            failure=MomentL10n.text("Unable to save art sticker. Try again.");saveTask?.cancel()
+        }
+        .onDisappear {previewEpoch=nil;previewTask?.cancel();previewTask=nil;saveTask?.cancel()}
     }
     private func invalidate() {readyRevision=nil;failure=nil}
     private func refresh() async {
