@@ -337,12 +337,13 @@ struct PersonalRoot: View {
         let loaded:Int
         let total:Int
         var manual:(()->Void)?=nil
+        var fallback:(()->Void)?=nil
         var reason:String?=nil
     }
     private struct PaperLayoutManualRequest:Identifiable {
         let id=UUID()
         let source:PickedPaperBackground
-        let save:(DynamicStickerResult)throws->Void
+        let save:(JournalLayoutPreparedSticker)throws->Void
     }
     @State private var paperLayoutManual:PaperLayoutManualRequest?
     @EditorHeapState private var paperLayoutManualResume:(()->Void)? = nil
@@ -1363,7 +1364,10 @@ struct PersonalRoot: View {
                     Button(studioText("使用已加载素材","Use loaded items")) {pendingOrderedImport=nil;useLoaded()}
                 }
                 if let manual=pending.manual {
-                    Button(studioText("手动选择动态主体","Choose motion subject")) {pendingOrderedImport=nil;manual()}
+                    Button(studioText("手动选择主体","Choose subject manually")) {pendingOrderedImport=nil;manual()}
+                }
+                if let fallback=pending.fallback {
+                    Button(studioText("失败项改为原图","Use originals for failed items")) {pendingOrderedImport=nil;fallback()}
                 }
             }
             Button(MomentL10n.text("Cancel"),role:.cancel) {pendingOrderedImport=nil}
@@ -1615,7 +1619,11 @@ struct PersonalRoot: View {
         .startupBoundSheet(item:$paperLayoutManual,onDismiss:{
             let resume=paperLayoutManualResume;paperLayoutManualResume=nil;resume?()
         }) { request in
-            DynamicStickerEditor(initialSource:request.source,allowSourceChange:false,save:request.save)
+            if request.source.movie != nil {
+                DynamicStickerEditor(initialSource:request.source,allowSourceChange:false) {try request.save(.motion($0))}
+            } else {
+                JournalLayoutStaticSubjectPicker(source:request.source) {try request.save(.still(original:request.source.still,cutout:$0))}
+            }
         }
         .startupBoundSheet(isPresented:$livePhotoImportOpen,onDismiss:finishExistingMediaImport) {
             existingMediaImportView
@@ -3763,7 +3771,7 @@ struct PersonalRoot: View {
             }
         }
         .onChange(of:editorSession.editorInspector) { previous,next in
-            if previous == .pageLayout,next != .pageLayout,directLayoutGroupSelection != nil {
+            if previous == .pageLayout,next != .pageLayout,editorSession.editorInspector==next,directLayoutGroupSelection != nil {
                 clearDirectGroupInteraction();directLayoutGroupSelection=nil
                 invalidateArrangementImports()
             }
@@ -7303,16 +7311,7 @@ struct PersonalRoot: View {
         let mode:JournalLayoutImportMode
         var count:Int {providers.count+shots.count}
     }
-    private enum PaperLayoutPrepared {
-        case photo(PickedPaperBackground)
-        case sticker(JournalLayoutPreparedSticker)
-        var byteCount:Int {
-            switch self {
-            case .photo(let item):return item.still.count+(item.movie?.count ?? 0)
-            case .sticker(let item):return item.byteCount
-            }
-        }
-    }
+    private typealias PaperLayoutPrepared=JournalLayoutPreparedMedia
     private func paperLayoutImportHandoff(day:String?,session:UUID?)->(([JournalImportSelection],[PickedPaperBackground],JournalLayoutImportMode)->Bool)? {
         guard let day,let session,mixedForegroundImport,!livePhotoImportPhotosOnly,!livePhotoImportExtract,
               livePhotoReplacement==nil,studioFillDay==nil,studioDraft==nil,calendarDraft==nil,
@@ -7354,7 +7353,8 @@ struct PersonalRoot: View {
             }
             var prepared=prior
             var failed:[Int]=[]
-            var manualSource:(Int,PickedPaperBackground)?
+            var failedSources:[Int:PickedPaperBackground]=[:]
+            var retainedFailureBytes=0
             var reason:String?
             var byteCount=prior.values.reduce(0){$0+$1.byteCount}
             for index in indices {
@@ -7379,14 +7379,17 @@ struct PersonalRoot: View {
                     }
                     try Task.checkCancellation()
                     guard paperLayoutImportIsCurrent(request) else{return}
-                    guard result.byteCount<=128_000_000-byteCount else{throw PersonalStorageError.invalid}
+                    guard result.byteCount<=128_000_000-byteCount-retainedFailureBytes else{throw PersonalStorageError.invalid}
                     prepared[index]=result;byteCount+=result.byteCount
                 } catch {
                     if Task.isCancelled || !paperLayoutImportIsCurrent(request) {return}
                     failed.append(index)
                     if case .sticker=request.mode,let picked=loadedSource {
                         reason=studioText("未能识别或跟踪主体，可重试失败项。","A subject could not be detected or tracked. Retry the failed items.")
-                        if manualSource==nil,picked.movie != nil {manualSource=(index,picked)}
+                        let bytes=picked.still.count+(picked.movie?.count ?? 0)
+                        if bytes<=128_000_000-byteCount-retainedFailureBytes {
+                            failedSources[index]=picked;retainedFailureBytes+=bytes
+                        }
                     } else {reason=studioText("素材读取失败，请重试。","Media could not be read. Try again.")}
                 }
                 batchCompleted+=1
@@ -7395,31 +7398,47 @@ struct PersonalRoot: View {
             if failed.isEmpty {
                 commitPaperLayoutImport(request,prepared:prepared)
             } else {
-                presentPaperLayoutFailure(request,prepared:prepared,failed:failed,manualSource:manualSource,reason:reason)
+                presentPaperLayoutFailure(request,prepared:prepared,failed:failed,failedSources:failedSources,reason:reason)
             }
         }
     }
     private func presentPaperLayoutFailure(_ request:PaperLayoutImport,prepared:[Int:PaperLayoutPrepared],
-                                          failed:[Int],manualSource:(Int,PickedPaperBackground)?,reason:String?) {
+                                          failed:[Int],failedSources:[Int:PickedPaperBackground],reason:String?) {
         guard paperLayoutImportIsCurrent(request) else{return}
         let useLoaded:(()->Void)? = prepared.isEmpty ? nil:{commitPaperLayoutImport(request,prepared:prepared)}
         var pending=PendingOrderedImport(retry:{startPaperLayoutImport(request,indices:failed,prior:prepared)},
             useLoaded:useLoaded,loaded:prepared.count,total:request.count,reason:reason)
-        if let (index,source)=manualSource {
+        if let index=failed.sorted().first(where:{failedSources[$0] != nil}),let source=failedSources[index] {
             pending.manual={
                 guard paperLayoutImportIsCurrent(request) else{return}
-                paperLayoutManualResume={presentPaperLayoutFailure(request,prepared:prepared,failed:failed,manualSource:manualSource,reason:reason)}
-                paperLayoutManual=PaperLayoutManualRequest(source:source,save:{result in
+                paperLayoutManualResume={presentPaperLayoutFailure(request,prepared:prepared,failed:failed,failedSources:failedSources,reason:reason)}
+                paperLayoutManual=PaperLayoutManualRequest(source:source,save:{item in
                     guard paperLayoutImportIsCurrent(request) else{throw PersonalStorageError.invalid}
-                    let item=JournalLayoutPreparedSticker.motion(result)
                     guard item.byteCount<=128_000_000-prepared.values.reduce(0,{$0+$1.byteCount}) else{throw PersonalStorageError.invalid}
                     var recovered=prepared;recovered[index] = .sticker(item)
                     let remaining=failed.filter{$0 != index}
+                    var sources=failedSources;sources[index]=nil
                     paperLayoutManualResume={
                         if remaining.isEmpty {commitPaperLayoutImport(request,prepared:recovered)}
-                        else {presentPaperLayoutFailure(request,prepared:recovered,failed:remaining,manualSource:nil,reason:reason)}
+                        else {presentPaperLayoutFailure(request,prepared:recovered,failed:remaining,failedSources:sources,reason:reason)}
                     }
                 })
+            }
+            pending.fallback={
+                guard paperLayoutImportIsCurrent(request) else{return}
+                var recovered=prepared
+                var budget=128_000_000-prepared.values.reduce(0,{$0+$1.byteCount})
+                var remaining:[Int]=[]
+                for index in failed.sorted() {
+                    guard let source=failedSources[index] else{remaining.append(index);continue}
+                    let item=PaperLayoutPrepared.photo(source)
+                    guard item.byteCount<=budget else{remaining.append(index);continue}
+                    recovered[index]=item;budget-=item.byteCount
+                }
+                if remaining.isEmpty {commitPaperLayoutImport(request,prepared:recovered)}
+                else if recovered.count>prepared.count {
+                    presentPaperLayoutFailure(request,prepared:recovered,failed:remaining,failedSources:failedSources.filter{remaining.contains($0.key)},reason:reason)
+                } else {show(studioText("素材超出导入容量，请减少数量","Import capacity exceeded. Use fewer items."))}
             }
         }
         pendingOrderedImport=pending;orderedImportChoice=true
@@ -7436,9 +7455,7 @@ struct PersonalRoot: View {
                 let staged=try store.stageLayoutPhotos(media,day:request.day)
                 added=try store.commitStagedDirectBatch(staged,day:request.day,group:request.group)
             case .sticker:
-                let stickers=ordered.compactMap{item -> JournalLayoutPreparedSticker? in if case .sticker(let value)=item{return value};return nil}
-                guard stickers.count==ordered.count else{throw PersonalStorageError.invalid}
-                added=try store.commitImportedLayoutStickers(stickers,day:request.day,group:request.group,expected:request.baseline)
+                added=try store.commitImportedLayoutMedia(ordered,day:request.day,group:request.group,expected:request.baseline)
             }
             directImportGroup=nil
             finishOrdinaryImport(added,day:request.day,preserveCurrentTool:request.group != nil)
