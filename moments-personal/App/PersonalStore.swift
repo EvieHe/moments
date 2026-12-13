@@ -185,6 +185,9 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     // Identifies only generated calendar headers, never authored text.
     var calendarHeaderRole:String?
     var localStyleProperties:Set<PageElementStyleProperty>?
+    // Optional, page-local grouping for direct layout. Older manifests decode unchanged.
+    var directLayoutGroup:UUID?
+    var directLayoutChoice:String?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
@@ -1839,8 +1842,7 @@ final class PersonalStore: ObservableObject {
         try withDurableMediaFiles(stills:stills,movies:movies) {
             try write {value in
                 var page=Self.openPage(day,in:value)
-                added=try page.studioBatch(incoming,automatic:automatic)
-                page.items.append(contentsOf:added)
+                added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic)
                 try Self.save(page,day:day,in:&value)
                 try Self.validateNotebook(value)
             }
@@ -1888,8 +1890,7 @@ final class PersonalStore: ObservableObject {
             try write {value in
                 if insertIntoPage {
                     var page=Self.openPage(day,in:value)
-                    added=try page.studioBatch(incoming)
-                    page.items.append(contentsOf:added)
+                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:incoming.count>1)
                     try Self.save(page,day:day,in:&value)
                 }
                 for (key,still,sequence) in records {
@@ -1948,6 +1949,44 @@ final class PersonalStore: ObservableObject {
         _ = try keepPhotos([data], day: day)
     }
 
+    /// Ordinary layout changes are one notebook transaction. Regenerate from
+    /// the exact saved page, and never accept caller-authored geometry.
+    func applyDirectLayout(_ choice:JournalDirectLayout.Choice,ids:Set<UUID>,day:String,expected:PersonalPage)throws {
+        try write {value in
+            let current=Self.openPage(day,in:value)
+            guard current==expected else{throw PersonalStorageError.invalid}
+            let next=try JournalDirectLayout.reflow(current,ids:ids,choice:choice)
+            try Self.save(next,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
+    /// Add media and its first layout in the same write. Preserve existing
+    /// artwork; if there is no non-overlapping fit, retain the new batch in
+    /// the page's existing recoverable off-paper tray.
+    private func insertOrdinaryBatch(_ incoming:[PersonalLayer],page:inout PersonalPage,stickers:Bool=false,automatic:Bool)throws->[PersonalLayer] {
+        guard !incoming.isEmpty else{return []}
+        let empty = !page.hasContent && page.items.isEmpty
+        if automatic && incoming.count>=2 {
+            do {
+                let placed=try JournalDirectLayout.initial(incoming,on:page)
+                if empty && page.paperColor==nil && page.paperBackground==nil && page.compositionPaper==nil {
+                    page.paperColor=JournalRGB(r:1,g:1,b:1)
+                }
+                page.items.append(contentsOf:placed)
+                return placed
+            } catch {
+                // An empty page should never silently present an empty result.
+                guard !empty else{throw error}
+                page.offPaperMedia.append(contentsOf:incoming)
+                return incoming
+            }
+        }
+        let placed=try page.studioBatch(incoming,stickers:stickers,automatic:automatic)
+        page.items.append(contentsOf:placed)
+        return placed
+    }
+
     func keepPhotos(_ data: [Data], day: String, automatic: Bool = false) throws -> [PersonalLayer] {
         guard !data.isEmpty else {return []}
         guard Self.canEdit(day,in:notebook) else{throw PersonalStorageError.invalid}
@@ -1980,8 +2019,7 @@ final class PersonalStore: ObservableObject {
                 object.photoAspect = aspect
                 incoming.append(object)
             }
-            added = try page.studioBatch(incoming,automatic:automatic)
-            page.items.append(contentsOf: added)
+            added = try insertOrdinaryBatch(incoming,page:&page,automatic:automatic)
             try Self.save(page, day: day, in: &$0)
         }
         committed=true
@@ -4198,8 +4236,7 @@ final class PersonalStore: ObservableObject {
                     layer.stickerAspect = mediaAspect(layer.sticker).map { min(100,max(0.01,$0)) } ?? item.aspect
                     inserted.append(layer)
                 }
-                inserted = try page.studioBatch(inserted, stickers:true)
-                page.items.append(contentsOf: inserted)
+                inserted = try insertOrdinaryBatch(inserted,page:&page,stickers:true,automatic:inserted.count>1)
                 try Self.save(page, day: day, in: &$0)
             }
         } catch {
@@ -4357,8 +4394,7 @@ final class PersonalStore: ObservableObject {
                 inserted.append(layer)
                 $0.stickers[key]?.lastUsed = .now
             }
-            inserted = try page.studioBatch(inserted, stickers:true,automatic:automatic)
-            page.items.append(contentsOf: inserted)
+            inserted = try insertOrdinaryBatch(inserted,page:&page,stickers:true,automatic:automatic)
             try Self.save(page, day: day, in: &$0)
         }
         return inserted
