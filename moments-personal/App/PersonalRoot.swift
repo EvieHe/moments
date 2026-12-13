@@ -8143,18 +8143,21 @@ struct PersonalRoot: View {
         let slot=directSlotBounds(item)
         let width=slot.width*board.unit,height=slot.height*board.unit
         RoundedRectangle(cornerRadius:5).fill(Color.white.opacity(0.65))
-            .frame(width:width,height:height).position(board.local(item.at)).allowsHitTesting(false)
+            .frame(width:width,height:height).rotationEffect(.degrees(item.angle))
+            .position(board.local(item.at)).allowsHitTesting(false)
         if let target=directGroupGesture?.swapTarget,let other=source.items.first(where:{$0.id==target}) {
             let bounds=directSlotBounds(other)
             RoundedRectangle(cornerRadius:5).strokeBorder(theme.ink,lineWidth:2.5)
                 .frame(width:bounds.width*board.unit,height:bounds.height*board.unit)
+                .rotationEffect(.degrees(other.angle))
                 .position(board.local(other.at)).allowsHitTesting(false)
         }
         JournalThumbnail(store:store,key:item.sticker,tier:.small,showProgress:false) {image in
-            Image(uiImage:image).resizable().scaledToFill()
+            Image(uiImage:image).resizable().aspectRatio(contentMode:item.isSticker ? .fit:.fill)
         }
         .frame(width:width,height:height).clipShape(RoundedRectangle(cornerRadius:5))
         .overlay(RoundedRectangle(cornerRadius:5).strokeBorder(theme.ink,lineWidth:1.5))
+        .rotationEffect(.degrees(item.angle))
         .opacity(0.88).position(board.local(item.at)).offset(calendarSlotDragOffset).allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -8176,7 +8179,14 @@ struct PersonalRoot: View {
         if directGroupGesture==nil {
             let point=CGPoint(x:box.minX+value.startLocation.x/unit,y:box.minY+value.startLocation.y/unit)
             let topHit=directGroupHit(point,page:source)
-            let slotHit=topHit.flatMap{ids.contains($0) ? $0:nil}.flatMap{directSlotHit(point,page:source,ids:Set([$0]))}
+            // Empty/transparent padding still belongs to the authored slot in layout mode.
+            // A different visible object above the group keeps its existing hit priority.
+            let slotHit:UUID?
+            if let topHit {
+                slotHit=ids.contains(topHit) ? directSlotHit(point,page:source,ids:Set([topHit])):nil
+            } else {
+                slotHit=directSlotHit(point,page:source,ids:ids)
+            }
             let seed=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
                 started:value.time,hit:body ? (browsingDirectSlots ? slotHit:topHit):nil,corner:corner,
                 slotBrowsing:body && browsingDirectSlots)
@@ -8232,7 +8242,8 @@ struct PersonalRoot: View {
             guard !Task.isCancelled,var seed=directGroupGesture,seed.token==token,
                   directGroupGestureActive,!seed.moving,!seed.swapping,
                   capture.route == .paper(day),activeDirectGroup != nil,
-                  !paperTouches.blocked,!paperPinching,store.manifestRevision==seed.revision else{return}
+                  !paperTouches.blocked,!paperPinching,store.manifestRevision==seed.revision,
+                  store.displayPage(day)==seed.source else{return}
             seed.swapping=true;directGroupGesture=seed
             calendarSlotDragID=hit
             UISelectionFeedbackGenerator().selectionChanged()
