@@ -1981,6 +1981,18 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    func removeDirectLayoutGroup(_ group:UUID,day:String,expected:PersonalPage)throws {
+        try write {value in
+            var current=Self.openPage(day,in:value)
+            guard current==expected else{throw PersonalStorageError.invalid}
+            let members=current.items.filter{$0.directLayoutGroup==group}
+            guard members.count>=2,members.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
+            current.items.removeAll{$0.directLayoutGroup==group}
+            try Self.save(current,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     func applyDirectLayoutParameter(_ parameter:JournalDirectLayout.Parameter,value:Double,ids:Set<UUID>,day:String,expected:PersonalPage)throws {
         try write {valueStore in
             let current=Self.openPage(day,in:valueStore)
