@@ -1,7 +1,7 @@
 name: Moments TestFlight
 on:
   push:
-    branches: ['integration/ios-v1']
+    branches: ['release/ios-testflight']
     paths:
       - '.github/workflows/moments-testflight.yml'
       - 'moments-personal/TestFlightRequest.txt'
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[replace-queued-beta]') }}
 jobs:
   preflight:
-    if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:internal-diagnostic]') && !contains(github.event.head_commit.message, '[testflight:external]')
+    if: github.ref == 'refs/heads/release/ios-testflight' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:internal-diagnostic]') && !contains(github.event.head_commit.message, '[testflight:external]')
     name: Check Apple app record without a Mac
     outputs:
       release_kind: ${{ steps.release-policy.outputs.release_kind }}
@@ -141,7 +141,7 @@ jobs:
           print("Reusable signing inputs present; identity and profile will be validated on the Mac.")
           PY
   beta:
-    if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:internal-diagnostic]') && !contains(github.event.head_commit.message, '[testflight:external]')
+    if: github.ref == 'refs/heads/release/ios-testflight' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:internal-diagnostic]') && !contains(github.event.head_commit.message, '[testflight:external]')
     needs: preflight
     name: Archive and upload TestFlight beta
     outputs:
@@ -181,8 +181,8 @@ jobs:
             const {data} = await github.rest.actions.listArtifactsForRepo({
               ...context.repo, name: 'moments-release-history', per_page: 15
             });
-            const artifact = data.artifacts.find(a => !a.expired &&
-              a.workflow_run?.head_branch === context.ref.replace(/^refs\/heads\//, ''));
+            const releaseBranches = new Set(['release/ios-testflight', 'integration/ios-v1']);
+            const artifact = data.artifacts.find(a => !a.expired && releaseBranches.has(a.workflow_run?.head_branch));
             if (artifact?.workflow_run?.id) core.setOutput('run_id', artifact.workflow_run.id);
       - name: Recover history from the previous verified upload
         if: steps.release-history.outputs.run_id != ''
@@ -490,7 +490,7 @@ jobs:
           python3 scripts/asc-testflight-release-notes.py
 
   notification-client-check:
-    if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:notify-self-check]')
+    if: github.ref == 'refs/heads/release/ios-testflight' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:notify-self-check]')
     name: Validate owner notification client without credentials
     runs-on: ubuntu-latest
     defaults:
