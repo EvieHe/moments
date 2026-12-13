@@ -336,7 +336,16 @@ struct PersonalRoot: View {
         let useLoaded:(()->Void)?
         let loaded:Int
         let total:Int
+        var manual:(()->Void)?=nil
+        var reason:String?=nil
     }
+    private struct PaperLayoutManualRequest:Identifiable {
+        let id=UUID()
+        let source:PickedPaperBackground
+        let save:(DynamicStickerResult)throws->Void
+    }
+    @State private var paperLayoutManual:PaperLayoutManualRequest?
+    @EditorHeapState private var paperLayoutManualResume:(()->Void)? = nil
     @State private var pendingOrderedImport:PendingOrderedImport?
     @State private var orderedImportChoice=false
     @State private var paperLayoutImportToken:UUID?
@@ -344,6 +353,7 @@ struct PersonalRoot: View {
         arrangementEpoch=UUID()
         directImportGroup=nil
         pendingOrderedImport=nil;orderedImportChoice=false
+        paperLayoutManual=nil;paperLayoutManualResume=nil
         if paperLayoutImportToken != nil {batchTask?.cancel()}
         if layoutImportEpoch != nil {photoReadTask?.cancel();livePhotoImportTask?.cancel()}
     }
@@ -1343,11 +1353,14 @@ struct PersonalRoot: View {
                 if let useLoaded=pending.useLoaded {
                     Button(studioText("使用已加载素材","Use loaded items")) {pendingOrderedImport=nil;useLoaded()}
                 }
+                if let manual=pending.manual {
+                    Button(studioText("手动选择动态主体","Choose motion subject")) {pendingOrderedImport=nil;manual()}
+                }
             }
             Button(MomentL10n.text("Cancel"),role:.cancel) {pendingOrderedImport=nil}
         } message:{
             if let pending=pendingOrderedImport {
-                Text(studioText("成功","Loaded")+" "+String(pending.loaded)+" · "+studioText("失败","Failed")+" "+String(max(0,pending.total-pending.loaded)))
+                Text(studioText("成功","Loaded")+" "+String(pending.loaded)+" · "+studioText("失败","Failed")+" "+String(max(0,pending.total-pending.loaded))+(pending.reason.map{"\n"+$0} ?? ""))
             }
         }
         .confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
@@ -1589,6 +1602,11 @@ struct PersonalRoot: View {
                         insertIntoPage:false,recordDaily:false,assignDefault:assignDefault)
                 }
             }
+        }
+        .startupBoundSheet(item:$paperLayoutManual,onDismiss:{
+            let resume=paperLayoutManualResume;paperLayoutManualResume=nil;resume?()
+        }) { request in
+            DynamicStickerEditor(initialSource:request.source,allowSourceChange:false,save:request.save)
         }
         .startupBoundSheet(isPresented:$livePhotoImportOpen,onDismiss:finishExistingMediaImport) {
             existingMediaImportView
@@ -3733,6 +3751,12 @@ struct PersonalRoot: View {
                     await Task.yield()
                     if !directGroupGestureActive,directGroupGesture?.token==token,token != nil {clearDirectGroupInteraction()}
                 }
+            }
+        }
+        .onChange(of:editorSession.editorInspector) { previous,next in
+            if previous == .pageLayout,next != .pageLayout,directLayoutGroupSelection != nil {
+                clearDirectGroupInteraction();directLayoutGroupSelection=nil
+                invalidateArrangementImports()
             }
         }
         .onChange(of: selection) { previous, next in
@@ -7319,9 +7343,12 @@ struct PersonalRoot: View {
             }
             var prepared=prior
             var failed:[Int]=[]
+            var manualSource:(Int,PickedPaperBackground)?
+            var reason:String?
             var byteCount=prior.values.reduce(0){$0+$1.byteCount}
             for index in indices {
                 guard !Task.isCancelled,paperLayoutImportToken==token,paperLayoutImportIsCurrent(request) else{return}
+                var loadedSource:PickedPaperBackground?
                 do {
                     let picked:PickedPaperBackground
                     if request.providers.indices.contains(index) {
@@ -7330,6 +7357,7 @@ struct PersonalRoot: View {
                         guard request.shots.indices.contains(index-request.providers.count) else{throw PersonalStorageError.invalid}
                         picked=request.shots[index-request.providers.count]
                     }
+                    loadedSource=picked
                     try Task.checkCancellation()
                     let result:PaperLayoutPrepared
                     switch request.mode {
@@ -7345,6 +7373,10 @@ struct PersonalRoot: View {
                 } catch {
                     if Task.isCancelled || !paperLayoutImportIsCurrent(request) {return}
                     failed.append(index)
+                    if case .sticker=request.mode,let picked=loadedSource {
+                        reason=studioText("未能识别或跟踪主体，可重试失败项。","A subject could not be detected or tracked. Retry the failed items.")
+                        if manualSource==nil,picked.movie != nil {manualSource=(index,picked)}
+                    } else {reason=studioText("素材读取失败，请重试。","Media could not be read. Try again.")}
                 }
                 batchCompleted+=1
             }
@@ -7352,13 +7384,34 @@ struct PersonalRoot: View {
             if failed.isEmpty {
                 commitPaperLayoutImport(request,prepared:prepared)
             } else {
-                let retained=prepared,missing=failed
-                let useLoaded:(()->Void)? = retained.isEmpty ? nil:{commitPaperLayoutImport(request,prepared:retained)}
-                pendingOrderedImport=PendingOrderedImport(retry:{startPaperLayoutImport(request,indices:missing,prior:retained)},
-                    useLoaded:useLoaded,loaded:retained.count,total:request.count)
-                orderedImportChoice=true
+                presentPaperLayoutFailure(request,prepared:prepared,failed:failed,manualSource:manualSource,reason:reason)
             }
         }
+    }
+    private func presentPaperLayoutFailure(_ request:PaperLayoutImport,prepared:[Int:PaperLayoutPrepared],
+                                          failed:[Int],manualSource:(Int,PickedPaperBackground)?,reason:String?) {
+        guard paperLayoutImportIsCurrent(request) else{return}
+        let useLoaded:(()->Void)? = prepared.isEmpty ? nil:{commitPaperLayoutImport(request,prepared:prepared)}
+        var pending=PendingOrderedImport(retry:{startPaperLayoutImport(request,indices:failed,prior:prepared)},
+            useLoaded:useLoaded,loaded:prepared.count,total:request.count,reason:reason)
+        if let (index,source)=manualSource {
+            pending.manual={
+                guard paperLayoutImportIsCurrent(request) else{return}
+                paperLayoutManualResume={presentPaperLayoutFailure(request,prepared:prepared,failed:failed,manualSource:manualSource,reason:reason)}
+                paperLayoutManual=PaperLayoutManualRequest(source:source,save:{result in
+                    guard paperLayoutImportIsCurrent(request) else{throw PersonalStorageError.invalid}
+                    let item=JournalLayoutPreparedSticker.motion(result)
+                    guard item.byteCount<=128_000_000-prepared.values.reduce(0,{$0+$1.byteCount}) else{throw PersonalStorageError.invalid}
+                    var recovered=prepared;recovered[index] = .sticker(item)
+                    let remaining=failed.filter{$0 != index}
+                    paperLayoutManualResume={
+                        if remaining.isEmpty {commitPaperLayoutImport(request,prepared:recovered)}
+                        else {presentPaperLayoutFailure(request,prepared:recovered,failed:remaining,manualSource:nil,reason:reason)}
+                    }
+                })
+            }
+        }
+        pendingOrderedImport=pending;orderedImportChoice=true
     }
     private func commitPaperLayoutImport(_ request:PaperLayoutImport,prepared:[Int:PaperLayoutPrepared]) {
         guard !prepared.isEmpty,paperLayoutImportIsCurrent(request) else{return}
@@ -7378,7 +7431,10 @@ struct PersonalRoot: View {
             }
             directImportGroup=nil
             finishOrdinaryImport(added,day:request.day)
-            if !added.isEmpty {show(studioText("已导入","Imported")+" "+String(added.count)+studioText(" 项素材"," items"))}
+            let ids=Set(added.map(\.id))
+            if !added.isEmpty,store.displayPage(request.day).items.filter({ids.contains($0.id)}).count==added.count {
+                show(studioText("已导入","Imported")+" "+String(added.count)+studioText(" 项素材"," items"))
+            }
         } catch {
             show(error.localizedDescription,retry:{commitPaperLayoutImport(request,prepared:prepared)})
         }
@@ -8825,9 +8881,10 @@ struct PersonalRoot: View {
 
     private var batchImportProgress: some View {
         ZStack {
-            ivory.opacity(0.6).ignoresSafeArea()
+            ivory.opacity(paperLayoutImportToken == nil ? 0.6:0.14).ignoresSafeArea()
             VStack(spacing: 14) {
                 Text(batchProgress).font(.callout.weight(.semibold))
+                if paperLayoutImportToken != nil {Text("\(batchCompleted) / \(batchTotal)").font(.caption.monospacedDigit())}
                 ProgressView(value: Double(batchCompleted), total: Double(max(1, batchTotal)))
                     .tint(theme.ink)
                 Button("Cancel") { batchTask?.cancel() }
