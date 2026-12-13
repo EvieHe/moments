@@ -740,6 +740,11 @@ struct PersonalRoot: View {
     private let ivory = Color(red: 0.997, green: 0.991, blue: 0.979)
     private let browseInk = Color(red: 55.0/255, green: 53.0/255, blue: 49.0/255)
     private let browseTile = Color(red: 155.0/255, green: 149.0/255, blue: 138.0/255).opacity(0.10)
+    // Opaque equivalent of browseTile over ivory. One backdrop extends under
+    // the system bars; the paper texture and content are rendered separately.
+    private var paperWorkspaceChrome:Color {
+        Color(red:0.997*0.9+155.0/255*0.1,green:0.991*0.9+149.0/255*0.1,blue:0.979*0.9+138.0/255*0.1)
+    }
     // Calendar A: deliberately independent of other browse controls.
     private let calendarTile = Color(red: 239.0/255, green: 238.0/255, blue: 234.0/255).opacity(0.55)
     private let calendarDateInk = Color(red: 114.0/255, green: 111.0/255, blue: 105.0/255)
@@ -956,7 +961,11 @@ struct PersonalRoot: View {
         .overlay(alignment: .bottom) { toast }
         .disabled(pendingDrop != nil || savingDrop)
         .overlay(alignment: .bottom) { pendingPlacementNotice }
-        .background(ivory.ignoresSafeArea())
+        .background {
+            if case .paper(let day)=capture.route,store.displayPage(day).paperRatio != nil {
+                paperWorkspaceChrome.ignoresSafeArea()
+            } else {ivory.ignoresSafeArea()}
+        }
         .tint(store.notebook.theme.ink)
         .momentsTypeBoundary()
         .onAppear {
@@ -1067,7 +1076,7 @@ struct PersonalRoot: View {
             comparingPhotoID=nil
             refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerDestination=nil;dynamicStickerSources=[];dynamicStickerOpen=false;livePhotoImportOpen=false
             editorSession.reset()
-            directLayoutGroupSelection=nil;templateGroupSelected=false
+            directLayoutGroupSelection=nil;directLayoutScrollByGroup.removeAll();templateGroupSelected=false
             discardArrangementDraft()
             revealReplay=nil
             inlineText = nil
@@ -3740,7 +3749,7 @@ struct PersonalRoot: View {
         }
         .background {
             // Fixed paper is a separate sheet, not the editor chrome.
-            if page.paperRatio != nil { browseTile.ignoresSafeArea() }
+            if page.paperRatio != nil { paperWorkspaceChrome.ignoresSafeArea() }
             else if let color=page.paperColor {color.color}
             else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
         }
@@ -4215,13 +4224,15 @@ struct PersonalRoot: View {
         templateSelectionID=id;selectingLibrary=true;palette=true
     }
 
-    private func finishOrdinaryImport(_ added:[PersonalLayer],day:String) {
+    private func finishOrdinaryImport(_ added:[PersonalLayer],day:String,preserveCurrentTool:Bool=false) {
         let page=store.displayPage(day)
         let ids=Set(added.map(\.id))
         let onPaper=page.items.filter{ids.contains($0.id)}
         if !onPaper.isEmpty,let group=onPaper.first?.directLayoutGroup {
-            directLayoutGroupSelection=group;directLayoutTool = .layout
-            directLayoutFilter="all";directLayoutScrollID=nil
+            if !preserveCurrentTool || directLayoutGroupSelection != group {
+                directLayoutTool = .layout;directLayoutFilter="all";directLayoutScrollID=nil
+            }
+            directLayoutGroupSelection=group
             selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
             calendarLayoutDay=nil
             editorSession.editorInspector = .pageLayout
@@ -4249,22 +4260,6 @@ struct PersonalRoot: View {
             if lockedMember {
                 Text(studioText("锁定素材不参与移动；解锁后可重新排版。","Locked items stay in place. Unlock them to reflow."))
                     .font(.caption2).foregroundStyle(.secondary)
-            }
-            if explicit==nil && groups.count>1 {
-                // Fallback for fully obscured groups, not a permanent thumbnail strip.
-                HStack {
-                    Spacer()
-                    Menu {
-                        ForEach(Array(groups.enumerated()),id:\.element) {index,id in
-                            Button {selectLayoutGroup(id,day:day)} label:{
-                                Label(studioText("排版","Layout")+" "+String(index+1),
-                                      systemImage:group==id ? "checkmark.circle":"circle")
-                            }
-                        }
-                    } label:{
-                        Image(systemName:"rectangle.3.group").frame(width:44,height:44)
-                    }.accessibilityLabel(studioText("选择排版组","Choose layout group"))
-                }
             }
             if explicit==nil && group==nil {
                 Button(studioText("选择本页素材","Select page media")) {
@@ -4457,8 +4452,12 @@ struct PersonalRoot: View {
         let canDelete=group.map { id in
             !store.displayPage(day).items.contains{$0.directLayoutGroup==id && $0.locked == true}
         } ?? false
+        let groups=store.displayPage(day).items.compactMap{item in item.locked == true ? nil:item.directLayoutGroup}.reduce(into:[UUID]()){list,id in
+            if !list.contains(id) {list.append(id)}
+        }
         return AnyView(DirectGroupDockSurface(
-            tool:directLayoutTool,ink:theme.ink,canDelete:canDelete,
+            tool:directLayoutTool,ink:theme.ink,canDelete:canDelete,groups:groups,selectedGroup:group,
+            selectGroup:{selectLayoutGroup($0,day:day)},
             deleteConfirm:$directGroupDeleteConfirm,
             choose:{ tool in
                 guard flushDirectParameter(day) else{return}
@@ -4485,6 +4484,9 @@ struct PersonalRoot: View {
         let tool:DirectGroupTool
         let ink:Color
         let canDelete:Bool
+        let groups:[UUID]
+        let selectedGroup:UUID?
+        let selectGroup:(UUID)->Void
         @Binding var deleteConfirm:Bool
         let choose:(DirectGroupTool)->Void
         let deselect:()->Void
@@ -4515,6 +4517,15 @@ struct PersonalRoot: View {
 
         private var more:some View {
             Menu {
+                if groups.count>1 {
+                    Menu(studioText("选择排版组","Choose layout group")) {
+                        ForEach(Array(groups.enumerated()),id:\.element) {index,id in
+                            Button {selectGroup(id)} label:{
+                                Label(studioText("排版","Layout")+" "+String(index+1),systemImage:selectedGroup==id ? "checkmark.circle":"circle")
+                            }
+                        }
+                    }
+                }
                 Button {choose(.shape)} label:{
                     Label(studioText("形状","Shape"),systemImage:"square.on.circle")
                 }
@@ -7430,7 +7441,7 @@ struct PersonalRoot: View {
                 added=try store.commitImportedLayoutStickers(stickers,day:request.day,group:request.group,expected:request.baseline)
             }
             directImportGroup=nil
-            finishOrdinaryImport(added,day:request.day)
+            finishOrdinaryImport(added,day:request.day,preserveCurrentTool:request.group != nil)
             let ids=Set(added.map(\.id))
             if !added.isEmpty,store.displayPage(request.day).items.filter({ids.contains($0.id)}).count==added.count {
                 show(studioText("已导入","Imported")+" "+String(added.count)+studioText(" 项素材"," items"))
