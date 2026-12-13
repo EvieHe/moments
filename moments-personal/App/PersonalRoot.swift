@@ -130,6 +130,7 @@ struct PersonalRoot: View {
     @EditorHeapState private var inlineText: PersonalLayer? = nil
     @State private var inlineDraft = ""
     @State private var inlineIndex = 0
+    @State private var inlineWasNew = false
     @State private var revealPaperEnd = UUID()
     @EditorHeapState private var stylePreview: PersonalLayer? = nil
     @EditorHeapState private var editorSession = EditorV3Session()
@@ -5049,6 +5050,7 @@ struct PersonalRoot: View {
             note.at.x = (30 + note.logicalSize().width/2)/340
         }
         inlineIndex = page.items.count
+        inlineWasNew = true
         inlineDraft = ""
         inlineText = note
         textEditCheckpoint=store.textSessionCheckpoint(note.id,day:day)
@@ -5069,6 +5071,7 @@ struct PersonalRoot: View {
             textEditCheckpoint=store.textSessionCheckpoint(layer.id,day:day)
         }
         inlineIndex = store.displayPage(day).items.firstIndex(where: { $0.id == layer.id }) ?? 0
+        inlineWasNew = false
         inlineDraft = layer.content ?? ""
         inlineText = layer
     }
@@ -5094,7 +5097,13 @@ struct PersonalRoot: View {
         do {
             let empty=inlineDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
             let existing=store.displayPage(day).items.first(where:{$0.id==original.id})
-            if empty && original.explicitTextLines == true {
+            // Reject a delayed edit if the persisted object disappeared or
+            // changed since the keyboard opened. Never resurrect or overwrite
+            // a different version of an existing title.
+            guard (inlineWasNew && existing == nil) || existing == original else {
+                throw PersonalStorageError.invalid
+            }
+            if empty {
                 // A blank provisional title adds nothing. Clearing an existing
                 // title in the keyboard is not a destructive delete command.
                 if existing == nil {selection=nil}
@@ -5122,20 +5131,11 @@ struct PersonalRoot: View {
             set: { value in
                 // Ignore a delayed callback from a field that has been
                 // removed/replaced; keep the committed value authoritative.
-                guard inlineText?.id==layer.id,commitEditorProposal(day),
-                      let original=inlineText,original.id==layer.id else { return }
-                if original.explicitTextLines == true {
-                    // Preserve IME composition and keep typing independent of
-                    // disk writes; completion/background uses finishInline.
-                    inlineDraft=value
-                    return
-                }
-                do {
-                    let next=original.reflowingText(value)
-                    try store.editIndependentText(next,day:day,index:inlineIndex)
-                    inlineText=next
-                    inlineDraft=value
-                } catch { show(error.localizedDescription) }
+                guard capture.route == .paper(day),inlineText?.id==layer.id else {return}
+                // Both explicit and legacy titles use an in-memory input
+                // draft. Preserve old layout semantics via inlineTextPreview;
+                // Cancel must not persist a partial IME composition.
+                inlineDraft=value
             }
         ), axis: .vertical)
             .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:true, ink:theme.ink,grade:grade))
@@ -5909,7 +5909,7 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("editor-scroll-dock")
                     .id(selected?.id)
                     if isTyping, let layer = selected {
-                        if inlineText?.explicitTextLines == true {
+                        if inlineText != nil {
                             editorDockButton("xmark",studioText("取消","Cancel"),"Cancel text input") {
                                 let existing=store.displayPage(day).items.first(where:{$0.id==layer.id})
                                 inlineFocused=false;inlineText=nil;inlineDraft="";typing=false
@@ -8311,6 +8311,7 @@ struct PersonalRoot: View {
             if inlineText?.id == next.id {
                 try store.editIndependentText(next, day: day, index: inlineIndex)
                 inlineText = next
+                inlineWasNew = false
             } else if previous != nil {
                 try store.update(next, day: day)
             } else { throw PersonalStorageError.invalid }
