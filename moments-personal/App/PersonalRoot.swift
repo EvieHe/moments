@@ -5389,7 +5389,7 @@ struct PersonalRoot: View {
         if comparingPhotoID==layer.id && layer.isPhoto {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
-        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing)
+        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && layer.isText && selection==layer.id && editorSession.editorInspector == .textErase)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
