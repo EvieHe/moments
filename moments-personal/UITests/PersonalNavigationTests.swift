@@ -2782,6 +2782,13 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Done editing text"].tap()
         let handle=app.descendants(matching:.any)["text-transform-handle"].firstMatch
         XCTAssertTrue(handle.waitForExistence(timeout:5))
+        let dock=app.scrollViews["editor-scroll-dock"].firstMatch
+        XCTAssertFalse(dock.buttons["Precise transform and advanced style"].exists)
+        XCTAssertFalse(dock.buttons["Precision"].exists)
+        XCTAssertFalse(dock.buttons["Duplicate"].exists,"Specialist duplication belongs to the paper handle")
+        XCTAssertFalse(dock.buttons["Remove placement"].exists)
+        app.buttons["editor-tool-Style"].tap()
+        XCTAssertTrue(handle.exists,"Re-selecting the active tab must not exit text editing")
         let tabs=app.scrollViews["editor-text-style-tabs"].firstMatch
         let eraser=app.buttons["text-style-tab-Eraser"].firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout:5))
@@ -2806,7 +2813,11 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Done Text eraser"].tap()
         XCTAssertFalse(handle.exists)
         let open=app.buttons["editor-text-open"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        XCTAssertTrue(open.waitForExistence(timeout:5))
+        XCTAssertFalse(dock.buttons["Precise transform and advanced style"].exists)
+        XCTAssertFalse(dock.buttons["Precision"].exists)
+        XCTAssertTrue(dock.buttons["editor-text-more"].exists)
+        open.tap()
         XCTAssertTrue(handle.waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["Edit text on paper"].exists)
     }
