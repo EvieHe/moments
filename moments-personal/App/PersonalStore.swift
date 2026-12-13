@@ -1258,6 +1258,7 @@ final class PersonalStore: ObservableObject {
     private var templateAlphaCache: [String:KitStickerVisibleGeometry] = [:]
     private var manifest: URL { root.appendingPathComponent("Notebook.json") }
     private var mediaDirectory: URL { root.appendingPathComponent("Media", isDirectory: true) }
+    private var importRecoveryURL:URL {root.appendingPathComponent("PendingImportedMedia.json")}
 
     init(root: URL) {
         self.root = root
@@ -1281,6 +1282,9 @@ final class PersonalStore: ObservableObject {
             manifestRevision &+= 1
             openingError = nil
             loadPending()
+            // Never sweep the whole library. Only files named by a prior
+            // interrupted import are eligible; a committed manifest wins.
+            try? recoverInterruptedImportedMedia()
         } catch {
             openingError = "The notebook could not be opened."
         }
@@ -1945,7 +1949,7 @@ final class PersonalStore: ObservableObject {
         guard Self.canEdit(day,in:notebook) else{throw PersonalStorageError.invalid}
         let (stills,movies,incoming)=try prepareImportedMedia(picked,cameraAspect:cameraAspect)
         var added:[PersonalLayer]=[]
-        try withDurableMediaFiles(stills:stills,movies:movies) {
+        try withDurableMediaFiles(stills:stills,movies:movies,recoverableImport:true) {
             try write {value in
                 var page=Self.openPage(day,in:value)
                 added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic)
@@ -1962,13 +1966,9 @@ final class PersonalStore: ObservableObject {
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         var incoming:[PersonalLayer]=[]
         for pair in picked {
-            guard pair.movie.map(PaperBackgroundAsset.validMovie) ?? true,
-                  pair.still.count<=40_000_000,
-                  let aspect=autoreleasepool(invoking: { () -> Double? in
-                      guard let image=Self.previewImage(pair.still),image.size.height>0 else{return nil}
-                      return Double(image.size.width/image.size.height)
-                  }) else{throw PersonalStorageError.invalid}
-            let stillKey=Self.digest(pair.still)
+            let geometry=try pair.preparingImportGeometry().importGeometry
+            guard let geometry else{throw PersonalStorageError.invalid}
+            let aspect=geometry.aspect,stillKey=geometry.stillKey
             stills[stillKey]=pair.still
             var layer=PersonalLayer(sticker:stillKey,at:.center,kind:.photo)
             layer.photoAspect=aspect
@@ -1976,7 +1976,8 @@ final class PersonalStore: ObservableObject {
                 layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
             }
             if let movie=pair.movie {
-                let movieKey=Self.digest(movie);movies[movieKey]=movie;layer.photoMovie=movieKey
+                guard let movieKey=geometry.movieKey else{throw PersonalStorageError.invalid}
+                movies[movieKey]=movie;layer.photoMovie=movieKey
             }
             incoming.append(layer)
         }
@@ -2001,7 +2002,7 @@ final class PersonalStore: ObservableObject {
         }
         let pageID=UUID(),key=PageRef.notebook(bookID:id,pageID:pageID).key
         var added:[PersonalLayer]=[]
-        try withDurableMediaFiles(stills:stills,movies:movies) {
+        try withDurableMediaFiles(stills:stills,movies:movies,recoverableImport:true) {
             try write(record:false) { value in
                 if let newBook {
                     guard !(value.books ?? []).contains(where:{$0.id==id}) else{throw PersonalStorageError.invalid}
@@ -2632,7 +2633,36 @@ final class PersonalStore: ObservableObject {
         try withDurableMediaFiles(stills:staged.transientStills,movies:staged.transientMovies,operation:operation)
     }
 
-    private func withDurableMediaFiles(stills:[String:Data],movies:[String:Data],operation:() throws -> Void) throws {
+    /// A sidecar is written before new content-addressed files. If killed
+    /// before the manifest commits, recovery removes only those exact files
+    /// which did not exist before this transaction and remain unreferenced.
+    private func recoverInterruptedImportedMedia() throws {
+        let fm=FileManager.default
+        guard fm.fileExists(atPath:importRecoveryURL.path) else{return}
+        guard openingError==nil,pendingPlacement==nil,!stagingPlacement else{throw PersonalStorageError.unavailable}
+        let keys=try JSONDecoder().decode([String].self,from:Data(contentsOf:importRecoveryURL))
+        guard keys.count<=24,keys.allSatisfy(WorkPackageCodec.validDigest) else{throw PersonalStorageError.invalid}
+        let retained=([notebook]+undoHistory+redoHistory).reduce(into:Set<String>()){$0.formUnion(Self.referencedKeys($1))}
+        for key in Set(keys) where !retained.contains(key) {
+            let url=mediaDirectory.appendingPathComponent(key)
+            guard fm.fileExists(atPath:url.path) else{continue}
+            guard try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey]).isRegularFile==true,
+                  try url.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink != true else{throw PersonalStorageError.invalid}
+            try fm.removeItem(at:url)
+        }
+        try fm.removeItem(at:importRecoveryURL)
+    }
+
+    private func withDurableMediaFiles(stills:[String:Data],movies:[String:Data],recoverableImport:Bool=false,operation:() throws -> Void) throws {
+        let span=JournalTrace.begin("ImportDurableMedia")
+        defer {JournalTrace.end(span)}
+        let fm=FileManager.default
+        if recoverableImport {
+            try recoverInterruptedImportedMedia()
+            let absent=Set(stills.keys).union(movies.keys).filter{!fm.fileExists(atPath:mediaDirectory.appendingPathComponent($0).path)}
+            guard absent.count<=24,absent.allSatisfy(WorkPackageCodec.validDigest) else{throw PersonalStorageError.invalid}
+            try JSONEncoder().encode(absent.sorted()).write(to:importRecoveryURL,options:.atomic)
+        }
         var created:[URL]=[]
         var committed=false
         defer {
@@ -2640,6 +2670,9 @@ final class PersonalStore: ObservableObject {
                 let retained=Self.referencedKeys(notebook)
                 for path in created where !retained.contains(path.lastPathComponent) {try? FileManager.default.removeItem(at:path)}
             }
+        }
+        defer {
+            if recoverableImport && committed {try? fm.removeItem(at:importRecoveryURL)}
         }
         // Existing paths may be directories or corrupt files; content-addressed
         // deduplication is safe only when the existing bytes are identical.
@@ -2649,7 +2682,11 @@ final class PersonalStore: ObservableObject {
             if FileManager.default.fileExists(atPath:path.path) {
                 guard bytes(key)==data else {throw PersonalStorageError.invalid}
             } else {
-                _=try stage(data)
+                if recoverableImport {
+                    // The immutable original was already decoded and checked
+                    // by prepareImportedMedia; avoid decoding it again here.
+                    try data.write(to:path,options:.atomic)
+                } else {_=try stage(data)}
                 created.append(path)
             }
         }
