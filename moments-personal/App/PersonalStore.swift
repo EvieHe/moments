@@ -337,7 +337,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         case .text:
             if explicitTextLines == true && templateCompactText != true && compositionTextCurve == nil {
                 let size=JournalTextMetrics.explicitSize(self)
-                let margin=textEffects.extent*2
+                let margin=textEffects.explicitExtent*2
                 return CGSize(width:(size.width+margin)*displayScale,height:(size.height+margin)*displayScale)
             }
             let height = JournalTextMetrics.height(text: content ?? "", width: noteWidth, size: noteSize,
