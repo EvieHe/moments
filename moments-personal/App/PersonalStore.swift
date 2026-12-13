@@ -1880,7 +1880,22 @@ final class PersonalStore: ObservableObject {
 
     /// Static, Live Photo and ordinary video all share one durable transaction.
     func keepMediaBatch(_ picked:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil,automatic:Bool=true)throws->[PersonalLayer] {
-        guard (1...12).contains(picked.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
+        guard Self.canEdit(day,in:notebook) else{throw PersonalStorageError.invalid}
+        let (stills,movies,incoming)=try prepareImportedMedia(picked,cameraAspect:cameraAspect)
+        var added:[PersonalLayer]=[]
+        try withDurableMediaFiles(stills:stills,movies:movies) {
+            try write {value in
+                var page=Self.openPage(day,in:value)
+                added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic)
+                try Self.save(page,day:day,in:&value)
+                try Self.validateNotebook(value)
+            }
+        }
+        return added
+    }
+
+    private func prepareImportedMedia(_ picked:[PickedPaperBackground],cameraAspect:JournalCameraAspect?=nil)throws->([String:Data],[String:Data],[PersonalLayer]) {
+        guard (1...12).contains(picked.count),!stagingPlacement,pendingPlacement==nil,
               picked.reduce(0,{$0+$1.still.count+($1.movie?.count ?? 0)})<=128_000_000 else{throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         var incoming:[PersonalLayer]=[]
@@ -1899,16 +1914,54 @@ final class PersonalStore: ObservableObject {
             }
             incoming.append(layer)
         }
+        return (stills,movies,incoming)
+    }
+
+    /// The destination and imported resources become visible in one manifest
+    /// transaction. An import failure cannot leave an empty page or mutate
+    /// the legacy dated Diary entry.
+    func createImportedPage(_ picked:[PickedPaperBackground],in ref:NotebookRef,
+                            day:String=PersonalDay.today,newBook:JournalBook?=nil)throws->(key:String,layers:[PersonalLayer]) {
+        guard PersonalDay.date(day) != nil,day<=PersonalDay.today else{throw PersonalStorageError.invalid}
+        let (stills,movies,incoming)=try prepareImportedMedia(picked)
+        let id:UUID
+        switch ref {
+        case .diary:
+            guard newBook==nil else{throw PersonalStorageError.invalid}
+            id=JournalBook.diaryID
+        case .custom(let bookID):
+            guard newBook.map({$0.id==bookID && !$0.archived && !$0.name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && $0.pageOrder.isEmpty && $0.lastPage==nil && bookID != JournalBook.diaryID}) ?? books.contains(where:{$0.id==bookID}) else{throw PersonalStorageError.invalid}
+            id=bookID
+        }
+        let pageID=UUID(),key=PageRef.notebook(bookID:id,pageID:pageID).key
         var added:[PersonalLayer]=[]
         try withDurableMediaFiles(stills:stills,movies:movies) {
-            try write {value in
-                var page=Self.openPage(day,in:value)
-                added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic)
-                try Self.save(page,day:day,in:&value)
+            try write(record:false) { value in
+                if let newBook {
+                    guard !(value.books ?? []).contains(where:{$0.id==id}) else{throw PersonalStorageError.invalid}
+                    value.books=(value.books ?? [])+[newBook]
+                } else if ref == .diary,!(value.books ?? []).contains(where:{$0.id==id}) {
+                    value.books=(value.books ?? [])+[JournalBook(id:id,name:"Diary",finish:value.defaultFinish ?? .fine)]
+                }
+                guard let index=value.books?.firstIndex(where:{$0.id==id && !$0.archived}),
+                      let book=value.books?[index] else{throw PersonalStorageError.invalid}
+                var page=PersonalPage(finish:ref == .diary ? (value.defaultFinish ?? .fine):book.finish)
+                page.paperRatio=ref == .diary ? .portrait:book.fixedPaperRatio
+                added=try insertOrdinaryBatch(incoming,page:&page,automatic:true)
+                guard added.count==incoming.count,page.items.count==incoming.count else{throw PersonalStorageError.invalid}
+                value.books?[index].pageOrder.append(pageID)
+                value.books?[index].lastPage=pageID
+                value.books?[index].updated = .now
+                value.pages[key]=page
+                if ref == .diary {
+                    var names=value.pageNames ?? [:]
+                    names[key]=day;value.pageNames=names;value.diaryLastPage=key
+                }
+                try Self.save(page,day:key,in:&value)
                 try Self.validateNotebook(value)
             }
         }
-        return added
+        return (key,added)
     }
 
     func keepDynamicSticker(_ result:DynamicStickerResult,day:String)throws->PersonalLayer {
