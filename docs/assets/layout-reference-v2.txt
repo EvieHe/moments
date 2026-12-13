@@ -214,7 +214,7 @@ L12-24 5503/54 3:2 0,26,51,75,100|0,25,50,75,100|ABCD/EBCF/GHIJ/KHIL
 # P = non-partition layout (marked OR unmarked), intentional whitespace / possibly inset or overlay.
 # User confirmed pink diamond = VIP and large whitespace. Exact z-order of nested glyphs remains unverified.
 # Ratio labels are provisional nearest silhouette, not filter membership evidence. Preserve source order.
-# 3 and 4: use first screenshot rows 1–6 and scrolled screenshot rows 5 onward; repeated rows omitted.
+# 3: first screenshot rows 1–6 + 5492 rows 5–6. 4: first screenshot rows 1–6 + 5487 rows 3–6; repeated rows omitted.
 L02-01 5488/11 3:4 0,100|0,50,100|A/B
 L02-02 5488/12 P
 L02-03 5488/13 3:4 0,50,100|0,100|AB
@@ -336,5 +336,5 @@ L04-47 5487/62 P
 # [35,13,28,21], [23,35,25,22], [50,35,25,22], [16,59,64,27].
 # Rounded corners, generous intentional white/neutral space. Approximate from photograph, not exact measurements.
 # IMG_4265: 6 photo, 3:4 result, 2 columns x 3 rows, white, x margin about 4% width,
-# x gap about 2.4% width, vertical gap about 2.4% width, corner radius about 4% slot short edge.
+# x gap about 2.4% width, vertical gap about 2.4% width, corner radius roughly 8–10% slot short edge (visual estimate).
 # 1 photo: user-confirmed independent product default, rounded, small margin, fit aspect. Not a Meitu candidate.
