@@ -10,6 +10,55 @@ final class JournalTextEditorTests:XCTestCase {
         return item
     }
 
+    func testTextTransformSeparatesRadialScaleAndArcRotation() throws {
+        let center=CGPoint(x:100,y:100),start=CGPoint(x:140,y:100)
+        let radial=try XCTUnwrap(JournalTextTransform.resolve(start:start,current:CGPoint(x:160,y:100),
+            center:center,scale:1,angle:1.5))
+        XCTAssertEqual(radial.scale,1.5,accuracy:0.0001)
+        XCTAssertEqual(radial.angle,1.5,accuracy:0.0001,"Radial drag must not snap existing rotation")
+        let arc=try XCTUnwrap(JournalTextTransform.resolve(start:start,current:CGPoint(x:100,y:140),
+            center:center,scale:1,angle:0))
+        XCTAssertEqual(arc.scale,1,accuracy:0.0001)
+        XCTAssertEqual(arc.angle,90,accuracy:0.0001)
+        XCTAssertNil(JournalTextTransform.resolve(start:start,current:center,center:center,scale:1,angle:0))
+    }
+
+    func testSignedSpacingPreservesRatioAsFontChanges() {
+        var item=note("a\nb")
+        item.fontSize=16;item.letterSpacing = -4;item.lineSpacing=10
+        item.resizeTextFont(32)
+        XCTAssertEqual(item.letterSpacing ?? 0,-8,accuracy:0.0001)
+        XCTAssertEqual(item.lineSpacing ?? 0,20,accuracy:0.0001)
+        XCTAssertTrue(item.editorPropertiesValid)
+        item.resizeTextFont(72)
+        XCTAssertTrue(item.editorPropertiesValid)
+        item.resizeTextFont(8)
+        XCTAssertTrue(item.editorPropertiesValid)
+        var legacy=item
+        legacy.explicitTextLines=nil;legacy.fontSize=16
+        legacy.letterSpacing=4;legacy.lineSpacing=10
+        legacy.resizeTextFont(32)
+        XCTAssertEqual(legacy.letterSpacing,4)
+        XCTAssertEqual(legacy.lineSpacing,10)
+    }
+
+    func testEffectExtentAndBrushEndpoint() {
+        var item=note("Test")
+        item.changeTextEffects {
+            $0.stroke=3;$0.strokeEnabled=true
+            $0.shadow=8;$0.shadowEnabled=true;$0.shadowDistance=16
+        }
+        XCTAssertGreaterThanOrEqual(item.textEffects.explicitExtent,43)
+        let size=JournalTextMetrics.explicitSize(item)
+        XCTAssertEqual(item.logicalSize().width,(size.width+item.textEffects.explicitExtent*2)*item.displayScale,accuracy:0.001)
+        var stroke=JournalTextMaskStroke(points:[LayerPoint(x:0,y:0)],radius:10,hardness:0.5,restore:false)
+        stroke.append(LayerPoint(x:0.1,y:0.1),force:true)
+        XCTAssertEqual(stroke.points.count,2)
+        stroke.append(LayerPoint(x:Double.infinity,y:0),force:true)
+        XCTAssertEqual(stroke.points.count,2)
+        XCTAssertTrue(stroke.valid)
+    }
+
     func testExplicitLinesDoNotWrapAndKeepCenter() throws {
         var item=note(String(repeating:"W",count:60)+"\nsecond")
         let layout=JournalTextMetrics.explicitLayout(item)
