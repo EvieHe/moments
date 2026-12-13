@@ -1245,7 +1245,17 @@
           }
         ],
         "last_action": "Agent 2 verified PR #9 HEAD a6705e893c6a8b7303376437c4b6dd66edaf34ea and exact run 49124569533; no duplicate CI.",
-        "next": "Read actual jobs for 49124569533; inspect failed job logs if any; preserve interactive text owner and release hold until exact evidence."
+        "next": "Read actual jobs for 49124569533; inspect failed job logs if any; preserve interactive text owner and release hold until exact evidence.",
+        "case_evidence": {
+          "testTextSpecialistControlsAndEraserEntry": {
+            "job": 151119631018,
+            "status": "passed",
+            "note": "Case passed although this UI shard was not green."
+          },
+          "testTextPaperColorSamplingDoesNotShiftCanvas": {
+            "status": "awaiting_raw_result"
+          }
+        }
       }
     },
     {
@@ -1295,6 +1305,18 @@
       "next": "Reuse ongoing diagnostics, then coordinate one native run for the latest independent branch. Do not publish or merge PR #10.",
       "repair_source": "b2ba101f48075b6fa0f08867dbad44f4098b6ce5",
       "repair": "Typed trigonometry as CGFloat and split expression; 46,144 arithmetic points matched previous formula. Prior Release job 151110687279 confirmed the same failure. Native verification required on updated candidate."
+    },
+    {
+      "id": "ci-49124569533-3group-init-crash",
+      "status": "open",
+      "failed_source": "a6705e893c6a8b7303376437c4b6dd66edaf34ea",
+      "failed_run": 49124569533,
+      "job": 151119631059,
+      "test": "testPaperTapSwitchesThreeGroupsWithoutChangingToolOrHistory",
+      "observed": "XCTest reports specialized MomentsPersonalApp.init() crash during launch, before any group interaction. Same source Release three standard cold starts and 3 focused edit cases pass; they do not exercise this launch fixture. Exact failure class unknown.",
+      "artifact": 16682203140,
+      "release_hold": true,
+      "next": "Read crash report from UI-3 xcresult; inspect three-group fixture decode, schema and bounds and the explicit test-only fatal on fixture restore before changing production. Reproduce with original group-selection and undo assertions. No release until distinguished from product startup and verified."
     }
   ],
   "audit": {
