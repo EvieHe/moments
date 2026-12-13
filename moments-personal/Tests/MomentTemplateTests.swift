@@ -156,3 +156,84 @@ extension MomentTemplateTests {
         XCTAssertFalse(recipe.valid)
     }
 }
+
+extension MomentTemplateTests {
+    func testDirectLayoutCandidatesAreCompleteAndNonOverlapping() throws {
+        let paper=JournalPaperRatio.portrait.extent
+        for count in 2...100 {
+            let choices=JournalDirectLayout.candidates(count:count,ratio:0.75,in:paper)
+            XCTAssertFalse(choices.isEmpty,"count \(count)")
+            if count<=9 {XCTAssertGreaterThanOrEqual(choices.count,3)}
+            for choice in choices {
+                let bounds=JournalDirectLayout.fit(choice.ratio,in:paper.insetBy(dx:11.9,dy:11.9))
+                let frames=choice.frames(count:count,in:bounds,gap:JournalDirectLayout.gap(for:bounds,count:count))
+                XCTAssertEqual(frames.count,count)
+                for (index,frame) in frames.enumerated() {
+                    XCTAssertTrue(bounds.insetBy(dx:-0.01,dy:-0.01).contains(frame))
+                    for peer in frames.dropFirst(index+1) {
+                        XCTAssertFalse(frame.insetBy(dx:0.001,dy:0.001).intersects(peer))
+                    }
+                }
+            }
+        }
+    }
+
+    func testDirectLayoutImportAndRatioSwitchPreserveIdentity() throws {
+        var source=page(0)
+        var inputs=page(5).items
+        inputs[0].photoMovie=String(repeating:"a",count:64)
+        inputs[1].crop=PhotoCrop(x:0.1,y:0.1,width:0.8,height:0.8)
+        let old=inputs
+        source.items=try JournalDirectLayout.initial(inputs,on:source)
+        let initial=source
+        XCTAssertEqual(source.items.map(\.id),old.map(\.id))
+        XCTAssertEqual(source.items.map(\.photoMovie),old.map(\.photoMovie))
+        XCTAssertEqual(source.items.map(\.crop),old.map(\.crop))
+        XCTAssertTrue(source.items.allSatisfy{$0.cornerFraction==0.04})
+        XCTAssertEqual(Set(source.items.compactMap(\.directLayoutGroup)).count,1)
+        let ids=Set(source.items.map(\.id))
+        let group=source.items.first?.directLayoutGroup
+        for _ in 0..<10 {
+            for ratio in [1.0,1.5,0.75] {
+                let choice=try XCTUnwrap(JournalDirectLayout.candidates(count:5,ratio:ratio,in:JournalPaperRatio.portrait.extent).first)
+                source=try JournalDirectLayout.reflow(source,ids:ids,choice:choice)
+                XCTAssertTrue(source.fitsPaper)
+                XCTAssertEqual(source.paperRatio,initial.paperRatio)
+                XCTAssertEqual(source.items.map(\.id),old.map(\.id))
+                XCTAssertEqual(source.items.map(\.photoMovie),old.map(\.photoMovie))
+                XCTAssertEqual(source.items.map(\.crop),old.map(\.crop))
+                XCTAssertEqual(source.items.first?.directLayoutGroup,group)
+            }
+        }
+        let swapped=try JournalDirectLayout.swapped(source,first:source.items[0].id,second:source.items[1].id)
+        XCTAssertEqual(swapped.items.map(\.id),source.items.map(\.id))
+        XCTAssertEqual(swapped.items[0].at,source.items[1].at)
+        XCTAssertEqual(swapped.items[1].at,source.items[0].at)
+        XCTAssertEqual(swapped.items[0].photoMovie,source.items[0].photoMovie)
+        XCTAssertEqual(swapped.items[0].directLayoutOrder,source.items[1].directLayoutOrder)
+        XCTAssertEqual(try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(swapped)),swapped)
+    }
+
+    func testDirectLayoutOnlyMovesExplicitMediaAndContainsSticker() throws {
+        var source=page(0)
+        var prior=page(1).items[0]
+        prior.photoFrameWidth=30;prior.photoFrameHeight=30
+        prior.at=LayerPoint(x:0.1,y:0.1)
+        prior.locked=true
+        source.items=[prior]
+        var sticker=PersonalLayer(sticker:"transparent",at:.center)
+        sticker.stickerAspect=3
+        let photo=page(1).items[0]
+        let incoming=try JournalDirectLayout.initial([sticker,photo],on:source)
+        XCTAssertEqual(incoming[0].stickerAspect,3)
+        XCTAssertEqual(incoming[0].kind,sticker.kind)
+        XCTAssertEqual(incoming[0].crop,sticker.crop)
+        for item in incoming {
+            XCTAssertFalse(PaperBoardGeometry.occupied([item]).intersects(PaperBoardGeometry.occupied([prior])))
+        }
+        source.items+=incoming
+        let choice=try XCTUnwrap(JournalDirectLayout.candidates(count:2,ratio:0.75,in:JournalPaperRatio.portrait.extent).first)
+        let next=try JournalDirectLayout.reflow(source,ids:Set(incoming.map(\.id)),choice:choice)
+        XCTAssertEqual(next.items[0],prior)
+    }
+}
