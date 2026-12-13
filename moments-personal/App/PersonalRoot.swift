@@ -1618,13 +1618,13 @@ struct PersonalRoot: View {
          .startupBoundSheet(isPresented: $subjectMenu) { subjects }
         .startupBoundSheet(isPresented: $objectStyle, onDismiss: { stylePreview = nil }) {
             if case .paper(let day) = capture.route {
-                if let layer = store.displayPage(day).items.first(where: { $0.id == selection }) {
+                if let layer = store.displayPage(day).items.first(where: { $0.id == selection }), !layer.isText {
                     PaperObjectEditor(layer: layer, image: layer.isPhoto ? store.image(layer.sticker) : nil, creating: false) { revised in
                         guard changeSticker(revised, previous: layer, day: day) else { return false }
                         stylePreview = nil
                         objectStyle = false
                         return true
-                    } cancel: { stylePreview = nil; objectStyle = false } preview: { stylePreview = layer.isText ? layer.anchoredLayout($0) : $0 }
+                    } cancel: { stylePreview = nil; objectStyle = false } preview: { stylePreview = $0 }
                     .presentationDetents([.large, .medium], selection: $objectStyleDetent)
                     .presentationDragIndicator(.visible)
                 }
@@ -5809,35 +5809,6 @@ struct PersonalRoot: View {
         }
     }
 
-    private func textWidthHandle(_ layer: PersonalLayer, day: String, handleSize: CGSize,
-                                 board: PaperBoardGeometry) -> some View {
-        let gesture = DragGesture(minimumDistance: 2, coordinateSpace: .named("personalCapture"))
-            .updating($objectHandleActive) { _, state, transaction in
-                state = true; transaction.animation = nil
-            }
-            .onChanged { value in
-                guard !paperTouches.blocked,!paperPinching else { return }
-                if widthOriginal == nil { widthOriginal = layer }
-                guard let original = widthOriginal, original.id == layer.id, transformOwner == nil else { return }
-                let angle: Double = original.angle * Double.pi / 180
-                let tx = Double(value.translation.width)
-                let ty = Double(value.translation.height)
-                let local: Double = tx * cos(angle) + ty * sin(angle)
-                let unit: Double = Double(board.unit) * original.displayScale
-                widthProposal = original.reflowingWidth(original.noteWidth + local / max(0.01, unit))
-            }
-            .onEnded { _ in
-                guard !paperTouches.blocked,!paperPinching,let original = widthOriginal, let revised = widthProposal else { resetTransform(); return }
-                resetTransform()
-                changeSticker(revised, previous: original, day: day)
-            }
-        let artwork = AnyView(Capsule().fill(theme.tint)
-            .overlay(Capsule().strokeBorder(theme.ink, lineWidth: 1))
-            .frame(width: 5, height: 15).frame(width: 32, height: 30)
-            .contentShape(Rectangle()).position(x: handleSize.width, y: handleSize.height / 2))
-        return artwork.highPriorityGesture(gesture).accessibilityHidden(true)
-    }
-
     @discardableResult
     private func changeSticker(_ revised: PersonalLayer, previous: PersonalLayer, day: String) -> Bool {
         guard revised != previous else { return true }
@@ -5931,7 +5902,7 @@ struct PersonalRoot: View {
                             }
                         }
                     }
-            if !capture.selectingPlacement && inlineText == nil && !(selected?.isText == true && textInspectorOpen) {
+            if !capture.selectingPlacement && inlineText == nil && selected?.isText != true {
                 if let source = capture.source {
                     Button { capture.reopenPhoto() } label: {
                         Image(uiImage: source.thumbnail).resizable().scaledToFill()
@@ -6173,6 +6144,46 @@ struct PersonalRoot: View {
         }
     }
 
+    @ViewBuilder private func textExclusiveDock(_ layer:PersonalLayer,day:String,page:PersonalPage,isTyping:Bool)->some View {
+        HStack(spacing:2) {
+            if isTyping {
+                textDock(layer,day:day,isTyping:true)
+            } else if layer.locked == true {
+                editorDockButton("lock.open","Unlock","Unlock") {
+                    var next=layer;next.locked=false;_ = commitEditorStyle(next,day:day)
+                }
+                textMoreMenu(layer,day:day,page:page)
+            } else {
+                textDock(layer,day:day,isTyping:false)
+                if !textInspectorOpen {
+                    if page.editableTemplateMemberIDs.contains(layer.id) && page.editableTemplateMemberIDs.count>=2 {
+                        editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中模板整体","Select template group")) {selectTemplateGroup(day)}
+                    }
+                    editorSectionButton(.layers,icon:"square.3.layers.3d",label:"Arrange",day:day)
+                    textMoreMenu(layer,day:day,page:page)
+                }
+            }
+        }
+    }
+
+    private func textMoreMenu(_ layer:PersonalLayer,day:String,page:PersonalPage)->some View {
+        Menu {
+            if layer.locked != true {
+                Button {guard commitEditorProposal(day),finishInline(day) else{return};perform {selection=try store.duplicateLayer(layer,day:day).id}} label:{Label(MomentL10n.text("Duplicate"),systemImage:"plus.square.on.square")}
+                Button {var next=layer;next.locked=true;_ = commitEditorStyle(next,day:day)} label:{Label(MomentL10n.text("Lock"),systemImage:"lock")}
+            }
+            Button {guard commitEditorProposal(day),finishInline(day) else{return};transferMoving=true;transferDate = .now;transferBookPage=nil;transferOpen=true} label:{Label(MomentL10n.text("Move to another page"),systemImage:"arrow.right")}
+            Button {guard commitEditorProposal(day),finishInline(day) else{return};transferMoving=false;transferDate = .now;transferBookPage=nil;transferOpen=true} label:{Label(MomentL10n.text("Copy to another page"),systemImage:"calendar.badge.plus")}
+            Button {guard commitEditorProposal(day),finishInline(day) else{return};selection=nil;editorSession.editorInspector=nil} label:{Label(MomentL10n.text("Deselect"),systemImage:"xmark.circle")}
+            Button(role:.destructive) {
+                guard commitEditorProposal(day),finishInline(day) else{return}
+                perform {try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil}
+            } label:{Label(MomentL10n.text("Delete"),systemImage:"trash")}
+        } label:{
+            EditorV3DockGlyph(icon:"ellipsis",title:studioText("更多","More"),active:false,ink:theme.ink).frame(width:58,height:48).contentShape(Rectangle())
+        }.accessibilityLabel(studioText("更多文字操作","More text actions")).accessibilityIdentifier("editor-text-more")
+    }
+
     @MainActor private func textColorPaper(_ day:String)throws->UIImage {
         guard capture.route == .paper(day),commitEditorProposal(day),finishInline(day) else{throw PersonalStorageError.invalid}
         var page=store.displayPage(day)
@@ -6350,7 +6361,7 @@ struct PersonalRoot: View {
                     editorLayerStrip(day,page:page,selected:layer)
                 }
             } else if let layer = selected, layer.locked != true {
-                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && section == .style,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
+                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && [.style,.font,.textPreset].contains(section),confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
                     if layer.isText && editorSession.inspectorFailed {textSaveRecovery(day)}
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
                         change: { commitEditorStyle($0, day: day,expected:layer) },
@@ -6399,6 +6410,10 @@ struct PersonalRoot: View {
         if activeDirectGroup != nil {
             return AnyView(StartupDeferredView {directGroupDock(day)}.padding(.horizontal,4))
         }
+        // Text has one exclusive dock. Never append the old object/Precision actions.
+        if let layer=selected,layer.isText {
+            return AnyView(StartupDeferredView {AnyView(textExclusiveDock(layer,day:day,page:page,isTyping:isTyping))}.padding(.horizontal,4))
+        }
         return AnyView(
         HStack(spacing: 2) {
             if let layer = selected {
@@ -6413,8 +6428,6 @@ struct PersonalRoot: View {
                     editorDockButton("lock.open", "Unlock", "Unlock") {
                         var next = layer; next.locked = false; commitEditorStyle(next, day: day)
                     }
-                } else if layer.isText {
-                    StartupDeferredView {AnyView(textDock(layer,day:day,isTyping:isTyping))}
                 } else if layer.isDecoration {
                     editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
                     if layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {
@@ -7357,12 +7370,12 @@ struct PersonalRoot: View {
         canvasArtRequest=CanvasStickerArtRequest(day:day,source:page,initial: selected.map{Set([$0])} ?? Set(eligible))
     }
 
-    private func editorPrecisionButton(_ layer:PersonalLayer)->some View {
-        editorDockButton("slider.horizontal.3","Precision","Precise transform and advanced style") {
+    @ViewBuilder private func editorPrecisionButton(_ layer:PersonalLayer)->some View {
+        if !layer.isText { editorDockButton("slider.horizontal.3","Precision","Precise transform and advanced style") {
             editorSession.editorInspector=nil
             if layer.isSticker {stickerStyle=true}
             else {objectStyleDetent = .large;objectStyle=true}
-        }
+        } }
     }
 
     private func editorDockButton(_ icon: String, _ title: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -7371,7 +7384,10 @@ struct PersonalRoot: View {
     }
     private func editorSectionButton(_ section: EditorV3Section, icon: String, label: String, day: String) -> some View {
         Button {
-            if editorSession.editorInspector == section { closeEditorInspector(day) }
+            if editorSession.editorInspector == section {
+                // A tab is not an exit action in the dedicated text editor.
+                if !([EditorV3Section.style,.font,.textPreset,.textErase].contains(section) && store.displayPage(day).items.contains(where:{$0.id==selection && $0.isText})) {closeEditorInspector(day)}
+            }
             else {
                 guard commitEditorProposal(day) else { return }
                 let opening = editorSession.editorInspector == nil
@@ -7402,7 +7418,7 @@ struct PersonalRoot: View {
             editorDockButton("lock", "Lock", "Lock") {
                 var next = layer; next.locked = true; _ = commitEditorStyle(next, day: day)
             }
-            if !layer.isDecoration && !layer.isSticker { editorPrecisionButton(layer) }
+            if !layer.isDecoration && !layer.isSticker && !layer.isText { editorPrecisionButton(layer) }
             if layer.isSticker {
                 editorDockButton("paintbrush", "Copy style", "Copy style") { copiedStickerStyle = layer }
                 if let style = copiedStickerStyle {
@@ -8386,11 +8402,14 @@ struct PersonalRoot: View {
                     changeSticker(revised, previous: layer, day: day)
                 }
                 } else {
-                    tool("slider.horizontal.3", layer.isPhoto ? "Photo style" : "Text style") {
-                        objectStyleDetent = layer.isText ? .medium : .large; objectStyle = true
-                    }
-                    if layer.isText && !layer.isPrimary {
-                        tool("text.cursor", "Edit text on paper") { beginInline(layer, day: day) }
+                    if layer.isText {
+                        if layer.locked != true {tool("textformat", "Edit text") {
+                            guard commitEditorProposal(day),finishInline(day) else{return}
+                            textEditCheckpoint=store.textSessionCheckpoint(layer.id,day:day)
+                            editorSession.editorInspector = .style;editorSession.inspectorReveal=UUID()
+                        }}
+                    } else {
+                        tool("slider.horizontal.3", "Photo style") {objectStyleDetent = .large; objectStyle = true}
                     }
                     if layer.isPhoto {
                         tool("photo.on.rectangle", "Replace photo") {
