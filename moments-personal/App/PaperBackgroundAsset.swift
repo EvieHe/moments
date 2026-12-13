@@ -23,14 +23,15 @@ struct PaperBackgroundFraming: Codable, Equatable {
         return CGSize(width:x*(zoom-1)*size.width/2,height:y*(zoom-1)*size.height/2)
     }
     func adjusted(in size:CGSize,delta:CGSize,magnification:Double,anchor:UnitPoint = .center)->Self {
-        guard valid,size.width>0,size.height>0,magnification.isFinite,magnification>0,delta.width.isFinite,delta.height.isFinite else{return self}
+        guard valid,size.width.isFinite,size.height.isFinite,size.width>0,size.height>0,magnification.isFinite,magnification>0,delta.width.isFinite,delta.height.isFinite,anchor.x.isFinite,anchor.y.isFinite else{return self}
         let next=min(4,max(1,zoom*magnification))
         let old=offset(in:size)
         let ratio=next/zoom
         let dx=old.width*ratio+(0.5-anchor.x)*size.width*(ratio-1)+delta.width
         let dy=old.height*ratio+(0.5-anchor.y)*size.height*(ratio-1)+delta.height
         let mx=(next-1)*size.width/2,my=(next-1)*size.height/2
-        return Self(zoom:next,x:mx>0 ? min(1,max(-1,dx/mx)):0,y:my>0 ? min(1,max(-1,dy/my)):0)
+        let result=Self(zoom:next,x:mx>0 ? min(1,max(-1,dx/mx)):0,y:my>0 ? min(1,max(-1,dy/my)):0)
+        return result.valid ? result:self
     }
 }
 
