@@ -92,6 +92,7 @@ struct PersonalRoot: View {
     @State private var dailyFlights:[DailySubjectFlight]=[]
     @State private var dailyLandingIDs=Set<UUID>()
     @State private var dailyLandingProgress=false
+    @State private var dailyLandingHandoff=false
     @State private var dailySelection = Set<UUID>()
     @State private var dailyAppendConfirm = false
     @State private var dailyOverflowConfirm=false
@@ -1385,13 +1386,13 @@ struct PersonalRoot: View {
                 GeometryReader {g in
                     let origin=g.frame(in:.global).origin
                     ForEach(Array(dailyFlights.enumerated()),id:\.element.id) {index,flight in
-                        let target=dailyFlightTargets[flight.id].map{DailyFlightGeometry.fit(flight.image.size,in:$0)}
+                        let target=dailyFlightTargets[flight.id].map{DailyFlightGeometry.fit(flight.image.size,in:DailyFlightGeometry.artworkFrame($0))}
                         let destination=target ?? flight.source
                         let rect=dailyLandingProgress ? destination:flight.source
                         Image(uiImage:flight.image).resizable().scaledToFit()
                             .frame(width:rect.width,height:rect.height)
                             .position(x:rect.midX-origin.x,y:rect.midY-origin.y)
-                            .opacity(dailyLandingProgress && target==nil ? 0:1)
+                            .opacity(dailyLandingHandoff || (dailyLandingProgress && target==nil) ? 0:1)
                             .animation(.easeInOut(duration:0.56).delay(Double(index)*0.045),value:dailyLandingProgress)
                     }
                 }.allowsHitTesting(false).accessibilityHidden(true)
@@ -2315,7 +2316,7 @@ struct PersonalRoot: View {
 
     private var dailyCollectionView: some View {
         DailyCollectionBrowser(store: store, day: $dailyDay, selected: $dailySelection,
-            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, ink: browseInk, paper: ivory,
+            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, landingHandoff:dailyLandingHandoff, ink: browseInk, paper: ivory,
             close: {
                 dailySelection.removeAll()
                 month = PersonalDay.date(dailyDay) ?? .now
@@ -9048,7 +9049,11 @@ struct PersonalRoot: View {
                                 await Task.yield()
                                 if dailyFlightEpoch==flightEpoch && !Task.isCancelled {
                                     dailyLandingProgress=true
-                                    try? await Task.sleep(for:.milliseconds(650+min(12,dailyFlights.count)*45))
+                                    try? await Task.sleep(for:.milliseconds(580+max(0,dailyFlights.count-1)*45))
+                                    if dailyFlightEpoch==flightEpoch,!Task.isCancelled {
+                                        withAnimation(.easeOut(duration:0.14)) {dailyLandingHandoff=true}
+                                        try? await Task.sleep(for:.milliseconds(150))
+                                    }
                                 }
                             }
                         }
@@ -9108,7 +9113,7 @@ struct PersonalRoot: View {
 
     private func clearDailyFlights() {
         dailyFlightEpoch=UUID()
-        dailyFlights=[];dailyLandingIDs=[];dailyLandingProgress=false
+        dailyFlights=[];dailyLandingIDs=[];dailyLandingProgress=false;dailyLandingHandoff=false
         dailyFlightTargets=[:];dailyFlightDay=nil
     }
 
