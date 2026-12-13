@@ -3813,9 +3813,10 @@ final class PersonalStore: ObservableObject {
             let old=source.items[i],new=proposed.items[i]
             if ids.contains(old.id),old.locked != true {
                 allowed.items[i].at=new.at;allowed.items[i].scale=new.scale;allowed.items[i].angle=new.angle
-                if ids.count==1,old.supportsAuthoredMediaOverflow,old.authoredPaperOverflow != new.authoredPaperOverflow {
+                if old.supportsAuthoredMediaOverflow,old.authoredPaperOverflow != new.authoredPaperOverflow {
                     let expected=PaperBoardGeometry.authoredPlacement(new,in:source.fixedBounds)
-                    guard expected.authoredPaperOverflow==new.authoredPaperOverflow else{throw PersonalStorageError.invalid}
+                    guard expected.authoredPaperOverflow==new.authoredPaperOverflow,
+                          ids.count==1 || new.authoredPaperOverflow != true else{throw PersonalStorageError.invalid}
                     allowed.items[i].authoredPaperOverflow=new.authoredPaperOverflow
                 }
                 if old.isSticker && old.directLayoutGroup != nil {

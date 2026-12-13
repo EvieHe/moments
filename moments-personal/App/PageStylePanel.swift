@@ -226,6 +226,9 @@ struct PageStylePanel: View {
     @GestureState private var comparingPhotos=false
     @State private var category:PageStyleCategory = .stickers
     @State private var adjusting=false
+    @State private var adjustmentTracking=false
+    @State private var adjustmentKey:String?
+    @State private var adjustmentCommitTask:Task<Void,Never>?
     @State private var decorApplicableOnly=false
     @State private var pageGradeChannel:JournalGradeChannel = .brightness
     @State private var photoGradeChannel:JournalGradeChannel = .brightness
@@ -372,15 +375,40 @@ struct PageStylePanel: View {
                 .background(ink.opacity(0.065),in:Capsule()).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
+    private func finishAdjustment() {
+        adjustmentCommitTask?.cancel();adjustmentCommitTask=nil
+        guard adjusting else{return}
+        adjusting=false;adjustmentTracking=false;adjustmentKey=nil
+        apply()
+    }
+    private func scheduleAdjustmentCommit(_ key:String) {
+        adjustmentCommitTask?.cancel()
+        adjustmentCommitTask=Task { @MainActor in
+            do {try await Task.sleep(for:.milliseconds(120))} catch {return}
+            guard !Task.isCancelled,adjustmentKey==key,!adjustmentTracking else{return}
+            finishAdjustment()
+        }
+    }
     private func knob(_ title:String,value:Double,range:ClosedRange<Double>,mixed:Bool=false,action:@escaping(Double)->Void)->some View {
-        HStack {
+        let key=activeCategory.rawValue+"/"+title
+        return HStack {
             VStack(alignment:.leading,spacing:1) {
                 Text(MomentL10n.text(title)).font(.caption2)
                 if mixed {Text(MomentL10n.text("Mixed")).font(.caption2).foregroundStyle(.secondary)}
             }.frame(minWidth:52,alignment:.leading)
-            Slider(value:Binding(get:{value},set:action),in:range,onEditingChanged:{active in
-                adjusting=active
-                if !active {apply()}
+            Slider(value:Binding(get:{value},set:{next in
+                if let previous=adjustmentKey,previous != key {finishAdjustment()}
+                adjustmentKey=key;adjusting=true
+                action(next)
+                if !adjustmentTracking {scheduleAdjustmentCommit(key)}
+            }),in:range,onEditingChanged:{active in
+                if active {
+                    if let previous=adjustmentKey,previous != key {finishAdjustment()}
+                    adjustmentCommitTask?.cancel();adjustmentCommitTask=nil
+                    adjustmentKey=key;adjusting=true;adjustmentTracking=true
+                } else if adjustmentKey==key {
+                    adjustmentTracking=false;scheduleAdjustmentCommit(key)
+                }
             }).tint(ink)
                 .accessibilityLabel(MomentL10n.text(title))
                 .accessibilityValue(mixed ? MomentL10n.text("Mixed"):String(format:"%.2f",value))
@@ -455,7 +483,7 @@ struct PageStylePanel: View {
         .onChange(of:comparingGrade){_,active in compareGrade(active)}
         .onChange(of:comparingPhotos){_,active in comparePhotos(active)}
         .onChange(of:activeCategory){_,_ in compareGrade(false);comparePhotos(false)}
-        .onDisappear{compareGrade(false);comparePhotos(false)}
+        .onDisappear{adjustmentCommitTask?.cancel();adjustmentCommitTask=nil;adjusting=false;adjustmentTracking=false;adjustmentKey=nil;compareGrade(false);comparePhotos(false)}
         .confirmationDialog("Remove background from library?",isPresented:Binding(get:{removeBackground != nil},set:{if !$0 {removeBackground=nil}})) {
             Button("Remove",role:.destructive) {
                 guard let asset=removeBackground,let store=backgroundStore else{return}
