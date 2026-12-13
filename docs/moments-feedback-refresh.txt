@@ -24,3 +24,5 @@
 2026-12-13 07:18 CST — recheck Apple installation eligibility for uploaded 51.1; status only, no rebuild or distribution change.
 
 2026-12-13 12:05 CST — urgent owner import crash report; refresh current private TestFlight diagnostics for exact internal build; no rebuild or distribution change.
+
+2026-12-13 — urgent repeat crash after 54.1 became available; refresh private exact-build diagnostics, no new release or distribution change.
