@@ -3810,6 +3810,8 @@ struct PersonalRoot: View {
             }
         }
         .onChange(of: selection) { previous, next in
+            // Ignore coalesced callbacks from a selection that has already been superseded.
+            guard selection==next else{return}
             if previous != next { placementActions = nil; if next != nil {templateGroupSelected=false} }
             let keepDecorLibrary = editorSession.editorInspector == .decorLibrary && next != nil && next == decorInsertedSelection
             decorInsertedSelection=nil
@@ -3818,7 +3820,7 @@ struct PersonalRoot: View {
                 if next != nil {selection=nil}
                 return
             }
-            if next==nil && (paperMultiSelection != nil || activeDirectGroup != nil) {return}
+            if next==nil && (paperMultiSelection != nil || activeDirectGroup != nil || templateGroupSelected || editorSession.editorInspector == .studio) {return}
             if let proposal = editorSession.inspectorProposal, proposal.id != next {
                 if !commitEditorProposal(day) {
                     selection = previous
@@ -8797,9 +8799,10 @@ struct PersonalRoot: View {
     private func closeEditorInspector(_ day: String) {
         if editorSession.editorInspector == .pageLayout || editorSession.editorInspector == .studio {
             guard flushDirectParameter(day),pendingDirectSave==nil else{return}
-            let layout=editorSession.editorInspector == .pageLayout
             discardArrangementDraft()
-            if layout {leaveLayoutGroup()}
+            // Template and layout exits share the independent-edit contract.
+            // A former template group must not regain selection on close.
+            leaveLayoutGroup()
             editorSession.editorInspector=nil
             return
         }
@@ -8875,7 +8878,10 @@ struct PersonalRoot: View {
                     if let importedRecipe {UserDefaults.standard.set(importedRecipe,forKey:MomentTemplate.savedKey)}
                     if draft.proposed != draft.source {revealReplay=reduceMotion ? nil:UUID()}
                 }
-                invalidateArrangementImports();studioDraft=nil;selection=nil;layoutFailure=nil
+                invalidateArrangementImports();studioDraft=nil;layoutFailure=nil
+                // A committed template is not an active transform group. Release
+                // all previous group selection before the first independent tap.
+                leaveLayoutGroup()
             } catch {layoutFailure=error.localizedDescription;show(error.localizedDescription);return false}
         }
         if let draft=calendarDraft {
@@ -10679,13 +10685,17 @@ struct PersonalRoot: View {
     }
 
     private func importPhotos(_ items:[PhotosPickerItem],day:String,keepRaw:Bool=false,
-                              positions:[Int]?=nil,prior:PersonalStore.OrderedLayoutImport = .init()) {
+                              positions:[Int]?=nil,prior:PersonalStore.OrderedLayoutImport = .init(),
+                              openSinglePhoto:Bool?=nil) {
         guard editing,!loadingPhoto,batchTask==nil,capture.route == .paper(day),livePhotoImportTask==nil else{return}
         if positions==nil && replacementID==nil && items.count>1 && !keepRaw {
             batchImportMessage=nil;batchSelection=JournalPhotoSelection(day:day,items:items);picker=[]
             return
         }
         let replacement=replacementID
+        // The original intent survives a failed provider and ordered retry.
+        // Retrying a single subject-picking photo must not auto-place it.
+        let opensSinglePhoto=openSinglePhoto ?? (replacement==nil && items.count==1 && positions==nil && !keepRaw)
         let baseline=store.displayPage(day),epoch=arrangementEpoch
         let indices=positions ?? Array(items.indices)
         guard indices.count==items.count else{return}
@@ -10709,7 +10719,7 @@ struct PersonalRoot: View {
                       let first=loaded.first?.still else{return}
                 do {
                     if let replacement {try store.replacePhoto(first,objectID:replacement,day:day)}
-                    else if items.count==1 && positions==nil && !keepRaw {openPhoto(first,day:day)}
+                    else if opensSinglePhoto {openPhoto(first,day:day)}
                     else {
                         let added=try store.keepPhotos(loaded.map(\.still),day:day,automatic:true)
                         finishOrdinaryImport(added,day:day)
@@ -10725,7 +10735,7 @@ struct PersonalRoot: View {
                 guard capture.route == .paper(day),editing,!loadingPhoto,livePhotoImportTask==nil,
                       arrangementEpoch==epoch,store.displayPage(day)==baseline else{return}
                 replacementID=replacement
-                importPhotos(missing,day:day,keepRaw:keepRaw,positions:missingPositions,prior:retained)
+                importPhotos(missing,day:day,keepRaw:keepRaw,positions:missingPositions,prior:retained,openSinglePhoto:opensSinglePhoto)
             }
             let useLoaded:(()->Void)? = loaded.isEmpty ? nil:{commitLoaded()}
             pendingOrderedImport=PendingOrderedImport(retry:retry,useLoaded:useLoaded,loaded:loaded.count,total:loaded.count+missing.count)
