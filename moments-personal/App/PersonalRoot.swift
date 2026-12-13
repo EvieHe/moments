@@ -4932,6 +4932,7 @@ struct PersonalRoot: View {
                     }
                 }
               }
+              .frame(width:size.width,height:size.height)
               .journalGrade(page.pageGrade)
               .modifier(JournalFixedArtworkClip(fixed:page.fixedBounds != nil))
               if graded && editing {
@@ -5416,6 +5417,9 @@ struct PersonalRoot: View {
         let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && layer.isText && selection==layer.id && editorSession.editorInspector == .textErase)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
+            // Movie/cutout renderers are intentionally non-interactive. A stable
+            // sibling hit surface keeps the object selectable across frame swaps.
+            .background {Color.clear.contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))}
             .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
             // Holding a dynamic object previews its own motion. This is
             // simultaneous with the body drag: a moving finger still edits,
@@ -5573,7 +5577,7 @@ struct PersonalRoot: View {
 
     private func placementMenu(_ layer:PersonalLayer,day:String)->some View {
         let target = StickerTarget(day:day,item:layer)
-        let label = MomentL10n.text(layer.isPhoto ? "More photo actions":"More sticker actions")
+        let label = layer.isDecoration ? studioText("更多装饰操作","More decoration actions"):MomentL10n.text(layer.isPhoto ? "More photo actions":"More sticker actions")
         // Keep the in-canvas trigger purely SwiftUI. A native Menu at this
         // position can be drawn as a placeholder by the artwork renderer.
         return Button {
@@ -5597,8 +5601,13 @@ struct PersonalRoot: View {
                 Button("Photo"){beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
                 Button("Live Photo"){beginLivePhotoImport(replacing:layer.id)}
             }
-            Button(MomentL10n.text("Stickers")) {
-                if commitEditorProposal(day) {stickerTarget=StickerTarget(day:day,item:layer)}
+            if !layer.isDecoration {
+                Button(MomentL10n.text("Stickers")) {
+                    if commitEditorProposal(day) {stickerTarget=StickerTarget(day:day,item:layer)}
+                }
+            }
+            Button(MomentL10n.text("Arrange")) {
+                if commitEditorProposal(day) {editorSession.editorInspector = .layers}
             }
             Divider()
             Button(MomentL10n.text("Duplicate")) {
@@ -5647,14 +5656,18 @@ struct PersonalRoot: View {
             } else if layer.decoration?.kind == .curve {
                 curveEndpointHandles(layer, day: day, size: handleSize, board: board)
             } else {
-                ForEach([0,1,2,3], id: \.self) { corner in
-                    objectCornerHandle(layer, day: day, corner: corner, handleSize: handleSize,
-                                       anchor: anchor, size: size, aspect: aspect, center: center, board: board)
+                let xPad=max(0,(88-handleSize.width)/2),yPad=max(0,(88-handleSize.height)/2)
+                if layer.isPhoto && !layer.isEmptyPhotoFrame {
+                    textActionHandle("crop",label:studioText("裁剪照片","Crop photo")) {beginEditorCrop(layer,day:day)}
+                        .position(x:-xPad,y:-yPad).accessibilityIdentifier("object-crop-handle")
+                } else {
+                    objectCornerHandle(layer,day:day,corner:0,handleSize:handleSize,anchor:anchor,size:size,aspect:aspect,center:center,board:board)
+                        .offset(x:-xPad,y:-yPad)
                 }
-            }
-            if !layer.isText && layer.decoration?.kind != .curve {
-                objectRotationHandle(layer,day:day,anchor:anchor)
-                    .position(x:handleSize.width/2,y:-19)
+                objectRotationHandle(layer,day:day,anchor:anchor).position(x:handleSize.width+xPad,y:-yPad)
+                placementMenu(layer,day:day).position(x:-xPad,y:handleSize.height+yPad)
+                objectCornerHandle(layer,day:day,corner:3,handleSize:handleSize,anchor:anchor,size:size,aspect:aspect,center:center,board:board)
+                    .offset(x:xPad,y:yPad)
             }
         }
     }
@@ -5762,7 +5775,8 @@ struct PersonalRoot: View {
                 }
             }
         let artwork=AnyView(Group {
-            Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink,lineWidth:1)).frame(width:9,height:9)
+            Image(systemName:"arrow.up.left.and.arrow.down.right").font(.system(size:10,weight:.semibold))
+                .foregroundStyle(theme.ink).frame(width:21,height:21).background(theme.tint,in:Circle())
         }.frame(width:44,height:44).contentShape(Rectangle()).position(x:x,y:y))
         return artwork.highPriorityGesture(gesture)
             .accessibilityLabel(studioText("缩放元素","Resize object"))
@@ -5828,6 +5842,7 @@ struct PersonalRoot: View {
             next.scale = min(2.5,max(0.25,original.displayScale*Double(result.scale)))
             next.at = LayerPoint(x:result.center.x/340,y:result.center.y/340)
             guard PaperBoardGeometry.limit.contains(next.at.x),PaperBoardGeometry.limit.contains(next.at.y) else { return }
+            if let fixedBounds,next.supportsAuthoredMediaOverflow, !PaperBoardGeometry.validAuthoredPlacement(next,in:fixedBounds) {return}
             widthProposal = next
         }
     }
@@ -6703,14 +6718,17 @@ struct PersonalRoot: View {
 
     @discardableResult
     private func commitEditorCrop(_ day: String,close:Bool=true) -> Bool {
-        guard let draft = editorSession.cropDraft else { return true }
+        guard var draft = editorSession.cropDraft else { return true }
         guard capture.route == .paper(day),editorSession.cropDay==day,let baseline=editorSession.cropOriginal,
               store.displayPage(day).items.first(where:{$0.id==draft.id})==baseline else {
             editorSession.cropSaveFailed=true
             show("The photo changed. Discard crop and reopen it.");return false
         }
         do {
-            if draft != baseline {try store.update(draft,day:day)}
+            if draft != baseline {
+                draft=PaperBoardGeometry.authoredPlacement(draft,in:store.displayPage(day).fixedBounds)
+                try store.update(draft,day:day,expected:baseline)
+            }
             if close {cancelEditorCrop()}
             else {
                 editorSession.cropOriginal=draft;editorSession.cropDraft=draft
@@ -6954,8 +6972,10 @@ struct PersonalRoot: View {
         let shift=EditorV3Geometry.rotatedVector(CGPoint(x:centerDX,y:centerDY),angle:start.angle)
         next.photoFrameWidth=w;next.photoFrameHeight=h;next.photoRatioLocked=false
         next.at=LayerPoint(x:start.at.x+Double(shift.x)/340,y:start.at.y+Double(shift.y)/340)
-        if let day=editorSession.cropDay,let bounds=store.displayPage(day).fixedBounds,
-           !JournalRecipeGeometry.contains(bounds,PaperBoardGeometry.occupied([next])) {return}
+        if let day=editorSession.cropDay,let bounds=store.displayPage(day).fixedBounds {
+            guard PaperBoardGeometry.validAuthoredPlacement(next,in:bounds) else{return}
+            next=PaperBoardGeometry.authoredPlacement(next,in:bounds)
+        }
         editorSession.cropDraft = next
         editorSession.cropDisplayWindow = result.window
     }
