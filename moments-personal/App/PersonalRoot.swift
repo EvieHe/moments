@@ -117,6 +117,7 @@ struct PersonalRoot: View {
     @State private var layoutDraft:LayoutDraft?
     @State private var directLayoutGroupSelection:UUID?
     @State private var directLayoutTool:DirectGroupTool = .layout
+    @State private var directGroupDeleteConfirm=false
     private enum DirectGroupTool:String,CaseIterable {
         case layout,gap,corner,margin,size,position,shape
         var title:String {
@@ -4087,7 +4088,7 @@ struct PersonalRoot: View {
 
     private func directGroupDock(_ day:String)->some View {
         HStack(spacing:2) {
-            ForEach(DirectGroupTool.allCases,id:\.self) {tool in
+            ForEach(DirectGroupTool.allCases.filter{$0 != .shape},id:\.self) {tool in
                 Button {
                     clearDirectGroupInteraction();directLayoutTool=tool
                 } label:{
@@ -4095,8 +4096,29 @@ struct PersonalRoot: View {
                 }.buttonStyle(.plain).accessibilityLabel(tool.title)
                     .accessibilityIdentifier("direct-group-tool-"+tool.rawValue)
             }
+            Menu {
+                Button {clearDirectGroupInteraction();directLayoutTool = .shape} label:{
+                    Label(studioText("形状","Shape"),systemImage:"square.on.circle")
+                }
+                Button(role:.destructive){directGroupDeleteConfirm=true} label:{
+                    Label(studioText("删除整组","Delete layout"),systemImage:"trash")
+                }.disabled(activeDirectGroup.map{group in store.displayPage(day).items.contains{$0.directLayoutGroup==group && $0.locked == true}} ?? true)
+            } label:{
+                EditorV3DockGlyph(icon:"ellipsis",title:studioText("更多","More"),active:directLayoutTool == .shape,ink:theme.ink).frame(width:58,height:48)
+            }.accessibilityIdentifier("direct-group-more")
             editorDockButton("xmark.circle","Deselect","Deselect") {closeEditorInspector(day)}
         }
+        .confirmationDialog(studioText("删除整个排版？","Delete the entire layout?"),isPresented:$directGroupDeleteConfirm,titleVisibility:.visible) {
+            Button(studioText("删除","Delete"),role:.destructive) {
+                guard let group=activeDirectGroup else{return}
+                let source=store.displayPage(day)
+                perform {
+                    try store.removeDirectLayoutGroup(group,day:day,expected:source)
+                    closeEditorInspector(day)
+                }
+            }
+            Button(studioText("取消","Cancel"),role:.cancel){}
+        } message:{Text(studioText("将删除纸面上的这一组素材，原始收藏不会被删除。可撤销。","Removes this group from the paper, not your collected originals. You can undo."))}
     }
 
     private func requestAutoLayout(_ day: String,tab:JournalCompositionTab = .layouts) {
@@ -4232,6 +4254,15 @@ struct PersonalRoot: View {
             }
             .frame(width: max(baseWidth, board.size.width), alignment: .center)
             .padding(.horizontal, page.paperRatio == nil ? 25:10).padding(.top, 16).padding(.bottom, 40)
+            .background {
+                Color.clear.contentShape(Rectangle()).onTapGesture {
+                    guard editing,!paperTouches.blocked,!paperPinching,capture.held==nil,
+                          inlineText==nil,!typing,editorSession.cropOriginal==nil,
+                          commitEditorProposal(day) else{return}
+                    clearDirectGroupInteraction();paperMultiSelection=nil;paperMultiPrevious=nil
+                    paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil
+                }
+            }
             .id("board-top")
             .background {
                 CaptureScrollProbe { view in
