@@ -2404,7 +2404,8 @@ final class PersonalStoreTests: XCTestCase {
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root)
         var text=try store.addText("A short caption",day:day)
-        text.autoTextWidth=false;text.textWidth=280
+        // This regression deliberately exercises the persisted legacy fixed-width mode.
+        text.explicitTextLines=nil;text.autoTextWidth=false;text.textWidth=280
         let page=store.displayPage(day)
         text.at=try XCTUnwrap(page.clampedFixedPosition(for:text,near:.center))
         try store.update(text,day:day)
