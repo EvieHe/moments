@@ -6485,6 +6485,8 @@ struct PersonalRoot: View {
             let frame=try StudioMovie.sampledInputs(page:page,images:images,trim:trimmed,
                 samples:samples,time:time,frameData:{originalStore.bytes($0)})
             return try render(frame.page,frame.images,frame.trim)
+        },motionDuration:{
+            try await StudioMovie.previewDuration(page:page,store:originalStore)
         })
     }
 

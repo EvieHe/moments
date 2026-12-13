@@ -75,6 +75,27 @@ enum StudioMovie {
         return try JournalExport.render(day:"",page:frame.page,theme:theme,images:frame.images,trimmedImages:frame.trim,sampleTime:time)
     }
 
+    static func previewDuration(page:PersonalPage,store:PersonalStore) async throws -> Double {
+        var duration:Double=0
+        var keys=Set<String>()
+        if let key=page.paperBackground?.movie {keys.insert(key)}
+        for layer in page.items where layer.motionPaused != true {
+            if let movie=layer.photoMovie {keys.insert(movie)}
+            else if let sequence=layer.dynamicSticker,sequence.valid {
+                duration=max(duration,Double(sequence.frames.count)/Double(sequence.fps))
+            }
+        }
+        for key in keys.sorted() {
+            try Task.checkCancellation()
+            guard let url=store.paperMovieURL(key) else {throw PersonalStorageError.unavailable}
+            let length=try await AVURLAsset(url:url).load(.duration).seconds
+            guard length.isFinite,length>0 else{throw PersonalStorageError.invalid}
+            duration=max(duration,length)
+        }
+        guard duration.isFinite,duration>0 else{throw PersonalStorageError.invalid}
+        return duration
+    }
+
     static func previewMovieSamples(page:PersonalPage,store:PersonalStore,time:Double) async throws -> [String:UIImage] {
         guard time.isFinite,time>=0 else {throw PersonalStorageError.invalid}
         var keys=Set(page.items.filter{$0.motionPaused != true}.compactMap(\.photoMovie))

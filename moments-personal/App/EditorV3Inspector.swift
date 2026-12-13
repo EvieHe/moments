@@ -199,6 +199,7 @@ struct EditorV3Panel<Content: View>: View {
 struct JournalPaperColorSource {
     let still:UIImage
     var motion:(@MainActor (Double) async throws -> UIImage)?=nil
+    var motionDuration:(@MainActor () async throws -> Double)?=nil
 }
 
 @MainActor
@@ -1157,6 +1158,8 @@ private struct JournalPaperColorSampler:View {
     @State private var motionEnabled=false
     @State private var renderedTime:Double?
     @State private var motionFailed=false
+    @State private var duration:Double?
+    private var lastTime:Double {max(0.001,(duration ?? 0.001)-1.0/600)}
 
     private var image:UIImage {motionEnabled ? (motionFrame ?? source.still):source.still}
     private var ready:Bool {!motionEnabled || (renderedTime == time && !motionFailed)}
@@ -1226,8 +1229,8 @@ private struct JournalPaperColorSampler:View {
                     .accessibilityLabel(MomentL10n.text(motionEnabled ? "Still image":"Motion preview"))
                     Slider(value:Binding(get:{time},set:{value in
                         time=value;point=nil;selected=nil;renderedTime=nil;motionFailed=false
-                    }),in:0...4,step:1.0/12)
-                    .disabled(!motionEnabled)
+                    }),in:0...lastTime,step:min(lastTime,1.0/24))
+                    .disabled(!motionEnabled || duration==nil)
                     .accessibilityLabel(MomentL10n.text("Motion preview"))
                     if motionEnabled && !ready {
                         if motionFailed {
@@ -1253,8 +1256,21 @@ private struct JournalPaperColorSampler:View {
             }.frame(height:44)
                 .accessibilityElement(children:.combine)
         }.padding(16).tint(ink)
-            .task(id:motionEnabled ? time : -1) {
-                guard motionEnabled,let motion=source.motion else{return}
+            .task(id:motionEnabled) {
+                guard motionEnabled,duration==nil,let length=source.motionDuration else{return}
+                do {
+                    let value=try await length()
+                    try Task.checkCancellation()
+                    guard motionEnabled else{return}
+                    duration=value
+                    time=min(time,lastTime)
+                } catch {
+                    guard !Task.isCancelled,motionEnabled else{return}
+                    motionFailed=true
+                }
+            }
+            .task(id:motionEnabled && duration != nil ? time : -1) {
+                guard motionEnabled,duration != nil,let motion=source.motion else{return}
                 let requested=time
                 do {
                     try await Task.sleep(nanoseconds:120_000_000)
