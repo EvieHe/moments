@@ -667,9 +667,17 @@ enum JournalDirectLayout {
         guard let group=lhs.directLayoutGroup,group==rhs.directLayoutGroup,
               let choice=lhs.directLayoutChoice,choice==rhs.directLayoutChoice,
               lhs.locked != true,rhs.locked != true else{throw PersonalStorageError.invalid}
+        // Use the target's authored local frame, not its rotation-inflated
+        // axis-aligned bounding box. The angle belongs to the target slot.
+        func slot(_ layer:PersonalLayer)->CGRect {
+            let size=layer.logicalSize()
+            return CGRect(x:CGFloat(layer.at.x*340)-size.width/2,y:CGFloat(layer.at.y*340)-size.height/2,width:size.width,height:size.height)
+        }
         var next=page
-        next.items[a]=try placed(lhs,in:PaperBoardGeometry.occupied([rhs]),group:group,choiceID:choice,index:rhs.directLayoutOrder ?? b,initial:false)
-        next.items[b]=try placed(rhs,in:PaperBoardGeometry.occupied([lhs]),group:group,choiceID:choice,index:lhs.directLayoutOrder ?? a,initial:false)
+        next.items[a]=try placed(lhs,in:slot(rhs),group:group,choiceID:choice,index:rhs.directLayoutOrder ?? b,initial:false)
+        next.items[b]=try placed(rhs,in:slot(lhs),group:group,choiceID:choice,index:lhs.directLayoutOrder ?? a,initial:false)
+        next.items[a].angle=rhs.angle
+        next.items[b].angle=lhs.angle
         guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
         return next
     }
@@ -913,6 +921,16 @@ extension JournalDirectLayout {
                     default:layer.photoShape = .original
                     }
                     layer.cornerFraction=Int(value.rounded())==3 ? 0.12:0
+                    if !layer.displayPhotoShape.squareAspect && next.items[i].displayPhotoShape.squareAspect {
+                        // Restore the uncropped source aspect inside the current
+                        // frame budget; preserve authored crop and center.
+                        let w=layer.photoContentWidth,h=layer.photoContentHeight
+                        let aspect=min(100,max(0.01,layer.photoAspect ?? 1))
+                        let newWidth=min(w,h*aspect),newHeight=newWidth/aspect
+                        if newWidth>=12,newHeight>=12 {
+                            layer.photoFrameWidth=newWidth;layer.photoFrameHeight=newHeight
+                        }
+                    }
                     if layer.displayPhotoShape.squareAspect {
                         let side=min(layer.photoContentWidth,layer.photoContentHeight)
                         guard side>=12 else{throw PersonalStorageError.paperOverflow}
@@ -928,6 +946,7 @@ extension JournalDirectLayout {
         }
         let paper=usablePaper(page),old=groupBounds(page,ids:ids)
         guard let first=moving.first,let group=first.directLayoutGroup,let choice=choice(first.directLayoutChoice) else{throw PersonalStorageError.invalid}
+        guard Set(page.items.filter{$0.directLayoutGroup==group}.map(\.id))==ids else{throw PersonalStorageError.invalid}
         let oldMargin=first.directLayoutMargin ?? 11.9
         let margin=parameter == .margin ? min(70,max(0,value)):oldMargin
         let gapValue=parameter == .gap ? min(30,max(0,value)):(first.directLayoutGap ?? Double(gap(for:old,count:moving.count)))
