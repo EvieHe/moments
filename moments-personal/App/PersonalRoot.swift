@@ -491,6 +491,7 @@ struct PersonalRoot: View {
     @State private var newPageImport:JournalImportRequest?
     @EditorHeapState private var importedPageReceipt:JournalImportedPage? = nil
     @EditorHeapState private var importedCollectionReceipt:ImportedCollectionReceipt? = nil
+    @EditorHeapState private var importedDailyReceipt:DailyCaptureDraft? = nil
     private struct ImportedCollectionReceipt {
         let target:LibraryImportTarget
         let data:[Data]
@@ -2295,7 +2296,7 @@ struct PersonalRoot: View {
                 month = PersonalDay.date(dailyDay) ?? .now
                 withAnimation(JournalMotion.route(reduced: reduceMotion)) { dailyExpanded = false }
             },
-            add: { beginDailyCapture(dailyDay) },
+            add: { beginDailyStickerCapture(dailyDay) },
             generate: { dailyBookPicker=true },
             generateInBook:{dailyBookPicker=true},
             remove: { dailyRemoveConfirm = true },
@@ -9783,8 +9784,8 @@ struct PersonalRoot: View {
         }
     }
 
-    /// Global + is a capture shortcut; the library and editor keep their
-    /// existing entry points. Opening/cancelling a picker never writes data.
+    /// Media creation starts with the same native photo picker. Intent owns
+    /// destination; showing or cancelling a picker never writes a page.
     private func beginGlobalCapture() { beginDailyCapture(PersonalDay.today) }
 
     private func beginDailyCapture(_ day:String) {
@@ -9797,13 +9798,23 @@ struct PersonalRoot: View {
         newPageImport=JournalImportRequest(day:day,preferred:activeBook)
     }
 
+    private func beginDailyStickerCapture(_ day:String) {
+        guard capture.route == .home,activeBook==nil,newPageImport==nil,importedDailyReceipt==nil,
+              !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto,batchTask==nil,dailyDraft==nil,
+              PersonalDay.date(day) != nil,day<=PersonalDay.today else{return}
+        newPageImport=JournalImportRequest(day:day,preferred:nil,recordsDaily:true)
+    }
+
     private func newPageImportView(_ request:JournalImportRequest)->some View {
         JournalNewPageImportFlow(store:store,request:request,commit:{ref,book,media in
             guard newPageImport?.id==request.id,capture.route == .home,
                   scenePhase == .active,(!privacyEnabled || unlocked),importedPageReceipt==nil else{
                 throw PersonalStorageError.invalid
             }
-            if request.collectsStickers {
+            if request.recordsDaily {
+                guard tab == .time,activeBook==nil,importedDailyReceipt==nil else{throw PersonalStorageError.invalid}
+                importedDailyReceipt=DailyCaptureDraft(day:request.day,preparedData:media.map(\.still))
+            } else if request.collectsStickers {
                 guard tab == .library,validCollectionScope(collectionID)==request.collectionScope,
                       validCollectionScope(request.collectionScope)==request.collectionScope,
                       importedCollectionReceipt==nil else{throw PersonalStorageError.invalid}
@@ -9814,10 +9825,16 @@ struct PersonalRoot: View {
             }
         },close:{
             if newPageImport?.id==request.id {newPageImport=nil}
-        },requiresNotebook:!request.collectsStickers,mixed:true,limit:request.collectsStickers ? 30:12,photosOnly:request.collectsStickers).tint(theme.ink)
+        },requiresNotebook:!request.collectsStickers && !request.recordsDaily,mixed:true,limit:(request.collectsStickers || request.recordsDaily) ? 30:12,photosOnly:request.collectsStickers || request.recordsDaily).tint(theme.ink)
     }
 
     private func finishNewPageImport() {
+        if let draft=importedDailyReceipt {
+            importedDailyReceipt=nil
+            guard capture.route == .home,tab == .time,activeBook==nil else{return}
+            dailyPhotoIndex=0;dailySourceFrames=[:];globalCaptureDay=draft.day;dailyDraft=draft
+            return
+        }
         if let receipt=importedCollectionReceipt {
             importedCollectionReceipt=nil
             guard capture.route == .home,tab == .library,validCollectionScope(collectionID)==receipt.target.scope else{return}
@@ -9826,6 +9843,7 @@ struct PersonalRoot: View {
         }
         guard let receipt=importedPageReceipt else{return}
         guard capture.route == .home,store.canOpen(receipt.key) else{importedPageReceipt=nil;return}
+        dailyExpanded=false
         enterBook(store.bookRef(receipt.key));currentCover=receipt.key
         open(receipt.key)
     }
