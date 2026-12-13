@@ -1070,7 +1070,7 @@
     },
     {
       "id": "tf-52.1-direct-layout-dock-stack",
-      "status": "repair_committed",
+      "status": "regression_failed",
       "failed_source": "e112be445b9ef753a614f834508e088c4597ef2e",
       "failed_run": 49060831992,
       "observed": "Two matching physical-device diagnostics: main-thread stack exhausted in directGroupDock Menu construction when entering layout. Private diagnostics retained outside repository.",
@@ -1078,7 +1078,21 @@
       "repair_source": "ace20fa0fd1d10c80e7db605f499fa7711eda57e",
       "verification_run": 49065022708,
       "release_request": "d0921179ac8fd8649aa7362168dfa4c83d8d9eac",
-      "next": "Check exact candidate native and UI regression, archive/upload and Apple ready status; physical-device reopen existing collage and import new batch before marking verified. Do not duplicate valid release."
+      "next": "54.1 device reproduced stack exhaustion; superseded by tf-54.1-editor-stack-root."
+    },
+    {
+      "id": "tf-54.1-editor-stack-root",
+      "status": "repair_committed_verification_pending",
+      "owner": "interactive-crash-repair",
+      "failed_source": "777cbc335e136bb4f973895b8a27faf56c4a471b",
+      "failed_run": 49065683892,
+      "build": "54.1",
+      "observed": "Device diagnostic: EXC_BAD_ACCESS / Thread stack size exceeded, ___chkstk_darwin at PersonalRoot.directGroupDock prologue; paper -> paperFooter -> paperToolbar -> paperDockContent synchronous chain. Leaf Menu isolation alone failed.",
+      "repair_source": "bc094e851cbbfe38d354b79336a489158c2663fd",
+      "repair": "Defer paper header/viewport/footer, toolbar, dock branches and inspectors through lazy view nodes; heap-box 34 large editor snapshot states with State-owned lifetime and binding transactions; add root stride test, ARM64 entry-frame audit and persisted-layout repeated Release UI regression.",
+      "verification_run": 49068055468,
+      "release_hold": true,
+      "next": "Do not reissue 54.1 or request any new diagnostic until exact-source Native build, Device SDK stack audit and Release editor smoke are actually successful. TestFlight preflight now enforces this. Inspect failures and fix before releasing; exact physical device remains unverified. Do not use prior-source CI as evidence."
     }
   ],
   "audit": {
