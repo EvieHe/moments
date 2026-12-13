@@ -1794,7 +1794,7 @@ final class PersonalNavigationTests: XCTestCase {
         r4OpenLayout(app)
         XCTAssertTrue(app.buttons["direct-group-more"].waitForExistence(timeout:8))
         XCTAssertEqual(app.state,.runningForeground)
-        for key in ["size","margin","gap","corner"] {
+        for key in ["gap","corner"] {
             let tool=app.buttons["direct-group-tool-"+key]
             XCTAssertTrue(tool.waitForExistence(timeout:5))
             tapScrollableEditorDockButton(app, identifier: "direct-group-tool-"+key)
@@ -1863,6 +1863,146 @@ final class PersonalNavigationTests: XCTestCase {
         captureScreenshot(app,name:"VectorKit-independent-decoration")
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+    }
+
+    /// Three separate groups on one fixed sheet. Fixture positions are
+    /// authored explicitly so this tests paper taps, not an accessibility
+    /// shortcut or a group picker. Each group has a distinct saved gap.
+    @MainActor
+    func testPaperTapSwitchesThreeGroupsWithoutChangingToolOrHistory() throws {
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(root["notebook"] as? [String:Any])
+        var pages=try XCTUnwrap(notebook["pages"] as? [String:[String:Any]])
+        var page=try XCTUnwrap(pages[fixture.day])
+        var items=try XCTUnwrap(page["items"] as? [[String:Any]])
+        XCTAssertEqual(items.count,5)
+        let groups=(0..<3).map{_ in UUID().uuidString}
+        let coords:[(Double,Double)]=[(0.24,0.29),(0.72,0.29),(0.28,0.60),(0.72,0.60)]
+        let ranks=[0,0,1,2]
+        for i in 0..<4 {
+            let index=i+1,g=ranks[i]
+            items[index]["at"]=["x":coords[i].0,"y":coords[i].1]
+            items[index]["angle"]=0
+            items[index]["scale"]=0.65
+            items[index]["directLayoutGroup"]=groups[g]
+            items[index]["directLayoutChoice"]=g==0 ? "balanced:7500":"L01-01:7500"
+            items[index]["directLayoutOrder"]=g==0 ? i:0
+            items[index]["directLayoutGap"]=[3,9,15][g]
+        }
+        page["items"]=items;page["paperRatio"]="3:4";pages[fixture.day]=page
+        notebook["pages"]=pages;root["notebook"]=notebook
+        let data=try JSONSerialization.data(withJSONObject:root)
+        let run=UUID().uuidString,app=app(run:run,backup:data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout:8))
+        let before=r4MediaIDs(app,label:"Placed photo").union(r4MediaIDs(app))
+        XCTAssertEqual(before.count,4)
+        r4OpenLayout(app)
+        let gap=app.buttons["direct-group-tool-gap"]
+        XCTAssertTrue(gap.waitForExistence(timeout:5));gap.tap()
+        let slider=app.sliders["direct-parameter-gap"]
+        XCTAssertTrue(slider.waitForExistence(timeout:5))
+        let undo=app.buttons["Undo edit"],wasUndoEnabled=undo.isEnabled
+        func tapMedia(_ index:Int) throws {
+            let id=try XCTUnwrap(items[index]["id"] as? String)
+            let object=app.descendants(matching:.any)["paper-object-"+id.uppercased()].firstMatch
+            XCTAssertTrue(object.waitForExistence(timeout:5))
+            // Physical coordinate, even when the active group overlay owns it.
+            object.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+            XCTAssertTrue(slider.exists,"Switching groups must retain Gap")
+        }
+        try tapMedia(3)
+        let b=try XCTUnwrap(slider.value as? String)
+        try tapMedia(4)
+        let c=try XCTUnwrap(slider.value as? String)
+        XCTAssertNotEqual(b,c)
+        try tapMedia(1)
+        let first=try XCTUnwrap(slider.value as? String)
+        XCTAssertNotEqual(first,b);XCTAssertNotEqual(first,c)
+        try tapMedia(3);XCTAssertEqual(slider.value as? String,b)
+        XCTAssertEqual(undo.isEnabled,wasUndoEnabled,"Selecting groups must not create history")
+        XCTAssertEqual(before,r4MediaIDs(app,label:"Placed photo").union(r4MediaIDs(app)))
+        captureScreenshot(app,name:"Three-layout-groups-gap-retained")
+        app.buttons["Close Layout"].tap()
+        try tapIndependentPhoto(items[3],app:app)
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
+        app.buttons["journal-done"].tap()
+        XCTAssertTrue(app.buttons["Edit journal"].waitForExistence(timeout:5))
+        app.terminate()
+        let reopened=self.app(run:run)
+        reopened.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(reopened)
+        XCTAssertEqual(before,r4MediaIDs(reopened,label:"Placed photo").union(r4MediaIDs(reopened)))
+    }
+
+    @MainActor
+    private func tapIndependentPhoto(_ item:[String:Any],app:XCUIApplication) throws {
+        let id=try XCTUnwrap(item["id"] as? String)
+        let object=app.descendants(matching:.any)["paper-object-"+id.uppercased()].firstMatch
+        XCTAssertTrue(object.waitForExistence(timeout:5))
+        object.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+    }
+
+    @MainActor
+    func testReaderEditorWorkspaceKeepsSamePaperAndNoChromeSeam() throws {
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        r4FitLegacyPaperIfNeeded(app)
+        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout:5))
+        app.buttons["journal-done"].tap()
+        let edit=app.buttons["Edit journal"]
+        XCTAssertTrue(edit.waitForExistence(timeout:5))
+        let readerFrame=paper.frame
+        captureScreenshot(app,name:"Workspace-01-reader")
+        edit.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        let editorFrame=paper.frame
+        XCTAssertEqual(editorFrame.width,readerFrame.width,accuracy:2)
+        XCTAssertEqual(editorFrame.height,readerFrame.height,accuracy:2)
+        XCTAssertEqual(editorFrame.midX,readerFrame.midX,accuracy:2)
+        captureScreenshot(app,name:"Workspace-02-editor")
+        assertWorkspaceMarginContinuity()
+        r4OpenLayout(app)
+        XCTAssertEqual(paper.frame.width,editorFrame.width,accuracy:2)
+        captureScreenshot(app,name:"Workspace-03-layout-drawer")
+        app.buttons["Close Layout"].tap()
+        XCTAssertEqual(paper.frame.width,editorFrame.width,accuracy:2)
+        let photo=try XCTUnwrap(r4MediaIDs(app,label:"Placed photo").sorted().first)
+        app.descendants(matching:.any)[photo].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
+        captureScreenshot(app,name:"Workspace-04-object-selected")
+        assertWorkspaceMarginContinuity()
+        app.buttons["journal-done"].tap()
+        XCTAssertTrue(edit.waitForExistence(timeout:5))
+        XCTAssertEqual(paper.frame.width,readerFrame.width,accuracy:2)
+        captureScreenshot(app,name:"Workspace-05-reader-return")
+    }
+
+    // Sample the unobstructed side margin in the system-bar / workbench /
+    // dock regions. The full screenshots above are retained for human review.
+    @MainActor
+    private func assertWorkspaceMarginContinuity(file:StaticString=#filePath,line:UInt=#line) {
+        guard let image=XCUIScreen.main.screenshot().image.cgImage else{
+            XCTFail("Cannot read screen pixels",file:file,line:line);return
+        }
+        func rgb(_ x:Double,_ y:Double)->[UInt8]? {
+            guard let pixel=image.cropping(to:CGRect(x:CGFloat(Int(x*Double(image.width))),y:CGFloat(Int(y*Double(image.height))),width:1,height:1)) else{return nil}
+            var rgba=[UInt8](repeating:0,count:4)
+            return rgba.withUnsafeMutableBytes {buffer -> [UInt8]? in
+                guard let context=CGContext(data:buffer.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else{return nil}
+                context.draw(pixel,in:CGRect(x:0,y:0,width:1,height:1))
+                return [buffer[0],buffer[1],buffer[2]]
+            }
+        }
+        guard let reference=rgb(0.018,0.48) else{XCTFail("Missing workbench sample",file:file,line:line);return}
+        for y in [0.065,0.91,0.95] {
+            guard let sample=rgb(0.018,y) else{XCTFail("Missing margin sample",file:file,line:line);continue}
+            XCTAssertTrue(zip(reference,sample).allSatisfy{abs(Int($0.0)-Int($0.1))<=12},
+                          "Hard background seam at normalized row \(y): \(reference) vs \(sample)",file:file,line:line)
+        }
     }
 
     @MainActor
