@@ -101,4 +101,40 @@ final class JournalImportExperienceTests:XCTestCase {
         }
     }
 
+    @MainActor
+    func testTwelveDistinctLargeOriginalsPrepareAndSaveMetrics() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        var originals:[PickedPaperBackground]=[]
+        for index in 0..<12 {
+            let bytes=try XCTUnwrap(autoreleasepool {
+                UIGraphicsImageRenderer(size:CGSize(width:4096,height:3072),format:format).image {ctx in
+                    UIColor(hue:CGFloat(index)/12,saturation:0.7,brightness:0.8,alpha:1).setFill()
+                    ctx.fill(CGRect(x:0,y:0,width:4096,height:3072))
+                    UIColor.white.setFill()
+                    ctx.fill(CGRect(x:CGFloat(index)*25,y:0,width:12,height:3072))
+                }.jpegData(compressionQuality:0.92)
+            })
+            originals.append(PickedPaperBackground(still:bytes,movie:nil))
+        }
+        let start=ProcessInfo.processInfo.systemUptime
+        var prepared:[PickedPaperBackground]=[]
+        for original in originals {
+            prepared.append(try await Task.detached(priority:.userInitiated){try original.preparingImportGeometry()}.value)
+        }
+        let loadMS=(ProcessInfo.processInfo.systemUptime-start)*1000
+        let store=PersonalStore(root:root)
+        let saveStart=ProcessInfo.processInfo.systemUptime
+        let page=try store.createImportedPage(prepared,in:.diary)
+        let saveMS=(ProcessInfo.processInfo.systemUptime-saveStart)*1000
+        print("IMPORT_DISTINCT_LARGE count=12 original_bytes=\(originals.reduce(0){$0+$1.still.count}) prepare_ms=\(loadMS) save_ms=\(saveMS)")
+        XCTAssertEqual(page.layers.count,12)
+        XCTAssertEqual(Set(page.layers.map(\.sticker)).count,12)
+        XCTAssertTrue(store.displayPage(page.key).fitsPaper)
+        for (layer,original) in zip(page.layers,originals) {
+            XCTAssertEqual(store.bytes(layer.sticker),original.still)
+        }
+    }
+
 }
