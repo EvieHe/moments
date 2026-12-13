@@ -5522,15 +5522,36 @@ struct PersonalRoot: View {
                     if multi {
                         Image(systemName:"checkmark.circle.fill").font(.system(size:18)).foregroundStyle(theme.ink).background(.white,in:Circle())
                             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing).allowsHitTesting(false)
-                    } else if layer.locked != true && !paperPinching {
+                    } else if layer.locked != true && !paperPinching && (layer.isText || layer.decoration?.kind == .curve) {
                         transformHandles(layer,day:day,size:size,aspect:aspect,center:center,board:board)
                     }
                 }.frame(width:logical.width*board.unit,height:logical.height*board.unit)
                     .scaleEffect(multi ? 1:liveScale)
                     .rotationEffect(.degrees(layer.angle+(multi ? 0:liveRotation.degrees)))
                     .position(x:center.x+(multi ? 0:move.width),y:center.y+(multi ? 0:move.height))
+                if !multi && layer.locked != true && !paperPinching && !layer.isText && layer.decoration?.kind != .curve {
+                    mediaScreenHandles(layer,day:day,size:size,aspect:aspect,center:center,logical:logical,board:board)
+                }
             }
         }
+    }
+
+    /// A separate full-paper overlay makes outboard control hit areas real,
+    /// rather than descendants of a tiny rotated/clipped media frame.
+    @ViewBuilder private func mediaScreenHandles(_ layer:PersonalLayer,day:String,size:CGSize,aspect:Double,center:CGPoint,logical:CGSize,board:PaperBoardGeometry)->some View {
+        let origin=capture.frames[.paper(day)]?.origin ?? .zero
+        let anchor=CGPoint(x:origin.x+center.x,y:origin.y+center.y)
+        let stamp=CGSize(width:logical.width*board.unit,height:logical.height*board.unit)
+        let points=PaperBoardGeometry.mediaHandleCenters(center:center,size:stamp,angle:layer.angle)
+        if layer.isPhoto && !layer.isEmptyPhotoFrame {
+            textActionHandle("crop",label:studioText("纸面裁剪","Crop on paper")) {beginEditorCrop(layer,day:day)}
+                .position(points[0]).accessibilityIdentifier("object-crop-handle")
+        } else {
+            objectCornerHandle(layer,day:day,corner:0,handleSize:stamp,anchor:anchor,size:size,aspect:aspect,center:center,board:board,screenPosition:points[0])
+        }
+        objectRotationHandle(layer,day:day,anchor:anchor).position(points[1])
+        placementMenu(layer,day:day).position(points[2])
+        objectCornerHandle(layer,day:day,corner:3,handleSize:stamp,anchor:anchor,size:size,aspect:aspect,center:center,board:board,screenPosition:points[3])
     }
 
     private func resetTransform() {
@@ -5747,6 +5768,14 @@ struct PersonalRoot: View {
                           store.displayPage(day).items.first(where:{$0.id==old.id})==old else{resetTransform();return}
                     resetTransform();_ = changeSticker(next,previous:old,day:day)
                 })
+            .onChange(of:objectHandleActive){was,active in
+                if was && !active && widthOriginal?.id==layer.id {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !objectHandleActive && widthOriginal?.id==layer.id {resetTransform()}
+                    }
+                }
+            }
             .accessibilityLabel(studioText("旋转元素","Rotate object"))
             .accessibilityAction{rotateSelectedObject(layer,day:day)}
             .accessibilityIdentifier("object-rotation-handle")
@@ -5754,7 +5783,7 @@ struct PersonalRoot: View {
 
     private func objectCornerHandle(_ layer: PersonalLayer, day: String, corner: Int,
                                     handleSize: CGSize, anchor: CGPoint, size: CGSize,
-                                    aspect: Double, center: CGPoint, board: PaperBoardGeometry) -> some View {
+                                    aspect: Double, center: CGPoint, board: PaperBoardGeometry,screenPosition:CGPoint?=nil) -> some View {
         let x: CGFloat = corner.isMultiple(of: 2) ? 0 : handleSize.width
         let y: CGFloat = corner < 2 ? 0 : handleSize.height
         let gesture = DragGesture(minimumDistance: 0, coordinateSpace: .named("personalCapture"))
@@ -5782,8 +5811,16 @@ struct PersonalRoot: View {
         let artwork=AnyView(Group {
             Image(systemName:"arrow.up.left.and.arrow.down.right").font(.system(size:10,weight:.semibold))
                 .foregroundStyle(theme.ink).frame(width:21,height:21).background(theme.tint,in:Circle())
-        }.frame(width:44,height:44).contentShape(Rectangle()).position(x:x,y:y))
+        }.frame(width:44,height:44).contentShape(Rectangle()).position(screenPosition ?? CGPoint(x:x,y:y)))
         return artwork.highPriorityGesture(gesture)
+            .onChange(of:objectHandleActive){was,active in
+                if was && !active && widthOriginal?.id==layer.id {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !objectHandleActive && widthOriginal?.id==layer.id {resetTransform()}
+                    }
+                }
+            }
             .accessibilityLabel(studioText("缩放元素","Resize object"))
             .accessibilityIdentifier("object-corner-"+String(corner))
     }
