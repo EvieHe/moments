@@ -286,9 +286,11 @@ struct EditorV3Inspector: View {
                     } label: {
                         Image(systemName:"eyedropper").font(.system(size:20)).frame(width:44,height:44)
                     }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Pick color from paper"))
+                        .accessibilityIdentifier("text-paper-color-picker")
                 }
             }
         }.scrollIndicators(.hidden)
+            .accessibilityIdentifier(layer.isText ? "text-paper-color-swatches":"editor-color-swatches")
     }
     private func editorColorButton(_ title:String,selected:JournalRGB,
                                    update:@escaping (inout PersonalLayer,JournalRGB) -> Void) -> some View {
@@ -1085,6 +1087,7 @@ private struct JournalPaperColorSampler:View {
                 Spacer()
                 Button(MomentL10n.text("Done")){if let selected {apply(selected)}}
                     .disabled(selected==nil).frame(minHeight:44)
+                    .accessibilityIdentifier("text-paper-color-apply")
             }
             Text(MomentL10n.text("Touch or drag on the paper to choose a color")).font(.caption).foregroundStyle(.secondary)
             GeometryReader { proxy in
@@ -1106,6 +1109,7 @@ private struct JournalPaperColorSampler:View {
                         .onEnded{sample($0.location,size:size)})
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                     .accessibilityLabel(MomentL10n.text("Paper color sampling area"))
+                    .accessibilityIdentifier("text-paper-color-sampling-area")
             }
             // Reserve the preview row before the first touch. Otherwise
             // sampling inserts a footer, resizes the paper under the finger,
