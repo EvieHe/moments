@@ -526,13 +526,20 @@ enum JournalDirectLayout {
     struct Choice: Identifiable, Equatable {
         let pattern:Pattern
         let ratio:Double
+        let recipeID:String?
+        init(pattern:Pattern,ratio:Double,recipeID:String?=nil) {
+            self.pattern=pattern;self.ratio=ratio;self.recipeID=recipeID
+        }
+        var recipe:DirectLayoutCatalog.Recipe? {recipeID.flatMap{DirectLayoutCatalog.byID[$0]}}
+        var title:String {recipeID ?? pattern.title}
         var id:String {
             let scaled=(ratio*10000).rounded()
             guard scaled.isFinite,scaled>=1,scaled<=1_000_000 else{return pattern.rawValue+":invalid"}
-            return "\(pattern.rawValue):\(Int(scaled))"
+            return "\(recipeID ?? pattern.rawValue):\(Int(scaled))"
         }
         func frames(count:Int,in bounds:CGRect,gap:CGFloat)->[CGRect] {
-            JournalDirectLayout.frames(count:count,pattern:pattern,in:bounds,gap:gap)
+            if let recipe {return recipe.count==count ? recipe.frames(in:bounds,gap:gap):[]}
+            return JournalDirectLayout.frames(count:count,pattern:pattern,in:bounds,gap:gap)
         }
     }
     static func fit(_ ratio:Double,in bounds:CGRect)->CGRect {
@@ -583,11 +590,14 @@ enum JournalDirectLayout {
         }
     }
     static func gap(for bounds:CGRect,count:Int)->CGFloat {
-        min(6.12,min(bounds.width,bounds.height)/CGFloat(max(8,count*2)))
+        min(8.16,min(bounds.width,bounds.height)/CGFloat(max(8,count*2)))
     }
     static func candidates(count:Int,ratio:Double,in paper:CGRect)->[Choice] {
-        guard count>=2,count<=100,ratio.isFinite,(0.01...100).contains(ratio) else{return []}
+        guard count>=1,count<=100,ratio.isFinite,(0.01...100).contains(ratio) else{return []}
         let rect=fit(ratio,in:paper.insetBy(dx:11.9,dy:11.9))
+        if count<=12 {
+            return (DirectLayoutCatalog.byCount[count] ?? []).filter{abs($0.ratio-ratio)<0.0001}.map{Choice(pattern:.balanced,ratio:$0.ratio,recipeID:$0.id)}
+        }
         var seen=Set<String>()
         return Pattern.allCases.compactMap { pattern in
             let choice=Choice(pattern:pattern,ratio:ratio)
@@ -597,12 +607,15 @@ enum JournalDirectLayout {
             return seen.insert(key).inserted ? choice:nil
         }
     }
+    static func allCatalogChoices(count:Int)->[Choice] {
+        (DirectLayoutCatalog.byCount[count] ?? []).map{Choice(pattern:.balanced,ratio:$0.ratio,recipeID:$0.id)}
+    }
     static func recommended(_ items:[PersonalLayer],in paper:CGRect)->Choice? {
         let ratio=Double(paper.width/paper.height)
-        return ranked(items,in:paper,ratio:ratio).first
+        return ranked(items,in:paper,ratio:ratio).first ?? allCatalogChoices(count:items.count).first
     }
     static func ranked(_ items:[PersonalLayer],in paper:CGRect,ratio:Double)->[Choice] {
-        let options=candidates(count:items.count,ratio:ratio,in:paper)
+        let options=candidates(count:items.count,ratio:ratio,in:paper).filter{$0.recipe?.isWhitespace != true}
         // Prefer low crop cost, with a small bias toward balanced grids.
         func cost(_ choice:Choice)->Double {
             let b=fit(choice.ratio,in:paper.insetBy(dx:11.9,dy:11.9))
@@ -614,10 +627,9 @@ enum JournalDirectLayout {
                 return sum+abs(log(max(0.01,aspect)/Double(slot.width/slot.height)))
             } + (choice.pattern == .balanced ? 0 : 0.12)
         }
-        return options.enumerated().sorted { a,b in
-            let ac=cost(a.element),bc=cost(b.element)
-            return abs(ac-bc)<0.000001 ? a.offset<b.offset : ac<bc
-        }.map(\.element)
+        return options.enumerated().map{(index:$0.offset,choice:$0.element,cost:cost($0.element))}.sorted { a,b in
+            abs(a.cost-b.cost)<0.000001 ? a.index<b.index : a.cost<b.cost
+        }.map(\.choice)
     }
     static func arranged(_ incoming:[PersonalLayer],choice:Choice,in rect:CGRect,group:UUID,initial:Bool)throws->[PersonalLayer] {
         let frames=choice.frames(count:incoming.count,in:rect,gap:gap(for:rect,count:incoming.count))
@@ -641,7 +653,7 @@ enum JournalDirectLayout {
             // frame non-destructively, so switching back can recover it.
             layer.photoFrameWidth=w;layer.photoFrameHeight=h
             layer.photoRatioLocked=true;layer.scale=1
-            if initial && layer.cornerFraction==nil {layer.cornerFraction=0.04}
+            if initial && layer.cornerFraction==nil {layer.cornerFraction=0.09}
         } else {
             let size=layer.logicalSize()
             guard size.width>0,size.height>0 else{throw PersonalStorageError.invalid}
@@ -690,7 +702,8 @@ enum JournalDirectLayout {
     static func initial(_ incoming:[PersonalLayer],on page:PersonalPage)throws->[PersonalLayer] {
         guard incoming.count>=2 else{return try page.centeredMediaBatch(incoming)}
         let paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
-        let options=ranked(incoming,in:paper,ratio:Double(paper.width/paper.height))
+        let preferred=ranked(incoming,in:paper,ratio:Double(paper.width/paper.height))
+        let options=preferred.isEmpty ? allCatalogChoices(count:incoming.count).filter{$0.recipe?.isWhitespace != true}:preferred
         guard !options.isEmpty else{throw PersonalStorageError.paperOverflow}
         let safe=paper.insetBy(dx:11.9,dy:11.9)
         let obstacles=page.items.map{PaperBoardGeometry.occupied([$0])}.filter{!$0.isNull}
@@ -730,7 +743,7 @@ enum JournalDirectLayout {
         let paper=page.fixedBounds ?? page.boardExtent()
         let margin=members.first?.directLayoutMargin ?? 11.9
         let safe=paper.insetBy(dx:CGFloat(margin),dy:CGFloat(margin))
-        let old=PaperBoardGeometry.occupied(members)
+        let old=outerBounds(members,choice:Self.choice(members.first?.directLayoutChoice))
         let group=(sameGroup ? members.first?.directLayoutGroup:nil) ?? UUID()
         let oldRatio=members.first?.directLayoutChoice.flatMap{Double($0.split(separator:":").last ?? "")}.map{$0/10000} ?? Double(old.width/max(1,old.height))
         let oldFull=fit(oldRatio,in:safe)
@@ -764,7 +777,7 @@ struct JournalDirectLayoutLibrary:View {
     let page:PersonalPage
     let ids:Set<UUID>
     let choose:(JournalDirectLayout.Choice)->Void
-    @State private var ratioFilter="paper"
+    @State private var ratioFilter="all"
     @State private var expanded=false
     private var ratios:[(String,Double)] {[
         ("paper",Double(paper.width/paper.height)),("3:4",0.75),("1:1",1),("4:3",4.0/3),
@@ -774,22 +787,36 @@ struct JournalDirectLayoutLibrary:View {
     private struct Preview:Identifiable {
         let choice:JournalDirectLayout.Choice
         let rectangles:[CGRect]
+        let bounds:CGRect
         var id:String {choice.id}
     }
     private var options:[Preview] {
-        let active=ratioFilter=="all" ? ratios : ratios.filter{$0.0==ratioFilter}
-        var seen=Set<String>()
-        return active.flatMap{JournalDirectLayout.ranked(members,in:paper,ratio:$0.1)}
-            .compactMap { choice -> Preview? in
-                guard seen.insert(choice.id).inserted,
-                      let result=try? JournalDirectLayout.reflow(page,ids:Set(members.map(\.id)),choice:choice) else{return nil}
-                let frames=result.items.filter{ids.contains($0.id)}.map{PaperBoardGeometry.occupied([$0])}
-                return Preview(choice:choice,rectangles:frames)
+        let items=members
+        let count=items.count
+        let available=JournalDirectLayout.allCatalogChoices(count:count)
+        var choices:[JournalDirectLayout.Choice]
+        if !available.isEmpty {
+            choices=ratioFilter=="all" ? available : available.filter { option in
+                ratios.contains { $0.0==ratioFilter && abs($0.1-option.ratio)<0.0001 }
             }
+            if ratioFilter=="all",let recommended=JournalDirectLayout.recommended(items,in:paper),
+               let index=choices.firstIndex(of:recommended) {choices.remove(at:index);choices.insert(recommended,at:0)}
+        } else {
+            let active=ratioFilter=="all" ? ratios : ratios.filter{$0.0==ratioFilter}
+            var seen=Set<String>()
+            choices=active.flatMap{JournalDirectLayout.ranked(items,in:paper,ratio:$0.1)}.filter{seen.insert($0.id).inserted}
+        }
+        // Geometry only; never reflow or copy the entire page for a glyph.
+        return choices.compactMap { choice in
+            let bounds=JournalDirectLayout.fit(choice.ratio,in:CGRect(x:0,y:0,width:340,height:340))
+            let frames=choice.frames(count:count,in:bounds,gap:JournalDirectLayout.gap(for:bounds,count:count))
+            guard frames.count==count else{return nil}
+            return Preview(choice:choice,rectangles:frames,bounds:bounds)
+        }
     }
     private func thumbnail(_ preview:Preview,selected:Bool)->some View {
         Canvas {context,size in
-            let bounds=preview.rectangles.reduce(CGRect.null){$0.union($1)}
+            let bounds=preview.bounds
             if bounds.width>0,bounds.height>0 {
                 let b=JournalDirectLayout.fit(Double(bounds.width/bounds.height),in:CGRect(origin:.zero,size:size).insetBy(dx:3,dy:3))
                 let scale=b.width/bounds.width
@@ -828,11 +855,11 @@ struct JournalDirectLayoutLibrary:View {
                             Button {choose(option)} label:{
                                 VStack(spacing:3) {
                                     thumbnail(preview,selected:selected)
-                                    Text(option.pattern.title).font(.system(size:10)).lineLimit(1)
+                                    Text(option.title).font(.system(size:10)).lineLimit(1)
                                 }.frame(maxWidth:.infinity).padding(4)
                                 .background(selected ? Color.primary.opacity(0.09):Color.clear,in:RoundedRectangle(cornerRadius:8))
                                 .overlay(RoundedRectangle(cornerRadius:8).stroke(selected ? Color.primary.opacity(0.6):Color.clear,lineWidth:1))
-                            }.buttonStyle(.plain).accessibilityLabel(option.pattern.title+" "+String(format:"%.2f",option.ratio))
+                            }.buttonStyle(.plain).accessibilityLabel(option.title+" "+String(format:"%.2f",option.ratio))
                                 .accessibilityAddTraits(selected ? .isSelected : [])
                                 .accessibilityIdentifier("direct-layout-"+option.id)
                         }
@@ -866,8 +893,23 @@ extension JournalDirectLayout {
     static func choice(_ id:String?)->Choice? {
         guard let id else{return nil}
         let parts=id.split(separator:":")
-        guard parts.count==2,let pattern=Pattern(rawValue:String(parts[0])),let ratio=Double(parts[1]),ratio.isFinite,(1000...100000).contains(ratio) else{return nil}
+        guard parts.count==2,let ratio=Double(parts[1]),ratio.isFinite,(1000...100000).contains(ratio) else{return nil}
+        let key=String(parts[0])
+        if let recipe=DirectLayoutCatalog.byID[key],abs(recipe.ratio-ratio/10000)<0.0001 {
+            return Choice(pattern:.balanced,ratio:recipe.ratio,recipeID:key)
+        }
+        guard let pattern=Pattern(rawValue:key) else{return nil}
         return Choice(pattern:pattern,ratio:ratio/10000)
+    }
+    // Recover a whitespace recipe's outer frame from its visible union for reflow.
+    // Independently edited/contained items can make this an estimate; no media is moved here.
+    static func outerBounds(_ layers:[PersonalLayer],choice:Choice?)->CGRect {
+        let actual=PaperBoardGeometry.occupied(layers)
+        guard let recipe=choice?.recipe,recipe.isWhitespace,actual.width>0,actual.height>0 else{return actual}
+        let unit=recipe.slots.reduce(CGRect.null){$0.union($1)}
+        guard unit.width>0,unit.height>0 else{return actual}
+        let w=actual.width/unit.width,h=actual.height/unit.height
+        return CGRect(x:actual.minX-unit.minX*w,y:actual.minY-unit.minY*h,width:w,height:h)
     }
     static func usablePaper(_ page:PersonalPage)->CGRect {page.fixedBounds ?? page.boardExtent()}
     static func sizeFraction(_ page:PersonalPage,ids:Set<UUID>)->Double {
@@ -954,7 +996,7 @@ extension JournalDirectLayout {
             guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
             return next
         }
-        let paper=usablePaper(page),old=groupBounds(page,ids:ids)
+        let paper=usablePaper(page),old=outerBounds(moving,choice:choice(moving.first?.directLayoutChoice))
         guard let first=moving.first,let group=first.directLayoutGroup,let choice=choice(first.directLayoutChoice) else{throw PersonalStorageError.invalid}
         guard Set(page.items.filter{$0.directLayoutGroup==group}.map(\.id))==ids else{throw PersonalStorageError.invalid}
         let oldMargin=first.directLayoutMargin ?? 11.9
