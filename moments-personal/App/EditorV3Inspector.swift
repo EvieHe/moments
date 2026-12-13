@@ -181,6 +181,7 @@ struct EditorV3Inspector: View {
     @AppStorage("moments.photo.filter-recent.v1") private var recentFilters=""
     @State private var showRecentFilters=false
     @State private var subtab = 0
+    @AppStorage("moments.editor.text-style-tab.v2") private var textStyleTab = 0
     @State private var photoGradeChannel:JournalGradeChannel = .brightness
     @AppStorage("moments.photo.filter-favorites.v1") private var favoriteFilters = ""
     @State private var showFavoriteFilters=false
@@ -243,14 +244,15 @@ struct EditorV3Inspector: View {
         ScrollView(.horizontal) {
             HStack(spacing:0) {
                 if allowNone {
-                    Button { set { value in update(&value,nil) } } label: { Image(systemName:"nosign").frame(width:44,height:44) }
-                        .buttonStyle(.plain).accessibilityLabel("None")
+                    Button { set { value in update(&value,nil) } } label: { Image(systemName:"nosign").frame(width:44,height:44).background(selected == nil ? ink.opacity(0.12):.clear,in:Circle()) }
+                        .buttonStyle(.plain).accessibilityLabel("None").accessibilityAddTraits(selected == nil ? .isSelected:[])
                 }
                 ForEach(paletteColors.indices,id:\.self) { index in
                     let color=paletteColors[index]
                     Button { remember(color); set { value in update(&value,color) } } label: {
                         Circle().fill(color.color).frame(width:25,height:25)
-                            .overlay { if selected == color { Circle().strokeBorder(.white,lineWidth:2).padding(2) } }
+                            .overlay { Circle().strokeBorder(ink.opacity(0.24),lineWidth:0.8) }
+                            .overlay { if selected == color { Circle().strokeBorder(ink,lineWidth:2).padding(-3) } }
                             .frame(width:44,height:44)
                     }.buttonStyle(.plain).accessibilityLabel("Color \(index+1)")
                         .accessibilityAddTraits(selected == color ? .isSelected : [])
@@ -399,30 +401,30 @@ struct EditorV3Inspector: View {
                 ScrollView(.horizontal) {
                     HStack(spacing:4) {
                         ForEach(Array(["Text","Outline","Shadow","Glow","Background","Align","Eraser"].enumerated()),id:\.offset) { index,title in
-                            Button { if finish() { if index == 6 {openTextErase()} else {subtab=index} } } label: {
+                            Button { if finish() { if index == 6 {openTextErase()} else {textStyleTab=index} } } label: {
                                 VStack(spacing:3) {
                                     Image(systemName:["textformat","circle.dashed","square.on.square","sun.max","rectangle.fill","text.alignleft","eraser"][index])
                                         .font(.system(size:16))
-                                    Text(MomentL10n.text(title)).font(.system(size:10,weight:subtab == index ? .semibold:.regular))
+                                    Text(MomentL10n.text(title)).font(.system(size:10,weight:textStyleTab == index ? .semibold:.regular))
                                 }.padding(.horizontal,7).frame(minWidth:44,minHeight:44)
-                                    .background(subtab == index ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:9))
-                            }.buttonStyle(.plain).accessibilityAddTraits(subtab == index ? .isSelected:[])
+                                    .background(textStyleTab == index ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:9))
+                            }.buttonStyle(.plain).accessibilityAddTraits(textStyleTab == index ? .isSelected:[])
                                 .accessibilityIdentifier("text-style-tab-"+title)
                         }
                     }
                 }.scrollIndicators(.hidden).accessibilityIdentifier("editor-text-style-tabs")
-                switch subtab {
+                switch min(5,max(0,textStyleTab)) {
                 case 1:
                     swatches(selected:layer.textEffects.strokeEnabled == false ? nil:layer.textEffects.strokeColor,allowNone:true) { v,c in
-                        v.changeTextEffects { e in e.strokeEnabled=c != nil; if let c { e.strokeColor=c; if e.stroke == 0 { e.stroke=0.75 } } }
+                        v.changeTextEffects { e in e.strokeEnabled=c != nil; if let c { if e.strokeColor == nil && e.strokeEnabled != false && e.stroke == 0 { e.stroke=0.75 }; e.strokeColor=c } }
                     }
                     if layer.textEffects.strokeEnabled == true || (layer.textEffects.strokeEnabled == nil && layer.textEffects.stroke>0) {
                         knob("Width",value:layer.textEffects.stroke,range:0...3,step:0.25){v,x in v.changeTextEffects{$0.stroke=x}}
                         knob("Opacity",value:layer.textEffects.strokeOpacity ?? 1,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.strokeOpacity=x}}
-                    } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
+                    } else { Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary) }
                 case 2:
                     swatches(selected:layer.textEffects.shadowEnabled == false ? nil:layer.textEffects.shadowColor,allowNone:true) { v,c in
-                        v.changeTextEffects { e in e.shadowEnabled=c != nil; if let c { e.shadowColor=c; if e.shadow == 0 { e.shadow=4 } } }
+                        v.changeTextEffects { e in e.shadowEnabled=c != nil; if let c { if e.shadowColor == nil && e.shadow == 0 { e.shadow=4 }; e.shadowColor=c } }
                     }
                     if layer.textEffects.hasShadow {
                         knob("Opacity",value:layer.textEffects.shadowOpacity ?? 0.28,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.shadowOpacity=x}}
@@ -441,10 +443,12 @@ struct EditorV3Inspector: View {
                     } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
                 case 4:
                     swatches(selected:layer.textEffects.backgroundEnabled == false ? nil:layer.textBackground,allowNone:true) { v,c in
+                        let first=v.textBackground == nil
+                        let size=v.noteSize
                         if let c { v.textBackground=c }
                         v.changeTextEffects { e in
                             e.backgroundEnabled=c != nil
-                            if c != nil && e.padding == 0 && e.corner == 0 { e.padding=4;e.corner=5 }
+                            if c != nil && first { e.padding=min(8,size*0.2);e.corner=min(10,size*0.28) }
                         }
                     }
                     if layer.textBackground != nil && layer.textEffects.backgroundEnabled != false {
@@ -758,37 +762,49 @@ struct EditorV3Inspector: View {
         }
     }
 
+    // The preview and the applied layer use exactly the same style recipe.
+    private func textPreset(_ index:Int, source:PersonalLayer)->PersonalLayer {
+        var v=source
+        let faces:[NoteTypeface]=[.system,.serif,.mono,.handwritten,.serif,.system,.serif]
+        let dark=JournalRGB(r:0.18,g:0.17,b:0.16)
+        let warm=JournalRGB(r:0.92,g:0.87,b:0.76)
+        let white=JournalRGB(r:1,g:0.98,b:0.94)
+        v.typeface=faces[index];v.fontPostScriptName=nil
+        v.customInk=(index==5 || index==6) ? white:dark
+        v.bold=index==1;v.italic=index==3
+        v.underlined=false;v.struckThrough=false
+        v.textBackground=index==4 ? warm:index==6 ? JournalRGB(r:0.42,g:0.48,b:0.37):nil
+        v.highlight=nil
+        v.textAppearance=nil
+        if index==4 || index==6 {
+            let size=v.noteSize
+            v.changeTextEffects{$0.backgroundEnabled=true;$0.padding=min(8,size*0.25);$0.corner=index==6 ? min(24,size*0.7):min(8,size*0.25)}
+        }
+        if index==5 {v.changeTextEffects{$0.shadowEnabled=true;$0.shadow=3;$0.shadowOpacity=0.4}}
+        return v
+    }
+
     private var textPresetStrip:some View {
         ScrollView(.horizontal) {
             HStack(spacing:6) {
-                ForEach(0..<6,id:\.self) { index in
-                    let faces:[NoteTypeface]=[.system,.serif,.mono,.handwritten,.serif,.system]
-                    let titles=["Plain","Editorial","Date","Handwritten","Paper label","Photo title"]
-                    let dark=JournalRGB(r:0.18,g:0.17,b:0.16)
-                    let warm=JournalRGB(r:0.92,g:0.87,b:0.76)
-                    let white=JournalRGB(r:1,g:0.98,b:0.94)
-                    let preview=faces[index]
-                    Button {
-                        set { v in
-                            v.typeface=preview;v.fontPostScriptName=nil
-                            v.customInk=index == 5 ? white:dark
-                            v.bold=index==1;v.italic=index==3
-                            v.underlined=false;v.struckThrough=false
-                            v.textBackground=index==4 ? warm:nil
-                            v.highlight=nil
-                            v.textAppearance=nil
-                            if index==4 {v.changeTextEffects{$0.backgroundEnabled=true;$0.padding=5;$0.corner=6}}
-                            if index==5 {v.changeTextEffects{$0.shadowEnabled=true;$0.shadow=3;$0.shadowOpacity=0.4}}
-                        }
-                    } label: {
+                ForEach(0..<7,id:\.self) { index in
+                    let titles=["Plain","Editorial","Date","Handwritten","Paper label","Photo title","Soft label"]
+                    let candidate=textPreset(index,source:layer)
+                    let bounds=candidate.logicalSize()
+                    let unit=min(1,min(80/max(1,bounds.width),32/max(1,bounds.height)))
+                    Button { _ = change(candidate) } label: {
                         VStack(spacing:3) {
-                            Text(fontSample).font(Font(JournalTextMetrics.font(size:17,typeface:preview,bold:index==1)))
-                                .lineLimit(1).minimumScaleFactor(0.45)
-                                .foregroundStyle(index==5 ? white.color:dark.color)
-                                .padding(5).background(index==4 ? warm.color:index==5 ? Color.gray:.clear,in:RoundedRectangle(cornerRadius:5))
-                            Text(MomentL10n.text(titles[index])).font(.caption2)
-                        }.frame(width:92,height:60).background(ink.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
+                            PaperObjectArt(layer:candidate,image:nil,unit:unit)
+                                .frame(width:84,height:36)
+                                .background(index==5 ? Color.gray:.clear,in:RoundedRectangle(cornerRadius:5))
+                                .clipped()
+                                .accessibilityHidden(true)
+                            Text(MomentL10n.text(titles[index])).font(.caption2).lineLimit(1)
+                        }.frame(width:92,height:60)
+                            .background(ink.opacity(candidate == layer ? 0.16:0.06),in:RoundedRectangle(cornerRadius:8))
                     }.buttonStyle(.plain)
+                        .accessibilityLabel(MomentL10n.text(titles[index]))
+                        .accessibilityAddTraits(candidate == layer ? .isSelected:[])
                 }
             }
         }.scrollIndicators(.hidden)
