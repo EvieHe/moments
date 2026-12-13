@@ -1,5 +1,6 @@
 import AVFoundation
 import CryptoKit
+import Darwin
 import LocalAuthentication
 import PhotosUI
 import SwiftUI
@@ -4286,6 +4287,7 @@ struct PersonalRoot: View {
     // values and callbacks; do not evaluate PersonalRoot inside builders.
     @inline(never)
     private func directGroupDock(_ day:String)->AnyView {
+        EditorStackProbe.check("direct group dock")
         let group=activeDirectGroup
         let canDelete=group.map { id in
             !store.displayPage(day).items.contains{$0.directLayoutGroup==id && $0.locked == true}
@@ -9928,7 +9930,35 @@ private struct StickerStyleEditor: View {
 @MainActor
 private struct StartupDeferredView: View {
     let content: @MainActor () -> AnyView
-    var body: some View { content() }
+    var body: some View {
+        let _ = EditorStackProbe.check("deferred view")
+        content()
+    }
+}
+
+// UI tests on a simulator usually get a much larger main stack than the
+// iPhone. In tests only, enforce an absolute budget against the 54.1
+// device's ~1 MiB stack, including SwiftUI's current caller depth.
+// This is supplementary to the actual arm64 binary audit, not device proof.
+private enum EditorStackProbe {
+    #if targetEnvironment(simulator)
+    private static let enabled = ProcessInfo.processInfo.environment["MOMENTS_UI_RUN"] != nil
+    #endif
+    @inline(never)
+    static func check(_ stage: String) {
+        #if targetEnvironment(simulator)
+        guard enabled, pthread_main_np() != 0 else { return }
+        let thread = pthread_self()
+        let top = UInt(bitPattern: pthread_get_stackaddr_np(thread))
+        let size = UInt(pthread_get_stacksize_np(thread))
+        var marker = UInt(0)
+        let address = withUnsafePointer(to: &marker) { UInt(bitPattern: $0) }
+        precondition(address <= top && top - address <= size, "Stack probe outside main stack")
+        let used = top - address
+        precondition(used < 768 * 1024,
+            "Device-equivalent main stack budget exceeded at \(stage): \(used) bytes")
+        #endif
+    }
 }
 
 private extension View {
