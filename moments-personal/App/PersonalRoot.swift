@@ -751,9 +751,7 @@ struct PersonalRoot: View {
     private let browseTile = Color(red: 155.0/255, green: 149.0/255, blue: 138.0/255).opacity(0.10)
     // Opaque equivalent of browseTile over ivory. One backdrop extends under
     // the system bars; the paper texture and content are rendered separately.
-    private var paperWorkspaceChrome:Color {
-        Color(red:0.997*0.9+155.0/255*0.1,green:0.991*0.9+149.0/255*0.1,blue:0.979*0.9+138.0/255*0.1)
-    }
+    private var paperWorkspaceChrome:Color {EditorV3Surface.workspace}
     // Calendar A: deliberately independent of other browse controls.
     private let calendarTile = Color(red: 239.0/255, green: 238.0/255, blue: 234.0/255).opacity(0.55)
     private let calendarDateInk = Color(red: 114.0/255, green: 111.0/255, blue: 105.0/255)
@@ -8841,7 +8839,7 @@ struct PersonalRoot: View {
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(ivory)
+        .background(page.paperRatio != nil ? paperWorkspaceChrome:ivory)
         .overlay(alignment: .top) { Rectangle().fill(theme.ink.opacity(0.12)).frame(height: 0.5) }
         .padding(.bottom, 7)
     }
