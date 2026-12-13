@@ -141,6 +141,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var underlined: Bool?
     var struckThrough: Bool?
     var explicitTextLines: Bool?
+    var verticalText:Bool?
+    var reverseTextColumns:Bool?
     var textMask:[JournalTextMaskStroke]?
     var customInk: JournalRGB?
     var highlight: JournalRGB?
@@ -235,7 +237,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         if calendarSlotDate != nil || calendarLabelDate != nil || calendarHeaderRole != nil {return true}
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
         if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
-        return refinement != nil || textAppearance != nil || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
+        return refinement != nil || textAppearance != nil || textMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
     }
     var editorPropertiesValid:Bool {
         guard (photoFrameWidth == nil) == (photoFrameHeight == nil),
@@ -250,6 +252,11 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               motionPaused == nil || photoMovie != nil || dynamicSticker != nil,
               refinement.map({isSticker && $0.valid}) ?? true,
               textAppearance.map({isText && $0.valid}) ?? true,
+              explicitTextLines != true || isText,
+              verticalText != true || (isText && explicitTextLines == true && templateCompactText != true && compositionTextCurve == nil),
+              fontSize.map({$0.isFinite && noteSizeRange.contains($0)}) ?? true,
+              letterSpacing.map({$0.isFinite && (-5...5).contains($0)}) ?? true,
+              lineSpacing.map({$0.isFinite && (-36...36).contains($0)}) ?? true,
               textMask.map({isText && $0.count<=JournalTextMaskStroke.maxStrokes && $0.allSatisfy(\.valid)}) ?? true,
               decorationMotion.map({isDecoration && $0.valid}) ?? true,
               decorationFreeRatio == nil || supportsDecorationRatio else{return false}
@@ -281,7 +288,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         }
         return CGRect(x: c.x, y: c.y, width: c.width, height: c.height)
     }
-    var noteSize: Double { min(36, max(11, fontSize ?? 16)) }
+    var noteSizeRange:ClosedRange<Double> { explicitTextLines == true ? 8...72:11...36 }
+    var noteSize: Double { min(noteSizeRange.upperBound,max(noteSizeRange.lowerBound,fontSize ?? 16)) }
     var normalizedCrop: PhotoCrop { crop ?? PhotoCrop() }
     var logicalAspect: Double {
         if let w=photoFrameWidth,let h=photoFrameHeight,w>0,h>0 {return w/h}
@@ -4800,7 +4808,7 @@ final class PersonalStore: ObservableObject {
                       item.photoRatioLocked == nil || item.isPhoto,
                       item.stickerAspect.map({ $0.isFinite && (0.01...100).contains($0) }) ?? true,
                       item.textWidth.map({ $0.isFinite && (36...320).contains($0) }) ?? true,
-                      item.fontSize.map({ $0.isFinite && (11...36).contains($0) }) ?? true,
+                      item.fontSize.map({ $0.isFinite && item.noteSizeRange.contains($0) }) ?? true,
                       item.templateCompactText != true || item.isText,
                       item.compositionGenerated != true || (!item.hasMedia && !item.isPrimary && item.sticker.isEmpty && item.sourcePhoto==nil),
                       item.compositionTextCurve.map({item.isText && item.templateCompactText==true && $0.isFinite && (-1...1).contains($0)}) ?? true,
@@ -4825,6 +4833,8 @@ final class PersonalStore: ObservableObject {
                       item.motionPaused == nil || item.photoMovie != nil || item.dynamicSticker != nil,
                       item.refinement.map({item.isSticker && $0.valid}) ?? true,
                       item.textAppearance.map({item.isText && $0.valid}) ?? true,
+                      item.explicitTextLines != true || item.isText,
+                      item.verticalText != true || (item.isText && item.explicitTextLines == true && item.templateCompactText != true && item.compositionTextCurve == nil),
                       item.textMask.map({item.isText && $0.count<=JournalTextMaskStroke.maxStrokes && $0.allSatisfy(\.valid)}) ?? true,
                       item.decorationMotion.map({item.isDecoration && $0.valid}) ?? true,
                       item.decorationFreeRatio == nil || item.supportsDecorationRatio,
