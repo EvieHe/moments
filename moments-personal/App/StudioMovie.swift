@@ -19,8 +19,17 @@ struct StudioSample:ViewModifier {
             content.opacity(t)
                 .scaleEffect(recipe.scale+(1-recipe.scale)*t)
                 .offset(y:recipe.lift*(1-t))
-                .mask {Rectangle().scaleEffect(x:1,y:recipe.coastalWipe == true ? t:1,anchor:.top)}
+                .modifier(StudioSampleWipe(active:recipe.coastalWipe == true && t<1,progress:t))
         } else {content}
+    }
+}
+
+private struct StudioSampleWipe:ViewModifier {
+    let active:Bool
+    let progress:Double
+    @ViewBuilder func body(content:Content)->some View {
+        if active {content.mask {Rectangle().scaleEffect(x:1,y:progress,anchor:.top)}}
+        else {content}
     }
 }
 
