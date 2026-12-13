@@ -223,12 +223,23 @@ enum PaperPairGeometry {
         let deadzone=3.0*Double.pi/180
         return abs(radians)<=deadzone ? 0:radians-(radians>0 ? deadzone:-deadzone)
     }
+    // Sticker geometry has two independent representations: base edge and
+    // display scale. Dense layouts may already be at the display-scale floor.
+    // Keep the existing scale bounds and use the legal base-edge range instead.
+    static func minimumScaleFactor(_ item:PersonalLayer)->Double {
+        if item.isSticker && item.directLayoutGroup != nil {
+            let edge=item.templateStickerBaseEdge ?? 108.8
+            return (0.5*0.25)/(edge*item.displayScale)
+        }
+        return 0.25/item.displayScale
+    }
+
     static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize)throws->PersonalPage {
         guard !ids.isEmpty,factor.isFinite,factor>0,radians.isFinite,
               [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite) else{throw PersonalStorageError.invalid}
         let moving=source.items.filter{ids.contains($0.id) && $0.locked != true}
         guard moving.count==ids.count else{throw PersonalStorageError.invalid}
-        let lower=moving.map{0.25/$0.displayScale}.max() ?? 1
+        let lower=moving.map{minimumScaleFactor($0)}.max() ?? 1
         var upper=moving.map{2.5/$0.displayScale}.min() ?? 1
         let angle=ids.count==1 ? rotation(radians):0
         if abs(factor-1)<0.000001,angle==0,abs(translation.width)<0.000001,abs(translation.height)<0.000001 {return source}
@@ -252,7 +263,14 @@ enum PaperPairGeometry {
             let item=source.items[i]
             let c=center(CGPoint(x:item.at.x*340,y:item.at.y*340),anchor:anchor,factor:applied,radians:angle,translation:translation)
             next.items[i].at=LayerPoint(x:c.x/340,y:c.y/340)
-            next.items[i].scale=min(2.5,max(0.25,item.displayScale*applied))
+            let desired=item.displayScale*applied
+            if item.isSticker && item.directLayoutGroup != nil && desired<0.25 {
+                let edge=item.templateStickerBaseEdge ?? 108.8
+                next.items[i].templateStickerBaseEdge=max(0.5,edge*desired/0.25)
+                next.items[i].scale=0.25
+            } else {
+                next.items[i].scale=min(2.5,max(0.25,desired))
+            }
             next.items[i].angle=(item.angle+angle*180/Double.pi).truncatingRemainder(dividingBy:360)
         }
         if let paper=source.fixedBounds {
