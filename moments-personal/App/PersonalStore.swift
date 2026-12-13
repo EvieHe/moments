@@ -108,6 +108,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var sourcePhoto: String?
     // Optional persisted values keep v1 manifests and backups readable.
     var scale: Double?
+    // Set only by an explicit individual media transform; older pages decode nil.
+    var authoredPaperOverflow: Bool?
     var edge: StickerEdge?
     var edgeWidth: Double?
     var shadow: Bool?
@@ -217,6 +219,12 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         compositionTextCurve == nil && compositionGenerated != true &&
         calendarLabelDate == nil && calendarHeaderRole == nil && studioInstanceMember == nil
     }
+    var supportsAuthoredMediaOverflow:Bool {
+        (hasMedia || isDecoration) && !isEmptyPhotoFrame && compositionGenerated != true
+    }
+    var permitsAuthoredMediaOverflow:Bool {
+        authoredPaperOverflow == true && supportsAuthoredMediaOverflow
+    }
     var supportsExplicitTextEditing:Bool {
         isText && templateCompactText != true && compositionTextCurve == nil &&
         compositionGenerated != true && calendarLabelDate == nil && calendarHeaderRole == nil
@@ -251,7 +259,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         return refinement != nil || textAppearance != nil || textMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
     }
     var editorPropertiesValid:Bool {
-        guard (photoFrameWidth == nil) == (photoFrameHeight == nil),
+        guard authoredPaperOverflow != true || supportsAuthoredMediaOverflow,
+              (photoFrameWidth == nil) == (photoFrameHeight == nil),
               photoFrameWidth.map({isPhoto && $0.isFinite && (12...680).contains($0)}) ?? true,
               photoFrameHeight.map({isPhoto && $0.isFinite && (12...680).contains($0)}) ?? true,
               photoRatioLocked == nil || isPhoto,
@@ -490,7 +499,9 @@ struct PersonalPage: Codable, Equatable {
         // existing full-containment contract.
         let clipped=items.filter(\.permitsTextPaperClipping)
         guard clipped.allSatisfy({tolerance.contains(CGPoint(x:$0.at.x*340,y:$0.at.y*340))}) else{return false}
-        let occupied=PaperBoardGeometry.occupied(items.filter{!$0.permitsTextPaperClipping})
+        let authored=items.filter(\.permitsAuthoredMediaOverflow)
+        guard authored.allSatisfy({PaperBoardGeometry.validAuthoredPlacement($0,in:bounds)}) else{return false}
+        let occupied=PaperBoardGeometry.occupied(items.filter{!$0.permitsTextPaperClipping && !$0.permitsAuthoredMediaOverflow})
         return occupied.isNull || tolerance.contains(occupied)
     }
 
@@ -3676,6 +3687,11 @@ final class PersonalStore: ObservableObject {
             let old=source.items[i],new=proposed.items[i]
             if ids.contains(old.id),old.locked != true {
                 allowed.items[i].at=new.at;allowed.items[i].scale=new.scale;allowed.items[i].angle=new.angle
+                if ids.count==1,old.supportsAuthoredMediaOverflow {
+                    let expected=PaperBoardGeometry.authoredPlacement(new,in:source.fixedBounds)
+                    guard expected.authoredPaperOverflow==new.authoredPaperOverflow else{throw PersonalStorageError.invalid}
+                    allowed.items[i].authoredPaperOverflow=new.authoredPaperOverflow
+                }
                 if old.isSticker && old.directLayoutGroup != nil {
                     guard new.templateStickerBaseEdge.map({$0.isFinite && (0.5...108.8).contains($0)}) ?? true else{throw PersonalStorageError.invalid}
                     allowed.items[i].templateStickerBaseEdge=new.templateStickerBaseEdge
@@ -5092,7 +5108,8 @@ final class PersonalStore: ObservableObject {
                   page.studioMediaOrder.map({Set($0).count == $0.count && Set($0).isSubset(of:Set(page.retainedItems.map(\.id)))}) ?? true,
                   page.items.filter(\.isPrimary).count <= 1 else { throw PersonalStorageError.invalid }
             for item in page.retainedItems {
-                guard item.at.x.isFinite, item.at.y.isFinite, item.angle.isFinite,
+                guard item.authoredPaperOverflow != true || item.supportsAuthoredMediaOverflow,
+                      item.at.x.isFinite, item.at.y.isFinite, item.angle.isFinite,
                       PaperBoardGeometry.limit.contains(item.at.x), PaperBoardGeometry.limit.contains(item.at.y),
                       item.scale.map({ $0.isFinite && (0.25...2.5).contains($0) }) ?? true,
                       item.edgeWidth.map({ $0.isFinite && (1...6).contains($0) }) ?? true,
