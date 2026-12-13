@@ -1483,7 +1483,7 @@ struct PersonalRoot: View {
                     message: batchImportMessage,
                     onCancel: { batchSelection = nil; batchImportMessage = nil },
                     onStickers: { startBatch(day: choice.day, sourceID: nil, count: choice.items.count) { index in
-                        guard let data = try await choice.items[index].loadTransferable(type: Data.self) else {
+                        guard let data = try await JournalImportDeadline.run({try await choice.items[index].loadTransferable(type: Data.self)}) else {
                             throw PersonalStorageError.invalid
                         }
                         return data
@@ -8571,8 +8571,15 @@ struct PersonalRoot: View {
 
     @discardableResult private func acceptLayoutPhotos(_ entries:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil)->Bool {
         guard capture.route == .paper(day),editing,!entries.isEmpty else{return false}
+        // Preserve loaded bytes and the exact original destination on a
+        // storage or staging failure, even after the picker has dismissed.
+        let epoch=arrangementEpoch,baseline=store.displayPage(day)
+        let priorStage=stagedLayoutMedia?.source,calendarID=calendarDraft?.draftID
+        let calendarDay=calendarLayoutDay,target=calendarSlotImportTarget
+        let forFill=studioFillDay==day,fillBaseline=studioFillBaseline
+        let group=directImportGroup,inspector=editorSession.editorInspector
         do {
-            if studioFillDay==day {
+            if forFill {
                 try finishStudioFill(store.stageLayoutPhotos(entries,day:day,cameraAspect:cameraAspect),day:day)
                 return true
             }
@@ -8584,7 +8591,22 @@ struct PersonalRoot: View {
                 return commitOrdinaryLayoutStage(staged,day:day,group:directImportGroup)
             }
             return true
-        } catch {show(error.localizedDescription);return false}
+        } catch {
+            show(error.localizedDescription,retry:{
+                guard capture.route == .paper(day),editing,scenePhase == .active,
+                      (!privacyEnabled || unlocked),arrangementEpoch==epoch,
+                      store.displayPage(day)==baseline,stagedLayoutMedia?.source==priorStage,
+                      calendarDraft?.draftID==calendarID,calendarLayoutDay==calendarDay,
+                      editorSession.editorInspector==inspector else {
+                    show(studioText("页面或导入目标已改变，请重新选择素材。","Page or import target changed. Select media again."))
+                    return
+                }
+                if forFill {studioFillDay=day;studioFillBaseline=fillBaseline}
+                calendarSlotImportTarget=target;directImportGroup=group
+                _=acceptLayoutPhotos(entries,day:day,cameraAspect:cameraAspect)
+            })
+            return false
+        }
     }
 
     private func presentOrderedImport(day:String,epoch:UUID?,baseline:PersonalPage,forFill:Bool,target:String?,
@@ -8632,7 +8654,7 @@ struct PersonalRoot: View {
             for (index,item) in zip(indices,items) {
                 defer {importDone+=1}
                 guard !Task.isCancelled,arrangementImportIsCurrent(epoch,day:day) else{return}
-                if let data=try? await item.loadTransferable(type:Data.self),
+                if let data=try? await JournalImportDeadline.run({try await item.loadTransferable(type:Data.self)}),
                    data.count<=min(128_000_000-ordered.byteCount,40_000_000),PersonalStore.previewImage(data) != nil,
                    ordered.insert(.init(still:data,movie:nil),at:index) {continue}
                 failed.append(item);failedPositions.append(index)
@@ -10658,7 +10680,7 @@ struct PersonalRoot: View {
             libraryImportTarget=nil
             guard capture.route == .home,tab == .library else {return}
             startBatch(day:PersonalDay.today,sourceID:nil,count:items.count,libraryTarget:target) { index in
-                guard let data=try await items[index].loadTransferable(type:Data.self) else {throw PersonalStorageError.invalid}
+                guard let data=try await JournalImportDeadline.run({try await items[index].loadTransferable(type:Data.self)}) else {throw PersonalStorageError.invalid}
                 return data
             }
             return
@@ -10678,7 +10700,7 @@ struct PersonalRoot: View {
         let intent=editorPhotoImportIntent;editorPhotoImportIntent = .choose
         if intent == .extract,replacementID == nil,items.count>1 {
             startBatch(day:day,sourceID:nil,count:items.count){index in
-                guard let data=try await items[index].loadTransferable(type:Data.self) else{throw PersonalStorageError.invalid}
+                guard let data=try await JournalImportDeadline.run({try await items[index].loadTransferable(type:Data.self)}) else{throw PersonalStorageError.invalid}
                 return data
             }
         } else {importPhotos(items,day:day,keepRaw:intent != .extract && replacementID==nil)}
@@ -10707,7 +10729,7 @@ struct PersonalRoot: View {
             for (index,item) in zip(indices,items) {
                 guard !Task.isCancelled,editing,capture.route == .paper(day),arrangementEpoch==epoch else{return}
                 defer {importDone+=1}
-                if let data=try? await item.loadTransferable(type:Data.self),
+                if let data=try? await JournalImportDeadline.run({try await item.loadTransferable(type:Data.self)}),
                    data.count<=min(128_000_000-ordered.byteCount,40_000_000),
                    PersonalStore.previewImage(data) != nil,ordered.insert(.init(still:data,movie:nil),at:index) {continue}
                 failed.append(item);failedPositions.append(index)
