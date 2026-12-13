@@ -5,6 +5,72 @@ import UIKit
 @MainActor
 final class PersonalStoreTests: XCTestCase {
 
+    func testFourPhotoLayoutThenTextInputPreservesMediaAndPage() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let images=try [UIColor.red,.blue,.green,.yellow].map{try png($0)}
+        let photos=try store.keepPhotos(images,day:day)
+        XCTAssertEqual(photos.count,4)
+        let source=store.displayPage(day)
+        let layout=try JournalFixedLayout.generate(source,ratio:.portrait)
+        try store.applyAutoLayout(layout,source:source,day:day,markLayout:true)
+        let before=store.displayPage(day)
+        var draft=PersonalLayer(sticker:"",at:.center,kind:.text)
+        draft.content="";draft.explicitTextLines=true;draft.primaryNote=false
+        let title=try XCTUnwrap(store.commitTextInput(draft,text:"今天\nLittle moments",creating:true,day:day))
+        XCTAssertEqual(store.displayPage(day).items.filter(\.isPhoto),before.items.filter(\.isPhoto))
+        XCTAssertEqual(store.displayPage(day).paperRatio,before.paperRatio)
+        XCTAssertEqual(store.displayPage(day).items.last?.id,title.id)
+        let edited=try XCTUnwrap(store.commitTextInput(title,text:"今天的生活\nLittle moments",creating:false,day:day))
+        XCTAssertEqual(edited.at,title.at)
+        XCTAssertEqual(store.displayPage(day).items.filter(\.isPhoto),before.items.filter(\.isPhoto))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
+    }
+
+    func testKeyboardCommitRetainsEntireTextObjectAndRejectsStaleOrBlankEdits() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var draft=PersonalLayer(sticker:"",at:.center,kind:.text)
+        draft.content="";draft.explicitTextLines=true;draft.primaryNote=false
+        let empty=store.notebook
+        XCTAssertNil(try store.commitTextInput(draft,text:" \n ",creating:true,day:day))
+        XCTAssertEqual(store.notebook,empty)
+        var original=try XCTUnwrap(store.commitTextInput(draft,text:"Original",creating:true,day:day))
+        let baseline=original
+        original.angle=23;original.scale=0.8;original.bold=true
+        original.textBackground=JournalRGB(r:0.4,g:0.5,b:0.6)
+        original.textMask=[JournalTextMaskStroke(points:[LayerPoint(x:1,y:2)],radius:3,hardness:0.5,restore:false)]
+        try store.update(original,day:day,expected:baseline)
+        original=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==original.id}))
+        store.beginHistory()
+        let checkpoint=store.textSessionCheckpoint(original.id,day:day)
+        let text="今天 é 👩‍👩‍👧‍👦\nLittle moments\n"
+        let edited=try XCTUnwrap(store.commitTextInput(original,text:text,creating:false,day:day))
+        var expected=original;expected.content=text
+        XCTAssertEqual(edited,expected)
+        XCTAssertEqual(try store.commitTextInput(edited,text:" ",creating:false,day:day),edited)
+        XCTAssertThrowsError(try store.commitTextInput(original,text:"Stale",creating:false,day:day))
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==edited.id}),edited)
+        try store.discardTextSession(checkpoint,expected:edited)
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==original.id}),original)
+    }
+
+    func testFirstTextPlacementPrefersClearGapWithoutChangingMedia() throws {
+        var page=PersonalPage();page.paperRatio = .portrait
+        let paper=try XCTUnwrap(page.fixedBounds)
+        var occupied=PersonalLayer(sticker:"fixture",at:LayerPoint(x:0.5,y:Double(paper.midY)/340),kind:.sticker)
+        occupied.scale=1
+        page.items=[occupied]
+        var title=PersonalLayer(sticker:"",at:.center,kind:.text)
+        title.content="Hi";title.explicitTextLines=true
+        let placed=page.initialTextPlacement(title)
+        XCTAssertFalse(PaperBoardGeometry.occupied([occupied]).intersects(PaperBoardGeometry.occupied([placed])))
+        XCTAssertTrue(paper.contains(PaperBoardGeometry.occupied([placed])))
+        XCTAssertEqual(page.items,[occupied])
+    }
+
     func testDiscardTextSessionRestoresPriorHistoryAndLeavesOtherObjects() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
