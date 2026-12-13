@@ -257,7 +257,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               fontSize.map({$0.isFinite && noteSizeRange.contains($0)}) ?? true,
               letterSpacing.map({$0.isFinite && abs($0)<=(explicitTextLines == true ? 36:5)}) ?? true,
               lineSpacing.map({$0.isFinite && abs($0)<=(explicitTextLines == true ? 90:36)}) ?? true,
-              textMask.map({isText && $0.count<=JournalTextMaskStroke.maxStrokes && $0.allSatisfy(\.valid)}) ?? true,
+              textMask.map({isText && JournalTextMaskStroke.validHistory($0)}) ?? true,
               decorationMotion.map({isDecoration && $0.valid}) ?? true,
               decorationFreeRatio == nil || supportsDecorationRatio else{return false}
         guard calendarHeaderRole.map({isText && ["title","subtitle","weekday-0","weekday-1","weekday-2","weekday-3","weekday-4","weekday-5","weekday-6"].contains($0)}) ?? true else{return false}
@@ -4950,7 +4950,7 @@ final class PersonalStore: ObservableObject {
                       item.textAppearance.map({item.isText && $0.valid}) ?? true,
                       item.explicitTextLines != true || item.isText,
                       item.verticalText != true || (item.isText && item.explicitTextLines == true && item.templateCompactText != true && item.compositionTextCurve == nil),
-                      item.textMask.map({item.isText && $0.count<=JournalTextMaskStroke.maxStrokes && $0.allSatisfy(\.valid)}) ?? true,
+                      item.textMask.map({item.isText && JournalTextMaskStroke.validHistory($0)}) ?? true,
                       item.decorationMotion.map({item.isDecoration && $0.valid}) ?? true,
                       item.decorationFreeRatio == nil || item.supportsDecorationRatio,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
