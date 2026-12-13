@@ -440,6 +440,7 @@ jobs:
           # REL02: check the candidate manifest is actually bundled. This is
           # not a completed privacy audit or signed Release archive.
           test -f "$APP/PrivacyInfo.xcprivacy"
+          python3 scripts/ci-arm64-stack-audit.py "$APP/MomentsPersonal" | tee "$RUNNER_TEMP/MomentsPersonal-device-stack.log"
           plutil -lint "$APP/PrivacyInfo.xcprivacy"
           python3 -c 'import plistlib,sys; assert plistlib.load(open(sys.argv[1],"rb")) == plistlib.load(open(sys.argv[2],"rb"))' App/PrivacyInfo.xcprivacy "$APP/PrivacyInfo.xcprivacy"
       - name: Save device SDK module cache after successful compilation
@@ -454,7 +455,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: MomentsPersonal-device-build-log
-          path: ${{ runner.temp }}/MomentsPersonal-device-build.log
+          path: |
+            ${{ runner.temp }}/MomentsPersonal-device-build.log
+            ${{ runner.temp }}/MomentsPersonal-device-stack.log
           if-no-files-found: ignore
           retention-days: 7
 
