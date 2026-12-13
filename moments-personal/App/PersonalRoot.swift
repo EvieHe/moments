@@ -491,6 +491,11 @@ struct PersonalRoot: View {
     @State private var pendingCreatedBookPage: String?
     @State private var newPageImport:JournalImportRequest?
     @EditorHeapState private var importedPageReceipt:JournalImportedPage? = nil
+    @EditorHeapState private var importedCollectionReceipt:ImportedCollectionReceipt? = nil
+    private struct ImportedCollectionReceipt {
+        let target:LibraryImportTarget
+        let data:[Data]
+    }
     @State private var newBookName = ""
     @State private var newBookFinish: PaperFinish = .fine
     @State private var newBookRatio: JournalPaperRatio = .portrait
@@ -8862,8 +8867,10 @@ struct PersonalRoot: View {
             librarySearchFocused=false
             guard !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto else { return }
             picker=[];pickerDay=nil;replacementID=nil;globalCaptureDay=nil
-            libraryImportTarget=LibraryImportTarget(scope:validCollectionScope(collectionID))
-            gallery=true
+            guard newPageImport==nil,importedCollectionReceipt==nil else{return}
+            let scope=validCollectionScope(collectionID)
+            libraryImportTarget=nil
+            newPageImport=JournalImportRequest(day:PersonalDay.today,preferred:nil,collectsStickers:true,collectionScope:scope)
         } label: {
             Color.clear.aspectRatio(1,contentMode:.fit).overlay {
                 MomentIcon("plus",size:24).foregroundStyle(browseInk.opacity(0.72))
@@ -9762,14 +9769,27 @@ struct PersonalRoot: View {
                   scenePhase == .active,(!privacyEnabled || unlocked),importedPageReceipt==nil else{
                 throw PersonalStorageError.invalid
             }
-            let result=try store.createImportedPage(media,in:ref,day:request.day,newBook:book)
-            importedPageReceipt=JournalImportedPage(key:result.key,layers:result.layers)
+            if request.collectsStickers {
+                guard tab == .library,validCollectionScope(collectionID)==request.collectionScope,
+                      validCollectionScope(request.collectionScope)==request.collectionScope,
+                      importedCollectionReceipt==nil else{throw PersonalStorageError.invalid}
+                importedCollectionReceipt=ImportedCollectionReceipt(target:LibraryImportTarget(scope:request.collectionScope),data:media.map(\.still))
+            } else {
+                let result=try store.createImportedPage(media,in:ref,day:request.day,newBook:book)
+                importedPageReceipt=JournalImportedPage(key:result.key,layers:result.layers)
+            }
         },close:{
             if newPageImport?.id==request.id {newPageImport=nil}
-        }).tint(theme.ink)
+        },requiresNotebook:!request.collectsStickers,mixed:true,limit:request.collectsStickers ? 30:12,photosOnly:request.collectsStickers).tint(theme.ink)
     }
 
     private func finishNewPageImport() {
+        if let receipt=importedCollectionReceipt {
+            importedCollectionReceipt=nil
+            guard capture.route == .home,tab == .library,validCollectionScope(collectionID)==receipt.target.scope else{return}
+            startBatch(day:PersonalDay.today,sourceID:nil,count:receipt.data.count,libraryTarget:receipt.target) {index in receipt.data[index]}
+            return
+        }
         guard let receipt=importedPageReceipt else{return}
         guard capture.route == .home,store.canOpen(receipt.key) else{importedPageReceipt=nil;return}
         enterBook(store.bookRef(receipt.key));currentCover=receipt.key
