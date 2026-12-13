@@ -210,7 +210,7 @@ enum PaperBackgroundLoader {
         return try Data(contentsOf:url,options:.mappedIfSafe)
     }
     private static func write(_ resource:PHAssetResource,to url:URL) async throws {
-        let options=PHAssetResourceRequestOptions();options.isNetworkAccessAllowed=false
+        let options=PHAssetResourceRequestOptions();options.isNetworkAccessAllowed=true
         try await withCheckedThrowingContinuation { (continuation:CheckedContinuation<Void,Error>) in
             PHAssetResourceManager.default().writeData(for:resource,toFile:url,options:options) { error in
                 if let error {continuation.resume(throwing:error)} else {continuation.resume(returning:())}
@@ -364,7 +364,7 @@ struct LiveForegroundPicker:UIViewControllerRepresentable {
         var config=PHPickerConfiguration(photoLibrary:.shared())
         config.filter = mixed ? .any(of:[.images,.livePhotos,.videos]):.livePhotos
         config.selectionLimit=min(12,max(1,limit))
-        config.selection = .ordered
+        config.selection = .default
         config.preferredAssetRepresentationMode = .current
         let picker=PHPickerViewController(configuration:config)
         picker.delegate=context.coordinator
