@@ -266,6 +266,14 @@ struct PersonalRoot: View {
         directLayoutScrollID=directLayoutScrollByGroup[group]
         // The library validates the current ratio against the new group.
     }
+    private func clearPaperTapSelection() {
+        if editorSession.editorInspector == .pageLayout {
+            invalidateArrangementImports();leaveLayoutGroup()
+        } else {
+            clearDirectGroupInteraction();templateGroupSelected=false;paperMultiSelection=nil;paperMultiPrevious=nil
+            paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil
+        }
+    }
     private func clearDirectGroupInteraction() {
         directGroupGesture=nil;directParameterCommit=nil;directParameterSource=nil;directParameterValue=nil;directParameterPreview=nil;directParameterLimited=false
         multiTransformPreview=nil;calendarSlotDragID=nil;calendarSlotDragOffset = .zero
@@ -3892,7 +3900,7 @@ struct PersonalRoot: View {
             .frame(maxWidth:.infinity,alignment:.top)
             .padding(.top,16)
             .frame(width:viewport.width,height:viewport.height,alignment:.top)
-            .background { if page.paperRatio != nil {browseTile} else if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)} }
+            .background { if page.paperRatio != nil {paperWorkspaceChrome} else if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)} }
             .clipped()
     }
 
@@ -4690,8 +4698,7 @@ struct PersonalRoot: View {
                     guard editing,!paperTouches.blocked,!paperPinching,capture.held==nil,
                           inlineText==nil,!typing,editorSession.cropOriginal==nil,
                           commitEditorProposal(day) else{return}
-                    clearDirectGroupInteraction();templateGroupSelected=false;paperMultiSelection=nil;paperMultiPrevious=nil
-                    paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil
+                    clearPaperTapSelection()
                 }
             }
             .id("board-top")
@@ -4778,8 +4785,8 @@ struct PersonalRoot: View {
         let owner:PaperPairGeometry.Owner
         if canEdit,case .layout(let layoutID)=mode,browsingDirectSlots {
             let ids=Set(JournalDirectLayout.members(source,group:layoutID).map(\.id))
-            let a=directSlotHit(first,page:source,ids:ids),b=directSlotHit(second,page:source,ids:ids)
-            if let a,a==b,source.items.contains(where:{$0.id==a && $0.directLayoutGroup==layoutID && $0.isPhoto && $0.explicitPhotoFrame && $0.locked != true}) {
+            let a=directGroupHit(first,page:visible),b=directGroupHit(second,page:visible)
+            if let a,a==b,ids.contains(a),source.items.contains(where:{$0.id==a && $0.directLayoutGroup==layoutID && $0.isPhoto && $0.explicitPhotoFrame && $0.locked != true}) {
                 slotCropID=a;owner = .object(a)
             } else {owner = .viewport}
         } else {
@@ -4926,7 +4933,7 @@ struct PersonalRoot: View {
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { templateGroupSelected=false;clearDirectGroupInteraction();templateGroupSelected=false;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil }
+                        else if editing && !paperPinching && inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) {clearPaperTapSelection()}
                     }
                     .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
                         .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
@@ -5384,7 +5391,7 @@ struct PersonalRoot: View {
                       widthProposal==nil,inlineText==nil,editorSession.cropOriginal==nil,
                       editorSession.inspectorProposal==nil else { return }
                 guard transformOwner==nil || transformOwner==layer.id else { return }
-                guard editing, capture.route == .paper(day), paperMultiSelection == nil, !objectHandleActive,
+                guard editing, capture.route == .paper(day), paperMultiSelection == nil, activeDirectGroup == nil, !objectHandleActive,
                       board.unit.isFinite, board.unit > 0,
                       value.translation.width.isFinite, value.translation.height.isFinite else { return }
                 if transformOwner==nil {
@@ -5920,7 +5927,7 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("place-sticker-center")
                     .accessibilityLabel(MomentL10n.text("Place in center"))
             }.padding(.horizontal,16).padding(.vertical,6)
-                .background(ivory)
+                .background(page.paperRatio != nil ? paperWorkspaceChrome:ivory)
         } else if capture.held != nil {
             StartupDeferredView {AnyView(legacyPaperToolbar(day, page: page))}
         } else if let selected=paperMultiSelection {
@@ -6002,7 +6009,8 @@ struct PersonalRoot: View {
                 }
                 .frame(height: 58)
                 .padding(.horizontal, 3)
-                .background { if selected != nil {surface.chrome(corner:24)} }
+                // The primary dock belongs to the workbench, not a second floating panel.
+                .background(Color.clear)
                 .foregroundStyle(theme.ink)
                 .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
                 if let section = editorSession.editorInspector, selected == nil || section == .decorLibrary {
@@ -6032,6 +6040,9 @@ struct PersonalRoot: View {
         if activeStudioTool == tool {closeEditorInspector(day);return}
         guard !promptBeforeDraftExit(day,{chooseStudioTool(tool,day:day)}),
               commitEditorProposal(day),finishInline(day) else {return}
+        if editorSession.editorInspector == .pageLayout {
+            invalidateArrangementImports();leaveLayoutGroup()
+        }
         clearStudioFill()
         clearDirectGroupInteraction();templateGroupSelected=false
         typing=false
@@ -7766,7 +7777,18 @@ struct PersonalRoot: View {
             let dx=point.x-cx,dy=point.y-cy
             let local=CGPoint(x:dx*CGFloat(cos(a))-dy*CGFloat(sin(a))+size.width/2,
                               y:dx*CGFloat(sin(a))+dy*CGFloat(cos(a))+size.height/2)
-            if JournalObjectHitShape(layer:layer,chosen:false).path(in:CGRect(origin:.zero,size:size)).contains(local) {return layer.id}
+            guard JournalObjectHitShape(layer:layer,chosen:false).path(in:CGRect(origin:.zero,size:size)).contains(local),layer.displayOpacity>0.04 else{continue}
+            if layer.isSticker,layer.backing==nil,size.width>0,size.height>0,
+               let image=store.cachedThumbnail(layer.sticker,tier:.medium) ?? store.cachedPaperImage(layer.sticker),
+               let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
+                let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:layer.sticker+String(describing:layer.templateStickerTrim))
+                if let pixels=visible.cgImage {
+                    let x=local.x/size.width,y=local.y/size.height
+                    let point=CGPoint(x:layer.flippedX == true ? 1-x:x,y:layer.flippedY == true ? 1-y:y)
+                    if !JournalLayoutHitTest.opaquePixel(pixels,at:point) {continue}
+                }
+            }
+            return layer.id
         }
         return nil
     }
@@ -7792,16 +7814,13 @@ struct PersonalRoot: View {
         let choice=JournalDirectLayout.choice(sourceMembers.first?.directLayoutChoice)
         let actual=browsingDirectSlots ? JournalDirectLayout.outerBounds(previewMembers,choice:choice):JournalDirectLayout.groupBounds(preview,ids:ids)
         let baseBox=browsingDirectSlots ? JournalDirectLayout.outerBounds(sourceMembers,choice:choice):JournalDirectLayout.groupBounds(source,ids:ids)
-        let hitBox=directGroupGesture?.box ?? baseBox
+        let hitBox=directGroupGesture.flatMap{$0.slotBrowsing ? nil:$0.box} ?? baseBox
         if !actual.isNull,!hitBox.isNull {
             let origin=board.local(LayerPoint(x:Double(hitBox.minX/340),y:Double(hitBox.minY/340)))
             let visibleOrigin=board.local(LayerPoint(x:Double(actual.minX/340),y:Double(actual.minY/340)))
             let w=hitBox.width*board.unit,h=hitBox.height*board.unit
             let vw=actual.width*board.unit,vh=actual.height*board.unit
-            Rectangle().fill(.clear).contentShape(Rectangle())
-                .frame(width:w,height:h)
-                .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:nil,body:true))
-                .position(x:origin.x+w/2,y:origin.y+h/2)
+            directGroupBody(day,source:source,ids:ids,box:hitBox,board:board)
                 .accessibilityLabel(studioText("整体排版","Layout group"))
                 .accessibilityIdentifier("direct-layout-body")
                 .accessibilityAction(named: Text(studioText("居中","Center"))) {
@@ -7835,6 +7854,29 @@ struct PersonalRoot: View {
                 directSwapFeedback(item,source:source,board:board)
             }
         }
+    }
+
+    // A single body hit surface owns all layout groups. The shape covers
+    // their artwork bounds plus the active authored whitespace, not the
+    // entire scrollable viewport. The four handles remain separate.
+    private func directGroupBody(_ day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,board:PaperBoardGeometry)->AnyView {
+        let bodyBox=browsingDirectSlots ? board.extent:box
+        let origin=board.local(LayerPoint(x:bodyBox.minX/340,y:bodyBox.minY/340))
+        let width=bodyBox.width*board.unit,height=bodyBox.height*board.unit
+        func local(_ bounds:CGRect)->CGRect {
+            CGRect(x:(bounds.minX-bodyBox.minX)*board.unit,y:(bounds.minY-bodyBox.minY)*board.unit,
+                   width:bounds.width*board.unit,height:bounds.height*board.unit)
+        }
+        var hit=Path();hit.addRect(local(box))
+        if browsingDirectSlots {
+            for layer in source.items where layer.directLayoutGroup != nil && !ids.contains(layer.id) {
+                hit.addRect(local(PaperBoardGeometry.occupied([layer])))
+            }
+        }
+        return AnyView(Rectangle().fill(.clear).frame(width:width,height:height)
+            .contentShape(hit)
+            .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:bodyBox,unit:board.unit,corner:nil,body:true))
+            .position(x:origin.x+width/2,y:origin.y+height/2))
     }
 
     @ViewBuilder private func directSwapFeedback(_ item:PersonalLayer,source:PersonalPage,board:PaperBoardGeometry)->some View {
@@ -7874,7 +7916,7 @@ struct PersonalRoot: View {
         if directGroupGesture==nil {
             let point=CGPoint(x:box.minX+value.startLocation.x/unit,y:box.minY+value.startLocation.y/unit)
             let topHit=directGroupHit(point,page:source)
-            let slotHit=topHit.flatMap{ids.contains($0) ? $0:nil}.flatMap{_ in directSlotHit(point,page:source,ids:ids)}
+            let slotHit=topHit.flatMap{ids.contains($0) ? $0:nil}.flatMap{directSlotHit(point,page:source,ids:Set([$0]))}
             let seed=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
                 started:value.time,hit:body ? (browsingDirectSlots ? slotHit:topHit):nil,corner:corner,
                 slotBrowsing:body && browsingDirectSlots)
@@ -7963,6 +8005,8 @@ struct PersonalRoot: View {
             if let hit=directGroupHit(point,page:seed.source),
                let group=seed.source.items.first(where:{$0.id==hit && $0.locked != true})?.directLayoutGroup {
                 selectLayoutGroup(group,day:day)
+            } else if !JournalDirectLayout.outerBounds(seed.source.items.filter{seed.ids.contains($0.id)},choice:JournalDirectLayout.choice(seed.source.items.first(where:{seed.ids.contains($0.id)})?.directLayoutChoice)).contains(point),directGroupHit(point,page:seed.source)==nil {
+                clearPaperTapSelection()
             }
         } else if body && !seed.slotBrowsing {
             if let hit=seed.hit {selectDirectObject(hit,day:day)}
