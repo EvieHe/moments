@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// All geometry is in the existing 340pt basis. No content or identity is
 /// replaced. If a fixed board cannot contain the originals at legal scale,
@@ -1176,5 +1177,30 @@ extension JournalDirectLayout {
         next.items=page.items.map{changes[$0.id] ?? $0}
         guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
         return next
+    }
+}
+
+
+/// A touch uses the same top-left normalized image coordinates as the
+/// sticker renderer. Keep this bounded to one cached preview pixel; no
+/// synchronous media loading or full-resolution alpha mask on gesture begin.
+enum JournalLayoutHitTest {
+    static func opaquePixel(_ image:CGImage,at normalized:CGPoint)->Bool {
+        guard normalized.x.isFinite,normalized.y.isFinite,
+              normalized.x>=0,normalized.x<1,normalized.y>=0,normalized.y<1,
+              image.width>0,image.height>0 else{return false}
+        let x=min(image.width-1,Int(normalized.x*CGFloat(image.width)))
+        let y=min(image.height-1,Int(normalized.y*CGFloat(image.height)))
+        guard let sample=image.cropping(to:CGRect(x:CGFloat(x),y:CGFloat(y),width:1,height:1)) else{return false}
+        var rgba=[UInt8](repeating:0,count:4)
+        let alpha:UInt8?=rgba.withUnsafeMutableBytes { buffer in
+            guard let context=CGContext(data:buffer.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else{return nil}
+            context.interpolationQuality = .none
+            context.draw(sample,in:CGRect(x:0,y:0,width:1,height:1))
+            return buffer[3]
+        }
+        // If the color conversion is unavailable, keep the object reachable.
+        return alpha.map{$0>=16} ?? true
     }
 }
