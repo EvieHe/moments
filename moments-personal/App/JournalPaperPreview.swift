@@ -25,7 +25,22 @@ struct JournalPaperHeader: View {
 
 /// An active page promises motion for each unpaused item. A small cover is
 /// only a preview: bound its decoding work and consider its visible crop first.
+private struct JournalMotionLoadKey:EnvironmentKey {static let defaultValue=1}
+extension EnvironmentValues {
+    var journalMotionLoad:Int {
+        get {self[JournalMotionLoadKey.self]}
+        set {self[JournalMotionLoadKey.self]=max(1,newValue)}
+    }
+}
+
 enum JournalPlaybackBudget {
+    /// Degrade frame *sampling*, not playback eligibility or export timing.
+    /// Every active clip still follows elapsed real time. Keep small groups at
+    /// their original cadence and prevent large pages from saturating raster work.
+    static func sampleRate(activeCount:Int,preferred:Int)->Int {
+        let budget=activeCount<=3 ? 24 : activeCount<=6 ? 20 : activeCount<=10 ? 15 : 12
+        return max(1,min(preferred,budget))
+    }
     enum Surface { case readingPage, notebookPager, coverPreview }
 
     static func playsInReader(_ layer:PersonalLayer)->Bool {
@@ -106,6 +121,7 @@ struct JournalStaticCanvas: View {
             else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight)}
         }
         .overlay {if let recipe=page.studio {StudioMarks(recipe:recipe,replay:nil,seconds:sampleTime)}}
+        .environment(\.journalMotionLoad,activeIDs.count + (playBackground && page.paperBackground?.movie != nil ? 1:0))
         .clipped()
     }
 
