@@ -171,6 +171,19 @@ enum JournalStagger {
 }
 
 enum JournalRevealPhase: Equatable { case concealed, reveal, arrival, immediate }
+
+/// A render revision (geometry, rank, recipe) is not a new entrance.
+/// Only a new explicit replay or an arrival transition can restart it.
+struct JournalRevealEpoch: Equatable {
+    private(set) var phase:JournalRevealPhase?
+    private(set) var replay:UUID?
+    mutating func advance(phase next:JournalRevealPhase,replay nextReplay:UUID?)->Bool {
+        let restart=(next == .arrival && phase != .arrival) ||
+            (nextReplay != nil && nextReplay != replay && (next == .arrival || next == .reveal))
+        phase=next;replay=nextReplay
+        return restart
+    }
+}
 enum JournalRevealStyle {
     case calendar, paper, tile
     var duration:Double {
@@ -205,6 +218,7 @@ private struct JournalContentReveal:ViewModifier {
     private struct Trigger:Equatable {let phase:JournalRevealPhase;let replay:UUID?;let recipe:JournalPageRevealRecipe?;let order:Int;let reduced:Bool}
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var shown=false
+    @State private var epoch=JournalRevealEpoch()
     private var visible:Bool { reduced || recipe?.effect == JournalPageRevealRecipe.Effect.none || phase == .immediate || ((phase == .reveal || phase == .arrival) && shown) }
     func body(content:Content)->some View {
         content
@@ -213,6 +227,8 @@ private struct JournalContentReveal:ViewModifier {
             .scaleEffect(visible ? 1:(recipe?.scale ?? style.initialScale))
             .offset(y:visible ? 0:(recipe?.lift ?? style.lift))
             .task(id:Trigger(phase:phase,replay:replay,recipe:recipe,order:order,reduced:reduced)) {
+                guard !Task.isCancelled else{return}
+                let restart=epoch.advance(phase:phase,replay:replay)
                 switch phase {
                 case .concealed:
                     var tx=Transaction(animation:nil);tx.disablesAnimations=true
@@ -221,7 +237,7 @@ private struct JournalContentReveal:ViewModifier {
                     var tx=Transaction(animation:nil);tx.disablesAnimations=true
                     withTransaction(tx) { shown=true }
                 case .reveal, .arrival:
-                    if phase == .arrival || replay != nil {
+                    if restart {
                         var tx=Transaction(animation:nil);tx.disablesAnimations=true
                         withTransaction(tx) {shown=false}
                     }
