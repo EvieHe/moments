@@ -347,7 +347,7 @@ struct EditorV3Inspector: View {
                     HStack(spacing:4) {
                         ForEach(["Curated","Chinese","English","Favorites","Recent"],id:\.self) { name in
                             Button { textFontShelf=name } label: {
-                                Text(MomentL10n.text(name)).font(.caption).padding(.horizontal,10).frame(minHeight:36)
+                                Text(MomentL10n.text(name)).font(.caption).padding(.horizontal,10).frame(minHeight:44)
                                     .background(textFontShelf == name ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:8))
                             }.buttonStyle(.plain).accessibilityAddTraits(textFontShelf == name ? .isSelected:[])
                         }
@@ -360,7 +360,10 @@ struct EditorV3Inspector: View {
                                 Button { chooseDeviceFont(name) } label: {
                                     VStack(spacing:1) {
                                         Text(fontSample).font(fontPreview(name,size:22)).lineLimit(1).minimumScaleFactor(0.45)
-                                        Text(fontTitle(name).components(separatedBy:"-").first ?? fontTitle(name)).font(.system(size:9)).lineLimit(1)
+                                        Text(fontTitle(name).components(separatedBy:"-").first ?? fontTitle(name)).font(.system(size:10)).lineLimit(1)
+                                        if JournalFontCatalog.requestedFont(name) != nil && !JournalFontCatalog.isInstalled(name) {
+                                            Text(MomentL10n.text("Substitute")).font(.system(size:9)).foregroundStyle(.secondary)
+                                        }
                                     }.frame(width:64).frame(minHeight:44)
                                         .background(layer.fontPostScriptName == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
                                 }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(layer.fontPostScriptName == name ? .isSelected : [])
@@ -381,9 +384,24 @@ struct EditorV3Inspector: View {
                     Button { showDeviceFonts=true } label: {
                         VStack(spacing:2) {
                             Image(systemName:"textformat")
-                            Text("All fonts").font(.system(size:9))
+                            Text(MomentL10n.text("All fonts")).font(.system(size:10)).lineLimit(1)
                         }.frame(width:54).frame(minHeight:44)
                     }.buttonStyle(.plain).accessibilityIdentifier("editor-device-fonts")
+                }
+                if let name=layer.fontPostScriptName {
+                    HStack(spacing:6) {
+                        Text(fontTitle(name)).font(.caption).lineLimit(1)
+                        Spacer(minLength:4)
+                        Button {toggleFavoriteFont(name)} label:{
+                            Label(MomentL10n.text(favoriteFonts.contains(name) ? "Unfavorite":"Favorite"),
+                                  systemImage:favoriteFonts.contains(name) ? "star.fill":"star")
+                                .font(.caption).lineLimit(1).frame(minHeight:44)
+                        }.buttonStyle(.plain)
+                    }
+                    if JournalFontCatalog.requestedFont(name) != nil && !JournalFontCatalog.isInstalled(name) {
+                        Text(MomentL10n.text("Temporary system substitute · exact font not installed"))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
             case .color:
                 if let decor=layer.decoration, decor.kitComponentSpec?.family == .palette, let colors=decor.kitColors {
@@ -424,21 +442,25 @@ struct EditorV3Inspector: View {
                 swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor)) { value,color in value.customInk=color }
                 }
             case .style:
-                ScrollView(.horizontal) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
                     HStack(spacing:4) {
                         ForEach(Array(["Text","Outline","Shadow","Glow","Background","Align","Eraser"].enumerated()),id:\.offset) { index,title in
                             Button { if finish() { if index == 6 {openTextErase()} else {textStyleTab=index} } } label: {
                                 VStack(spacing:3) {
                                     Image(systemName:["textformat","circle.dashed","square.on.square","sun.max","rectangle.fill","text.alignleft","eraser"][index])
                                         .font(.system(size:16))
-                                    Text(MomentL10n.text(title)).font(.system(size:10,weight:textStyleTab == index ? .semibold:.regular))
+                                    Text(MomentL10n.text(title)).font(.system(size:11,weight:textStyleTab == index ? .semibold:.regular)).lineLimit(1)
                                 }.padding(.horizontal,7).frame(minWidth:44,minHeight:44)
                                     .background(textStyleTab == index ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:9))
                             }.buttonStyle(.plain).accessibilityAddTraits(textStyleTab == index ? .isSelected:[])
-                                .accessibilityIdentifier("text-style-tab-"+title)
+                                .accessibilityIdentifier("text-style-tab-"+title).id(index)
                         }
                     }
-                }.scrollIndicators(.hidden).accessibilityIdentifier("editor-text-style-tabs")
+                    }.scrollIndicators(.visible).accessibilityIdentifier("editor-text-style-tabs")
+                    .onAppear {proxy.scrollTo(min(5,max(0,textStyleTab)),anchor:.center)}
+                    .onChange(of:textStyleTab) {_,value in proxy.scrollTo(min(5,max(0,value)),anchor:.center)}
+                }
                 switch min(5,max(0,textStyleTab)) {
                 case 1:
                     swatches(selected:layer.textEffects.strokeEnabled == false ? nil:layer.textEffects.strokeColor,allowNone:true) { v,c in
@@ -457,7 +479,7 @@ struct EditorV3Inspector: View {
                         knob("Blur",value:layer.textEffects.shadow,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.shadow=x}}
                         knob("Angle",value:layer.textEffects.shadowAngle ?? 90,range:0...360,step:1){v,x in v.changeTextEffects{$0.shadowAngle=x}}
                         knob("Distance",value:layer.textEffects.shadowDistance ?? layer.textEffects.shadow/2,range:0...16,step:0.5){v,x in v.changeTextEffects{$0.shadowDistance=x}}
-                    } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
+                    } else { Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary) }
                 case 3:
                     swatches(selected:layer.textEffects.glowEnabled == true ? layer.textEffects.glowColor:nil,allowNone:true) { v,c in
                         v.changeTextEffects { e in e.glowEnabled=c != nil; if let c { e.glowColor=c; if e.glowWidth == nil { e.glowWidth=2; e.glowBlur=3 } } }
@@ -466,7 +488,7 @@ struct EditorV3Inspector: View {
                         knob("Opacity",value:layer.textEffects.glowOpacity ?? 0.6,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.glowOpacity=x}}
                         knob("Width",value:layer.textEffects.glowWidth ?? 2,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.glowWidth=x}}
                         knob("Blur",value:layer.textEffects.glowBlur ?? 3,range:0...8,step:0.5){v,x in v.changeTextEffects{$0.glowBlur=x}}
-                    } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
+                    } else { Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary) }
                 case 4:
                     swatches(selected:layer.textEffects.backgroundEnabled == false ? nil:layer.textBackground,allowNone:true) { v,c in
                         let first=v.textBackground == nil
@@ -481,7 +503,7 @@ struct EditorV3Inspector: View {
                         knob("Opacity",value:layer.textEffects.opacity,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.opacity=x}}
                         knob("Corners",value:layer.textEffects.corner,range:0...24,step:1){v,x in v.changeTextEffects{$0.corner=x}}
                         knob("Padding",value:layer.textEffects.padding,range:0...16,step:1){v,x in v.changeTextEffects{$0.padding=x}}
-                    } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
+                    } else { Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary) }
                 case 5: textAlignmentControls
                 default:
                     swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor)) { v,c in v.customInk=c }
