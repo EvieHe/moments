@@ -18,8 +18,10 @@ def frame(rows):
     # Track mov/movz/movk constants for Apple's stack probe / register forms.
     regs = {}
     total = 0
+    probe = 0
     unknown = []
     for op, arg in rows[:64]:
+        raw_arg = arg
         arg = arg.split(";")[0].strip()
         m = re.fullmatch(r"(?:[xw])(\d+),\s*" + IMM + r"(?:,\s*lsl\s*#(\d+))?", arg)
         if op in ("mov", "movz", "movk") and m:
@@ -44,14 +46,14 @@ def frame(rows):
                     total += regs[m.group(1)]
                 else:
                     unknown.append(arg)
-        if op == "bl" and "chkstk" in arg:
+        if op == "bl" and "chkstk" in raw_arg:
             if "9" in regs:
-                total = max(total, regs["9"])
+                probe = max(probe, regs["9"])
             else:
                 unknown.append("stack probe size not decoded")
         if op in ("ret", "retab", "b", "br") or op.startswith("b.") or op in ("cbz", "cbnz", "tbz", "tbnz"):
             break
-    return total, unknown
+    return max(total, probe), unknown
 
 def parse(output):
     current = None
@@ -89,7 +91,7 @@ def main(binary):
             continue
         matching = [key for key in CRITICAL if key in name]
         size, unknown = frame(rows)
-        if matching:
+        if matching and rows:
             found.update(matching)
         if size >= 16384 or matching:
             reports.append((size, name, unknown))
@@ -113,6 +115,7 @@ def self_check():
     assert frame([("stp", "x29, x30, [sp, #-16]!"), ("sub", "sp, sp, #0x20, lsl #12")])[0] == 131088
     assert frame([("mov", "w9, #0x1234"), ("movk", "w9, #0x1, lsl #16"), ("sub", "sp, sp, x9")]) == (70196, [])
     assert frame([("sub", "sp, sp, x8")])[1]
+    assert frame([("mov", "x9, #0x2000"), ("bl", "0x1234 ; symbol stub for: ___chkstk_darwin"), ("sub", "sp, sp, x9")]) == (8192, [])
     assert list(parse("_symbol:\n0000000100000000\tsub\tsp, sp, #0x20\n")) == [("_symbol", [("sub", "sp, sp, #0x20")])]
     print("ARM64 prologue parser self-check passed")
 
