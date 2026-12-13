@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct JournalTextAppearance:Codable,Equatable {
     var stroke:Double=0
@@ -36,8 +37,9 @@ struct JournalTextAppearance:Codable,Equatable {
     var nonNeutral:Self?{self == .init() ? nil:self}
     var activeStroke:Double { strokeEnabled == false ? 0:stroke }
     var activeShadow:Double { shadowEnabled == false ? 0:shadow }
+    var hasShadow:Bool { shadowEnabled ?? (shadow>0) }
     var activeGlow:Double { glowEnabled == true ? (glowWidth ?? 0)+(glowBlur ?? 0)*2:0 }
-    var extent:Double { max(max(activeStroke,activeShadow*2+(shadowEnabled == false ? 0:shadowDistance ?? 0)),activeGlow)+padding }
+    var extent:Double { max(max(activeStroke,hasShadow ? activeShadow*2+(shadowDistance ?? 0):0),activeGlow)+(backgroundEnabled == false ? 0:padding) }
     var shadowOffset:CGSize {
         let radians=(shadowAngle ?? 90)*Double.pi/180
         let distance=shadowDistance ?? shadow/2
@@ -67,14 +69,14 @@ struct JournalTextBackground:ViewModifier {
         let color=style.backgroundEnabled == false ? Color.clear:layer.textBackground?.color ?? .clear
         let background=grade?.transformedColor(color) ?? color
         content
-            .padding(style.padding*factor)
+            .padding((style.backgroundEnabled == false ? 0:style.padding)*factor)
             .background {
                 if !showArtwork {
                     RoundedRectangle(cornerRadius:style.corner*factor)
                         .fill(background.opacity(style.opacity))
                 }
             }
-            .padding((style.extent-style.padding)*factor)
+            .padding((style.extent-(style.backgroundEnabled == false ? 0:style.padding))*factor)
     }
 }
 struct JournalStyledText:View {
@@ -107,7 +109,7 @@ struct JournalStyledText:View {
             glyph(layer.noteColor.opacity(effects.glyphOpacity ?? 1))
         }
         .shadow(color:effects.activeGlow>0 ? (effects.glowColor?.color ?? .white).opacity(effects.glowOpacity ?? 0.6):.clear,radius:effects.activeGlow*factor/2)
-        .shadow(color:effects.activeShadow>0 ? (effects.shadowColor?.color ?? .black).opacity(effects.shadowOpacity ?? 0.28):.clear,radius:effects.activeShadow*factor/2,x:effects.shadowOffset.width*factor,y:effects.shadowOffset.height*factor)
+        .shadow(color:effects.hasShadow ? (effects.shadowColor?.color ?? .black).opacity(effects.shadowOpacity ?? 0.28):.clear,radius:effects.activeShadow*factor/2,x:effects.shadowOffset.width*factor,y:effects.shadowOffset.height*factor)
         .background(layer.highlight?.color.opacity(0.35) ?? .clear)
         .modifier(JournalTextBackground(layer:layer,unit:unit))
     }
@@ -144,7 +146,83 @@ struct JournalSpecialStyledText:View {
             glyph(layer).opacity(effects.glyphOpacity ?? 1)
         }
         .shadow(color:effects.activeGlow>0 ? (effects.glowColor?.color ?? .white).opacity(effects.glowOpacity ?? 0.6):.clear,radius:effects.activeGlow*factor/2)
-        .shadow(color:effects.activeShadow>0 ? (effects.shadowColor?.color ?? .black).opacity(effects.shadowOpacity ?? 0.28):.clear,radius:effects.activeShadow*factor/2,x:effects.shadowOffset.width*factor,y:effects.shadowOffset.height*factor)
+        .shadow(color:effects.hasShadow ? (effects.shadowColor?.color ?? .black).opacity(effects.shadowOpacity ?? 0.28):.clear,radius:effects.activeShadow*factor/2,x:effects.shadowOffset.width*factor,y:effects.shadowOffset.height*factor)
         .modifier(JournalTextBackground(layer:layer,unit:unit))
+    }
+}
+
+
+/// Explicit-line text shares its measured glyph layout with the object's bounds.
+/// Effects are composed locally, before the common non-destructive text mask.
+struct JournalExplicitTextArt:View {
+    let layer:PersonalLayer
+    let unit:CGFloat
+    var body:some View {
+        let factor=unit*layer.displayScale
+        let effects=layer.textEffects
+        let layout=JournalTextMetrics.explicitLayout(layer)
+        Canvas { context,_ in
+            context.withCGContext { cg in
+                cg.saveGState()
+                cg.scaleBy(x:factor,y:factor)
+                cg.translateBy(x:effects.extent,y:effects.extent)
+                UIGraphicsPushContext(cg)
+                defer { UIGraphicsPopContext();cg.restoreGState() }
+                if effects.backgroundEnabled != false,let color=layer.textBackground {
+                    // Fill the union once, not one translucent box per line.
+                    let path=CGMutablePath()
+                    for line in layout.lines where !line.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                        let r=line.rect.insetBy(dx:-effects.padding,dy:-effects.padding)
+                        let radius=min(effects.corner,min(r.width,r.height)/2)
+                        path.addRoundedRect(in:r,cornerWidth:radius,cornerHeight:radius)
+                    }
+                    cg.addPath(path)
+                    cg.setFillColor(UIColor(color.color).withAlphaComponent(effects.opacity).cgColor)
+                    cg.fillPath()
+                }
+                if let highlight=layer.highlight {
+                    cg.setFillColor(UIColor(highlight.color).withAlphaComponent(0.35).cgColor)
+                    for line in layout.lines where !line.text.isEmpty {cg.fill(line.rect)}
+                }
+                let base:[NSAttributedString.Key:Any]=[
+                    .font:layout.font,.kern:layer.letterSpacing ?? 0,
+                    .underlineStyle:layer.underlined == true ? NSUnderlineStyle.single.rawValue:0,
+                    .strikethroughStyle:layer.struckThrough == true ? NSUnderlineStyle.single.rawValue:0
+                ]
+                func draw(_ color:UIColor,stroke:UIColor?=nil,width:Double=0) {
+                    var attributes=base
+                    attributes[.foregroundColor]=color
+                    if let stroke,width>0 {
+                        attributes[.strokeColor]=stroke
+                        attributes[.strokeWidth] = -100*width/max(1,Double(layout.font.pointSize))
+                    }
+                    for line in layout.lines where !line.text.isEmpty {
+                        (line.text as NSString).draw(at:line.rect.origin,withAttributes:attributes)
+                    }
+                }
+                let ink=UIColor(layer.noteColor).withAlphaComponent(effects.glyphOpacity ?? 1)
+                let outline=UIColor(effects.strokeColor?.color ?? .white).withAlphaComponent(effects.strokeOpacity ?? 1)
+                if effects.activeGlow>0 {
+                    let color=UIColor(effects.glowColor?.color ?? .white).withAlphaComponent(effects.glowOpacity ?? 0.6)
+                    cg.saveGState()
+                    cg.setShadow(offset:.zero,blur:effects.glowBlur ?? 3,color:color.cgColor)
+                    draw(.clear,stroke:color,width:effects.glowWidth ?? 2)
+                    cg.restoreGState()
+                }
+                if effects.hasShadow {
+                    let color=UIColor(effects.shadowColor?.color ?? .black).withAlphaComponent(effects.shadowOpacity ?? 0.28)
+                    cg.saveGState()
+                    cg.setShadow(offset:effects.shadowOffset,blur:effects.activeShadow/2,color:color.cgColor)
+                    cg.beginTransparencyLayer(auxiliaryInfo:nil)
+                    draw(ink,stroke:outline,width:effects.activeStroke)
+                    cg.endTransparencyLayer()
+                    cg.restoreGState()
+                } else {
+                    draw(ink,stroke:outline,width:effects.activeStroke)
+                }
+            }
+        }
+        .frame(width:(layout.size.width+effects.extent*2)*factor,height:(layout.size.height+effects.extent*2)*factor)
+        .accessibilityLabel(layer.content ?? "")
     }
 }
