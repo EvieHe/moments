@@ -193,6 +193,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var directLayoutMargin:Double?
     // Explicit instance slot membership; never written back into a preset.
     var studioSlotIndex:Int?
+    var studioInstanceMember:Bool?
     var calendarGeometryEdited:Bool?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
@@ -1599,7 +1600,7 @@ final class PersonalStore: ObservableObject {
         if let old=notebook.pages[day],old.studio != nil {
             let before=Dictionary(grouping:old.items,by:\.id)
             for i in page.items.indices where page.items[i].studioOrnament==true {
-                if let prior=before[page.items[i].id]?.first,prior != page.items[i] {page.items[i].studioOrnament=nil}
+                if let prior=before[page.items[i].id]?.first,prior != page.items[i] {page.items[i].studioInstanceMember=true;page.items[i].studioOrnament=nil}
             }
         }
         notebook.pages[day] = page.hasContent || page.elementStyleDefaults?.isEmpty == false || PageRef.isCustom(day) ? page : nil
@@ -3000,12 +3001,27 @@ final class PersonalStore: ObservableObject {
     /// snapshot, never from the preceding preview's partially filled paper.
     func studioProposal(_ recipe:MomentTemplate, source:PersonalPage, keeping:Set<UUID>?=nil,preserveLamplightGrid:Bool=false) throws -> PersonalPage {
         guard recipe.valid else {throw PersonalStorageError.invalid}
-        if keeping == nil, source.studio == recipe,!preserveLamplightGrid {return source}
         if preserveLamplightGrid,keeping==nil,let old=source.studio,old.kind==recipe.kind {
             // The month arrows are period navigation, not template application.
             // Preserve all authored objects, background, deleted grid and shelf.
             var next=source
             next.studio=recipe
+            // Preserve exact placement for retained slots, and keep any slots
+            // that no longer exist on this period in the recoverable shelf.
+            let overflow=next.items.filter{item in item.locked != true && (item.studioSlotIndex ?? -1)>=recipe.capacity}
+            let overflowIDs=Set(overflow.map(\.id))
+            next.items.removeAll{overflowIDs.contains($0.id)}
+            next.offPaperMedia.append(contentsOf:overflow)
+            let used=Set(next.items.compactMap(\.studioSlotIndex))
+            var restored=Set<UUID>(),occupied=used
+            for item in next.offPaperMedia {
+                guard let index=item.studioSlotIndex,index>=0,index<recipe.capacity,!occupied.contains(index),item.locked != true else{continue}
+                var candidate=next;candidate.items.append(item)
+                guard candidate.fitsPaper else{continue}
+                next.items.append(item);occupied.insert(index);restored.insert(item.id)
+            }
+            next.offPaperMedia.removeAll{restored.contains($0.id)}
+            if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}
             if let i=next.items.firstIndex(where:\.isLamplightGrid) {
                 next.items[i].decoration?.lamplightGridRows=recipe.rows
             }
@@ -3061,8 +3077,10 @@ final class PersonalStore: ObservableObject {
             if let expected,expected != page {throw PersonalStorageError.invalid}
             if let recipe {
                 guard recipe.valid else {throw PersonalStorageError.invalid}
-                if metadata, page.studio?.kind==recipe.kind {
-                    page.studio=recipe
+                if metadata,let previous=page.studio,previous.kind==recipe.kind {
+                    if previous.year != recipe.year || previous.month != recipe.month {
+                        page=try studioProposal(recipe,source:page,preserveLamplightGrid:true)
+                    } else {page.studio=recipe}
                     if recipe.kind == .lamp, let index=page.items.firstIndex(where: \.isLamplightGrid) {
                         page.items[index].decoration?.lamplightGridRows=recipe.rows
                     }
@@ -3080,7 +3098,8 @@ final class PersonalStore: ObservableObject {
                 page.studio = nil
                 page.lamplightGridManaged = nil
                 page.items.removeAll(where: \.isLamplightGrid)
-                for i in page.items.indices {page.items[i].studioOrnament=nil}
+                for i in page.items.indices {page.items[i].studioOrnament=nil;page.items[i].studioSlotIndex=nil;page.items[i].studioInstanceMember=nil}
+                for i in page.offPaperMedia.indices {page.offPaperMedia[i].studioSlotIndex=nil;page.offPaperMedia[i].studioInstanceMember=nil}
             }
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
@@ -3097,7 +3116,7 @@ final class PersonalStore: ObservableObject {
                   let index=page.offPaperMedia.firstIndex(where:{$0.id==id}),page.offPaperMedia[index].locked != true else {throw PersonalStorageError.invalid}
             var item=page.offPaperMedia.remove(at:index)
             // Free restore is not an implicit calendar-slot assignment.
-            item.calendarSlotDate=nil
+            item.calendarSlotDate=nil;item.calendarGeometryEdited=nil;item.studioSlotIndex=nil;item.studioInstanceMember=nil
             let requested=at ?? item.at
             guard requested.x.isFinite,requested.y.isFinite,
                   let target=page.clampedFixedPosition(for:item,near:requested) else {throw PersonalStorageError.paperOverflow}
@@ -4157,7 +4176,7 @@ final class PersonalStore: ObservableObject {
         copy.primaryNote = false
         copy.compositionGenerated=nil
         copy.calendarSlotDate=nil;copy.calendarLabelDate=nil;copy.calendarHeaderRole=nil
-        copy.studioSlotIndex=nil;copy.calendarGeometryEdited=nil
+        copy.studioSlotIndex=nil;copy.studioInstanceMember=nil;copy.calendarGeometryEdited=nil
         copy.clearDirectLayoutGroup()
         copy.at = LayerPoint(x: PaperBoardGeometry.clamp(layer.at.x + 0.04), y: PaperBoardGeometry.clamp(layer.at.y + 0.04))
         try write {
@@ -4226,7 +4245,7 @@ final class PersonalStore: ObservableObject {
                 layer.id = UUID()
             }
             layer.compositionGenerated=nil
-            layer.studioSlotIndex=nil;layer.calendarGeometryEdited=nil;layer.calendarSlotDate=nil;layer.calendarLabelDate=nil;layer.calendarHeaderRole=nil
+            layer.studioSlotIndex=nil;layer.studioInstanceMember=nil;layer.calendarGeometryEdited=nil;layer.calendarSlotDate=nil;layer.calendarLabelDate=nil;layer.calendarHeaderRole=nil
             layer.clearDirectLayoutGroup()
             target.items.append(layer)
             try Self.save(source, day: from, in: &$0)
@@ -5006,7 +5025,7 @@ extension PersonalPage {
                 return item.calendarSlotDate != nil || item.calendarLabelDate != nil || item.calendarHeaderRole != nil
             }
             if studio != nil {
-                return item.studioSlotIndex != nil || item.isLamplightGrid || item.studioOrnament == true
+                return item.studioSlotIndex != nil || item.studioInstanceMember == true || item.isLamplightGrid || item.studioOrnament == true
             }
             return false
         }.map(\.id))
