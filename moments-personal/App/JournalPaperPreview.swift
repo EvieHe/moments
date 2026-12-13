@@ -139,8 +139,8 @@ struct JournalStaticCanvas: View {
         let movie=active ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
         return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
                               dynamicStore:active ? store:nil,playDecoration:playForeground)
-            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
+            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:order))
             .rotationEffect(.degrees(item.angle))
             .position(board.local(item.at))
