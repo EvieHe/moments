@@ -1190,6 +1190,7 @@ final class PersonalStore: ObservableObject {
                 }
                 notebook = hydrateLegacyPhotoGeometry(decoded)
             }
+            manifestRevision &+= 1
             openingError = nil
             loadPending()
         } catch {
