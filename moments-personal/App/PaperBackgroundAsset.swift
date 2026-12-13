@@ -146,9 +146,59 @@ struct PaperBackgroundImportRequest: Identifiable, Equatable {
     let kind: PaperBackgroundImportKind
 }
 
+// A structured task group waits for its slowest child even after cancel.
+// Provider callbacks may never finish. Resolve the UI operation exactly
+// once, cancel the losing task, and ignore late results without saving.
+@MainActor
+enum JournalImportDeadline {
+    enum Failure: LocalizedError {
+        case timedOut
+        var errorDescription: String? {
+            NSLocalizedString("Media loading timed out. Please retry.", comment: "")
+        }
+    }
+    @MainActor private final class Gate<Value: Sendable> {
+        var continuation: CheckedContinuation<Value, Error>?
+        var operation: Task<Void, Never>?
+        var timer: Task<Void, Never>?
+        func finish(_ result: Result<Value, Error>) {
+            guard let continuation else { return }
+            self.continuation=nil
+            operation?.cancel();operation=nil
+            timer?.cancel();timer=nil
+            continuation.resume(with:result)
+        }
+    }
+    static func run<Value: Sendable>(seconds: Double = 90,
+                     _ operation: @escaping @MainActor () async throws -> Value) async throws -> Value {
+        let gate=Gate<Value>()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                gate.continuation=continuation
+                guard !Task.isCancelled else {gate.finish(.failure(CancellationError()));return}
+                gate.operation=Task { @MainActor in
+                    do {gate.finish(.success(try await operation()))}
+                    catch {gate.finish(.failure(error))}
+                }
+                gate.timer=Task { @MainActor in
+                    do {try await Task.sleep(for:.seconds(seconds))}
+                    catch {return}
+                    gate.finish(.failure(Failure.timedOut))
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in gate.finish(.failure(CancellationError())) }
+        }
+    }
+}
+
 @MainActor
 enum PaperBackgroundLoader {
     static func load(_ provider:NSItemProvider, kind:PaperBackgroundImportKind = .automatic) async throws -> PickedPaperBackground {
+        try await JournalImportDeadline.run {try await loadUnbounded(provider,kind:kind)}
+    }
+    private static func loadUnbounded(_ provider:NSItemProvider,kind:PaperBackgroundImportKind) async throws -> PickedPaperBackground {
+        try Task.checkCancellation()
         if kind != .photo, provider.canLoadObject(ofClass:PHLivePhoto.self) {
             let live:PHLivePhoto=try await withCheckedThrowingContinuation { continuation in
                 provider.loadObject(ofClass:PHLivePhoto.self) { item,error in
@@ -156,6 +206,7 @@ enum PaperBackgroundLoader {
                     else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
                 }
             }
+            try Task.checkCancellation()
             let resources=PHAssetResource.assetResources(for:live)
             guard let photo=resources.first(where:{$0.type == .photo || $0.type == .fullSizePhoto}),
                   let movie=resources.first(where:{$0.type == .pairedVideo || $0.type == .fullSizePairedVideo}) else {throw PersonalStorageError.invalid}
@@ -165,7 +216,9 @@ enum PaperBackgroundLoader {
             let photoURL=directory.appendingPathComponent("still")
             let movieURL=directory.appendingPathComponent("motion.mov")
             try await write(photo,to:photoURL)
+            try Task.checkCancellation()
             try await write(movie,to:movieURL)
+            try Task.checkCancellation()
             let (still,motion,validStill,validMotion)=try await Task.detached(priority:.userInitiated) {
                 let still=try Self.bounded(photoURL),motion=try Self.bounded(movieURL)
                 return (still,motion,PaperBackgroundAsset.validImage(still),PaperBackgroundAsset.validMovie(motion))
@@ -185,19 +238,24 @@ enum PaperBackgroundLoader {
                 else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
             }
         }
+        try Task.checkCancellation()
         guard still.count<=40_000_000 else{throw PersonalStorageError.invalid}
         let valid=await Task.detached(priority:.userInitiated){PaperBackgroundAsset.validImage(still)}.value
         guard valid else{throw PersonalStorageError.invalid}
         return PickedPaperBackground(still:still,movie:nil)
     }
     static func loadForeground(_ provider:NSItemProvider,mixed:Bool) async throws -> PickedPaperBackground {
-        if !mixed {return try await load(provider,kind:.live)}
-        if provider.canLoadObject(ofClass:PHLivePhoto.self) {return try await load(provider,kind:.live)}
+        try await JournalImportDeadline.run {try await loadForegroundUnbounded(provider,mixed:mixed)}
+    }
+    private static func loadForegroundUnbounded(_ provider:NSItemProvider,mixed:Bool) async throws -> PickedPaperBackground {
+        try Task.checkCancellation()
+        if !mixed {return try await loadUnbounded(provider,kind:.live)}
+        if provider.canLoadObject(ofClass:PHLivePhoto.self) {return try await loadUnbounded(provider,kind:.live)}
         if provider.hasItemConformingToTypeIdentifier(UTType.livePhoto.identifier) {throw PersonalStorageError.invalid}
         if let type=provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.movie)==true}) {
             return try await loadVideo(provider,type:type)
         }
-        return try await load(provider,kind:.photo)
+        return try await loadUnbounded(provider,kind:.photo)
     }
 
     private static func loadVideo(_ provider:NSItemProvider,type:String) async throws -> PickedPaperBackground {
