@@ -650,6 +650,22 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNil(ordinary.source.items.last?.crop)
     }
 
+    func testDraftCameraStillUsesChosenAspectWithoutWritingOriginal() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let still=try png(.blue)
+        let pair=PickedPaperBackground(still:still,movie:nil)
+        let staged=try store.stageLayoutPhotos([pair],day:day,cameraAspect:.wide)
+        let layer=try XCTUnwrap(staged.source.items.last)
+        let window=try XCTUnwrap(JournalCameraAspect.wide.window(source:try XCTUnwrap(layer.photoAspect)))
+        XCTAssertEqual(layer.crop,PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height))
+        XCTAssertEqual(layer.sticker,PersonalStore.digest(still))
+        XCTAssertNil(layer.photoMovie)
+        XCTAssertNil(store.bytes(layer.sticker))
+        XCTAssertNil(try store.stageLayoutPhotos([pair],day:day).source.items.last?.crop)
+    }
+
     func testOrderedDraftImportRetainsOriginalSelectionAfterFirstItemRetry() throws {
         let a=try png(.red),b=try png(.blue),c=try png(.green)
         let movie=Data([0,0,0,8,102,116,121,112,0,0,0,8,109,111,111,118,0,0,0,9,109,100,97,116,1])
