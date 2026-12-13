@@ -3617,7 +3617,7 @@ struct PersonalRoot: View {
         if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
-            let draft = original.reflowingText(inlineDraft)
+            let draft = inlineTextPreview(original,text:inlineDraft,day:day)
             if let index = page.items.firstIndex(where: { $0.id == original.id }) { page.items[index] = draft }
             else { page.items.insert(draft, at: min(inlineIndex, page.items.count)) }
         }
@@ -3701,7 +3701,8 @@ struct PersonalRoot: View {
                 if !commitEditorProposal(day) {selection=previous;return}
             }
             let fillingNewFrame=editorSession.editorInspector == .shape && page.items.contains{$0.id==next && $0.isEmptyPhotoFrame}
-            if !keepDecorLibrary && !fillingNewFrame && (editorSession.editorInspector != .layers || next == nil) {editorSession.editorInspector=nil}
+            let keepText=next != nil && textInspectorOpen && page.items.contains{$0.id==next && $0.isText}
+            if !keepDecorLibrary && !fillingNewFrame && !keepText && (editorSession.editorInspector != .layers || next == nil) {editorSession.editorInspector=nil}
         }
         .alert("Adapt legacy paper?",isPresented:Binding(get:{legacyPaperPrompt==day},set:{if !$0 {legacyPaperPrompt=nil}})) {
             Button("Fit to notebook") {
@@ -3860,11 +3861,13 @@ struct PersonalRoot: View {
                             }
                             tool("arrow.uturn.backward", "Undo edit") {
                                 guard commitEditorProposal(day),finishInline(day) else { return }
-                                perform { try store.undoEdit(); selection = nil; show(MomentL10n.text("Undone.")) }
+                                let target=textInspectorOpen ? selection:nil
+                                perform { try store.undoEdit(); selection=target.flatMap{id in store.displayPage(day).items.contains(where:{$0.id==id}) ? id:nil}; show(MomentL10n.text("Undone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
                             tool("arrow.uturn.forward", "Redo edit") {
                                 guard commitEditorProposal(day),finishInline(day) else { return }
-                                perform { try store.redoEdit(); selection = nil; show(MomentL10n.text("Redone.")) }
+                                let target=textInspectorOpen ? selection:nil
+                                perform { try store.redoEdit(); selection=target.flatMap{id in store.displayPage(day).items.contains(where:{$0.id==id}) ? id:nil}; show(MomentL10n.text("Redone.")) }
                             }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
                             Menu {
                                 if page.paperRatio == nil {
@@ -4623,7 +4626,9 @@ struct PersonalRoot: View {
         else if case .none=mode {selection=nil}
         if case .object(let id)=owner,slotCropID==nil {
             paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
-            templateGroupSelected=false;editorSession.editorInspector=nil;selection=id
+            templateGroupSelected=false
+            if !(selection==id && textInspectorOpen && source.items.contains(where:{$0.id==id && $0.isText})) {editorSession.editorInspector=nil}
+            selection=id
         }
         var baseline=source
         let continued:Set<UUID>
@@ -4942,12 +4947,8 @@ struct PersonalRoot: View {
     private func addTextOnPaper(_ day: String) {
         guard capture.route == .paper(day), capture.held == nil, commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
-        if page.items.isEmpty && page.fixedBounds == nil {
-            selection = nil
-            typing = true
-            return
-        }
         typing = false
+        editorSession.editorInspector=nil
         resetTransform()
         store.closeDraftGroup()
         var note = PersonalLayer(sticker: "", at: .center, kind: .text)
@@ -4973,6 +4974,7 @@ struct PersonalRoot: View {
     private func beginInline(_ layer: PersonalLayer, day: String) {
         guard layer.isText, !layer.isPrimary, layer.locked != true, commitEditorProposal(day), finishInline(day) else { return }
         typing = false
+        editorSession.editorInspector=nil
         resetTransform()
         selection = layer.id
         store.closeDraftGroup()
@@ -4981,14 +4983,38 @@ struct PersonalRoot: View {
         inlineText = layer
     }
 
+    private func inlineTextPreview(_ original:PersonalLayer,text:String,day:String)->PersonalLayer {
+        var draft=original.reflowingText(text)
+        guard original.explicitTextLines == true else{return draft}
+        let page=store.displayPage(day)
+        // Only the first placement may fit the object to paper. Editing an
+        // existing title must not silently change its scale.
+        if !page.items.contains(where:{$0.id==original.id}),let paper=page.fixedBounds {
+            let size=draft.rotatedSize(draft.logicalSize())
+            let fit=min(1,min((paper.width*0.88)/max(1,size.width),(paper.height*0.88)/max(1,size.height)))
+            draft.scale=max(0.25,original.displayScale*Double(fit))
+            if let position=page.clampedFixedPosition(for:draft,near:original.at){draft.at=position}
+        }
+        return draft
+    }
+
     @discardableResult
     private func finishInline(_ day: String) -> Bool {
         guard let original = inlineText else { return true }
         do {
-            let updated = original.reflowingText(inlineDraft)
-            try store.editIndependentText(updated, day: day, index: inlineIndex)
+            let empty=inlineDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+            let existing=store.displayPage(day).items.first(where:{$0.id==original.id})
+            if empty && original.explicitTextLines == true {
+                // A blank provisional title adds nothing. Clearing an existing
+                // title in the keyboard is not a destructive delete command.
+                if existing == nil {selection=nil}
+                else {show(studioText("已保留原文字","Original text kept"))}
+            } else {
+                let updated=inlineTextPreview(original,text:inlineDraft,day:day)
+                try store.editIndependentText(updated, day: day, index: inlineIndex)
+                if empty {selection=nil}
+            }
             store.closeDraftGroup()
-            if inlineDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { selection = nil }
             inlineFocused = false
             inlineText = nil
             return true
@@ -5008,6 +5034,12 @@ struct PersonalRoot: View {
                 // removed/replaced; keep the committed value authoritative.
                 guard inlineText?.id==layer.id,commitEditorProposal(day),
                       let original=inlineText,original.id==layer.id else { return }
+                if original.explicitTextLines == true {
+                    // Preserve IME composition and keep typing independent of
+                    // disk writes; completion/background uses finishInline.
+                    inlineDraft=value
+                    return
+                }
                 do {
                     let next=original.reflowingText(value)
                     try store.editIndependentText(next,day:day,index:inlineIndex)
@@ -5019,7 +5051,8 @@ struct PersonalRoot: View {
             .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:true, ink:theme.ink,grade:grade))
             .textFieldStyle(.plain)
             .focused($inlineFocused)
-            .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
+            .frame(width:layer.explicitTextLines == true ? min(board.size.width*0.90,max(100,logical.width*unit)):logical.width*unit,
+                   height:layer.explicitTextLines == true ? min(150,max(44,logical.height*unit)):logical.height*unit,alignment:.top)
             .overlay { inputTextChrome(layer,day:day,board:board) }
             .rotationEffect(.degrees(layer.angle))
             .position(x:board.local(layer.at).x + (transformOwner == layer.id ? move.width : 0),y:board.local(layer.at).y + (transformOwner == layer.id ? move.height : 0))
@@ -5483,7 +5516,7 @@ struct PersonalRoot: View {
             let anchor = CGPoint(x: root.x + center.x, y: root.y + center.y)
             let handleSize=proxy.size
             if layer.isText {
-                if editorSession.editorInspector.map({ [EditorV3Section.font,.style,.layout,.color].contains($0) }) == true {
+                if textInspectorOpen && editorSession.editorInspector != .textErase {
                     textActionHandle("xmark",label:"Delete") {
                         guard commitEditorProposal(day),finishInline(day) else{return}
                         perform {try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil}
@@ -5783,8 +5816,9 @@ struct PersonalRoot: View {
                     if isTyping, let layer = selected {
                         editorDockButton("checkmark", "Done", "Done editing text") {
                             if commitEditorProposal(day), finishInline(day) {
-                                typing = false; editorSession.editorInspector = nil
-                                selection = store.displayPage(day).items.contains(where: { $0.id == layer.id }) ? layer.id : nil
+                                typing=false
+                                selection=store.displayPage(day).items.contains(where:{$0.id==layer.id}) ? layer.id:nil
+                                editorSession.editorInspector=selection == nil ? nil:.style
                             }
                         }
                     }
@@ -5996,6 +6030,31 @@ struct PersonalRoot: View {
         beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)
     }
 
+    private var textInspectorOpen:Bool {
+        editorSession.editorInspector.map{[EditorV3Section.style,.font,.textPreset,.textErase,.layout,.color].contains($0)} == true
+    }
+
+    @ViewBuilder private func textDock(_ layer:PersonalLayer,day:String,isTyping:Bool)->some View {
+        if isTyping {
+            // Keyboard owns editing; Done is the existing adjacent dock action.
+            Text(studioText("输入文字","Enter text")).font(.caption).foregroundStyle(.secondary).padding(.horizontal,12)
+        } else if textInspectorOpen {
+            editorDockButton("text.cursor",studioText("改字","Edit"),"Edit text on paper") {
+                editorSession.editorInspector=nil
+                if layer.isPrimary {selection=layer.id;typing=true}
+                else {beginInline(layer,day:day)}
+            }
+            editorSectionButton(.textPreset,icon:"square.grid.2x2",label:studioText("预设","Presets"),day:day)
+            editorSectionButton(.style,icon:"paintbrush",label:studioText("样式","Style"),day:day)
+            editorSectionButton(.font,icon:"textformat",label:studioText("字体","Font"),day:day)
+        } else {
+            editorDockButton("textformat",studioText("编辑文字","Edit text"),"Edit text") {
+                guard commitEditorProposal(day),finishInline(day) else{return}
+                editorSession.editorInspector = .style;editorSession.inspectorReveal=UUID()
+            }.accessibilityIdentifier("editor-text-open")
+        }
+    }
+
     private func textEraseOverlay(_ target:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {
         JournalTextEraseSurface(target:target,center:board.local(target.at),unit:board.unit,
             diameter:textBrushDiameter,hardness:textBrushHardness,restore:textBrushRestore,
@@ -6036,6 +6095,13 @@ struct PersonalRoot: View {
             if section == .textErase,let layer=selected,layer.isText {
                 EditorV3Panel(title:"Text eraser",surface:surface,close:{closeEditorInspector(day)}) {
                     textEraseControls(layer,day:day)
+                    if editorSession.inspectorFailed {
+                        HStack {
+                            Button("Retry"){_ = commitEditorProposal(day)}
+                            Spacer()
+                            Button("Discard"){editorSession.discardProposal()}
+                        }.font(.caption).frame(minHeight:44)
+                    }
                 }
             } else if section == .studio {
                 StartupDeferredView {AnyView(studioPanel(day,surface:surface))}
@@ -6125,7 +6191,11 @@ struct PersonalRoot: View {
                             let before=current
                             current.decoration?.kitText=String(value.prefix(60))
                             _ = commitEditorStyle(current,day:day,expected:before)
-                        }))
+                        }),openTextErase:{
+                            guard layer.isText,selection==layer.id,commitEditorProposal(day),finishInline(day) else{return}
+                            editorSession.editorInspector = .textErase
+                            editorSession.inspectorReveal=UUID()
+                        })
                     if editorSession.inspectorFailed {
                         HStack {
                             Button("Retry") { commitEditorProposal(day) }
@@ -6164,23 +6234,7 @@ struct PersonalRoot: View {
                         var next = layer; next.locked = false; commitEditorStyle(next, day: day)
                     }
                 } else if layer.isText {
-                    if !isTyping {
-                        editorDockButton("text.cursor", "Edit", "Edit text on paper") {
-                            editorSession.editorInspector = nil
-                            if layer.isPrimary { selection = layer.id; typing = true }
-                            else { beginInline(layer, day: day) }
-                        }
-                    }
-                    editorSectionButton(.font, icon: "textformat", label: "Font", day: day)
-                    editorSectionButton(.color, icon: "paintpalette", label: "Color", day: day)
-                    editorSectionButton(.style, icon: "bold", label: "Style", day: day)
-                    editorSectionButton(.layout, icon: "text.alignleft", label: "Layout", day: day)
-                    editorDockButton("eraser","Eraser","Text eraser") {
-                        guard commitEditorProposal(day),finishInline(day) else{return}
-                        if typing {typing=false}
-                        if editorSession.editorInspector == .textErase {closeEditorInspector(day)}
-                        else {editorSession.editorInspector = .textErase;editorSession.inspectorReveal=UUID()}
-                    }.accessibilityIdentifier("editor-text-eraser")
+                    StartupDeferredView {AnyView(textDock(layer,day:day,isTyping:isTyping))}
                 } else if layer.isDecoration {
                     editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
                     if layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {
