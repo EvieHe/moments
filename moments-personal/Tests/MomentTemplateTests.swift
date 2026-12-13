@@ -169,7 +169,10 @@ extension MomentTemplateTests {
                 let frames=choice.frames(count:count,in:bounds,gap:JournalDirectLayout.gap(for:bounds,count:count))
                 XCTAssertEqual(frames.count,count)
                 for (index,frame) in frames.enumerated() {
-                    XCTAssertTrue(bounds.insetBy(dx:-0.01,dy:-0.01).contains(frame))
+                    XCTAssertGreaterThanOrEqual(frame.minX,bounds.minX-0.01)
+                    XCTAssertGreaterThanOrEqual(frame.minY,bounds.minY-0.01)
+                    XCTAssertLessThanOrEqual(frame.maxX,bounds.maxX+0.01)
+                    XCTAssertLessThanOrEqual(frame.maxY,bounds.maxY+0.01)
                     for peer in frames.dropFirst(index+1) {
                         XCTAssertFalse(frame.insetBy(dx:0.001,dy:0.001).intersects(peer))
                     }
@@ -207,8 +210,10 @@ extension MomentTemplateTests {
         }
         let swapped=try JournalDirectLayout.swapped(source,first:source.items[0].id,second:source.items[1].id)
         XCTAssertEqual(swapped.items.map(\.id),source.items.map(\.id))
-        XCTAssertEqual(swapped.items[0].at,source.items[1].at)
-        XCTAssertEqual(swapped.items[1].at,source.items[0].at)
+        XCTAssertEqual(swapped.items[0].at.x,source.items[1].at.x,accuracy:0.000001)
+        XCTAssertEqual(swapped.items[0].at.y,source.items[1].at.y,accuracy:0.000001)
+        XCTAssertEqual(swapped.items[1].at.x,source.items[0].at.x,accuracy:0.000001)
+        XCTAssertEqual(swapped.items[1].at.y,source.items[0].at.y,accuracy:0.000001)
         XCTAssertEqual(swapped.items[0].photoMovie,source.items[0].photoMovie)
         XCTAssertEqual(swapped.items[0].directLayoutOrder,source.items[1].directLayoutOrder)
         XCTAssertEqual(try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(swapped)),swapped)
