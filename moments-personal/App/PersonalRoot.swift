@@ -5063,6 +5063,11 @@ struct PersonalRoot: View {
         resetTransform()
         selection = layer.id
         store.closeDraftGroup()
+        // Double-tap / direct typing must use the pre-input snapshot, not
+        // establish the discard checkpoint after Done has already saved.
+        if textEditCheckpoint?.id != layer.id || textEditCheckpoint?.day != day {
+            textEditCheckpoint=store.textSessionCheckpoint(layer.id,day:day)
+        }
         inlineIndex = store.displayPage(day).items.firstIndex(where: { $0.id == layer.id }) ?? 0
         inlineDraft = layer.content ?? ""
         inlineText = layer
