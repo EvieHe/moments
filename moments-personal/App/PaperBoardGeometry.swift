@@ -292,14 +292,14 @@ enum PaperPairGeometry {
         return 2.5/item.displayScale
     }
 
-    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize)throws->PersonalPage {
+    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize,allowIndependentClipping:Bool=true)throws->PersonalPage {
         guard !ids.isEmpty,factor.isFinite,factor>0,radians.isFinite,
               [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite) else{throw PersonalStorageError.invalid}
         let moving=source.items.filter{ids.contains($0.id) && $0.locked != true}
         guard moving.count==ids.count else{throw PersonalStorageError.invalid}
         let lower=moving.map{minimumScaleFactor($0)}.max() ?? 1
         var upper=moving.map{maximumScaleFactor($0)}.min() ?? 1
-        let clipText=ids.count==1 && moving.first?.permitsTextPaperClipping == true
+        let clipIndependent=allowIndependentClipping && ids.count==1 && moving.first?.permitsIndependentPaperClipping == true
         let angle=ids.count==1 ? rotation(radians):0
         if abs(factor-1)<0.000001,angle==0,abs(translation.width)<0.000001,abs(translation.height)<0.000001 {return source}
         // Rotation may change the bounding box. Determine legal scale at the
@@ -311,7 +311,7 @@ enum PaperPairGeometry {
             next.at=LayerPoint(x:c.x/340,y:c.y/340)
             return next
         }
-        if let paper=source.fixedBounds,!clipText {
+        if let paper=source.fixedBounds,!clipIndependent {
             let b=PaperBoardGeometry.occupied(rotated)
             upper=min(upper,Double(paper.width/max(0.001,b.width)),Double(paper.height/max(0.001,b.height)))
         }
@@ -336,7 +336,7 @@ enum PaperPairGeometry {
             }
             next.items[i].angle=(item.angle+angle*180/Double.pi).truncatingRemainder(dividingBy:360)
         }
-        if let paper=source.fixedBounds,clipText {
+        if let paper=source.fixedBounds,clipIndependent {
             for i in next.items.indices where ids.contains(next.items[i].id) {
                 let p=next.items[i].at
                 next.items[i].at=LayerPoint(x:min(paper.maxX,max(paper.minX,p.x*340))/340,y:min(paper.maxY,max(paper.minY,p.y*340))/340)
