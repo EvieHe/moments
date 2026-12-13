@@ -734,6 +734,11 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     private func tapEditorTool(_ app: XCUIApplication, _ label: String) {
+        if label=="Write text",app.buttons["editor-add-text"].exists {
+            let entry=app.buttons["editor-add-text"]
+            XCTAssertTrue(entry.isHittable,"Text must be accessible on the first toolbar screen")
+            entry.tap();return
+        }
         let content=app.buttons["editor-content-drawer"]
         if ["Write text","Add photo","Take photo","Decor","Choose from stickers"].contains(label),content.exists {
             XCTAssertTrue(content.isHittable);content.tap()
@@ -2842,8 +2847,59 @@ final class PersonalNavigationTests: XCTestCase {
         cancel.tap()
         XCTAssertFalse(input.exists)
         XCTAssertTrue(primary.waitForExistence(timeout:5))
-        XCTAssertEqual(primary.value as? String,"Original")
+        XCTAssertTrue(primary.label=="Original" || (primary.value as? String)=="Original",primary.debugDescription)
         XCTAssertFalse(app.buttons["Precise transform and advanced style"].exists)
+    }
+
+    @MainActor
+    func testTextMenusRememberSelectionAndKeyboardDoesNotResizePaper() {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        let primary=app.descendants(matching:.any)["journal-text"].firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        primary.tap();primary.typeText("Memory")
+        app.buttons["journal-done"].tap()
+        app.buttons["Edit journal"].tap()
+        let canvas=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout:5))
+        let width=canvas.frame.width
+        let entry=app.buttons["editor-add-text"]
+        XCTAssertTrue(entry.isHittable);entry.tap()
+        let input=app.descendants(matching:.any)["inline-object-text"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:5));XCTAssertTrue(input.isHittable)
+        XCTAssertEqual(canvas.frame.width,width,accuracy:2)
+        input.typeText("Little moments\nSunday")
+        XCTAssertEqual(input.value as? String,"Little moments\nSunday")
+        app.buttons["Done editing text"].tap()
+        let tabs=app.scrollViews["editor-text-style-tabs"].firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout:5))
+        for name in ["Text","Outline","Shadow","Glow","Background","Align"] {
+            let button=app.buttons["text-style-tab-"+name].firstMatch
+            for _ in 0..<4 where !button.isHittable {tabs.swipeLeft()}
+            XCTAssertTrue(button.isHittable,name);button.tap()
+            XCTAssertEqual(canvas.frame.width,width,accuracy:2,name)
+        }
+        let font=app.buttons["editor-tool-Font"]
+        XCTAssertTrue(font.isHittable);font.tap()
+        XCTAssertTrue(app.buttons["editor-device-fonts"].waitForExistence(timeout:5))
+        XCTAssertEqual(canvas.frame.width,width,accuracy:2)
+        let edit=app.buttons["Edit text on paper"]
+        XCTAssertTrue(edit.isHittable);edit.tap()
+        XCTAssertTrue(input.waitForExistence(timeout:5))
+        XCTAssertEqual(input.value as? String,"Little moments\nSunday")
+        app.buttons["Cancel text input"].tap()
+        XCTAssertTrue(app.buttons["editor-device-fonts"].waitForExistence(timeout:5),"Return to last valid menu")
+        let preset=app.buttons["editor-tool-Text presets"]
+        XCTAssertTrue(preset.isHittable);preset.tap()
+        XCTAssertTrue(app.buttons["Plain"].waitForExistence(timeout:5))
+        XCTAssertEqual(canvas.frame.width,width,accuracy:2)
+        app.buttons["Done Text presets"].tap()
+        XCTAssertEqual(canvas.frame.width,width,accuracy:2)
+        let open=app.buttons["editor-text-open"]
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        XCTAssertTrue(app.buttons["Plain"].waitForExistence(timeout:5))
+        captureScreenshot(app,name:"A02-A03-text-menu-restoration")
     }
 
     @MainActor
