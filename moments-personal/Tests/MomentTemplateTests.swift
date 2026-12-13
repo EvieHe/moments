@@ -606,3 +606,70 @@ extension MomentTemplateTests {
         XCTAssertEqual(swapped.items.map(\.id),source.items.map(\.id))
     }
 }
+
+
+// MF-20261213-LAYOUT U01–U05: keep authored geometry, media identity and
+// persistence distinct from the temporary UI preview.
+extension MomentTemplateTests {
+    func testDirectWhitespaceOuterFrameSurvivesParameterRoundTripAndSwap() throws {
+        var source=page(0)
+        source.items=try JournalDirectLayout.initial(page(4).items,on:source)
+        let ids=Set(source.items.map(\.id))
+        let recipe=try XCTUnwrap(DirectLayoutCatalog.byID["L04-02"])
+        let choice=JournalDirectLayout.Choice(pattern:.balanced,ratio:recipe.ratio,recipeID:recipe.id)
+        let applied=try JournalDirectLayout.reflow(source,ids:ids,choice:choice)
+        let initial=try XCTUnwrap(applied.items.first?.directLayoutOuterBounds)
+        XCTAssertTrue(applied.items.allSatisfy{$0.directLayoutOuterBounds==initial})
+        let initialGap=try XCTUnwrap(applied.items.first?.directLayoutGap)
+        let initialMargin=try XCTUnwrap(applied.items.first?.directLayoutMargin)
+        let gap=try JournalDirectLayout.styled(applied,ids:ids,parameter:.gap,value:2)
+        let margin=try JournalDirectLayout.styled(gap,ids:ids,parameter:.margin,value:18)
+        let restoredMargin=try JournalDirectLayout.styled(margin,ids:ids,parameter:.margin,value:initialMargin)
+        let restored=try JournalDirectLayout.styled(restoredMargin,ids:ids,parameter:.gap,value:initialGap)
+        let final=try XCTUnwrap(restored.items.first?.directLayoutOuterBounds)
+        XCTAssertEqual(initial.width,final.width,accuracy:0.01)
+        XCTAssertEqual(initial.height,final.height,accuracy:0.01)
+        XCTAssertEqual(initial.midX,final.midX,accuracy:0.01)
+        XCTAssertEqual(initial.midY,final.midY,accuracy:0.01)
+        for (a,b) in zip(applied.items,restored.items) {
+            XCTAssertEqual(a.at.x,b.at.x,accuracy:0.001)
+            XCTAssertEqual(a.at.y,b.at.y,accuracy:0.001)
+            XCTAssertEqual(a.id,b.id)
+        }
+        let swapped=try JournalDirectLayout.swapped(restored,first:restored.items[0].id,second:restored.items[1].id)
+        XCTAssertTrue(swapped.items.allSatisfy{$0.directLayoutOuterBounds==final})
+        XCTAssertEqual(try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(swapped)),swapped)
+    }
+
+    func testDirectExpansionPreservesGroupAndUnrelatedMedia() throws {
+        var source=page(0)
+        source.items=try JournalDirectLayout.initial(page(2).items,on:source)
+        let group=try XCTUnwrap(source.items[0].directLayoutGroup)
+        let previous=source.items
+        var locked=page(1).items[0]
+        locked.photoFrameWidth=20;locked.photoFrameHeight=20
+        locked.at=LayerPoint(x:0.5,y:0.5);locked.locked=true
+        source.items.append(locked)
+        var new=page(1).items[0]
+        new.photoMovie=String(repeating:"a",count:64)
+        let expanded=try JournalDirectLayout.expanded(source,group:group,incoming:[new])
+        XCTAssertEqual(expanded.items.count,4)
+        XCTAssertEqual(expanded.items[2],locked)
+        XCTAssertEqual(expanded.items.last?.photoMovie,new.photoMovie)
+        XCTAssertEqual(expanded.items.filter{$0.directLayoutGroup==group}.count,3)
+        XCTAssertEqual(Array(expanded.items.prefix(2)).map(\.id),previous.map(\.id))
+        XCTAssertEqual(expanded.items.last?.id,new.id)
+        XCTAssertTrue(expanded.fitsPaper)
+        XCTAssertThrowsError(try JournalDirectLayout.expanded(source,group:group,incoming:page(11).items))
+    }
+
+    func testDirectRecommendationWithoutExactPaperRatioIsRanked() throws {
+        let items=page(8).items
+        let paper=CGRect(x:0,y:0,width:340,height:500)
+        let ranked=JournalDirectLayout.preferred(items,in:paper,ratio:Double(paper.width/paper.height))
+        let recommended=try XCTUnwrap(JournalDirectLayout.recommended(items,in:paper))
+        XCTAssertEqual(recommended,ranked.first)
+        XCTAssertFalse(ranked.isEmpty)
+        XCTAssertFalse(ranked.contains{$0.recipe?.isWhitespace==true})
+    }
+}
