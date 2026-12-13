@@ -141,6 +141,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var underlined: Bool?
     var struckThrough: Bool?
     var explicitTextLines: Bool?
+    var textMask:[JournalTextMaskStroke]?
     var customInk: JournalRGB?
     var highlight: JournalRGB?
     var textBackground: JournalRGB?
@@ -249,6 +250,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               motionPaused == nil || photoMovie != nil || dynamicSticker != nil,
               refinement.map({isSticker && $0.valid}) ?? true,
               textAppearance.map({isText && $0.valid}) ?? true,
+              textMask.map({isText && $0.count<=JournalTextMaskStroke.maxStrokes && $0.allSatisfy(\.valid)}) ?? true,
               decorationMotion.map({isDecoration && $0.valid}) ?? true,
               decorationFreeRatio == nil || supportsDecorationRatio else{return false}
         guard calendarHeaderRole.map({isText && ["title","subtitle","weekday-0","weekday-1","weekday-2","weekday-3","weekday-4","weekday-5","weekday-6"].contains($0)}) ?? true else{return false}
@@ -4817,6 +4819,7 @@ final class PersonalStore: ObservableObject {
                       item.motionPaused == nil || item.photoMovie != nil || item.dynamicSticker != nil,
                       item.refinement.map({item.isSticker && $0.valid}) ?? true,
                       item.textAppearance.map({item.isText && $0.valid}) ?? true,
+                      item.textMask.map({item.isText && $0.count<=JournalTextMaskStroke.maxStrokes && $0.allSatisfy(\.valid)}) ?? true,
                       item.decorationMotion.map({item.isDecoration && $0.valid}) ?? true,
                       item.decorationFreeRatio == nil || item.supportsDecorationRatio,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
