@@ -1323,6 +1323,23 @@
       "status": "awaiting_exact_source_crash_prevention_gate",
       "request": null,
       "next": "Read exact latest product source full CI 49096624550; repair actual failures only. Retain crash-prevention hold until native, unsigned arm64 and Release cold-start succeed. If exact full CI succeeds request one first_green internal TestFlight; if safe but full non-green apply explicitly approved diagnostic policy only. Do not duplicate or reset queue. Verify archive/upload/Apple eligibility."
+    },
+    "active_personal_20261213": {
+      "source": "dc0359cd19974d1ecdab7dee20eccecbff5033f7",
+      "request": "d772696a47d4dde397ce195db75687afedf07fd2",
+      "run": 49108135721,
+      "archive_job": 151061466209,
+      "ci_run": 49103726040,
+      "ci_state": "failed_full_ui; exact Native, unsigned arm64 and Release cold-start success",
+      "runner_cleanup_run": 49108863327,
+      "requested_at": "2026-12-13T12:13:38Z",
+      "mac_job_started_at": "2026-12-13T12:21:59Z",
+      "archive_step_started_at": "2026-12-13T12:22:17Z",
+      "status": "in_progress",
+      "archive_conclusion": null,
+      "latest_integration_checked": "c5e7ece1b0c03dc8b22dba9c926211a8440572af",
+      "source_comparison": "integration ahead 1 commit, changes only Tests/PersonalStoreTests.swift; no app source delta",
+      "next": "Preserve this active archive. Do not cancel/reissue for test-only commits or restart on queue age. Exact source verified by successful preflight; duplicate runner cleanup succeeded. Check job 151061466209 steps and completed logs; in-progress logs currently unavailable. Once verified upload completes, check ASC eligibility and notify. If failed, repair actual failed step; do not re-run old cancelled CI or bypass stability gates."
     }
   }
 }
