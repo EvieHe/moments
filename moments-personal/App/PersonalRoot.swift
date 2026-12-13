@@ -164,7 +164,9 @@ struct PersonalRoot: View {
         guard editorSession.editorInspector == .pageLayout,paperMultiSelection==nil,
               selection==nil,calendarLayoutDay==nil,calendarDraft==nil,layoutDraft==nil,
               studioDraft==nil,stagedLayoutMedia==nil else{return nil}
-        return directLayoutGroupSelection
+        guard let group=directLayoutGroupSelection,case .paper(let day)=capture.route,
+              JournalDirectLayout.members(store.displayPage(day),group:group).count>=2 else{return nil}
+        return group
     }
     private var directSelection:DirectLayoutSelection {
         if let ids=paperMultiSelection{return .multi(ids)}
@@ -3923,10 +3925,10 @@ struct PersonalRoot: View {
     private func directLayoutLibrary(_ day:String,page:PersonalPage,explicit:Set<UUID>?=nil)->some View {
         let eligible=page.items.filter{$0.hasMedia && $0.locked != true && !$0.isEmptyPhotoFrame}
         let groups=eligible.compactMap(\.directLayoutGroup).reduce(into:[UUID]()){ result,id in
-            if !result.contains(id){result.append(id)}
+            if !result.contains(id),eligible.filter({$0.directLayoutGroup==id}).count>=2 {result.append(id)}
         }
         let group=directLayoutGroupSelection.flatMap{groups.contains($0) ? $0:nil} ?? groups.last
-        let members:Set<UUID> = explicit ?? Set(eligible.filter{ item in
+        let members:Set<UUID> = explicit.map{$0.intersection(Set(eligible.map(\.id)))} ?? Set(eligible.filter{ item in
             if let group {return item.directLayoutGroup==group}
             return false
         }.map(\.id))
@@ -4053,10 +4055,15 @@ struct PersonalRoot: View {
                 Text(studioText("调整将重新整理当前排版，可撤销","Adjusting will reflow this layout. Undo is available.")).font(.caption2).foregroundStyle(.secondary)
             }
             Slider(value:Binding(get:{min(range.upperBound,max(range.lowerBound,directParameterValue ?? initial))},set:{value in
-                let source=directParameterSource ?? store.displayPage(day)
-                directParameterSource=source
-                if let next=try? JournalDirectLayout.styled(source,ids:ids,parameter:parameter,value:value) {
-                    directParameterValue=value;directParameterPreview=next
+                if let source=directParameterSource {
+                    if let next=try? JournalDirectLayout.styled(source,ids:ids,parameter:parameter,value:value) {
+                        directParameterValue=value;directParameterPreview=next
+                    }
+                } else {
+                    // VoiceOver and keyboard step adjustments may not issue
+                    // a drag begin/end pair. Commit that discrete step directly.
+                    let source=store.displayPage(day)
+                    perform {try store.applyDirectLayoutParameter(parameter,value:value,ids:ids,day:day,expected:source)}
                 }
             }),in:range,onEditingChanged:{active in
                 if active {directParameterSource=store.displayPage(day)}
@@ -4089,7 +4096,7 @@ struct PersonalRoot: View {
         guard capture.held == nil, transformOwner == nil, editorSession.cropOriginal == nil,
               commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
-        if tab != .paper,let id=selection,let group=page.items.first(where:{$0.id==id && $0.locked != true})?.directLayoutGroup {
+        if tab != .paper,let id=selection,let group=page.items.first(where:{$0.id==id && $0.locked != true})?.directLayoutGroup,JournalDirectLayout.members(page,group:group).count>=2 {
             directLayoutGroupSelection=group;directLayoutTool = .layout
             selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
             calendarLayoutDay=nil;editorSession.editorInspector = .pageLayout
@@ -4103,7 +4110,7 @@ struct PersonalRoot: View {
         }
         typing=false;selection=nil
         if tab == .paper {beginPageStyle(day,selected:[],paperOnly:true);return}
-        let groups=page.items.filter{$0.hasMedia && $0.locked != true}.compactMap(\.directLayoutGroup)
+        let groups=page.items.filter{$0.hasMedia && $0.locked != true}.compactMap(\.directLayoutGroup).filter{JournalDirectLayout.members(page,group:$0).count>=2}
         directLayoutTool = .layout
         if let id=directLayoutGroupSelection,!groups.contains(id) {directLayoutGroupSelection=nil}
         if directLayoutGroupSelection==nil {directLayoutGroupSelection=groups.last}
@@ -4889,11 +4896,13 @@ struct PersonalRoot: View {
                     else if editing { beginInline(layer, day: day) }
                 }
                 else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
+                else if editing {selectDirectObject(layer.id,day:day)}
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
             }
             .onTapGesture {
                 guard !paperTouches.blocked,!paperPinching else { return }
                 if editing && commitEditorProposal(day) && finishInline(day) {
+                    guard transformOwner==nil,!objectGestureActive,!objectHandleActive else{return}
                     selectDirectObject(layer.id,day:day)
                     if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
                 }
@@ -5625,7 +5634,7 @@ struct PersonalRoot: View {
         HStack(spacing: 2) {
             if activeDirectGroup != nil {directGroupDock(day)}
             else if let layer = selected {
-                if layer.hasMedia,layer.directLayoutGroup != nil,layer.locked != true {
+                if layer.hasMedia,let group=layer.directLayoutGroup,layer.locked != true,JournalDirectLayout.members(page,group:group).count>=2 {
                     editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中整体","Select layout group")) {requestAutoLayout(day)}
                         .accessibilityIdentifier("editor-layout-selected")
                 }
@@ -5692,15 +5701,11 @@ struct PersonalRoot: View {
                     editorDuplicateButton(layer, day: day)
                 } else {
                     editorDockButton("crop", "Crop", "Crop photo") { beginEditorCrop(layer, day: day) }.disabled(layer.isEmptyPhotoFrame)
-                    editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
-                    editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
-                    editorSectionButton(.adjust, icon: "sun.max", label: "Adjust", day: day)
                     editorDockButton("photo.badge.plus", layer.isEmptyPhotoFrame ? "Fill":"Replace", "Replace photo") {
                         beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
                     }
-                    editorDockButton("livephoto","Live","Replace with Live Photo") {
-                        beginLivePhotoImport(replacing:layer.id)
-                    }.disabled(layer.locked == true).accessibilityIdentifier("editor-replace-live-photo")
+                    editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
+                    editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
                 }
                 if layer.locked != true && (layer.photoMovie != nil || layer.dynamicSticker != nil) {
                     editorDockButton(layer.motionPaused == true ? "play.fill":"pause.fill",layer.motionPaused == true ? "Play":"Pause","Motion playback") {
@@ -5708,19 +5713,45 @@ struct PersonalRoot: View {
                         _ = commitEditorStyle(next,day:day)
                     }.accessibilityIdentifier("editor-motion-playback")
                 }
-                if !isTyping && layer.hasMedia && layer.locked != true && layer.directLayoutGroup==nil {
+                if !isTyping && layer.hasMedia && layer.locked != true && layer.directLayoutGroup==nil && !layer.isPhoto {
                     editorDockButton("rectangle.3.group","Layout","Layout") {requestAutoLayout(day)}
                         .accessibilityIdentifier("editor-layout-selected")
                 }
-                if !isTyping { editorDirectActions(layer, day: day, page: page) }
+                if !isTyping {
+                    if layer.isPhoto {photoMoreMenu(layer,day:day,page:page)}
+                    else {editorDirectActions(layer,day:day,page:page)}
+                }
             } else {
                 StudioBookmarks(active:activeStudioTool,theme:theme,offPaperCount:page.offPaperMedia.count) { tool in
                     chooseStudioTool(tool,day:day)
                 }
+                editorDockButton("sparkles",studioText("装饰","Decor"),studioText("添加装饰","Add decoration")) {
+                    guard commitEditorProposal(day),finishInline(day) else{return}
+                    editorSession.editorInspector = .decorLibrary
+                }.accessibilityIdentifier("editor-direct-decor")
             }
         }
         .padding(.horizontal, 4)
         )
+    }
+
+    private func photoMoreMenu(_ layer:PersonalLayer,day:String,page:PersonalPage)->some View {
+        Menu {
+            if layer.locked != true {
+                Button {beginLivePhotoImport(replacing:layer.id)} label:{Label(MomentL10n.text("Replace with Live Photo"),systemImage:"livephoto")}
+                    .accessibilityIdentifier("editor-replace-live-photo")
+                editorSectionButton(.adjust,icon:"sun.max",label:"Adjust",day:day)
+                if layer.directLayoutGroup==nil {
+                    Button {requestAutoLayout(day)} label:{Label(MomentL10n.text("Layout"),systemImage:"rectangle.3.group")}
+                        .accessibilityIdentifier("editor-layout-selected")
+                }
+                Button {enterPaperMulti(day)} label:{Label(studioText("多选","Multi-select"),systemImage:"checkmark.circle")}
+            }
+            editorDirectActions(layer,day:day,page:page)
+        } label:{
+            EditorV3DockGlyph(icon:"ellipsis",title:studioText("更多","More"),active:false,ink:theme.ink).frame(width:58,height:48)
+        }.accessibilityLabel(studioText("更多编辑操作","More editing tools"))
+            .accessibilityIdentifier("editor-photo-more")
     }
 
     private func beginEditorCrop(_ layer: PersonalLayer, day: String) {
@@ -6559,14 +6590,19 @@ struct PersonalRoot: View {
             ForEach(0..<4,id:\.self) {index in
                 let right=index%2==1,bottom=index>=2
                 Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink,lineWidth:1))
-                    .frame(width:9,height:9).frame(width:44,height:44).contentShape(Rectangle())
+                    .frame(width:9,height:9)
+                    .position(x:visibleOrigin.x+(right ? vw:0),y:visibleOrigin.y+(bottom ? vh:0))
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                Rectangle().fill(.clear).frame(width:44,height:44).contentShape(Rectangle())
                     .gesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:index,body:false))
                     .position(x:origin.x+(right ? w:0),y:origin.y+(bottom ? h:0))
                     .accessibilityLabel(studioText("缩放整体","Scale group"))
                     .accessibilityIdentifier("direct-group-corner-"+String(index))
             }
             Capsule().fill(theme.ink.opacity(0.75)).frame(width:28,height:7)
-                .frame(width:48,height:44).contentShape(Rectangle())
+                .position(x:visibleOrigin.x+vw/2,y:visibleOrigin.y)
+                .allowsHitTesting(false).accessibilityHidden(true)
+            Rectangle().fill(.clear).frame(width:48,height:44).contentShape(Rectangle())
                 .gesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:nil,body:false))
                 .position(x:origin.x+w/2,y:origin.y)
                 .accessibilityLabel(studioText("移动整体","Move group"))
