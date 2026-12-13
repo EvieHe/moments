@@ -25,6 +25,7 @@ struct StickerArtSheet: View {
     @State private var originalSelected=false
     @State private var initialized=false
     @State private var activePreview:UUID?
+    @State private var previewTask:Task<Void,Never>?
     private var ready:Bool { !busy && !saving && failure==nil && (originalSelected ? source != nil : previewRecipe == recipe && preview != nil) }
     var body: some View {
         NavigationStack {
@@ -87,15 +88,25 @@ struct StickerArtSheet: View {
             .onAppear {
                 if !initialized { recipe=initialRecipe ?? StickerArtRecipe();originalSelected=initialRecipe == nil;initialized=true;attempt+=1 }
             }
-            .task(id:"\(recipe.cacheKey)|\(attempt)|\(originalSelected)") { await refresh() }
+            .task(id:"\(recipe.cacheKey)|\(attempt)|\(originalSelected)") {
+                previewTask?.cancel()
+                let task=Task {await refresh()};previewTask=task
+                await withTaskCancellationHandler(operation:{await task.value},onCancel:{task.cancel()})
+            }
             .task(id:busy ? "\(attempt)|\(recipe.cacheKey)|\(originalSelected)":"idle") {
                 guard busy,let token=activePreview else{return}
                 do {try await Task.sleep(for:.seconds(25))} catch {return}
                 guard !Task.isCancelled,busy,activePreview==token else{return}
-                activePreview=nil;busy=false;previewRecipe=nil
+                activePreview=nil;previewTask?.cancel();previewTask=nil;busy=false;previewRecipe=nil
                 failure=MomentL10n.text("Unable to render this sticker. Try again.")
             }
-            .onDisappear {activePreview=nil;saveTask?.cancel() }
+            .task(id:saving) {
+                guard saving else{return}
+                do {try await Task.sleep(for:.seconds(60))} catch {return}
+                guard !Task.isCancelled,saving else{return}
+                failure=MomentL10n.text("Unable to save art sticker. Try again.");saveTask?.cancel()
+            }
+            .onDisappear {activePreview=nil;previewTask?.cancel();previewTask=nil;saveTask?.cancel() }
     }
     private func refresh() async {
         let current=recipe,revision=attempt,token=UUID()
