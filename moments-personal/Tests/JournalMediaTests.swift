@@ -5,6 +5,19 @@ import UIKit
 
 @MainActor
 final class JournalMediaTests: XCTestCase {
+    func testLayoutSwapStartRespectsAuthoredSlotsWithoutStealingVisibleObjects() {
+        let first=UUID(),second=UUID(),otherGroup=UUID(),decoration=UUID()
+        let members:Set<UUID>=[first,second]
+        // Transparent sticker padding / an empty part of a slot.
+        XCTAssertEqual(JournalLayoutHitTest.eligibleSwapSlots(visibleHit:nil,members:members),members)
+        // Visible artwork in this group wins over any overlapping slot.
+        XCTAssertEqual(JournalLayoutHitTest.eligibleSwapSlots(visibleHit:first,members:members),Set([first]))
+        // Preserve selection priority for unrelated artwork.
+        XCTAssertTrue(JournalLayoutHitTest.eligibleSwapSlots(visibleHit:otherGroup,members:members).isEmpty)
+        XCTAssertTrue(JournalLayoutHitTest.eligibleSwapSlots(visibleHit:decoration,members:members).isEmpty)
+        XCTAssertTrue(JournalLayoutHitTest.eligibleSwapSlots(visibleHit:nil,members:[]).isEmpty)
+    }
+
     func testLayoutHitUsesVisibleAlphaNotTransparentBoundingBox() throws {
         let format=UIGraphicsImageRendererFormat()
         format.scale=1;format.opaque=false
