@@ -198,6 +198,7 @@ struct EditorV3Inspector: View {
     @State private var showRecentFilters=false
     @State private var subtab = 0
     @AppStorage("moments.editor.text-style-tab.v2") private var textStyleTab = 0
+    @Environment(\.accessibilityReduceMotion) private var textReduceMotion
     @State private var photoGradeChannel:JournalGradeChannel = .brightness
     @AppStorage("moments.photo.filter-favorites.v1") private var favoriteFilters = ""
     @State private var showFavoriteFilters=false
@@ -453,13 +454,18 @@ struct EditorV3Inspector: View {
                                     Text(MomentL10n.text(title)).font(.system(size:11,weight:textStyleTab == index ? .semibold:.regular)).lineLimit(1)
                                 }.padding(.horizontal,7).frame(minWidth:44,minHeight:44)
                                     .background(textStyleTab == index ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:9))
+                                    .animation(JournalMotion.local(reduced:textReduceMotion),value:textStyleTab == index)
                             }.buttonStyle(.plain).accessibilityAddTraits(textStyleTab == index ? .isSelected:[])
                                 .accessibilityIdentifier("text-style-tab-"+title).id(index)
                         }
                     }
                     }.scrollIndicators(.visible).accessibilityIdentifier("editor-text-style-tabs")
                     .onAppear {proxy.scrollTo(min(5,max(0,textStyleTab)),anchor:.center)}
-                    .onChange(of:textStyleTab) {_,value in proxy.scrollTo(min(5,max(0,value)),anchor:.center)}
+                    .onChange(of:textStyleTab) {_,value in
+                        withAnimation(JournalMotion.local(reduced:textReduceMotion)) {
+                            proxy.scrollTo(min(5,max(0,value)),anchor:.center)
+                        }
+                    }
                 }
                 switch min(5,max(0,textStyleTab)) {
                 case 1:
@@ -879,17 +885,25 @@ struct EditorV3Inspector: View {
                 knob("Letters",value:layer.letterSpacing ?? 0,range:-5...5,step:0.25) { $0.letterSpacing = $1 }
                 knob("Lines",value:layer.lineSpacing ?? 0,range:-36...36,step:1) { $0.lineSpacing = $1 }
             }
-            HStack(spacing:2) {
-                ForEach(NoteAlignment.allCases,id:\.self) { align in
-                    chip(align.rawValue,selected:layer.verticalText != true && (layer.alignment ?? .leading)==align) {
-                        set {$0.alignment=align;$0.verticalText=false}
+            // Separate horizontal and vertical alignment. A row of six
+            // competing labels is ambiguous and too narrow on small phones.
+            VStack(alignment:.leading,spacing:2) {
+                Text(MomentL10n.text("Horizontal")).font(.caption2).foregroundStyle(.secondary)
+                HStack(spacing:4) {
+                    ForEach(NoteAlignment.allCases,id:\.self) { align in
+                        chip(align.rawValue,selected:layer.verticalText != true && (layer.alignment ?? .leading)==align) {
+                            set {$0.alignment=align;$0.verticalText=false}
+                        }
                     }
                 }
                 if layer.compositionTextCurve == nil && layer.templateCompactText != true {
-                    ForEach(NoteAlignment.allCases,id:\.self) { align in
-                        chip(align == .leading ? "Top":align == .center ? "Middle":"Bottom",
-                             selected:layer.verticalText == true && (layer.alignment ?? .leading)==align) {
-                            set {$0.explicitTextLines=true;$0.verticalText=true;$0.alignment=align}
+                    Text(MomentL10n.text("Vertical")).font(.caption2).foregroundStyle(.secondary)
+                    HStack(spacing:4) {
+                        ForEach(NoteAlignment.allCases,id:\.self) { align in
+                            chip(align == .leading ? "Top":align == .center ? "Middle":"Bottom",
+                                 selected:layer.verticalText == true && (layer.alignment ?? .leading)==align) {
+                                set {$0.explicitTextLines=true;$0.verticalText=true;$0.alignment=align}
+                            }
                         }
                     }
                 }
