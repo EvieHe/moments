@@ -89,6 +89,8 @@ struct JournalNewPageImportFlow:View {
     @State private var task:Task<Void,Never>?
     @State private var ordered=PersonalStore.OrderedLayoutImport()
     @State private var missing:[Int]=[]
+    @State private var frozenProviders:[NSItemProvider]=[]
+    @State private var frozenShots:[PickedPaperBackground]=[]
     @State private var destination:NotebookRef?
     @State private var newBook:JournalBook?
     @State private var name=""
@@ -136,6 +138,7 @@ struct JournalNewPageImportFlow:View {
                 if step>0 {step-=1} else {close()}
             } label:{Image(systemName:step>0 ? "chevron.left":"xmark").frame(width:44,height:44)}
             .accessibilityLabel(step>0 ? "Back":"Cancel")
+            .accessibilityIdentifier(step>0 ? "import-back":"import-cancel")
             Spacer()
             Text(step==0 ? "Select photos":step==1 ? "Choose notebook":"New notebook")
                 .font(.headline).lineLimit(1)
@@ -149,7 +152,7 @@ struct JournalNewPageImportFlow:View {
     }
     private var pickerPage:some View {
         VStack(spacing:8) {
-            JournalInlinePhotoPicker(limit:max(1,limit-shots.count),mixed:mixed,changed:{providers=$0})
+            JournalInlinePhotoPicker(limit:max(1,limit-shots.count),mixed:mixed,changed:{if step==0 && !busy && !finished {providers=$0}})
                 .allowsHitTesting(shots.count<limit)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             if !shots.isEmpty {
@@ -188,7 +191,7 @@ struct JournalNewPageImportFlow:View {
                         select(ref,new:nil)
                     } label:{
                         HStack(spacing:12) {
-                            Image(systemName:"book.closed").font(.title2)
+                            notebookIcon(ref)
                             Text(store.bookName(ref)).foregroundStyle(.primary)
                             Spacer()
                             Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
@@ -200,6 +203,15 @@ struct JournalNewPageImportFlow:View {
                 }.accessibilityIdentifier("import-new-book")
             } header:{Text("\(count) selected")}
         }.listStyle(.insetGrouped)
+    }
+    @ViewBuilder private func notebookIcon(_ ref:NotebookRef)->some View {
+        if let key=store.lastPage(ref),let first=store.displayPage(key).items.first(where:{$0.hasMedia}) {
+            JournalThumbnail(store:store,key:first.sticker,tier:.small,showProgress:false) {image in
+                Image(uiImage:image).resizable().scaledToFill()
+            }.frame(width:32,height:42).clipShape(RoundedRectangle(cornerRadius:4))
+        } else {
+            Image(systemName:"book.closed").font(.title2).frame(width:32,height:42)
+        }
     }
     private var newNotebookPage:some View {
         Form {
@@ -257,13 +269,13 @@ struct JournalNewPageImportFlow:View {
     private func select(_ ref:NotebookRef,new:JournalBook?) {
         guard !busy,!finished,(1...limit).contains(count) else{return}
         destination=ref;newBook=new
-        ordered = .init();missing=[]
+        ordered = .init();missing=[];frozenProviders=providers;frozenShots=shots
         startLoad(indices:Array(0..<count))
     }
     private func startLoad(indices:[Int]) {
         guard !busy,!finished,destination != nil else{return}
         errorMessage=nil;loadError=false
-        let frozen=providers,photos=shots,epoch=UUID()
+        let frozen=frozenProviders,photos=frozenShots,epoch=UUID()
         token=epoch;progress=ordered.entries.count
         task=Task { @MainActor in
             var loaded=ordered
@@ -287,7 +299,7 @@ struct JournalNewPageImportFlow:View {
     }
     private func cancelLoad() {
         token=UUID();task?.cancel();task=nil
-        ordered = .init();missing=[];destination=nil;newBook=nil
+        ordered = .init();missing=[];destination=nil;newBook=nil;frozenProviders=[];frozenShots=[]
     }
     private func commitLoaded() {
         guard !finished,let destination,!ordered.ordered.isEmpty else{return}
