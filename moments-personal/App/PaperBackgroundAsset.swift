@@ -91,6 +91,27 @@ struct PickedPaperBackground {
     let still:Data
     let movie:Data?
     var cameraAspect:JournalCameraAspect?=nil
+    var importMetadata:DailyPhotoMetadata?=nil
+    // Derived only from these immutable bytes; the UI prepares it off-main.
+    private(set) var importGeometry:ImportGeometry?=nil
+
+    struct ImportGeometry {
+        let aspect:Double
+        let stillKey:String
+        let movieKey:String?
+    }
+
+    func preparingImportGeometry() throws -> Self {
+        if importGeometry != nil {return self}
+        guard (1...40_000_000).contains(still.count),
+              movie.map(PaperBackgroundAsset.validMovie) ?? true,
+              let image=JournalImportPreview.thumbnail(still,maxPixel:512),
+              image.height>0 else {throw PersonalStorageError.invalid}
+        var result=self
+        result.importGeometry=ImportGeometry(aspect:Double(image.width)/Double(image.height),
+            stillKey:PersonalStore.digest(still),movieKey:movie.map(PersonalStore.digest))
+        return result
+    }
 }
 
 enum PaperBackgroundImportKind: Equatable {
