@@ -5730,13 +5730,13 @@ struct PersonalRoot: View {
                     else {editorDirectActions(layer,day:day,page:page)}
                 }
             } else {
-                StudioBookmarks(active:activeStudioTool,theme:theme,offPaperCount:page.offPaperMedia.count) { tool in
+                StudioBookmarks(active:activeStudioTool,theme:theme,offPaperCount:page.offPaperMedia.count,
+                    decorActive:editorSession.editorInspector == .decorLibrary,decor:{
+                        guard commitEditorProposal(day),finishInline(day) else{return}
+                        editorSession.editorInspector = .decorLibrary
+                    }) { tool in
                     chooseStudioTool(tool,day:day)
                 }
-                editorDockButton("sparkles",studioText("装饰","Decor"),studioText("添加装饰","Add decoration")) {
-                    guard commitEditorProposal(day),finishInline(day) else{return}
-                    editorSession.editorInspector = .decorLibrary
-                }.accessibilityIdentifier("editor-direct-decor")
             }
         }
         .padding(.horizontal, 4)
