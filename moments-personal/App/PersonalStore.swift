@@ -191,6 +191,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var directLayoutOrder:Int?
     var directLayoutGap:Double?
     var directLayoutMargin:Double?
+    // Relative frame budget preserves transparent/contained media slots on swap.
+    var directLayoutSlotFit:CGSize?
     // Explicit instance slot membership; never written back into a preset.
     var studioSlotIndex:Int?
     var studioInstanceMember:Bool?
@@ -5027,7 +5029,7 @@ final class PersonalStore: ObservableObject {
 extension PersonalLayer {
     mutating func clearDirectLayoutGroup() {
         directLayoutGroup=nil;directLayoutChoice=nil;directLayoutOrder=nil
-        directLayoutGap=nil;directLayoutMargin=nil
+        directLayoutGap=nil;directLayoutMargin=nil;directLayoutSlotFit=nil
     }
 }
 
@@ -5041,7 +5043,8 @@ extension PersonalPage {
                   item.calendarSlotDate==nil,item.studioSlotIndex==nil,item.studioInstanceMember != true,
                   JournalDirectLayout.choice(item.directLayoutChoice) != nil,
                   item.directLayoutGap.map({$0.isFinite && (0...30).contains($0)}) ?? true,
-                  item.directLayoutMargin.map({$0.isFinite && (0...70).contains($0)}) ?? true else{
+                  item.directLayoutMargin.map({$0.isFinite && (0...70).contains($0)}) ?? true,
+                  item.directLayoutSlotFit.map({$0.width.isFinite && $0.height.isFinite && (0.99...1000).contains($0.width) && (0.99...1000).contains($0.height)}) ?? true else{
                 items[index].clearDirectLayoutGroup();continue
             }
         }
@@ -5060,7 +5063,11 @@ extension PersonalPage {
             if let first=sorted.first {
                 let canonical=items[first.index]
                 for entry in sorted {
-                    items[entry.index].directLayoutChoice=canonical.directLayoutChoice
+                    let choice=JournalDirectLayout.choice(canonical.directLayoutChoice)
+                    // A split/deleted group no longer owns its old recipe's slot count.
+                    items[entry.index].directLayoutChoice=choice.flatMap { c in
+                        c.recipe.map{$0.count != sorted.count} == true ? JournalDirectLayout.Choice(pattern:.balanced,ratio:c.ratio).id : c.id
+                    }
                     items[entry.index].directLayoutGap=canonical.directLayoutGap
                     items[entry.index].directLayoutMargin=canonical.directLayoutMargin
                 }

@@ -613,11 +613,11 @@ enum JournalDirectLayout {
     static func recommended(_ items:[PersonalLayer],in paper:CGRect)->Choice? {
         if items.count==1,let item=items.first {
             let size=item.logicalSize()
-            let ratio=min(10,max(0.1,Double(size.width/max(0.01,size.height))))
+            let ratio=(min(10,max(0.1,Double(size.width/max(0.01,size.height))))*10000).rounded()/10000
             return Choice(pattern:.balanced,ratio:ratio,recipeID:"L01-01")
         }
         let ratio=Double(paper.width/paper.height)
-        return ranked(items,in:paper,ratio:ratio).first ?? allCatalogChoices(count:items.count).first
+        return ranked(items,in:paper,ratio:ratio).first ?? allCatalogChoices(count:items.count).first(where:{$0.recipe?.isWhitespace != true})
     }
     static func ranked(_ items:[PersonalLayer],in paper:CGRect,ratio:Double)->[Choice] {
         let options=candidates(count:items.count,ratio:ratio,in:paper).filter{$0.recipe?.isWhitespace != true}
@@ -679,6 +679,8 @@ enum JournalDirectLayout {
         let occupied=PaperBoardGeometry.occupied([layer])
         guard occupied.minX>=frame.minX-0.02,occupied.minY>=frame.minY-0.02,
               occupied.maxX<=frame.maxX+0.02,occupied.maxY<=frame.maxY+0.02 else{throw PersonalStorageError.paperOverflow}
+        let size=layer.logicalSize()
+        layer.directLayoutSlotFit=CGSize(width:max(1,frame.width/max(0.001,size.width)),height:max(1,frame.height/max(0.001,size.height)))
         return layer
     }
 
@@ -716,8 +718,9 @@ enum JournalDirectLayout {
         // Use the target's authored local frame, not its rotation-inflated
         // axis-aligned bounding box. The angle belongs to the target slot.
         func slot(_ layer:PersonalLayer)->CGRect {
-            let size=layer.logicalSize()
-            return CGRect(x:CGFloat(layer.at.x*340)-size.width/2,y:CGFloat(layer.at.y*340)-size.height/2,width:size.width,height:size.height)
+            let size=layer.logicalSize(),fit=layer.directLayoutSlotFit ?? CGSize(width:1,height:1)
+            let w=size.width*fit.width,h=size.height*fit.height
+            return CGRect(x:CGFloat(layer.at.x*340)-w/2,y:CGFloat(layer.at.y*340)-h/2,width:w,height:h)
         }
         var next=page
         next.items[a]=try placed(lhs,in:slot(rhs),group:group,choiceID:choice,index:rhs.directLayoutOrder ?? b,initial:false)
@@ -764,12 +767,13 @@ enum JournalDirectLayout {
             picked.allSatisfy{$0.directLayoutGroup==group} &&
                 Set(page.items.filter{$0.directLayoutGroup==group}.map(\.id))==ids
         } ?? false
+        guard picked.count<=12 || sameGroup else{throw PersonalStorageError.invalid}
         let members=sameGroup ? picked.enumerated().sorted { a,b in
             let ai=a.element.directLayoutOrder ?? a.offset,bi=b.element.directLayoutOrder ?? b.offset
             return ai==bi ? a.offset<b.offset:ai<bi
         }.map(\.element):picked
         let paper=page.fixedBounds ?? page.boardExtent()
-        let margin=members.first?.directLayoutMargin ?? 11.9
+        let margin=members.first?.directLayoutMargin ?? 13.6
         let safe=paper.insetBy(dx:CGFloat(margin),dy:CGFloat(margin))
         let old=outerBounds(members,choice:Self.choice(members.first?.directLayoutChoice))
         let group=(sameGroup ? members.first?.directLayoutGroup:nil) ?? UUID()
@@ -818,16 +822,23 @@ struct JournalDirectLayoutLibrary:View {
         let bounds:CGRect
         var id:String {choice.id}
     }
+    private var visibleRatioKeys:[String] {
+        let count=members.count
+        if count>12 {return ratios.map{$0.0}}
+        let available=JournalDirectLayout.allCatalogChoices(count:count)
+        return count==1 ? [] : ratios.filter{pair in pair.0 != "paper" && available.contains{abs($0.ratio-pair.1)<0.0001}}.map{$0.0}
+    }
     private var options:[Preview] {
         let items=members
         let count=items.count
         let available=count==1 ? [JournalDirectLayout.recommended(items,in:paper)].compactMap{$0}:JournalDirectLayout.allCatalogChoices(count:count)
         var choices:[JournalDirectLayout.Choice]
         if !available.isEmpty {
-            choices=ratioFilter=="all" ? available : available.filter { option in
+            let showAll=ratioFilter=="all" || !visibleRatioKeys.contains(ratioFilter)
+            choices=showAll ? available : available.filter { option in
                 ratios.contains { $0.0==ratioFilter && abs($0.1-option.ratio)<0.0001 }
             }
-            if ratioFilter=="all",let recommended=JournalDirectLayout.recommended(items,in:paper),
+            if showAll,let recommended=JournalDirectLayout.recommended(items,in:paper),
                let index=choices.firstIndex(of:recommended) {choices.remove(at:index);choices.insert(recommended,at:0)}
         } else {
             let active=ratioFilter=="all" ? ratios : ratios.filter{$0.0==ratioFilter}
@@ -860,7 +871,7 @@ struct JournalDirectLayoutLibrary:View {
         return VStack(alignment:.leading,spacing:8) {
             ScrollView(.horizontal,showsIndicators:false) {
                 HStack(spacing:8) {
-                    ForEach(["all"]+ratios.map{$0.0},id:\.self) { key in
+                    ForEach(["all"]+visibleRatioKeys,id:\.self) { key in
                         Button {ratioFilter=key;expanded=false} label:{
                             Text(key=="all" ? studioText("全部","All"):key=="paper" ? studioText("纸幅","Paper"):key)
                                 .font(.caption.weight(ratioFilter==key ? .semibold:.regular))
@@ -1028,7 +1039,7 @@ extension JournalDirectLayout {
         let paper=usablePaper(page),old=outerBounds(moving,choice:choice(moving.first?.directLayoutChoice))
         guard let first=moving.first,let group=first.directLayoutGroup,let choice=choice(first.directLayoutChoice) else{throw PersonalStorageError.invalid}
         guard Set(page.items.filter{$0.directLayoutGroup==group}.map(\.id))==ids else{throw PersonalStorageError.invalid}
-        let oldMargin=first.directLayoutMargin ?? 11.9
+        let oldMargin=first.directLayoutMargin ?? 13.6
         let margin=parameter == .margin ? min(70,max(0,value)):oldMargin
         let gapValue=parameter == .gap ? min(30,max(0,value)):(first.directLayoutGap ?? Double(gap(for:old,count:moving.count)))
         let safe=paper.insetBy(dx:CGFloat(margin),dy:CGFloat(margin))

@@ -201,7 +201,7 @@ extension MomentTemplateTests {
         XCTAssertEqual(source.items.map(\.id),old.map(\.id))
         XCTAssertEqual(source.items.map(\.photoMovie),old.map(\.photoMovie))
         XCTAssertEqual(source.items.map(\.crop),old.map(\.crop))
-        XCTAssertTrue(source.items.allSatisfy{$0.cornerFraction==0.04})
+        XCTAssertTrue(source.items.allSatisfy{$0.cornerFraction==0.09})
         XCTAssertEqual(Set(source.items.compactMap(\.directLayoutGroup)).count,1)
         let ids=Set(source.items.map(\.id))
         let group=source.items.first?.directLayoutGroup
@@ -571,5 +571,38 @@ extension MomentTemplateTests {
         let ids=Set(source.items.map(\.id))
         XCTAssertThrowsError(try JournalDirectLayout.styled(source,ids:ids,parameter:.shape,value:Double.greatestFiniteMagnitude))
         XCTAssertThrowsError(try JournalDirectLayout.styled(source,ids:ids,parameter:.shape,value:Double.nan))
+    }
+}
+
+extension MomentTemplateTests {
+    func testR3SingletonAndSlotCropPreserveFrameAndIdentity() throws {
+        var source=page(0)
+        source.items=try JournalDirectLayout.initial(page(1).items,on:source)
+        let original=try XCTUnwrap(source.items.first)
+        XCTAssertEqual(JournalDirectLayout.choice(original.directLayoutChoice)?.recipeID,"L01-01")
+        source.normalizeDirectLayoutGroups()
+        XCTAssertNotNil(source.items[0].directLayoutGroup)
+        let cropped=try JournalDirectLayout.slotCrop(source,id:original.id,anchor:CGPoint(x:0.5,y:0.5),zoom:1.4,translation:.zero)
+        XCTAssertEqual(cropped.items[0].id,original.id)
+        XCTAssertEqual(cropped.items[0].at,original.at)
+        XCTAssertEqual(cropped.items[0].logicalSize(),original.logicalSize())
+        XCTAssertNotEqual(cropped.items[0].crop,original.crop)
+    }
+
+    func testR3SwapContainedStickerKeepsPhotoSlotBudget() throws {
+        var source=page(0)
+        var sticker=PersonalLayer(sticker:"transparent",at:.center)
+        sticker.stickerAspect=3
+        let photo=page(1).items[0]
+        let recipe=try XCTUnwrap(DirectLayoutCatalog.byID["L02-01"])
+        let choice=JournalDirectLayout.Choice(pattern:.balanced,ratio:recipe.ratio,recipeID:recipe.id)
+        let bounds=JournalDirectLayout.fit(choice.ratio,in:JournalPaperRatio.portrait.extent.insetBy(dx:13.6,dy:13.6))
+        source.items=try JournalDirectLayout.arranged([sticker,photo],choice:choice,in:bounds,group:UUID(),initial:true)
+        let prior=source.items[0],size=prior.logicalSize()
+        let fit=try XCTUnwrap(prior.directLayoutSlotFit)
+        let swapped=try JournalDirectLayout.swapped(source,first:sticker.id,second:photo.id)
+        XCTAssertEqual(swapped.items[1].logicalSize().width,size.width*fit.width,accuracy:0.03)
+        XCTAssertEqual(swapped.items[1].logicalSize().height,size.height*fit.height,accuracy:0.03)
+        XCTAssertEqual(swapped.items.map(\.id),source.items.map(\.id))
     }
 }
