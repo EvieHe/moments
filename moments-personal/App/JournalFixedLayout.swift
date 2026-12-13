@@ -614,40 +614,57 @@ enum JournalDirectLayout {
         let frames=choice.frames(count:incoming.count,in:rect,gap:gap(for:rect,count:incoming.count))
         guard frames.count==incoming.count else{throw PersonalStorageError.paperOverflow}
         return try zip(incoming,frames).enumerated().map { index,pair in
-            let (original,frame)=pair
-            var layer=original
-            guard layer.locked != true,frame.width>=12,frame.height>=12 else{throw PersonalStorageError.paperOverflow}
-            layer.angle=0
-            if layer.isPhoto && layer.displayPhotoShape.isRectangular && layer.photoContour==nil {
-                let pad=layer.photoPadding
-                let w=Double(frame.width)-2*Double(pad.side)
-                let h=Double(frame.height)-Double(pad.side+pad.bottom)
-                guard (12...680).contains(w),(12...680).contains(h) else{throw PersonalStorageError.paperOverflow}
-                // Keep the authored source crop; effectivePhotoCrop fits the new
-                // frame non-destructively, so switching back can recover it.
-                layer.photoFrameWidth=w;layer.photoFrameHeight=h
-                layer.photoRatioLocked=true;layer.scale=1
-                if initial && layer.cornerFraction==nil {layer.cornerFraction=0.04}
-            } else {
-                let size=layer.logicalSize()
-                guard size.width>0,size.height>0 else{throw PersonalStorageError.invalid}
-                let scale=layer.displayScale*Double(min(frame.width/size.width,frame.height/size.height))
-                if layer.isSticker && scale<0.25 {
-                    // Small dense grids retain the full transparent silhouette.
-                    let edge=layer.templateStickerBaseEdge ?? 108.8
-                    let resized=edge*scale/0.25
-                    guard (0.5...108.8).contains(resized) else{throw PersonalStorageError.paperOverflow}
-                    layer.templateStickerBaseEdge=resized;layer.scale=0.25
-                } else {
-                    guard scale>=0.25 else{throw PersonalStorageError.paperOverflow}
-                    layer.scale=min(2.5,scale)
-                }
-            }
-            layer.at=LayerPoint(x:Double(frame.midX/340),y:Double(frame.midY/340))
-            layer.directLayoutGroup=group;layer.directLayoutChoice=choice.id;layer.directLayoutOrder=index
-            guard frame.insetBy(dx:-0.02,dy:-0.02).contains(PaperBoardGeometry.occupied([layer])) else{throw PersonalStorageError.paperOverflow}
-            return layer
+            try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:initial)
         }
+    }
+    static func placed(_ original:PersonalLayer,in frame:CGRect,group:UUID,choiceID:String,index:Int,initial:Bool)throws->PersonalLayer {
+        var layer=original
+        guard layer.locked != true,frame.width>=12,frame.height>=12 else{throw PersonalStorageError.paperOverflow}
+        layer.angle=0
+        if layer.isPhoto && layer.displayPhotoShape.isRectangular && layer.photoContour==nil {
+            let pad=layer.photoPadding
+            let w=Double(frame.width)-2*Double(pad.side)
+            let h=Double(frame.height)-Double(pad.side+pad.bottom)
+            guard (12...680).contains(w),(12...680).contains(h) else{throw PersonalStorageError.paperOverflow}
+            // Keep the authored source crop; effectivePhotoCrop fits the new
+            // frame non-destructively, so switching back can recover it.
+            layer.photoFrameWidth=w;layer.photoFrameHeight=h
+            layer.photoRatioLocked=true;layer.scale=1
+            if initial && layer.cornerFraction==nil {layer.cornerFraction=0.04}
+        } else {
+            let size=layer.logicalSize()
+            guard size.width>0,size.height>0 else{throw PersonalStorageError.invalid}
+            let scale=layer.displayScale*Double(min(frame.width/size.width,frame.height/size.height))
+            if layer.isSticker && scale<0.25 {
+                // Small dense grids retain the full transparent silhouette.
+                let edge=layer.templateStickerBaseEdge ?? 108.8
+                let resized=edge*scale/0.25
+                guard (0.5...108.8).contains(resized) else{throw PersonalStorageError.paperOverflow}
+                layer.templateStickerBaseEdge=resized;layer.scale=0.25
+            } else {
+                guard scale>=0.25 else{throw PersonalStorageError.paperOverflow}
+                layer.scale=min(2.5,scale)
+            }
+        }
+        layer.at=LayerPoint(x:Double(frame.midX/340),y:Double(frame.midY/340))
+        layer.directLayoutGroup=group;layer.directLayoutChoice=choiceID;layer.directLayoutOrder=index
+        guard frame.insetBy(dx:-0.02,dy:-0.02).contains(PaperBoardGeometry.occupied([layer])) else{throw PersonalStorageError.paperOverflow}
+        return layer
+    }
+
+    static func swapped(_ page:PersonalPage,first:UUID,second:UUID)throws->PersonalPage {
+        guard first != second,
+              let a=page.items.firstIndex(where:{$0.id==first}),
+              let b=page.items.firstIndex(where:{$0.id==second}) else{throw PersonalStorageError.invalid}
+        let lhs=page.items[a],rhs=page.items[b]
+        guard let group=lhs.directLayoutGroup,group==rhs.directLayoutGroup,
+              let choice=lhs.directLayoutChoice,choice==rhs.directLayoutChoice,
+              lhs.locked != true,rhs.locked != true else{throw PersonalStorageError.invalid}
+        var next=page
+        next.items[a]=try placed(lhs,in:PaperBoardGeometry.occupied([rhs]),group:group,choiceID:choice,index:rhs.directLayoutOrder ?? b,initial:false)
+        next.items[b]=try placed(rhs,in:PaperBoardGeometry.occupied([lhs]),group:group,choiceID:choice,index:lhs.directLayoutOrder ?? a,initial:false)
+        guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
+        return next
     }
     static func initial(_ incoming:[PersonalLayer],on page:PersonalPage)throws->[PersonalLayer] {
         guard incoming.count>=2 else{return try page.centeredMediaBatch(incoming)}
