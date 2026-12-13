@@ -1145,6 +1145,58 @@ final class PersonalStore: ObservableObject {
 
     func closeDraftGroup() { lastDraftDay = nil }
 
+    /// The checkpoint belongs to one target and page. Normal editing keeps
+    /// using the existing global undo stack; only explicit discard rolls it back.
+    struct TextSessionCheckpoint {
+        let day:String
+        let id:UUID
+        fileprivate let before:PersonalNotebook
+        fileprivate let undo:[PersonalNotebook]
+        fileprivate let redo:[PersonalNotebook]
+    }
+
+    func textSessionCheckpoint(_ id:UUID,day:String)->TextSessionCheckpoint {
+        TextSessionCheckpoint(day:day,id:id,before:notebook,undo:undoHistory,redo:redoHistory)
+    }
+
+    func discardTextSession(_ checkpoint:TextSessionCheckpoint,expected:PersonalLayer)throws {
+        let day=checkpoint.day,id=checkpoint.id
+        guard expected.id==id,expected.isText,expected.locked != true,
+              displayPage(day).items.first(where:{$0.id==id})==expected else{throw PersonalStorageError.invalid}
+        let original=Self.openPage(day,in:checkpoint.before).items.first(where:{$0.id==id})
+        var beforePage=Self.openPage(day,in:checkpoint.before)
+        var currentPage=Self.openPage(day,in:notebook)
+        beforePage.items.removeAll{$0.id==id}
+        currentPage.items.removeAll{$0.id==id}
+
+        // Roll back the whole history suffix only when we can prove no other
+        // object, page or durable notebook metadata has changed. In the
+        // exceptional mixed-edit case restore just this text via the normal
+        // atomic write rather than overwriting an unrelated change.
+        var normalized=notebook
+        normalized.pages[day]=checkpoint.before.pages[day]
+        normalized.drafts[day]=checkpoint.before.drafts[day]
+        normalized.draftFinishes?[day]=checkpoint.before.draftFinishes?[day]
+        if case .notebook(let bookID,_)?=PageRef(key:day),
+           let index=normalized.books?.firstIndex(where:{$0.id==bookID}),
+           let old=checkpoint.before.books?.first(where:{$0.id==bookID}) {
+            normalized.books?[index].updated=old.updated
+        }
+        if beforePage==currentPage && normalized==checkpoint.before {
+            if notebook != checkpoint.before {try persist(checkpoint.before)}
+            notebook=checkpoint.before
+            if historyActive {
+                undoHistory=checkpoint.undo
+                redoHistory=checkpoint.redo
+            }
+            lastDraftDay=nil;manifestRevision &+= 1;publishHistory()
+        } else if let original {
+            try update(original,day:day,expected:expected)
+        } else {
+            try remove(id,day:day)
+        }
+    }
+
     func undoEdit() throws {
         guard historyActive, var previous = undoHistory.last else { return }
         if let assets=notebook.paperBackgrounds {previous.paperBackgrounds=assets}
