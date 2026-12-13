@@ -242,3 +242,81 @@ extension MomentTemplateTests {
         XCTAssertEqual(next.items[0],prior)
     }
 }
+
+
+extension MomentTemplateTests {
+    func testDirectGroupTransformPreservesObjectsAndOppositeAnchor() throws {
+        var source=page(0)
+        source.items=try JournalDirectLayout.initial(page(5).items,on:source)
+        let members=source.items.map(\.id)
+        let ids=Set(members)
+        // A manually edited angle must not be erased by moving the group.
+        source.items[0].angle=7
+        // Keep the rotated layer away from fixed-paper edges.
+        source.items[0].scale=0.75
+        var other=page(1).items[0]
+        other.photoFrameWidth=20;other.photoFrameHeight=20
+        other.at=LayerPoint(x:0.5,y:0.5);other.locked=true
+        source.items.append(other)
+        let initial=JournalDirectLayout.groupBounds(source,ids:ids)
+        let shrunk=try JournalDirectLayout.transformGroup(source,ids:ids,factor:0.5,
+            anchor:CGPoint(x:initial.minX,y:initial.minY))
+        let box=JournalDirectLayout.groupBounds(shrunk,ids:ids)
+        XCTAssertEqual(initial.minX,box.minX,accuracy:0.001)
+        XCTAssertEqual(initial.minY,box.minY,accuracy:0.001)
+        XCTAssertEqual(box.width,initial.width*0.5,accuracy:0.001)
+        XCTAssertEqual(box.height,initial.height*0.5,accuracy:0.001)
+        XCTAssertEqual(shrunk.items[0].angle,source.items[0].angle)
+        XCTAssertEqual(shrunk.items.last,other)
+        XCTAssertEqual(shrunk.items.map(\.id),source.items.map(\.id))
+        for x in [0.0,0.5,1.0] {
+            for y in [0.0,0.5,1.0] {
+                let next=try JournalDirectLayout.positioned(shrunk,ids:ids,x:x,y:y)
+                let bounds=JournalDirectLayout.groupBounds(next,ids:ids)
+                let paper=try XCTUnwrap(next.fixedBounds)
+                XCTAssertEqual(bounds.minX,paper.minX+(paper.width-box.width)*x,accuracy:0.001)
+                XCTAssertEqual(bounds.minY,paper.minY+(paper.height-box.height)*y,accuracy:0.001)
+                XCTAssertTrue(next.fitsPaper)
+                XCTAssertEqual(next.items.last,other)
+                for index in 0..<members.count {
+                    XCTAssertEqual(next.items[index].at.x-next.items[0].at.x,shrunk.items[index].at.x-shrunk.items[0].at.x,accuracy:0.000001)
+                    XCTAssertEqual(next.items[index].at.y-next.items[0].at.y,shrunk.items[index].at.y-shrunk.items[0].at.y,accuracy:0.000001)
+                }
+            }
+        }
+        XCTAssertThrowsError(try JournalDirectLayout.transformGroup(source,ids:ids.union([other.id]),factor:0.5))
+    }
+
+    func testDirectGroupStructuralParametersAndSelection() throws {
+        var source=page(0)
+        source.items=try JournalDirectLayout.initial(page(4).items,on:source)
+        let ids=Set(source.items.map(\.id))
+        let group=try XCTUnwrap(source.items.first?.directLayoutGroup)
+        let a=source.items[0].id,b=source.items[1].id
+        XCTAssertEqual(DirectLayoutSelection.none.tapping(a),.single(a))
+        XCTAssertEqual(DirectLayoutSelection.single(a).tapping(a),.none)
+        XCTAssertEqual(DirectLayoutSelection.single(a).tapping(b),.single(b))
+        XCTAssertEqual(DirectLayoutSelection.layout(group).tapping(a),.single(a))
+        let gap=try JournalDirectLayout.styled(source,ids:ids,parameter:.gap,value:12)
+        XCTAssertTrue(gap.items.allSatisfy{$0.directLayoutGap==12})
+        let margin=try JournalDirectLayout.styled(gap,ids:ids,parameter:.margin,value:28)
+        XCTAssertTrue(margin.items.allSatisfy{$0.directLayoutGap==12 && $0.directLayoutMargin==28})
+        let corners=try JournalDirectLayout.styled(margin,ids:ids,parameter:.corner,value:0.2)
+        XCTAssertTrue(corners.items.allSatisfy{$0.cornerFraction==0.2})
+        let smaller=try JournalDirectLayout.styled(corners,ids:ids,parameter:.size,value:0.5)
+        XCTAssertEqual(JournalDirectLayout.sizeFraction(smaller,ids:ids),0.5,accuracy:0.001)
+        XCTAssertEqual(smaller.items.map(\.id),source.items.map(\.id))
+        XCTAssertEqual(smaller.items.map(\.sticker),source.items.map(\.sticker))
+        XCTAssertTrue(smaller.items.allSatisfy{$0.directLayoutGroup==group})
+        XCTAssertEqual(try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(smaller)),smaller)
+        var copied=smaller
+        copied.remapDirectLayoutGroups()
+        XCTAssertNotEqual(copied.items.first?.directLayoutGroup,group)
+        XCTAssertEqual(Set(copied.items.compactMap(\.directLayoutGroup)).count,1)
+        XCTAssertEqual(copied.items.map(\.at),smaller.items.map(\.at))
+        copied.items=Array(copied.items.prefix(1))
+        copied.normalizeDirectLayoutGroups()
+        XCTAssertNil(copied.items.first?.directLayoutGroup)
+        XCTAssertNil(copied.items.first?.directLayoutGap)
+    }
+}
