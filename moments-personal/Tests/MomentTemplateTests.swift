@@ -3,6 +3,14 @@ import UIKit
 @testable import MomentsPersonal
 
 final class MomentTemplateTests: XCTestCase {
+    @MainActor
+    func testEditorRootValueHasBoundedInlineFootprint() {
+        let bytes = MemoryLayout<PersonalRoot>.stride
+        print("PersonalRoot inline stride: \(bytes) bytes")
+        XCTAssertLessThanOrEqual(bytes, 32 * 1024,
+            "Root view copies must not carry large editor snapshots inline")
+    }
+
     private func page(_ n:Int) -> PersonalPage {
         var page = PersonalPage()
         page.paperRatio = .portrait
