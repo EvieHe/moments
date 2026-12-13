@@ -699,7 +699,8 @@ enum JournalDirectLayout {
             return ai==bi ? a.offset<b.offset:ai<bi
         }.map(\.element):picked
         let paper=page.fixedBounds ?? page.boardExtent()
-        let safe=paper.insetBy(dx:11.9,dy:11.9)
+        let margin=members.first?.directLayoutMargin ?? 11.9
+        let safe=paper.insetBy(dx:CGFloat(margin),dy:CGFloat(margin))
         let old=PaperBoardGeometry.occupied(members)
         let group=(sameGroup ? members.first?.directLayoutGroup:nil) ?? UUID()
         let oldRatio=members.first?.directLayoutChoice.flatMap{Double($0.split(separator:":").last ?? "")}.map{$0/10000} ?? Double(old.width/max(1,old.height))
@@ -714,7 +715,11 @@ enum JournalDirectLayout {
         let rect=CGRect(x:cx-sized.width/2,y:cy-sized.height/2,width:sized.width,height:sized.height)
         // An ungrouped explicit selection may be a tiny overlapping stack.
         let target=sameGroup ? rect:fit(choice.ratio,in:safe)
-        let changed=try arranged(members,choice:choice,in:target,group:group,initial:false)
+        let slots=choice.frames(count:members.count,in:target,gap:CGFloat(members.first?.directLayoutGap ?? Double(gap(for:target,count:members.count))))
+        guard slots.count==members.count else{throw PersonalStorageError.paperOverflow}
+        let changed=try zip(members,slots).enumerated().map { index,pair in
+            try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:false)
+        }
         let byID=Dictionary(uniqueKeysWithValues:changed.map{($0.id,$0)})
         var result=page
         result.items=page.items.map{byID[$0.id] ?? $0}
@@ -788,5 +793,118 @@ struct JournalDirectLayoutLibrary:View {
                 }
             }
         }
+    }
+}
+
+// MARK: - Direct group editing (L03/L04)
+enum DirectLayoutSelection:Equatable {
+    case none, single(UUID), layout(UUID), multi(Set<UUID>)
+    func tapping(_ id:UUID)->Self {
+        if case .single(let selected)=self,selected==id {return .none}
+        return .single(id)
+    }
+}
+
+extension JournalDirectLayout {
+    enum Parameter:Equatable {case gap,margin,corner,size,shape}
+    static func members(_ page:PersonalPage,group:UUID)->[PersonalLayer] {
+        page.items.filter{$0.directLayoutGroup==group && $0.hasMedia && $0.locked != true}
+    }
+    static func groupBounds(_ page:PersonalPage,ids:Set<UUID>)->CGRect {
+        PaperBoardGeometry.occupied(page.items.filter{ids.contains($0.id)})
+    }
+    static func choice(_ id:String?)->Choice? {
+        guard let id else{return nil}
+        let parts=id.split(separator:":")
+        guard parts.count==2,let pattern=Pattern(rawValue:String(parts[0])),let ratio=Double(parts[1]),ratio>0 else{return nil}
+        return Choice(pattern:pattern,ratio:ratio/10000)
+    }
+    static func usablePaper(_ page:PersonalPage)->CGRect {page.fixedBounds ?? page.boardExtent()}
+    static func sizeFraction(_ page:PersonalPage,ids:Set<UUID>)->Double {
+        let bounds=groupBounds(page,ids:ids),paper=usablePaper(page)
+        let margin=page.items.first(where:{ids.contains($0.id)})?.directLayoutMargin ?? 11.9
+        let safe=paper.insetBy(dx:CGFloat(margin),dy:CGFloat(margin))
+        guard !bounds.isNull,bounds.width>0,bounds.height>0 else{return 1}
+        return Double(max(bounds.width/max(1,safe.width),bounds.height/max(1,safe.height)))
+    }
+    // The scale and translation operate on the actual current geometry,
+    // never rerun a recipe. Anchor is a fixed logical paper point.
+    static func transformGroup(_ page:PersonalPage,ids:Set<UUID>,factor requested:Double=1,translation:CGSize = .zero,anchor:CGPoint?=nil)throws->PersonalPage {
+        let moving=page.items.filter{ids.contains($0.id) && $0.hasMedia && $0.locked != true}
+        guard moving.count==ids.count,moving.count>=2,requested.isFinite,requested>0,
+              translation.width.isFinite,translation.height.isFinite else{throw PersonalStorageError.invalid}
+        let box=PaperBoardGeometry.occupied(moving),paper=usablePaper(page)
+        guard box.width>0,box.height>0 else{throw PersonalStorageError.invalid}
+        let lower=moving.map{0.25/$0.displayScale}.max() ?? 1
+        let upper=min(moving.map{2.5/$0.displayScale}.min() ?? 1,Double(paper.width/box.width),Double(paper.height/box.height))
+        guard lower<=upper+0.000001 else{throw PersonalStorageError.paperOverflow}
+        let factor=min(upper,max(lower,requested))
+        let pivot=anchor ?? CGPoint(x:box.midX,y:box.midY)
+        let shift=CGSize(width:translation.width+(pivot.x-box.midX)*(1-CGFloat(factor)),
+                         height:translation.height+(pivot.y-box.midY)*(1-CGFloat(factor)))
+        return try JournalFixedLayout.transformDraft(page,ids:ids,translation:shift,rotation:0,scale:factor)
+    }
+    static func positioned(_ page:PersonalPage,ids:Set<UUID>,x:Double?,y:Double?)throws->PersonalPage {
+        let bounds=groupBounds(page,ids:ids),paper=usablePaper(page)
+        guard !bounds.isNull else{throw PersonalStorageError.invalid}
+        let dx=x.map{paper.minX+(paper.width-bounds.width)*CGFloat(min(1,max(0,$0)))-bounds.minX} ?? 0
+        let dy=y.map{paper.minY+(paper.height-bounds.height)*CGFloat(min(1,max(0,$0)))-bounds.minY} ?? 0
+        return try transformGroup(page,ids:ids,translation:CGSize(width:dx,height:dy))
+    }
+    static func styled(_ page:PersonalPage,ids:Set<UUID>,parameter:Parameter,value:Double)throws->PersonalPage {
+        guard value.isFinite else{throw PersonalStorageError.invalid}
+        let moving=page.items.filter{ids.contains($0.id) && $0.hasMedia && $0.locked != true}
+        guard moving.count==ids.count,moving.count>=2 else{throw PersonalStorageError.invalid}
+        if parameter == .size {
+            return try transformGroup(page,ids:ids,factor:max(0.01,value)/max(0.01,sizeFraction(page,ids:ids)))
+        }
+        var next=page
+        if parameter == .corner || parameter == .shape {
+            for i in next.items.indices where ids.contains(next.items[i].id) && next.items[i].isPhoto {
+                var layer=next.items[i]
+                if parameter == .corner {
+                    guard layer.displayPhotoShape.isRectangular,layer.photoContour==nil else{continue}
+                    layer.cornerFraction=min(0.5,max(0,value))
+                } else {
+                    layer.photoContour=nil
+                    switch Int(value.rounded()) {
+                    case 1:layer.photoShape = .square
+                    case 2:layer.photoShape = .circle
+                    default:layer.photoShape = .original
+                    }
+                    layer.cornerFraction=Int(value.rounded())==3 ? 0.12:0
+                    layer.layoutPhotoShapePinned=true
+                }
+                next.items[i]=layer
+            }
+            return next
+        }
+        let paper=usablePaper(page),old=groupBounds(page,ids:ids)
+        guard let first=moving.first,let group=first.directLayoutGroup,let choice=choice(first.directLayoutChoice) else{throw PersonalStorageError.invalid}
+        let oldMargin=first.directLayoutMargin ?? 11.9
+        let margin=parameter == .margin ? min(70,max(0,value)):oldMargin
+        let gapValue=parameter == .gap ? min(30,max(0,value)):(first.directLayoutGap ?? Double(gap(for:old,count:moving.count)))
+        let safe=paper.insetBy(dx:CGFloat(margin),dy:CGFloat(margin))
+        guard safe.width>=12,safe.height>=12 else{throw PersonalStorageError.paperOverflow}
+        let oldSafe=paper.insetBy(dx:CGFloat(oldMargin),dy:CGFloat(oldMargin))
+        let full=fit(choice.ratio,in:safe),oldFull=fit(choice.ratio,in:oldSafe)
+        let scale=min(1,max(old.width/max(1,oldFull.width),old.height/max(1,oldFull.height)))
+        let w=full.width*scale,h=full.height*scale
+        let cx=min(safe.maxX-w/2,max(safe.minX+w/2,old.midX)),cy=min(safe.maxY-h/2,max(safe.minY+h/2,old.midY))
+        let rect=CGRect(x:cx-w/2,y:cy-h/2,width:w,height:h)
+        let ordered=moving.enumerated().sorted{a,b in
+            (a.element.directLayoutOrder ?? a.offset)<(b.element.directLayoutOrder ?? b.offset)
+        }.map(\.element)
+        let frames=choice.frames(count:ordered.count,in:rect,gap:CGFloat(gapValue))
+        guard frames.count==ordered.count else{throw PersonalStorageError.paperOverflow}
+        var changes:[UUID:PersonalLayer]=[:]
+        for (index,pair) in zip(ordered,frames).enumerated() {
+            var item=try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:false)
+            item.directLayoutGap=gapValue;item.directLayoutMargin=margin
+            changes[item.id]=item
+        }
+        next.items=page.items.map{changes[$0.id] ?? $0}
+        guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
+        return next
     }
 }
