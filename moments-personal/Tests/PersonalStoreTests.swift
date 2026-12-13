@@ -5,6 +5,55 @@ import UIKit
 @MainActor
 final class PersonalStoreTests: XCTestCase {
 
+    func testImportCreatesIndependentDiaryPagesWithStableMixedMedia() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        _=try store.keepPhotos([png(.green)],day:day,automatic:true)
+        let original=store.displayPage(day)
+        let a=try png(.red),b=try png(.blue)
+        let movie=Data([0,0,0,8,102,116,121,112,0,0,0,8,109,111,111,118,0,0,0,9,109,100,97,116,1])
+        let selected:[PickedPaperBackground]=[.init(still:a,movie:nil),.init(still:b,movie:movie)]
+        let first=try store.createImportedPage(selected,in:.diary,day:day)
+        let second=try store.createImportedPage(selected,in:.diary,day:day)
+        XCTAssertNotEqual(first.key,second.key)
+        XCTAssertEqual(store.displayPage(day),original)
+        XCTAssertEqual(store.notebook.pageNames?[first.key],day)
+        XCTAssertEqual(store.pageKeys(.diary).prefix(2),[second.key,first.key][...])
+        XCTAssertEqual(first.layers.map(\.sticker),[PersonalStore.digest(a),PersonalStore.digest(b)])
+        XCTAssertEqual(first.layers.last?.photoMovie,PersonalStore.digest(movie))
+        XCTAssertTrue(store.displayPage(first.key).fitsPaper)
+        XCTAssertEqual(Set(first.layers.map(\.id)).intersection(Set(second.layers.map(\.id))),[])
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(first.key),store.displayPage(first.key))
+        XCTAssertEqual(reopened.bytes(PersonalStore.digest(movie)),movie)
+    }
+
+    func testImportNewNotebookIsAtomicAndRespectsPaperRatio() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let ratio=try XCTUnwrap(JournalPaperRatio.allCases.first{$0 != .portrait})
+        let book=JournalBook(name:"Trip",finish:.fine,paperRatio:ratio)
+        let before=store.notebook
+        let a=try png(.red)
+        XCTAssertThrowsError(try store.createImportedPage([.init(still:a,movie:nil),.init(still:Data(),movie:nil)],
+            in:.custom(book.id),newBook:book))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertNil(store.bytes(PersonalStore.digest(a)))
+        let made=try store.createImportedPage([.init(still:a,movie:nil)],in:.custom(book.id),newBook:book)
+        XCTAssertEqual(store.pageKeys(.custom(book.id)),[made.key])
+        XCTAssertEqual(store.displayPage(made.key).paperRatio,ratio)
+        let saved=store.notebook
+        XCTAssertThrowsError(try store.createImportedPage([.init(still:a,movie:nil)],in:.custom(book.id),newBook:book))
+        XCTAssertEqual(store.notebook,saved)
+        let missing=UUID()
+        XCTAssertThrowsError(try store.createImportedPage([.init(still:a,movie:nil)],in:.custom(missing)))
+        XCTAssertEqual(store.notebook,saved)
+    }
+
+
     func testStagedEmptyLayoutLibraryMediaDoesNotCreatePageUntilAtomicApply() async throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
