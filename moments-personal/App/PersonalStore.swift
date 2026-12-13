@@ -2002,13 +2002,19 @@ final class PersonalStore: ObservableObject {
 
     /// Ordinary layout changes are one notebook transaction. Regenerate from
     /// the exact saved page, and never accept caller-authored geometry.
-    func commitStagedDirectBatch(_ staged:StagedLayoutMedia,day:String)throws->[PersonalLayer] {
+    func commitStagedDirectBatch(_ staged:StagedLayoutMedia,day:String,group:UUID?=nil)throws->[PersonalLayer] {
         var added:[PersonalLayer]=[]
         try withDurableLayoutFiles(staged) {
             try write {value in
                 try validateLayoutMedia(staged,source:staged.source,day:day,in:value)
                 var page=Self.openPage(day,in:value)
-                added=try insertOrdinaryBatch(staged.layers,page:&page,automatic:true)
+                if let group {
+                    page=try JournalDirectLayout.expanded(page,group:group,incoming:staged.layers)
+                    let ids=Set(staged.layers.map(\.id))
+                    added=page.items.filter{ids.contains($0.id)}
+                } else {
+                    added=try insertOrdinaryBatch(staged.layers,page:&page,automatic:true)
+                }
                 try Self.save(page,day:day,in:&value)
                 for key in staged.keys {value.stickers[key]?.lastUsed = .now}
                 try Self.validateNotebook(value)
