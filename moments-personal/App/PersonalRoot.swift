@@ -5,6 +5,31 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+// Keep large editor snapshots out of the root View value. SwiftUI repeatedly
+// copies View values into result-builder closures; on iPhone the main-thread
+// stack is much smaller than on the simulator. State still owns the lifetime
+// and invalidation; immutable boxes preserve snapshot/value semantics.
+@propertyWrapper
+private struct EditorHeapState<Value>: DynamicProperty {
+    private final class Box {
+        let value: Value
+        init(_ value: Value) { self.value = value }
+    }
+    @State private var storage: Box
+    init(wrappedValue: Value) {
+        _storage = State(initialValue: Box(wrappedValue))
+    }
+    var wrappedValue: Value {
+        get { storage.value }
+        nonmutating set { storage = Box(newValue) }
+    }
+    var projectedValue: Binding<Value> {
+        Binding(get: { storage.value }, set: { value, transaction in
+            $storage.transaction(transaction).wrappedValue = Box(value)
+        })
+    }
+}
+
 @MainActor
 struct PersonalRoot: View {
     enum Tab: String, CaseIterable {
@@ -55,7 +80,7 @@ struct PersonalRoot: View {
     @State private var dailyDay = PersonalDay.today
     @State private var dailyRibbonTailDay: String?
     @State private var dailyExpanded = false
-    @State private var dailyDraft: DailyCaptureDraft?
+    @EditorHeapState private var dailyDraft: DailyCaptureDraft? = nil
     @State private var dailyPhotoIndex=0
     @State private var dailySourceFrames:[Int:CGRect]=[:]
     @State private var dailyTargetFrames:[UUID:CGRect]=[:]
@@ -101,20 +126,20 @@ struct PersonalRoot: View {
     @Namespace private var dailyMotion
     @FocusState private var typing: Bool
     @FocusState private var inlineFocused: Bool
-    @State private var inlineText: PersonalLayer?
+    @EditorHeapState private var inlineText: PersonalLayer? = nil
     @State private var inlineDraft = ""
     @State private var inlineIndex = 0
     @State private var revealPaperEnd = UUID()
-    @State private var stylePreview: PersonalLayer?
-    @State private var editorSession = EditorV3Session()
-    @State private var pageStyleDraft:PageStyleDraft?
+    @EditorHeapState private var stylePreview: PersonalLayer? = nil
+    @EditorHeapState private var editorSession = EditorV3Session()
+    @EditorHeapState private var pageStyleDraft:PageStyleDraft? = nil
     private struct LayoutDraft {
         let day:String
         let source:PersonalPage
         let proposed:PersonalPage
         let options:JournalFixedLayout.Options
     }
-    @State private var layoutDraft:LayoutDraft?
+    @EditorHeapState private var layoutDraft:LayoutDraft? = nil
     @State private var directLayoutGroupSelection:UUID?
     @State private var directLayoutTool:DirectGroupTool = .layout
     @State private var directGroupDeleteConfirm=false
@@ -158,7 +183,7 @@ struct PersonalRoot: View {
         var swapping=false
         var moving=false
     }
-    @State private var directGroupGesture:DirectGroupGesture?
+    @EditorHeapState private var directGroupGesture:DirectGroupGesture? = nil
     @GestureState private var directGroupGestureActive=false
     private struct DirectParameterCommit {
         let day:String
@@ -175,12 +200,12 @@ struct PersonalRoot: View {
         let success:()->Void
         var message:String
     }
-    @State private var pendingDirectSave:PendingDirectSave?
+    @EditorHeapState private var pendingDirectSave:PendingDirectSave? = nil
     @State private var directParameterCommit:DirectParameterCommit?
-    @State private var directParameterSource:PersonalPage?
+    @EditorHeapState private var directParameterSource:PersonalPage? = nil
     @State private var directParameterValue:Double?
     @State private var directParameterLimited=false
-    @State private var directParameterPreview:PersonalPage?
+    @EditorHeapState private var directParameterPreview:PersonalPage? = nil
     private var activeDirectGroup:UUID? {
         guard editorSession.editorInspector == .pageLayout,paperMultiSelection==nil,
               selection==nil,calendarLayoutDay==nil,calendarDraft==nil,layoutDraft==nil,
@@ -269,7 +294,7 @@ struct PersonalRoot: View {
             }.padding(12).background(theme.tint,in:RoundedRectangle(cornerRadius:12))
         }
     }
-    @State private var stagedLayoutMedia:PersonalStore.StagedLayoutMedia?
+    @EditorHeapState private var stagedLayoutMedia:PersonalStore.StagedLayoutMedia? = nil
     @State private var layoutExternalImportDay:String?
     @State private var arrangementEpoch=UUID()
     @State private var layoutImportEpoch:UUID?
@@ -299,7 +324,7 @@ struct PersonalRoot: View {
         let importedBackgroundPreview:UIImage?
         let preserveGrid:Bool
     }
-    @State private var studioDraft:StudioDraft?
+    @EditorHeapState private var studioDraft:StudioDraft? = nil
     @State private var studioFillDay:String?
     private struct OffPaperDrag {
         let day:String
@@ -307,10 +332,10 @@ struct PersonalRoot: View {
         let baseline:PersonalPage
         var point:CGPoint
     }
-    @State private var offPaperDrag:OffPaperDrag?
+    @EditorHeapState private var offPaperDrag:OffPaperDrag? = nil
     @State private var offPaperTrayBounds:CGRect = .null
     @GestureState private var offPaperGestureActive=false
-    @State private var studioFillBaseline:PersonalPage?
+    @EditorHeapState private var studioFillBaseline:PersonalPage? = nil
     @State private var studioFillChoice=false
     private var studioFillRemaining:Int? {
         guard let day=studioFillDay,capture.route == .paper(day),let baseline=studioFillBaseline else{return nil}
@@ -328,11 +353,11 @@ struct PersonalRoot: View {
         let multiSource:PersonalPage?
         let multiIDs:Set<UUID>
     }
-    @State private var arrangementGesture:ArrangementGesture?
-    @State private var multiTransformPreview:PersonalPage?
+    @EditorHeapState private var arrangementGesture:ArrangementGesture? = nil
+    @EditorHeapState private var multiTransformPreview:PersonalPage? = nil
     @GestureState private var arrangementHandleActive=false
     private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage;let rebuilding:Bool;let draftID:UUID;let assignments:[String:UUID];var overflowIDs:Set<UUID>=[]}
-    @State private var calendarDraft:CalendarDraft?
+    @EditorHeapState private var calendarDraft:CalendarDraft? = nil
     @State private var calendarLayoutDay:String?
     @State private var calendarSlotImportTarget:String?
     private var explicitFillRemaining:Int? {
@@ -365,19 +390,19 @@ struct PersonalRoot: View {
     @State private var dynamicStickerDestination:DynamicStickerDestination?
     @State private var dynamicStickerSources:[PickedPaperBackground]=[]
     @State private var dynamicStickerOpen=false
-    @State private var refineLayer:PersonalLayer?
+    @EditorHeapState private var refineLayer:PersonalLayer? = nil
     @State private var refineDay:String?
     @State private var livePhotoImportDay:String?
-    @State private var livePhotoReplacement:PersonalLayer?
+    @EditorHeapState private var livePhotoReplacement:PersonalLayer? = nil
     @State private var livePhotoImportTask:Task<Void,Never>?
     @GestureState private var paperMotionPressed=false
     @GestureState private var motionPreviewLayerID:UUID?
-    @State private var pageStyleArtRequest:CanvasStickerArtRequest?
+    @EditorHeapState private var pageStyleArtRequest:CanvasStickerArtRequest? = nil
     @State private var pageStyleSaveTask:Task<Void,Never>?
     @State private var pageStyleProgress:String?
     @State private var pageStyleFailure:String?
-    @State private var copiedStickerStyle: PersonalLayer?
-    @State private var canvasArtRequest: CanvasStickerArtRequest?
+    @EditorHeapState private var copiedStickerStyle: PersonalLayer? = nil
+    @EditorHeapState private var canvasArtRequest: CanvasStickerArtRequest? = nil
     @State private var libraryArtRequest: LibraryStickerArtRequest?
     @State private var batchOutlineRequest:BatchStickerOutlineRequest?
     @GestureState private var cropGestureActive = false
@@ -410,8 +435,8 @@ struct PersonalRoot: View {
             }
         }
     }
-    @State private var paperPairSession:PaperPairSession?
-    @State private var paperPairPreview:PersonalPage?
+    @EditorHeapState private var paperPairSession:PaperPairSession? = nil
+    @EditorHeapState private var paperPairPreview:PersonalPage? = nil
     @State private var selectionModeBeforeTouch:DirectLayoutSelection = .none
     private func cancelPaperPair() {
         paperPairSession=nil;paperPairPreview=nil;paperPinching=false
@@ -423,8 +448,8 @@ struct PersonalRoot: View {
     @GestureState private var objectHandleActive = false
     @State private var objectAnchor: CGPoint?
     @State private var objectDrag = CGSize.zero
-    @State private var widthProposal: PersonalLayer?
-    @State private var widthOriginal: PersonalLayer?
+    @EditorHeapState private var widthProposal: PersonalLayer? = nil
+    @EditorHeapState private var widthOriginal: PersonalLayer? = nil
     @State private var tab: Tab = .time
     @State private var activeBook: NotebookRef?
     @State private var bookDensity = 1
@@ -479,9 +504,9 @@ struct PersonalRoot: View {
     @State private var pendingWorkOpen:WorkOpenRequest?
     @State private var workOpen:WorkOpenRequest?
     @State private var journalExportPreview: JournalExportPreview?
-    @State private var layoutReview: JournalLayoutRequest?
-    @State private var vectorTemplateReview: JournalTemplateRequest?
-    @State private var kitPhotoLayoutReview: KitPhotoLayoutRequest?
+    @EditorHeapState private var layoutReview: JournalLayoutRequest? = nil
+    @EditorHeapState private var vectorTemplateReview: JournalTemplateRequest? = nil
+    @EditorHeapState private var kitPhotoLayoutReview: KitPhotoLayoutRequest? = nil
     @State private var templateSelectionID: String?
     @State private var readingPhoto: JournalReadingPhoto?
     @State private var archiveTask: Task<Void, Never>?
@@ -523,7 +548,7 @@ struct PersonalRoot: View {
     @State private var activeAlignment = PaperAlignment.Result()
     @State private var transformOwner: UUID?
     @State private var alignmentPeers: [CGRect] = []
-    @State private var objectMoveSession: ObjectMoveSession?
+    @EditorHeapState private var objectMoveSession: ObjectMoveSession? = nil
 
     // Freeze the starting geometry and instance for the entire physical drag.
     // SwiftUI may rebuild the canvas/selection while the finger is down.
@@ -607,9 +632,9 @@ struct PersonalRoot: View {
         let item:PersonalLayer
         var id:UUID {item.id}
     }
-    @State private var stickerTarget:StickerTarget?
-    @State private var emptyTarget:StickerTarget?
-    @State private var placementActions: StickerTarget?
+    @EditorHeapState private var stickerTarget:StickerTarget? = nil
+    @EditorHeapState private var emptyTarget:StickerTarget? = nil
+    @EditorHeapState private var placementActions: StickerTarget? = nil
     @State private var batchSelection: JournalPhotoSelection?
     @State private var batchTask: Task<Void, Never>?
     @State private var batchProgress = ""
@@ -634,7 +659,7 @@ struct PersonalRoot: View {
     @State private var pendingDrop: (() -> Void)?
     @State private var savingDrop = false
     @State private var savingFeedback = false
-    @State private var pendingArt: PendingArt?
+    @EditorHeapState private var pendingArt: PendingArt? = nil
 
     private struct PendingArt {
         let id: UUID
