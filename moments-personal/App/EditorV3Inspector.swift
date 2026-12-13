@@ -117,6 +117,7 @@ struct EditorV3Panel<Content: View>: View {
     var compactContent:Bool=false
     var advance: (() -> Void)? = nil
     var textInspector:Bool=false
+    var fixedTextTabs:Bool=false
     var confirmClose:Bool=false
     var cancel:(()->Void)?=nil
     @ViewBuilder let content: () -> Content
@@ -155,14 +156,20 @@ struct EditorV3Panel<Content: View>: View {
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel((confirmClose ? "Done ":"Close ") + title)
             }
-            // All ordinary inspectors keep the same height. Only controls
-            // scroll, so the paper viewport does not reflow with subtab content.
+            // Keep the text category strip fixed; only the parameter area
+            // scrolls. This is particularly important on small devices.
+            if fixedTextTabs {
+                VStack(alignment:.leading,spacing:3) {content()}
+                    .frame(maxWidth:.infinity,alignment:.leading)
+                    .frame(height:max(80,panelHeight-47),alignment:.top)
+            } else {
             ScrollView {
                     VStack(alignment: .leading, spacing: 3) { content() }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.hidden)
                 .frame(height: max(80,panelHeight-47))
+            }
             }
         }
         .padding(.horizontal, 12).padding(.bottom, 8)
@@ -242,7 +249,7 @@ struct EditorV3Inspector: View {
             })
             .tint(ink).accessibilityLabel(MomentL10n.text(title))
             if layer.isText {
-                Text(title == "Opacity" ? "\(Int((value*100).rounded()))%":title == "Angle" ? "\(Int(value.rounded()))°":String(format:"%.1f",value))
+                Text(title == "Opacity" ? "\(Int((value*100).rounded()))%":title == "Angle" ? "\(Int(value.rounded()))°":String(format:step>=1 ? "%.0f":"%.1f",value))
                     .font(.caption.monospacedDigit()).frame(width:42,alignment:.trailing)
                     .foregroundStyle(.secondary)
             }
@@ -368,20 +375,10 @@ struct EditorV3Inspector: View {
                                             Text(MomentL10n.text("Substitute")).font(.system(size:9)).foregroundStyle(.secondary)
                                         }
                                     }.frame(width:64).frame(minHeight:44)
-                                        .background(layer.fontPostScriptName == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
-                                }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(layer.fontPostScriptName == name ? .isSelected : [])
+                                        .background(selectedFontIdentity == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
+                                }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(selectedFontIdentity == name ? .isSelected : [])
                                 .contextMenu {Button(favoriteFonts.contains(name) ? "Unfavorite":"Favorite") {toggleFavoriteFont(name)}}
                             }
-                            if textFontShelf == "Curated" { ForEach(NoteTypeface.allCases,id:\.self) { face in
-                                Button { set { $0.typeface=face; $0.fontPostScriptName=nil } } label: {
-                                    VStack(spacing:1) {
-                                        Text(fontSample).font(Font(JournalTextMetrics.font(size:22,typeface:face,bold:false))).lineLimit(1).minimumScaleFactor(0.45)
-                                        Text(MomentL10n.text(face.rawValue)).font(.system(size:9)).lineLimit(1)
-                                    }.frame(width:52).frame(minHeight:44)
-                                        .background(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
-                                }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text(face.rawValue))
-                                    .accessibilityAddTraits(layer.fontPostScriptName == nil && (layer.typeface ?? .system) == face ? .isSelected : [])
-                            } }
                             if textShelfFonts.isEmpty && textFontShelf != "Curated" {
                                 Text(textFontShelf == "Favorites" ? MomentL10n.text("Favorite") : MomentL10n.text("Recent")).font(.caption).foregroundStyle(.secondary)
                             }
@@ -394,7 +391,8 @@ struct EditorV3Inspector: View {
                         }.frame(width:54).frame(minHeight:44)
                     }.buttonStyle(.plain).accessibilityIdentifier("editor-device-fonts")
                 }
-                if let name=layer.fontPostScriptName {
+                Group {
+                    let name=selectedFontIdentity
                     HStack(spacing:6) {
                         Text(fontTitle(name)).font(.caption).lineLimit(1)
                         Spacer(minLength:4)
@@ -472,7 +470,9 @@ struct EditorV3Inspector: View {
                         }
                     }
                 }
-                switch min(5,max(0,textStyleTab)) {
+                ScrollView {
+                  VStack(spacing:3) {
+                  switch min(5,max(0,textStyleTab)) {
                 case 1:
                     swatches(selected:layer.textEffects.strokeEnabled == false ? nil:layer.textEffects.strokeColor,allowNone:true) { v,c in
                         v.changeTextEffects { e in e.strokeEnabled=c != nil; if let c { if e.strokeColor == nil && e.stroke == 0 { e.stroke=0.75 }; e.strokeColor=c } }
@@ -532,7 +532,9 @@ struct EditorV3Inspector: View {
                     }
                     knob("Opacity",value:layer.textEffects.glyphOpacity ?? 1,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.glyphOpacity=x}}
                     knob("Size",value:layer.noteSize,range:layer.noteSizeRange,step:1){v,x in v.resizeTextFont(x)}
-                }
+                  }
+                  }.frame(maxWidth:.infinity,alignment:.topLeading)
+                }.scrollIndicators(.visible).id(textStyleTab)
             case .layout: textAlignmentControls
             case .outline:
                 ScrollView(.horizontal) {
@@ -829,13 +831,19 @@ struct EditorV3Inspector: View {
             Button("Cancel",role:.cancel) { pendingShape=nil }
         } message: { Text("This frame needs a rectangular photo.") }
     }
+    private var builtinFontIDs:[String] {NoteTypeface.allCases.map{"builtin:"+$0.rawValue}}
+    private func builtinTypeface(_ name:String)->NoteTypeface? {
+        guard name.hasPrefix("builtin:") else{return nil}
+        return NoteTypeface(rawValue:String(name.dropFirst("builtin:".count)))
+    }
+    private var selectedFontIdentity:String {layer.fontPostScriptName ?? "builtin:"+(layer.typeface ?? .system).rawValue}
     private var textShelfFonts:[String] {
         switch textFontShelf {
         case "Chinese":return JournalDeviceFonts.preferredChinese
-        case "English":return Array(NSOrderedSet(array:JournalDeviceFonts.Shelf.allCases.flatMap{JournalDeviceFonts.curated($0)}.filter{JournalDeviceFonts.covers("Little moments",font:$0) && !JournalDeviceFonts.chinese.contains($0)}).array.compactMap{$0 as? String})
+        case "English":return builtinFontIDs+Array(NSOrderedSet(array:JournalDeviceFonts.Shelf.allCases.flatMap{JournalDeviceFonts.curated($0)}.filter{JournalDeviceFonts.covers("Little moments",font:$0) && !JournalDeviceFonts.chinese.contains($0)}).array.compactMap{$0 as? String})
         case "Favorites":return favoriteFonts
         case "Recent":return recentFonts
-        default:return Array(NSOrderedSet(array:JournalDeviceFonts.Shelf.allCases.flatMap{JournalDeviceFonts.curated($0)}+JournalDeviceFonts.preferredChinese).array.compactMap{$0 as? String})
+        default:return builtinFontIDs+Array(NSOrderedSet(array:JournalDeviceFonts.Shelf.allCases.flatMap{JournalDeviceFonts.curated($0)}+JournalDeviceFonts.preferredChinese).array.compactMap{$0 as? String})
         }
     }
 
@@ -929,14 +937,18 @@ struct EditorV3Inspector: View {
     }
 
     private func fontPreview(_ name:String,size:CGFloat)->Font {
-        Font(JournalTextMetrics.font(size:size,typeface:JournalFontCatalog.fallbackTypeface(for:name) ?? .system,
-            bold:false,postScriptName:name))
+        Font(JournalTextMetrics.font(size:size,typeface:builtinTypeface(name) ?? JournalFontCatalog.fallbackTypeface(for:name) ?? .system,
+            bold:false,postScriptName:builtinTypeface(name) == nil ? name:nil))
     }
     private func fontTitle(_ name:String)->String {
-        JournalFontCatalog.requestedFont(name)?.displayName ?? name
+        if let face=builtinTypeface(name) {return MomentL10n.text(face.rawValue)}
+        return JournalFontCatalog.requestedFont(name)?.displayName ?? name
     }
     private func chooseDeviceFont(_ name:String) {
-        set { $0.fontPostScriptName=name }
+        var next=layer
+        if let face=builtinTypeface(name) {next.typeface=face;next.fontPostScriptName=nil}
+        else {next.fontPostScriptName=name}
+        guard change(next) else{return}
         let recent=Array(([name]+recentFonts.filter{$0 != name}).prefix(16))
         recentFontData=(try? JSONEncoder().encode(recent)) ?? Data()
     }
@@ -962,7 +974,7 @@ struct EditorV3Inspector: View {
                 }
                 let names = fontFilter == "Moments" ? JournalFontCatalog.requested.map(\.id) : fontFilter == "Curated" ? JournalDeviceFonts.curated(fontShelf) : fontFilter == "Favorites" ? favoriteFonts : fontFilter == "Recent" ? recentFonts :
                     JournalDeviceFonts.names.filter { fontFilter == "Chinese" ? JournalDeviceFonts.chinese.contains($0) : fontFilter == "English" ? JournalDeviceFonts.covers("Little moments Aa",font:$0):true }
-                let filtered = names.filter { fontSearch.isEmpty || $0.localizedCaseInsensitiveContains(fontSearch) }
+                let filtered = names.filter { fontSearch.isEmpty || fontTitle($0).localizedCaseInsensitiveContains(fontSearch) }
                 List(filtered,id:\.self) { name in
                     Button {
                         chooseDeviceFont(name)
@@ -973,13 +985,13 @@ struct EditorV3Inspector: View {
                                 Text(fontSample).font(fontPreview(name,size:23)).lineLimit(2)
                                 if JournalFontCatalog.requestedFont(name) != nil && !JournalFontCatalog.isInstalled(name) {
                                     Text(MomentL10n.text("Temporary system substitute · exact font not installed")).font(.caption2).foregroundStyle(.secondary)
-                                } else if !JournalDeviceFonts.covers(fontSample,font:name) {
+                                } else if builtinTypeface(name) == nil && !JournalDeviceFonts.covers(fontSample,font:name) {
                                     Text(MomentL10n.text("Some characters use fallback")).font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Text(fontTitle(name)).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
-                            if name == layer.fontPostScriptName { Image(systemName:"checkmark") }
+                            if name == selectedFontIdentity { Image(systemName:"checkmark") }
                         }.frame(minHeight:44)
                     }.buttonStyle(.plain)
                     .swipeActions(edge:.trailing,allowsFullSwipe:false) {
