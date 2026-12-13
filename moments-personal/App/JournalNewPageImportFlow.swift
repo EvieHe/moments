@@ -209,7 +209,7 @@ struct JournalNewPageImportFlow:View {
                 .accessibilityLabel(MomentL10n.text("Camera"))
                 .accessibilityIdentifier("import-camera")
             } else {
-                Button(action:dismissFlow) {{Image(systemName:"xmark").frame(width:44,height:44).contentShape(Rectangle())}
+                Button(action:dismissFlow) {Image(systemName:"xmark").frame(width:44,height:44).contentShape(Rectangle())}
                     .disabled(committing)
                     .accessibilityLabel(MomentL10n.text("Cancel")).accessibilityIdentifier("import-close")
             }
