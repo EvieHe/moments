@@ -205,6 +205,75 @@ struct DynamicStickerResult {
         }
     }
 }
+/// Prepared media is value-only until the layout import transaction commits.
+/// No collection or page is written while subject detection is running.
+enum JournalLayoutPreparedSticker {
+    case still(original:Data,cutout:Data)
+    case motion(DynamicStickerResult)
+    var byteCount:Int {
+        switch self {
+        case .still(let original,let cutout):return original.count+cutout.count
+        case .motion(let result):return result.still.count+result.movie.count+result.frames.reduce(0){$0+$1.count}
+        }
+    }
+    @MainActor static func extract(_ picked:PickedPaperBackground) async throws -> Self {
+        try Task.checkCancellation()
+        if picked.movie != nil {
+            let session=DynamicStickerSession()
+            defer {session.cancel()}
+            session.load(picked)
+            while session.working {
+                try Task.checkCancellation()
+                try await Task.sleep(for:.milliseconds(30))
+            }
+            try Task.checkCancellation()
+            if session.candidates.isEmpty && session.duration>0.4 {
+                session.seek(session.duration*0.25)
+                while session.working {
+                    try Task.checkCancellation()
+                    try await Task.sleep(for:.milliseconds(30))
+                }
+            }
+            let ranked=session.candidates.sorted {
+                let lhs=$0.bounds.width*$0.bounds.height,rhs=$1.bounds.width*$1.bounds.height
+                return lhs==rhs ? $0.id<$1.id:lhs>rhs
+            }
+            guard let subject=ranked.first else{throw JournalLiftError.noSubjects}
+            if ranked.count>1 {
+                let runner=ranked[1].bounds.width*ranked[1].bounds.height
+                guard subject.bounds.width*subject.bounds.height>=runner*1.2 else{throw JournalLiftError.noSubjects}
+            }
+            session.selected=subject.id
+            session.generate(length:3)
+            while session.working {
+                try Task.checkCancellation()
+                try await Task.sleep(for:.milliseconds(30))
+            }
+            try Task.checkCancellation()
+            guard let result=session.result else{throw JournalLiftError.noSubjects}
+            return .motion(result)
+        }
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent("LayoutLift-"+UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:directory)}
+        guard let batch=try await JournalSubjectLiftService.extractAll(picked.still,into:directory,filterFragments:true),
+              batch.sourceBounds.count==batch.cutouts.count else{throw JournalLiftError.noSubjects}
+        try Task.checkCancellation()
+        let ranked=batch.sourceBounds.indices.sorted {
+            let lhs=batch.sourceBounds[$0],rhs=batch.sourceBounds[$1]
+            return lhs.width*lhs.height>rhs.width*rhs.height
+        }
+        guard let best=ranked.first else{throw JournalLiftError.noSubjects}
+        if ranked.count>1 {
+            let first=batch.sourceBounds[best],second=batch.sourceBounds[ranked[1]]
+            guard first.width*first.height>=second.width*second.height*1.2 else{throw JournalLiftError.noSubjects}
+        }
+        let url=batch.cutouts[best]
+        let cutout=try await Task.detached(priority:.userInitiated){try Data(contentsOf:url)}.value
+        try Task.checkCancellation()
+        return .still(original:picked.still,cutout:cutout)
+    }
+}
+
 /// Production multi-selection path. The same tracking session used by the
 /// manual editor processes one source at a time and rejects ambiguous tracks.
 struct DynamicStickerBatchEditor:View {
