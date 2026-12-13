@@ -375,6 +375,7 @@ struct PersonalRoot: View {
         if let group=directImportGroup,case .paper(let day)=capture.route {
             return max(0,12-store.displayPage(day).items.filter{$0.directLayoutGroup==group}.count)
         }
+        if layoutAfterPicker && calendarDraft==nil && calendarLayoutDay==nil && studioFillDay==nil {return 12}
         guard let target=calendarSlotImportTarget,let draft=calendarDraft else{return nil}
         let vacant=draft.proposed.items.filter{$0.isEmptyPhotoFrame && $0.locked != true}.compactMap(\.calendarSlotDate)
         return vacant.contains(target) ? vacant.count:0
@@ -712,7 +713,7 @@ struct PersonalRoot: View {
         }
         // One photo picker on the persistent root: route changes and the
         // camera's cover must not replace its presentation coordinator.
-        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? max(1,min(30,explicitFillRemaining ?? 30)) : 1, selectionBehavior:.ordered, matching: .images)
+        .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? max(1,min((editorPhotoImportIntent == .originals || layoutImportEpoch != nil) ? 12:30,explicitFillRemaining ?? 30)) : 1, selectionBehavior:.ordered, matching: .images)
         .onChange(of: picker) { _, _ in consumePickerSelection() }
         .onChange(of: gallery) { _, shown in
             if !shown {consumePickerSelection()}
@@ -3514,9 +3515,7 @@ struct PersonalRoot: View {
                                     try updateStagedLayout(staged,day:day)
                                     selection=nil;editorSession.editorInspector = .studio
                                 } else {
-                                    let added=try store.commitStagedDirectBatch(staged,day:day,group:directImportGroup)
-                                    directImportGroup=nil;stagedLayoutMedia=nil;layoutDraft=nil
-                                    finishOrdinaryImport(added,day:day)
+                                    guard commitOrdinaryLayoutStage(staged,day:day,group:directImportGroup) else{return}
                                 }
                                 layoutAfterPicker=false
                                 librarySelection.removeAll();selectingLibrary=false;palette=false
@@ -4067,6 +4066,7 @@ struct PersonalRoot: View {
         let onPaper=page.items.filter{ids.contains($0.id)}
         if !onPaper.isEmpty,let group=onPaper.first?.directLayoutGroup {
             directLayoutGroupSelection=group;directLayoutTool = .layout
+            directLayoutFilter="all";directLayoutScrollID=nil
             selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
             calendarLayoutDay=nil
             editorSession.editorInspector = .pageLayout
@@ -4642,6 +4642,7 @@ struct PersonalRoot: View {
                 baseline.items[i].scale=candidate.scale
                 baseline.items[i].angle=candidate.angle
             }
+            JournalDirectLayout.updateOuterBounds(source:source,proposed:&baseline,ids:continued)
             if !baseline.fitsPaper {baseline=source}
         }
         paperPairSession=PaperPairSession(day:day,revision:store.manifestRevision,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit,slotCropID:slotCropID)
@@ -7225,7 +7226,9 @@ struct PersonalRoot: View {
 
     @ViewBuilder private func directGroupCanvas(_ day:String,source:PersonalPage,ids:Set<UUID>,board:PaperBoardGeometry)->some View {
         let actual=JournalDirectLayout.groupBounds(directParameterPreview ?? multiTransformPreview ?? source,ids:ids)
-        let hitBox=directGroupGesture?.box ?? JournalDirectLayout.groupBounds(source,ids:ids)
+        let slotBox=source.items.filter{ids.contains($0.id)}.reduce(CGRect.null){$0.union(directSlotBounds($1))}
+        let baseBox=browsingDirectSlots ? slotBox:JournalDirectLayout.groupBounds(source,ids:ids)
+        let hitBox=directGroupGesture?.box ?? baseBox
         if !actual.isNull,!hitBox.isNull {
             let origin=board.local(LayerPoint(x:Double(hitBox.minX/340),y:Double(hitBox.minY/340)))
             let visibleOrigin=board.local(LayerPoint(x:Double(actual.minX/340),y:Double(actual.minY/340)))
@@ -7683,6 +7686,24 @@ struct PersonalRoot: View {
         layoutFailure=nil
     }
 
+    @discardableResult private func commitOrdinaryLayoutStage(_ staged:PersonalStore.StagedLayoutMedia,day:String,group:UUID?)->Bool {
+        guard capture.route == .paper(day),editing,store.displayPage(day)==staged.baseline else{return false}
+        do {
+            let added=try store.commitStagedDirectBatch(staged,day:day,group:group)
+            directImportGroup=nil;stagedLayoutMedia=nil;layoutDraft=nil
+            layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=false;palette=false
+            finishOrdinaryImport(added,day:day)
+            return true
+        } catch PersonalStorageError.paperOverflow where group != nil {
+            show(studioText("当前组空间不足，重试将新建排版，素材不会丢失。","Not enough room in this layout. Retry to add a new layout."),retry:{
+                _=commitOrdinaryLayoutStage(staged,day:day,group:nil)
+            })
+        } catch {
+            show(error.localizedDescription,retry:{_=commitOrdinaryLayoutStage(staged,day:day,group:group)})
+        }
+        return false
+    }
+
     @discardableResult private func acceptLayoutPhotos(_ entries:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil)->Bool {
         guard capture.route == .paper(day),editing,!entries.isEmpty else{return false}
         do {
@@ -7695,9 +7716,7 @@ struct PersonalRoot: View {
                 try updateStagedLayout(staged,day:day)
                 selection=nil;editorSession.editorInspector = .studio
             } else {
-                let added=try store.commitStagedDirectBatch(staged,day:day,group:directImportGroup)
-                directImportGroup=nil;stagedLayoutMedia=nil;layoutDraft=nil
-                finishOrdinaryImport(added,day:day)
+                return commitOrdinaryLayoutStage(staged,day:day,group:directImportGroup)
             }
             return true
         } catch {show(error.localizedDescription);return false}
