@@ -96,18 +96,27 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(create.waitForExistence(timeout:5))
         for _ in 0..<2 {
             create.tap()
-            let cancel=app.buttons["import-cancel"]
-            XCTAssertTrue(cancel.waitForExistence(timeout:10),"Global + must present the embedded system photo picker")
+            let photos=app.buttons["creation-album"]
+            XCTAssertTrue(photos.waitForExistence(timeout:10),"Global + opens the creation sheet")
+            XCTAssertTrue(app.buttons["creation-camera"].exists)
+            XCTAssertTrue(app.buttons["creation-journal"].exists)
+            XCTAssertTrue(app.buttons["creation-make-sticker"].exists)
+            photos.tap()
+            let back=app.buttons["import-back"]
+            XCTAssertTrue(back.waitForExistence(timeout:8))
             let camera=app.buttons["import-camera"]
             XCTAssertTrue(camera.exists)
             XCTAssertGreaterThanOrEqual(camera.frame.width,44)
             XCTAssertGreaterThanOrEqual(camera.frame.height,44)
             XCTAssertTrue(app.staticTexts["import-selected-count"].exists)
-            XCTAssertFalse(app.buttons["import-next"].isEnabled)
-            XCTAssertFalse(app.buttons["global-camera-gallery"].exists)
-            XCTAssertFalse(app.buttons["create-journal"].exists)
-            XCTAssertFalse(app.buttons["create-stickers"].exists)
-            cancel.tap()
+            for action in ["free","collage","template","collect","extract"] {
+                let button=app.buttons["creation-use-"+action]
+                XCTAssertTrue(button.exists)
+                XCTAssertFalse(button.isEnabled)
+            }
+            XCTAssertFalse(app.buttons["import-next"].exists)
+            back.tap()
+            app.buttons["import-cancel"].tap()
             XCTAssertTrue(create.waitForExistence(timeout:5))
             XCTAssertFalse(app.buttons["journal-done"].exists)
         }
@@ -239,8 +248,9 @@ final class PersonalNavigationTests: XCTestCase {
         let plus=app.buttons["write-today"]
         XCTAssertTrue(plus.waitForExistence(timeout:5))
         plus.tap()
-        let cancel=app.buttons["import-cancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout:10))
+        let album=app.buttons["creation-album"]
+        XCTAssertTrue(album.waitForExistence(timeout:10));album.tap()
+        XCTAssertTrue(app.buttons["import-back"].waitForExistence(timeout:8))
         XCTAssertTrue(app.buttons["import-camera"].exists)
         // iOS 26 exposes remote photo tiles as Image nodes with valid frames
         // but no AX activation point. Select the actual visible tile by its
@@ -264,15 +274,15 @@ final class PersonalNavigationTests: XCTestCase {
         } else {
             app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()
         }
-        let add=app.buttons["import-next"]
+        let add=app.buttons["creation-use-free"]
         let selected=NSPredicate { _,_ in add.exists && add.isEnabled }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:selected,object:nil)],timeout:8),.completed,"Confirm actual picker selection: "+app.debugDescription)
         XCTAssertGreaterThanOrEqual(add.frame.height,44)
         XCTAssertTrue(app.staticTexts["import-selected-count"].exists)
         captureScreenshot(app,name:"Import-native-selection")
-        add.tap()
+        app.buttons["creation-target"].tap()
         let diary=app.buttons["import-book-diary"]
-        XCTAssertTrue(diary.waitForExistence(timeout:8),"Selecting media must ask for a notebook before any page is written")
+        XCTAssertTrue(diary.waitForExistence(timeout:8),"The optional target control must show Diary")
         XCTAssertGreaterThanOrEqual(diary.frame.height,44)
         XCTAssertTrue(app.buttons["import-new-book"].exists)
         captureScreenshot(app,name:"Import-notebook-destination")
@@ -285,9 +295,9 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["import-back"].tap()
         XCTAssertTrue(add.waitForExistence(timeout:5))
         XCTAssertTrue(add.isEnabled,"Returning from notebook selection must retain the selection")
+        XCTAssertFalse(diary.exists)
         add.tap()
-        XCTAssertTrue(diary.waitForExistence(timeout:5));diary.tap()
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:20),"Diary selection must create and open a new independent paper")
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:20),"Free creation opens an independent Diary page directly")
         XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,1)
         XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,0)
         // The old test name is retained for the CI inventory; the approved
@@ -675,9 +685,12 @@ final class PersonalNavigationTests: XCTestCase {
         let plus=app.buttons["library-import-photos"]
         XCTAssertTrue(plus.waitForExistence(timeout:5));plus.tap()
         // Real system PhotosPicker surface, not an injected test import.
-        let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout:8),"System photo picker must present")
-        cancel.tap()
+        let source=app.buttons["creation-album"]
+        XCTAssertTrue(source.waitForExistence(timeout:8));source.tap()
+        let back=app.buttons["import-back"]
+        XCTAssertTrue(back.waitForExistence(timeout:8),"System photo picker must present")
+        back.tap()
+        app.buttons["import-cancel"].tap()
         XCTAssertTrue(plus.waitForExistence(timeout:5))
         XCTAssertTrue(category.isSelected)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch.exists)
@@ -3864,8 +3877,19 @@ final class PersonalNavigationTests: XCTestCase {
         let add = app.buttons["notebook-new-page"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
-        XCTAssertTrue(app.buttons["import-next"].waitForExistence(timeout:8))
-        app.buttons["import-cancel"].tap()
+        for entry in ["album","stickers","blank","template"] {
+            XCTAssertTrue(app.buttons["creation-"+entry].waitForExistence(timeout:8))
+        }
+        app.buttons["creation-blank"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        let leave=app.buttons["journal-back"]
+        if leave.exists {
+            leave.tap()
+            XCTAssertTrue(app.buttons["notebook-page-jump"].waitForExistence(timeout:5))
+            XCTAssertTrue(app.buttons["notebook-page-jump"].label.contains("/ 1"))
+        } else {
+            XCTFail("The blank editor must expose a back action")
+        }
         let options=app.buttons["Notebook options"]
         XCTAssertTrue(options.waitForExistence(timeout:5));options.tap()
         let blank=app.buttons["New blank page"]

@@ -200,6 +200,11 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var directLayoutMargin:Double?
     // Relative frame budget preserves transparent/contained media slots on swap.
     var directLayoutSlotFit:CGSize?
+    var directLayoutGroupContain:Bool?
+    var directLayoutContainOverride:Bool?
+    var naturalSourceFrame:JournalNaturalSourceFrame?
+    var previousCollage:JournalCollageGeometry?
+    var directLayoutContainsPhoto:Bool {directLayoutContainOverride ?? directLayoutGroupContain ?? false}
     // Authored recipe frame in logical paper coordinates, independent of
     // visible/contained media. Optional for older journal manifests.
     var directLayoutOuterBounds:CGRect?
@@ -267,8 +272,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var editorPropertiesValid:Bool {
         guard authoredPaperOverflow != true || supportsAuthoredMediaOverflow,
               (photoFrameWidth == nil) == (photoFrameHeight == nil),
-              photoFrameWidth.map({isPhoto && $0.isFinite && (12...680).contains($0)}) ?? true,
-              photoFrameHeight.map({isPhoto && $0.isFinite && (12...680).contains($0)}) ?? true,
+              photoFrameWidth.map({isPhoto && $0.isFinite && ((directLayoutContainsPhoto ? 0.1:12.0)...680).contains($0)}) ?? true,
+              photoFrameHeight.map({isPhoto && $0.isFinite && ((directLayoutContainsPhoto ? 0.1:12.0)...680).contains($0)}) ?? true,
               photoRatioLocked == nil || isPhoto,
               photoGrade.map({isPhoto && $0.journalValid}) ?? true,
               photoFilter.map({isPhoto && $0.valid}) ?? true,
@@ -1108,7 +1113,7 @@ final class PersonalStore: ObservableObject {
             guard pendingPlacement.id == id else { throw PersonalStorageError.invalid }
             return pendingPlacement
         }
-        guard !stagingPlacement, openingError == nil, Self.canEdit(day, in: notebook),
+        guard !stagingPlacement, openingError == nil, canOpen(day),
               point.x.isFinite, point.y.isFinite, PaperBoardGeometry.limit.contains(point.x),
               PaperBoardGeometry.limit.contains(point.y) else { throw PersonalStorageError.invalid }
         if key != nil { return try preparePending(id: id, data: nil, original: nil, key: key, day: day, point: point) }
@@ -1130,7 +1135,7 @@ final class PersonalStore: ObservableObject {
             return (media, source)
         }.value
         try Task.checkCancellation()
-        guard pendingPlacement == nil, Self.canEdit(day, in: notebook) else { throw PersonalStorageError.unavailable }
+        guard pendingPlacement == nil, canOpen(day) else { throw PersonalStorageError.unavailable }
         return try recordPending(PendingPlacement(id: id, day: day, point: point, media: staged.0,
                                                   original: staged.1, reuse: false))
     }
@@ -1187,7 +1192,7 @@ final class PersonalStore: ObservableObject {
             guard pendingPlacement.id == id else { throw PersonalStorageError.invalid }
             return pendingPlacement
         }
-        guard !stagingPlacement, Self.canEdit(day, in: notebook), point.x.isFinite, point.y.isFinite,
+        guard !stagingPlacement, canOpen(day), point.x.isFinite, point.y.isFinite,
               PaperBoardGeometry.limit.contains(point.x), PaperBoardGeometry.limit.contains(point.y) else { throw PersonalStorageError.invalid }
         let media: String
         let source: String?
@@ -1204,7 +1209,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func commitPending(_ value: PendingPlacement) throws -> Placement {
-        guard pendingPlacement == value, Self.canEdit(value.day, in: notebook) else { throw PersonalStorageError.invalid }
+        guard pendingPlacement == value, canOpen(value.day) else { throw PersonalStorageError.invalid }
         try verifyPlacementImage(value.media)
         if let original=value.original {try verifyPlacementImage(original)}
         let result: Placement
@@ -1506,7 +1511,83 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func canOpen(_ key: String) -> Bool { Self.canEdit(key, in: notebook) }
+    private struct NewPageDraft {
+        let key:String
+        let ref:NotebookRef
+        let day:String
+        let newBook:JournalBook?
+        let page:PersonalPage
+    }
+    private var newPageDraft:NewPageDraft?
+
+    func canOpen(_ key: String) -> Bool {
+        if let draft=newPageDraft,draft.key==key {return (try? seededNotebook(for:draft)) != nil}
+        return Self.canEdit(key,in:notebook)
+    }
+
+    func beginCreationDraft(in ref:NotebookRef,day:String,newBook:JournalBook?=nil,
+                            template:MomentTemplate?=nil)throws->String {
+        guard newPageDraft==nil,openingError==nil,PersonalDay.date(day) != nil,day<=PersonalDay.today else {
+            throw PersonalStorageError.invalid
+        }
+        let book:JournalBook
+        switch ref {
+        case .diary:
+            guard newBook==nil else{throw PersonalStorageError.invalid}
+            book=JournalBook(id:JournalBook.diaryID,name:"Diary",finish:notebook.defaultFinish ?? .fine)
+        case .custom(let id):
+            guard let existing=newBook ?? books.first(where:{$0.id==id}),existing.id==id else{throw PersonalStorageError.invalid}
+            book=existing
+        }
+        let key=PageRef.notebook(bookID:book.id,pageID:UUID()).key
+        var page=PersonalPage(finish:book.finish)
+        page.paperRatio=book.fixedPaperRatio
+        if let template {page=try studioProposal(template,source:page)}
+        let draft=NewPageDraft(key:key,ref:ref,day:day,newBook:newBook,page:page)
+        _=try seededNotebook(for:draft)
+        newPageDraft=draft
+        return key
+    }
+
+    func isCreationDraft(_ key:String)->Bool {newPageDraft?.key==key}
+
+    func cancelCreationDraft(_ key:String) {
+        if newPageDraft?.key==key {newPageDraft=nil}
+    }
+
+    func saveCreationDraft(_ key:String)throws {
+        guard let draft=newPageDraft,draft.key==key else{return}
+        let next=try seededNotebook(for:draft)
+        try Self.validateNotebook(next)
+        try persist(next)
+        newPageDraft=nil
+        notebook=next
+        manifestRevision &+= 1
+        publishHistory()
+    }
+
+    private func seededNotebook(for draft:NewPageDraft)throws->PersonalNotebook {
+        guard case .notebook(let bookID,let pageID)?=PageRef(key:draft.key) else{throw PersonalStorageError.invalid}
+        var value=notebook
+        if let newBook=draft.newBook {
+            guard newBook.id==bookID,!newBook.archived,newBook.pageOrder.isEmpty,
+                  !(value.books ?? []).contains(where:{$0.id==bookID}) else{throw PersonalStorageError.invalid}
+            value.books=(value.books ?? [])+[newBook]
+        } else if draft.ref == .diary,!(value.books ?? []).contains(where:{$0.id==bookID}) {
+            value.books=(value.books ?? [])+[JournalBook(id:bookID,name:"Diary",finish:value.defaultFinish ?? .fine)]
+        }
+        guard let index=value.books?.firstIndex(where:{$0.id==bookID && !$0.archived}),
+              value.pages[draft.key]==nil else{throw PersonalStorageError.invalid}
+        value.books?[index].pageOrder.append(pageID)
+        value.books?[index].lastPage=pageID
+        value.books?[index].updated = .now
+        value.pages[draft.key]=draft.page
+        if draft.ref == .diary {
+            value.pageNames=(value.pageNames ?? [:]).merging([draft.key:draft.day]){_,new in new}
+            value.diaryLastPage=draft.key
+        }
+        return value
+    }
     var books: [JournalBook] { (notebook.books ?? []).filter { !$0.archived && $0.id != JournalBook.diaryID }.sorted { $0.updated > $1.updated } }
     var archivedBooks: [JournalBook] { (notebook.books ?? []).filter(\.archived) }
 
@@ -1567,6 +1648,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func rememberPage(_ key: String) throws {
+        guard !isCreationDraft(key) else{return}
         guard canOpen(key) else { return }
         // Browsing must not add an empty diary day or rewrite the manifest
         // when the persisted anchor already points at the same page.
@@ -1749,6 +1831,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func page(_ day: String) -> PersonalPage {
+        if let draft=newPageDraft,draft.key==day {return draft.page}
         var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
         if notebook.pages[day] == nil { page.paperRatio = Self.ratio(for:day,in:notebook) }
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
@@ -1784,13 +1867,38 @@ final class PersonalStore: ObservableObject {
 
     private func write(record: Bool = true, draftDay: String? = nil, _ operation: (inout PersonalNotebook) throws -> Void) throws {
         guard openingError == nil else { throw PersonalStorageError.unavailable }
-        var next = notebook
+        let draft=record ? newPageDraft:nil
+        let baseline=try draft.map{try seededNotebook(for:$0)} ?? notebook
+        var next = baseline
         try operation(&next)
-        guard next != notebook else { return }
+        guard next != baseline else { return }
+        var materialized=false
+        if let draft {
+            if next.pages[draft.key] != draft.page || next.drafts[draft.key] != nil || next.draftFinishes?[draft.key] != nil {
+                try Self.validateNotebook(next)
+                materialized=true
+            } else {
+                // An unrelated write while an untouched editor is open keeps
+                // the surrounding changes without materializing the page.
+                next.pages[draft.key]=nil
+                next.pageNames?[draft.key]=nil
+                next.diaryLastPage=notebook.diaryLastPage
+                if case .notebook(let id,_)?=PageRef(key:draft.key),
+                   let index=next.books?.firstIndex(where:{$0.id==id}) {
+                    if let original=notebook.books?.first(where:{$0.id==id}) {
+                        next.books?[index].pageOrder=original.pageOrder
+                        next.books?[index].lastPage=original.lastPage
+                        next.books?[index].updated=original.updated
+                    } else {next.books?.remove(at:index)}
+                }
+            }
+        }
+        guard next != notebook else{return}
         try persist(next)
+        if materialized {newPageDraft=nil}
         if historyActive && record {
             if draftDay == nil || draftDay != lastDraftDay {
-                undoHistory.append(notebook)
+                undoHistory.append(materialized ? baseline:notebook)
                 if undoHistory.count > 60 { undoHistory.removeFirst() }
             }
             redoHistory.removeAll()
@@ -1802,7 +1910,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func draft(_ text: String, day: String, template: PersonalLayer? = nil) throws {
-        guard Self.canEdit(day, in: notebook) else { throw PersonalStorageError.invalid }
+        guard canOpen(day) else { throw PersonalStorageError.invalid }
         guard text != self.text(day) else { return }
         try write(draftDay: day) {
             if let template, template.isPrimary, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -1977,7 +2085,7 @@ final class PersonalStore: ObservableObject {
 
     @discardableResult
     func importPaperBackground(_ picked:PickedPaperBackground,day:String,framing:PaperBackgroundFraming = .initial) throws ->PaperBackgroundAsset {
-        guard framing.valid,Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
+        guard framing.valid,canOpen(day),!stagingPlacement,pendingPlacement==nil,
               picked.still.count<=40_000_000,let poster=Self.previewImage(picked.still) else {throw PersonalStorageError.invalid}
         if let movie=picked.movie {guard PaperBackgroundAsset.validMovie(movie) else {throw PersonalStorageError.invalid}}
         let asset=PaperBackgroundAsset(still:Self.digest(picked.still),movie:picked.movie.map(Self.digest))
@@ -2145,14 +2253,14 @@ final class PersonalStore: ObservableObject {
     }
 
     /// Static, Live Photo and ordinary video all share one durable transaction.
-    func keepMediaBatch(_ picked:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil,automatic:Bool=true)throws->[PersonalLayer] {
-        guard Self.canEdit(day,in:notebook) else{throw PersonalStorageError.invalid}
+    func keepMediaBatch(_ picked:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil,automatic:Bool=true,natural:Bool=false)throws->[PersonalLayer] {
+        guard canOpen(day) else{throw PersonalStorageError.invalid}
         let (stills,movies,incoming)=try prepareImportedMedia(picked,cameraAspect:cameraAspect)
         var added:[PersonalLayer]=[]
         try withDurableMediaFiles(stills:stills,movies:movies,recoverableImport:true,prevalidatedStills:true) {
             try write {value in
                 var page=Self.openPage(day,in:value)
-                added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic)
+                added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic,natural:natural)
                 try Self.save(page,day:day,in:&value)
                 try Self.validateNotebook(value)
             }
@@ -2188,9 +2296,18 @@ final class PersonalStore: ObservableObject {
     /// transaction. An import failure cannot leave an empty page or mutate
     /// the legacy dated Diary entry.
     func createImportedPage(_ picked:[PickedPaperBackground],in ref:NotebookRef,
-                            day:String=PersonalDay.today,newBook:JournalBook?=nil)throws->(key:String,layers:[PersonalLayer]) {
-        guard PersonalDay.date(day) != nil,day<=PersonalDay.today else{throw PersonalStorageError.invalid}
-        let (stills,movies,incoming)=try prepareImportedMedia(picked)
+                            day:String=PersonalDay.today,newBook:JournalBook?=nil,automatic:Bool=true,
+                            template:MomentTemplate?=nil,stickerIDs:[String]=[],
+                            extracted:[JournalLayoutPreparedMedia]=[],collect:Bool=false)throws->(key:String,layers:[PersonalLayer]) {
+        guard PersonalDay.date(day) != nil,day<=PersonalDay.today,
+              picked.count+stickerIDs.count+extracted.count<=12 else{throw PersonalStorageError.invalid}
+        var (stills,movies,incoming)=picked.isEmpty ? ([:],[:],[]) : try prepareImportedMedia(picked)
+        let prepared=try prepareCreationMedia(extracted)
+        stills.merge(prepared.stills){current,_ in current}
+        movies.merge(prepared.movies){current,_ in current}
+        incoming.append(contentsOf:prepared.layers)
+        incoming.append(contentsOf:try creationStickerLayers(stickerIDs))
+        guard !incoming.isEmpty || template != nil else{throw PersonalStorageError.invalid}
         let id:UUID
         switch ref {
         case .diary:
@@ -2202,7 +2319,7 @@ final class PersonalStore: ObservableObject {
         }
         let pageID=UUID(),key=PageRef.notebook(bookID:id,pageID:pageID).key
         var added:[PersonalLayer]=[]
-        try withDurableMediaFiles(stills:stills,movies:movies,recoverableImport:true,prevalidatedStills:true) {
+        try withDurableMediaFiles(stills:stills,movies:movies,recoverableImport:true,prevalidatedStills:extracted.isEmpty) {
             try write(record:false) { value in
                 if let newBook {
                     guard !(value.books ?? []).contains(where:{$0.id==id}) else{throw PersonalStorageError.invalid}
@@ -2214,8 +2331,17 @@ final class PersonalStore: ObservableObject {
                       let book=value.books?[index] else{throw PersonalStorageError.invalid}
                 var page=PersonalPage(finish:ref == .diary ? (value.defaultFinish ?? .fine):book.finish)
                 page.paperRatio=ref == .diary ? .portrait:book.fixedPaperRatio
-                added=try insertOrdinaryBatch(incoming,page:&page,automatic:true)
-                guard added.count==incoming.count,page.items.count==incoming.count else{throw PersonalStorageError.invalid}
+                if let template {
+                    page.items=incoming
+                    page=try studioProposal(template,source:page)
+                    let ids=Set(incoming.map(\.id))
+                    added=page.retainedItems.filter{ids.contains($0.id)}
+                } else {
+                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic,natural:!automatic)
+                }
+                guard added.count==incoming.count else{throw PersonalStorageError.invalid}
+                for key in stickerIDs {value.stickers[key]?.lastUsed = .now}
+                if collect {try registerCreationStickers(prepared.records,in:&value,scope:nil,day:day)}
                 value.books?[index].pageOrder.append(pageID)
                 value.books?[index].lastPage=pageID
                 value.books?[index].updated = .now
@@ -2238,7 +2364,7 @@ final class PersonalStore: ObservableObject {
 
     func keepDynamicStickers(_ results:[DynamicStickerResult],day:String,collection:UUID?=nil,
                              insertIntoPage:Bool=true,recordDaily:Bool=true,assignDefault:Bool=false)throws->[PersonalLayer] {
-        guard (1...6).contains(results.count),Self.canEdit(day,in:notebook),!stagingPlacement,pendingPlacement==nil,
+        guard (1...6).contains(results.count),canOpen(day),!stagingPlacement,pendingPlacement==nil,
               !(assignDefault && collection != nil),
               collection.map({id in (notebook.stickerCollections ?? []).contains(where:{$0.id==id})}) ?? true else {
             throw PersonalStorageError.invalid
@@ -2355,15 +2481,11 @@ final class PersonalStore: ObservableObject {
         return added
     }
 
-    /// One ordered mixed static/dynamic sticker import, one page transaction.
-    /// Nothing is persisted before the original page and target group are checked.
-    func commitImportedLayoutStickers(_ prepared:[JournalLayoutPreparedSticker],day:String,group:UUID?,expected:PersonalPage)throws->[PersonalLayer] {
-        try commitImportedLayoutMedia(prepared.map{.sticker($0)},day:day,group:group,expected:expected)
-    }
-    func commitImportedLayoutMedia(_ prepared:[JournalLayoutPreparedMedia],day:String,group:UUID?,expected:PersonalPage)throws->[PersonalLayer] {
-        guard (1...12).contains(prepared.count),displayPage(day)==expected,canOpen(day),
-              !stagingPlacement,pendingPlacement==nil,
-              prepared.reduce(0,{$0+$1.byteCount})<=128_000_000 else{throw PersonalStorageError.invalid}
+    private typealias CreationStickerRecord=(String,String,JournalDynamicSticker?)
+
+    private func prepareCreationMedia(_ prepared:[JournalLayoutPreparedMedia])throws->
+        (stills:[String:Data],movies:[String:Data],layers:[PersonalLayer],records:[CreationStickerRecord]) {
+        guard JournalImportBudget.fits(adding:0,occupied:prepared.map(\.byteCount)) else{throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         var incoming:[PersonalLayer]=[]
         var records:[(String,String,JournalDynamicSticker?)]=[]
@@ -2405,6 +2527,106 @@ final class PersonalStore: ObservableObject {
             layer.stickerAspect=Double(image.size.width/image.size.height);layer.dynamicSticker=sequence
             incoming.append(layer);records.append((key,source,sequence))
         }
+        return (stills,movies,incoming,records)
+    }
+
+    private func creationStickerLayers(_ ids:[String])throws->[PersonalLayer] {
+        try ids.map { id in
+            guard let item=notebook.stickers[id] ?? notebook.retainedDailyStickers?[id],
+                  bytes(item.displayAsset) != nil else{throw PersonalStorageError.invalid}
+            var layer=item.snapshotLayer(source:item.sourcePhoto,at:.center)
+            layer.stickerAspect=mediaAspect(layer.sticker).map{min(100,max(0.01,$0))}
+            return layer
+        }
+    }
+
+    private func registerCreationStickers(_ records:[CreationStickerRecord],in value:inout PersonalNotebook,
+                                          scope:UUID?,day:String,assignDefault:Bool=false)throws {
+        guard scope.map({id in (value.stickerCollections ?? []).contains{$0.id==id}}) ?? true else {
+            throw PersonalStorageError.invalid
+        }
+        for (key,source,motion) in records {
+            if let existing=value.stickers[key] {
+                guard existing.dynamicSticker==motion,motion==nil || existing.sourcePhoto==source else {
+                    throw PersonalStorageError.invalid
+                }
+                if let scope,existing.collectionID != scope {
+                    value.stickers[key]?.collectionID=scope
+                } else if assignDefault {value.stickers[key]?.collectionID=nil}
+            } else {
+                guard value.retainedDailyStickers?[key]==nil else{throw PersonalStorageError.invalid}
+                var record=PersonalSticker(id:key,sourcePhoto:source,day:day,created:.now)
+                record.dynamicSticker=motion;record.collectionID=scope
+                value.stickers[key]=record
+            }
+        }
+    }
+
+    func collectCreationStickers(_ prepared:[JournalLayoutPreparedMedia],scope:UUID?,day:String,assignDefault:Bool=false)throws->[String] {
+        guard (1...30).contains(prepared.count),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
+        let staged=try prepareCreationMedia(prepared)
+        guard staged.records.count==prepared.count else{throw PersonalStorageError.invalid}
+        try withDurableMediaFiles(stills:staged.stills,movies:staged.movies,recoverableImport:true) {
+            try write(record:false) { value in
+                try registerCreationStickers(staged.records,in:&value,scope:scope,day:day,assignDefault:assignDefault)
+                try Self.validateNotebook(value)
+            }
+        }
+        var seen=Set<String>()
+        return staged.records.map{$0.0}.filter{seen.insert($0).inserted}
+    }
+
+    func appendCreationMedia(_ prepared:[JournalLayoutPreparedMedia],stickerIDs:[String],day:String,
+                             expected:PersonalPage,automatic:Bool,template:MomentTemplate?=nil,collect:Bool=false)throws->[PersonalLayer] {
+        guard canOpen(day),displayPage(day)==expected,
+              (1...12).contains(prepared.count+stickerIDs.count),
+              !stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
+        let staged=try prepareCreationMedia(prepared)
+        let incoming=staged.layers + (try creationStickerLayers(stickerIDs))
+        var added:[PersonalLayer]=[]
+        let historyCount=undoHistory.count
+        try withDurableMediaFiles(stills:staged.stills,movies:staged.movies,recoverableImport:true) {
+            try write {value in
+                var page=Self.openPage(day,in:value)
+                guard page==expected else{throw PersonalStorageError.invalid}
+                if let template {
+                    page.offPaperMedia.append(contentsOf:incoming)
+                    let ids=Set(incoming.map(\.id))
+                    let previous=page.studio == nil ? []:page.studioMediaCandidates.filter{
+                        $0.studioSlotIndex != nil || $0.studioInstanceMember == true
+                    }.map(\.id)
+                    let participating=ids.union(previous)
+                    let candidates=page.studioMediaCandidates.filter{participating.contains($0.id)}
+                    let selected=Set(candidates.prefix(studioAvailableSlots(template,source:page).count).map(\.id))
+                    page=try studioProposal(template,source:page,keeping:selected,participating:participating)
+                    added=page.retainedItems.filter{ids.contains($0.id)}
+                } else {
+                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic,natural:!automatic)
+                }
+                if collect {try registerCreationStickers(staged.records,in:&value,scope:nil,day:PersonalDay.today)}
+                for key in stickerIDs {value.stickers[key]?.lastUsed = .now}
+                try Self.save(page,day:day,in:&value)
+                try Self.validateNotebook(value)
+            }
+        }
+        if collect,historyActive,undoHistory.count>=historyCount,!added.isEmpty {
+            for (key,_,_) in staged.records where notebook.stickers[key] != nil {
+                for index in undoHistory.indices {undoHistory[index].stickers[key]=notebook.stickers[key]}
+            }
+        }
+        return added
+    }
+
+    /// One ordered mixed static/dynamic sticker import, one page transaction.
+    /// Nothing is persisted before the original page and target group are checked.
+    func commitImportedLayoutStickers(_ prepared:[JournalLayoutPreparedSticker],day:String,group:UUID?,expected:PersonalPage)throws->[PersonalLayer] {
+        try commitImportedLayoutMedia(prepared.map{.sticker($0)},day:day,group:group,expected:expected)
+    }
+    func commitImportedLayoutMedia(_ prepared:[JournalLayoutPreparedMedia],day:String,group:UUID?,expected:PersonalPage)throws->[PersonalLayer] {
+        guard (1...12).contains(prepared.count),displayPage(day)==expected,canOpen(day),
+              !stagingPlacement,pendingPlacement==nil,
+              prepared.reduce(0,{$0+$1.byteCount})<=128_000_000 else{throw PersonalStorageError.invalid}
+        let (stills,movies,incoming,records)=try prepareCreationMedia(prepared)
         var added:[PersonalLayer]=[]
         var collected:[String:PersonalSticker]=[:]
         // Keep the existing validation of all generated frames, but journal
@@ -2493,9 +2715,19 @@ final class PersonalStore: ObservableObject {
     /// Add media and its first layout in the same write. Preserve existing
     /// artwork; if there is no non-overlapping fit, retain the new batch in
     /// the page's existing recoverable off-paper tray.
-    private func insertOrdinaryBatch(_ incoming:[PersonalLayer],page:inout PersonalPage,stickers:Bool=false,automatic:Bool)throws->[PersonalLayer] {
+    private func insertOrdinaryBatch(_ incoming:[PersonalLayer],page:inout PersonalPage,stickers:Bool=false,automatic:Bool,natural:Bool=false)throws->[PersonalLayer] {
         guard !incoming.isEmpty else{return []}
         let empty = !page.hasContent && page.items.isEmpty
+        if natural {
+            do {
+                let placed=try JournalNaturalLayout.place(incoming,on:page)
+                page.items.append(contentsOf:placed)
+                return placed
+            } catch PersonalStorageError.paperOverflow where !empty {
+                page.offPaperMedia.append(contentsOf:incoming)
+                return incoming
+            }
+        }
         if automatic {
             guard incoming.count<=12 else{throw PersonalStorageError.paperOverflow}
             do {
@@ -2519,7 +2751,7 @@ final class PersonalStore: ObservableObject {
 
     func keepPhotos(_ data: [Data], day: String, automatic: Bool = false) throws -> [PersonalLayer] {
         guard !data.isEmpty else {return []}
-        guard Self.canEdit(day,in:notebook) else{throw PersonalStorageError.invalid}
+        guard canOpen(day) else{throw PersonalStorageError.invalid}
         if displayPage(day).fixedBounds != nil && data.count>30 {throw PersonalStorageError.paperOverflow}
         var created:[URL]=[]
         var committed=false
@@ -2674,7 +2906,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func place(_ data: Data, original: Data?, day: String, at: LayerPoint, id: UUID = UUID()) throws -> Placement {
-        guard Self.canEdit(day, in: notebook) else { throw PersonalStorageError.invalid }
+        guard canOpen(day) else { throw PersonalStorageError.invalid }
         let key = try stage(data)
         if let layer = page(day).layers.first(where: { $0.id == id }) {
             guard (layer.collectionStickerID ?? layer.sticker) == key else { throw PersonalStorageError.invalid }
@@ -3523,7 +3755,8 @@ final class PersonalStore: ObservableObject {
 
     /// Side-effect-free preview. Always recompute from the unmodified page
     /// snapshot, never from the preceding preview's partially filled paper.
-    func studioProposal(_ recipe:MomentTemplate, source:PersonalPage, keeping:Set<UUID>?=nil,preserveLamplightGrid:Bool=false) throws -> PersonalPage {
+    func studioProposal(_ recipe:MomentTemplate, source:PersonalPage, keeping:Set<UUID>?=nil,
+                        preserveLamplightGrid:Bool=false,participating:Set<UUID>?=nil) throws -> PersonalPage {
         guard recipe.valid else {throw PersonalStorageError.invalid}
         if preserveLamplightGrid,keeping==nil,let old=source.studio,old.kind==recipe.kind {
             // The month arrows are period navigation, not template application.
@@ -3552,7 +3785,7 @@ final class PersonalStore: ObservableObject {
             guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
             return next
         }
-        let candidates=source.studioMediaCandidates
+        let candidates=source.studioMediaCandidates.filter{participating?.contains($0.id) ?? true}
         let slots=studioAvailableSlots(recipe,source:source)
         let selected:[PersonalLayer]
         if let keeping {
@@ -3564,8 +3797,11 @@ final class PersonalStore: ObservableObject {
         }
         let selectedIDs=Set(selected.map(\.id))
         var base=source
+        let candidateIDs=Set(candidates.map(\.id))
+        let nonparticipants=participating == nil ? []:base.items.filter{$0.studioMedia && !candidateIDs.contains($0.id)}
         base.items.removeAll(where:\.studioMedia)
         var next=try recipe.apply(to:base,preserveLamplightGrid:preserveLamplightGrid)
+        next.items.append(contentsOf:nonparticipants)
         let bounds=next.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
         let byID=Dictionary(uniqueKeysWithValues:try zip(slots,selected).map { index,item in
             (item.id,try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:]))
@@ -3576,8 +3812,10 @@ final class PersonalStore: ObservableObject {
         let restored=selected.filter{!originalIDs.contains($0.id)}.compactMap{byID[$0.id]}
         let ornaments=next.items.filter{!originalIDs.contains($0.id)}
         next.items=next.items.filter(\.isLamplightGrid) + (paperItems+restored+ornaments).filter { !$0.isLamplightGrid }
-        next.offPaperMedia=candidates.filter{!selectedIDs.contains($0.id)}
-        next.studioMediaOrder=candidates.isEmpty ? nil:candidates.map(\.id)
+        next.offPaperMedia=candidates.filter{!selectedIDs.contains($0.id)}+
+            source.offPaperMedia.filter{participating != nil && !candidateIDs.contains($0.id)}
+        let allMedia=source.studioMediaCandidates
+        next.studioMediaOrder=allMedia.isEmpty ? nil:allMedia.map(\.id)
         if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}
         guard next.fitsPaper,next.paperGeometryValid else {throw PersonalStorageError.paperOverflow}
         return next
@@ -3825,6 +4063,81 @@ final class PersonalStore: ObservableObject {
         try applyAutoLayout(proposed,source:source,day:day)
     }
 
+    func applyNaturalComposition(_ composition:JournalNaturalLayout.Composition,ids:Set<UUID>,
+                                 day:String,expected:PersonalPage)throws {
+        let proposed=try JournalNaturalLayout.reflow(expected,ids:ids,composition:composition)
+        try saveCreationLayout(proposed,expected:expected,day:day)
+    }
+
+    func restoreCollage(ids:Set<UUID>,day:String,expected:PersonalPage)throws {
+        let members=expected.items.filter{ids.contains($0.id)}
+        guard let group=members.first?.previousCollage?.group,!members.isEmpty,
+              expected.items.filter({$0.previousCollage?.group==group}).count==members.count,
+              members.allSatisfy({$0.previousCollage?.group==group && $0.directLayoutGroup==nil &&
+                  $0.locked != true && !expected.editableTemplateMemberIDs.contains($0.id)}) else{throw PersonalStorageError.invalid}
+        var proposed=expected
+        for i in proposed.items.indices where ids.contains(proposed.items[i].id) {
+            if let previous=proposed.items[i].previousCollage {proposed.items[i]=previous.applying(to:proposed.items[i])}
+        }
+        let occupied=expected.items.filter{!ids.contains($0.id)}.map{PaperBoardGeometry.occupied([$0])}
+        let restored=proposed.items.filter{ids.contains($0.id)}
+        guard restored.allSatisfy({layer in
+            let box=PaperBoardGeometry.occupied([layer])
+            return !occupied.contains{$0.intersects(box)}
+        }) else{throw PersonalStorageError.paperOverflow}
+        try saveCreationLayout(proposed,expected:expected,day:day)
+    }
+
+    func setCollageContain(_ contain:Bool?,ids:Set<UUID>,groupDefault:Bool,day:String,expected:PersonalPage)throws {
+        let proposed=try JournalDirectLayout.settingContain(expected,ids:ids,contain:contain,groupDefault:groupDefault)
+        try saveCreationLayout(proposed,expected:expected,day:day)
+    }
+
+    private func saveCreationLayout(_ proposed:PersonalPage,expected:PersonalPage,day:String)throws {
+        try write {value in
+            guard Self.openPage(day,in:value)==expected,proposed.containsNewLayoutGeometry(from:expected) else {
+                throw PersonalStorageError.invalid
+            }
+            try Self.save(proposed,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
+    func detachStudioLayout(day:String,expected:PersonalPage)throws {
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            guard page==expected,page.studio != nil else{throw PersonalStorageError.invalid}
+            for i in page.items.indices where page.items[i].hasMedia && page.items[i].locked != true {
+                page.items[i].studioSlotIndex=nil
+                page.items[i].studioInstanceMember=nil
+            }
+            try Self.save(page,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
+    func removeStudioTheme(day:String,expected:PersonalPage)throws {
+        try write {value in
+            var page=Self.openPage(day,in:value)
+            guard page==expected,let studio=page.studio else{throw PersonalStorageError.invalid}
+            page.items.removeAll{($0.isLamplightGrid || $0.studioOrnament == true) && $0.locked != true}
+            for i in page.items.indices {
+                page.items[i].studioSlotIndex=nil;page.items[i].studioInstanceMember=nil;page.items[i].studioOrnament=nil
+            }
+            for i in page.offPaperMedia.indices {
+                page.offPaperMedia[i].studioSlotIndex=nil;page.offPaperMedia[i].studioInstanceMember=nil
+            }
+            if studio.background != nil,page.paperBackground==studio.background,page.backgroundFraming==studio.framing {
+                page.paperBackground=nil;page.backgroundFraming=nil
+            }
+            if page.paperColor==studio.color {page.paperColor=nil}
+            if page.revealRecipe==studio.motion {page.revealRecipe=nil}
+            page.studio=nil;page.lamplightGridManaged=nil
+            try Self.save(page,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     /// A temporary multi-selection transforms only geometry; it does not
     /// create a layout group, update a template, or re-run packing.
     func applyDirectSlotCrop(_ proposed:PersonalPage,source:PersonalPage,id:UUID,day:String)throws {
@@ -4042,7 +4355,7 @@ final class PersonalStore: ObservableObject {
 
     /// Generate a normal editable page without writing or updating recency.
     func prepareVectorTemplate(_ request: JournalTemplateRequest, templateID: String,atlasVariant:Int=0) async throws -> JournalTemplateProposal {
-        guard Self.canEdit(request.day,in:notebook), displayPage(request.day)==request.source,
+        guard canOpen(request.day), displayPage(request.day)==request.source,
               !request.keys.isEmpty, Set(request.keys).count==request.keys.count else { throw PersonalStorageError.invalid }
         // Atlas collision masks were designed in full-bitmap coordinates.
         // Keep its original aspect and untrimmed renderer in agreement; the
@@ -4067,7 +4380,7 @@ final class PersonalStore: ObservableObject {
             }
             let shapes=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
             try Task.checkCancellation()
-            guard Self.canEdit(request.day,in:notebook),displayPage(request.day)==request.source,
+            guard canOpen(request.day),displayPage(request.day)==request.source,
                   records.allSatisfy({ $0==notebook.stickers[$0.id] }) else { throw PersonalStorageError.invalid }
             let page=try JournalTemplateComposition.make(source:request.source,records:records,aspects:aspects,
                 trims:Array(repeating:nil,count:records.count),template:nil,day:request.day,atlas:true,
@@ -4099,7 +4412,7 @@ final class PersonalStore: ObservableObject {
             for (key,value) in scanned { templateAlphaCache[key]=value; geometry[key]=value }
         }
         try Task.checkCancellation()
-        guard Self.canEdit(request.day,in:notebook),displayPage(request.day)==request.source,
+        guard canOpen(request.day),displayPage(request.day)==request.source,
               records.allSatisfy({ $0==notebook.stickers[$0.id] }) else { throw PersonalStorageError.invalid }
         let ordered=try records.map { record -> KitStickerVisibleGeometry in
             guard let value=geometry[record.displayAsset] else { throw PersonalStorageError.invalid }
@@ -4112,7 +4425,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func prepareKitPhotoLayout(_ request:KitPhotoLayoutRequest,layoutID:String,data:[Data]) throws -> KitPhotoLayoutProposal {
-        guard Self.canEdit(request.day,in:notebook),displayPage(request.day)==request.source,
+        guard canOpen(request.day),displayPage(request.day)==request.source,
               let asset=VectorKitBundle.asset(layoutID),let layout=asset.layout,layout.valid,
               data.count==layout.slots.count else { throw PersonalStorageError.invalid }
         var records:[KitPhotoLayoutMedia]=[]
@@ -4171,7 +4484,7 @@ final class PersonalStore: ObservableObject {
 
     func applyKitPhotoLayout(_ proposal:KitPhotoLayoutProposal) throws {
         let request=proposal.request
-        guard Self.canEdit(request.day,in:notebook),Self.openPage(request.day,in:notebook)==request.source,
+        guard canOpen(request.day),Self.openPage(request.day,in:notebook)==request.source,
               Array(proposal.page.items.prefix(request.source.items.count))==request.source.items,
               proposal.page.finish==request.source.finish,proposal.page.representative==request.source.representative,
               let layout=VectorKitBundle.asset(proposal.layoutID)?.layout,
@@ -4659,7 +4972,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func usageDays(_ key: String) -> [String] {
-        notebook.pages.keys.filter { day in Self.canEdit(day, in: notebook) && page(day).layers.contains { ($0.collectionStickerID ?? $0.sticker) == key } }.sorted(by: >)
+        notebook.pages.keys.filter { day in canOpen(day) && page(day).layers.contains { ($0.collectionStickerID ?? $0.sticker) == key } }.sorted(by: >)
     }
 
     func searchDays(_ query: String) -> [String] {
@@ -4868,7 +5181,7 @@ final class PersonalStore: ObservableObject {
                 return !historyActive && PageRef.targetSyntax(day) &&
                     (collection == nil || collections.contains { $0.id == collection })
             }
-            return Self.canEdit(day, in: notebook)
+            return canOpen(day)
         }
         guard !stagingPlacement, pendingPlacement == nil, openingError == nil,
               expectedRevision.map({$0==manifestRevision}) ?? true,
@@ -5044,7 +5357,7 @@ final class PersonalStore: ObservableObject {
     func createDailyJournal(_ day:String,ids:Set<UUID>,appendExisting:Bool=false,freePage:Bool=false,
                             bookID:UUID?=nil) throws -> String {
         guard !historyActive,!stagingPlacement,pendingPlacement==nil,
-              PersonalDay.date(day) != nil,Self.canEdit(day,in:notebook),
+              PersonalDay.date(day) != nil,canOpen(day),
               bookID != nil || appendExisting || !hasVisibleContent(day) else {throw PersonalStorageError.invalid}
         let records=dailyRecords(day).filter{ids.isEmpty || ids.contains($0.id)}
         guard !records.isEmpty,ids.isEmpty || Set(records.map(\.id))==ids else {throw PersonalStorageError.invalid}
@@ -5573,9 +5886,15 @@ final class PersonalStore: ObservableObject {
 
 
 extension PersonalLayer {
+    mutating func restoreNaturalFrame() {
+        if let naturalSourceFrame {naturalSourceFrame.apply(to:&self)}
+        else if isPhoto {photoFrameWidth=nil;photoFrameHeight=nil;photoRatioLocked=nil}
+    }
+
     mutating func clearDirectLayoutGroup() {
         directLayoutGroup=nil;directLayoutChoice=nil;directLayoutOrder=nil
         directLayoutGap=nil;directLayoutMargin=nil;directLayoutSlotFit=nil;directLayoutOuterBounds=nil
+        directLayoutGroupContain=nil;directLayoutContainOverride=nil;naturalSourceFrame=nil;previousCollage=nil
     }
 }
 
@@ -5585,7 +5904,8 @@ extension PersonalPage {
         // Repair optional metadata only; never move or replace legacy objects.
         for index in items.indices {
             let item=items[index]
-            guard item.directLayoutGroup != nil,item.hasMedia,
+            guard item.directLayoutGroup != nil else{continue}
+            guard item.hasMedia,
                   item.calendarSlotDate==nil,item.studioSlotIndex==nil,item.studioInstanceMember != true,
                   JournalDirectLayout.choice(item.directLayoutChoice) != nil,
                   item.directLayoutGap.map({$0.isFinite && (0...30).contains($0)}) ?? true,

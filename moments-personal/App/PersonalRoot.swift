@@ -538,6 +538,7 @@ struct PersonalRoot: View {
     @State private var pendingBookJump: String?
     @State private var bookCreation = false
     @State private var pendingCreatedBookPage: String?
+    @EditorHeapState private var templateThemeRemovalDay:String? = nil
     @State private var newPageImport:JournalImportRequest?
     @EditorHeapState private var importedPageReceipt:JournalImportedPage? = nil
     @EditorHeapState private var importedCollectionReceipt:ImportedCollectionReceipt? = nil
@@ -2036,7 +2037,7 @@ struct PersonalRoot: View {
                     .background(browseTile, in: Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(MomentL10n.text("Select photos"))
+            .accessibilityLabel(studioText("创作","Create"))
             .accessibilityIdentifier("write-today")
             navigationItem(.library)
         }
@@ -2885,7 +2886,7 @@ struct PersonalRoot: View {
                 VStack(spacing: 12) {
                     Spacer()
                     Text("No pages yet").font(.callout).foregroundStyle(browseInk.opacity(0.55))
-                    Button("New page") { newPage() }.buttonStyle(.bordered)
+                    Button("New page") {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)}.buttonStyle(.bordered)
                     Spacer()
                 }.frame(maxWidth: .infinity)
             } else {
@@ -2906,7 +2907,7 @@ struct PersonalRoot: View {
                         .font(.system(size: 14, weight: .medium)).monospacedDigit().frame(minHeight: 44)
                 }.buttonStyle(.plain).disabled(bookKeys.isEmpty).accessibilityIdentifier("notebook-page-jump")
                 Spacer()
-                Button { beginDailyCapture(PersonalDay.today) } label: {
+                Button {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)} label: {
                     MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(browseTile, in: Circle())
                 }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
             }.foregroundStyle(browseInk).padding(.horizontal, 20).padding(.bottom, 8)
@@ -3117,8 +3118,8 @@ struct PersonalRoot: View {
     private func newPage() {
         guard let ref = activeBook else { return }
         perform {
-            let key = try store.appendBookPage(ref)
-            changeBookDensity(1, focus: key); open(key)
+            let key = try store.beginCreationDraft(in:ref,day:PersonalDay.today)
+            open(key)
         }
     }
 
@@ -3540,6 +3541,16 @@ struct PersonalRoot: View {
                         Text("\(librarySelection.count) selected")
                             .font(.system(size: 13, weight: .medium)).foregroundStyle(browseInk)
                         Spacer(minLength: 0)
+                        Button {
+                            let keys=orderedLibraryKeys(items)
+                            guard (1...12).contains(keys.count) else {
+                                show(studioText("每页可一次添加最多 12 张贴纸","Add up to 12 stickers in one batch."));return
+                            }
+                            beginCreation(.reuse,day:PersonalDay.today,reuse:keys)
+                        } label:{MomentIcon("book.closed",size:21).frame(width:44,height:44)}
+                            .buttonStyle(.plain).disabled(librarySelection.isEmpty)
+                            .accessibilityLabel(studioText("贴到手帐","Add to journal"))
+                            .accessibilityIdentifier("library-place-selected")
                         Menu {
                             if let activeCollection,activeCollection != StickerLibraryScope.defaultID {
                                 Button("Move out of collection") {
@@ -3646,7 +3657,8 @@ struct PersonalRoot: View {
                                 librarySelection.removeAll();selectingLibrary=false;palette=false
                                 return
                             }
-                            let inserted = try store.reuseBatch(keys,day:day,automatic:keys.count>1)
+                            let inserted = try store.appendCreationMedia([],stickerIDs:keys,day:day,
+                                expected:store.displayPage(day),automatic:false)
                             librarySelection.removeAll(); selectingLibrary = false; palette = false
                             finishOrdinaryImport(inserted,day:day)
                             if inserted.count==1 {show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })}
@@ -4302,8 +4314,9 @@ struct PersonalRoot: View {
         let groups=eligible.compactMap(\.directLayoutGroup).reduce(into:[UUID]()){ result,id in
             if !result.contains(id),eligible.contains(where:{$0.directLayoutGroup==id}) {result.append(id)}
         }
-        let group=directLayoutGroupSelection.flatMap{groups.contains($0) ? $0:nil} ?? groups.last
-        let members:Set<UUID> = explicit.map{$0.intersection(Set(eligible.map(\.id)))} ?? Set(eligible.filter{ item in
+        let group=directLayoutGroupSelection.flatMap{groups.contains($0) ? $0:nil} ?? (groups.count==1 ? groups.first:nil)
+        let selected=selection.flatMap{id in eligible.contains(where:{$0.id==id}) ? Set([id]):nil}
+        let members:Set<UUID> = explicit.map{$0.intersection(Set(eligible.map(\.id)))} ?? selected ?? Set(eligible.filter{ item in
             if let group {return item.directLayoutGroup==group}
             return false
         }.map(\.id))
@@ -4313,7 +4326,8 @@ struct PersonalRoot: View {
                 Text(studioText("锁定素材不参与移动；解锁后可重新排版。","Locked items stay in place. Unlock them to reflow."))
                     .font(.caption2).foregroundStyle(.secondary)
             }
-            if explicit==nil && group==nil {
+            if !members.isEmpty && !lockedMember {naturalLayoutMenu(day,page:page,ids:members)}
+            if explicit==nil && group==nil && selected==nil {
                 Button(studioText("选择本页素材","Select page media")) {
                     enterPaperMulti(day)
                     editorSession.editorInspector = .pageLayout
@@ -4323,7 +4337,10 @@ struct PersonalRoot: View {
                 StartupDeferredView {AnyView(directGroupParameters(day,page:page,ids:members))}
             } else {
             if explicit==nil,let group,!lockedMember {
-                layoutSourceMenu(day,group:group)
+                HStack(spacing:12) {
+                    layoutSourceMenu(day,group:group)
+                    collageFillMenu(day,ids:members,groupDefault:true)
+                }
             }
             JournalDirectLayoutLibrary(page:page,ids:members,ink:theme.ink,choose:{choice in
                 guard flushDirectParameter(day) else{return}
@@ -4345,6 +4362,60 @@ struct PersonalRoot: View {
             },ratioFilter:$directLayoutFilter,scrollID:$directLayoutScrollID)
             }
         }
+    }
+
+    private func naturalLayoutMenu(_ day:String,page:PersonalPage,ids:Set<UUID>)->some View {
+        HStack(spacing:12) {
+            Menu {
+                ForEach(JournalNaturalLayout.Composition.allCases) { composition in
+                    Button(composition.title) {
+                        guard flushDirectParameter(day) else{return}
+                        let base=store.displayPage(day)
+                        do {
+                            try store.applyNaturalComposition(composition,ids:ids,day:day,expected:base)
+                            directLayoutGroupSelection=nil
+                            if ids.count==1 {selection=ids.first}
+                            else {
+                                paperMultiSelection=ids
+                                paperMultiOrder=base.items.filter{ids.contains($0.id)}.map(\.id)
+                            }
+                        } catch {show(error.localizedDescription)}
+                    }
+                }
+            } label:{Label(studioText("自由","Free"),systemImage:"rectangle.on.rectangle").frame(minHeight:44)}
+                .accessibilityIdentifier("layout-natural-compositions")
+            if page.items.filter({ids.contains($0.id)}).allSatisfy({$0.previousCollage != nil}) {
+                Button(studioText("恢复上次拼图","Restore previous collage")) {
+                    guard flushDirectParameter(day) else{return}
+                    let base=store.displayPage(day)
+                    do {
+                        try store.restoreCollage(ids:ids,day:day,expected:base)
+                        directLayoutGroupSelection=store.displayPage(day).items.first{ids.contains($0.id)}?.directLayoutGroup
+                        paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
+                        selection=nil;directLayoutTool = .layout
+                    } catch {show(error.localizedDescription)}
+                }.frame(minHeight:44).accessibilityIdentifier("layout-restore-collage")
+            }
+            Spacer(minLength:0)
+        }
+    }
+
+    private func collageFillMenu(_ day:String,ids:Set<UUID>,groupDefault:Bool)->some View {
+        Menu {
+            Button(studioText("填满","Fill frame")) {changeCollageFill(day,ids:ids,contain:false,groupDefault:groupDefault)}
+            Button(studioText("完整显示","Show full image")) {changeCollageFill(day,ids:ids,contain:true,groupDefault:groupDefault)}
+            if !groupDefault {
+                Button(studioText("恢复组默认","Use collage default")) {changeCollageFill(day,ids:ids,contain:nil,groupDefault:false)}
+            }
+        } label:{
+            Text(studioText("显示方式","Image fit")).font(.caption.weight(.medium)).frame(minHeight:44)
+        }.accessibilityIdentifier(groupDefault ? "collage-group-fit":"collage-item-fit")
+    }
+
+    private func changeCollageFill(_ day:String,ids:Set<UUID>,contain:Bool?,groupDefault:Bool) {
+        guard flushDirectParameter(day) else{return}
+        let source=store.displayPage(day)
+        perform {try store.setCollageContain(contain,ids:ids,groupDefault:groupDefault,day:day,expected:source)}
     }
 
     private func directGroupParameters(_ day:String,page:PersonalPage,ids:Set<UUID>)->some View {
@@ -6325,12 +6396,29 @@ struct PersonalRoot: View {
                         Button(studioText("整体编辑","Edit template group")){selectTemplateGroup(day)}
                             .disabled(source.editableTemplateMemberIDs.count<2).frame(minHeight:44)
                             .accessibilityIdentifier("template-group-select")
+                        Menu {
+                            Button(studioText("解除模板布局","Detach template layout")) {
+                                perform {try store.detachStudioLayout(day:day,expected:source)}
+                            }
+                            Button(studioText("移除模板主题","Remove template theme"),role:.destructive) {
+                                templateThemeRemovalDay=day
+                            }
+                        } label:{Image(systemName:"ellipsis.circle").frame(width:44,height:44)}
+                            .accessibilityLabel(studioText("模板选项","Template options"))
                     }
                 }
+                .confirmationDialog(studioText("移除模板主题？","Remove template theme?"),
+                    isPresented:Binding(get:{templateThemeRemovalDay==day},set:{if !$0 {templateThemeRemovalDay=nil}}),
+                    titleVisibility:.visible) {
+                        Button(studioText("移除主题","Remove theme"),role:.destructive) {
+                            perform {try store.removeStudioTheme(day:day,expected:source)}
+                        }
+                    } message:{Text(studioText("保留素材、手动内容和已更换的背景。","Keeps media, authored content and any background you replaced."))}
                 StudioPicker(page:store.displayPage(day),store:store,drawing:$studioDrawing,apply:{value,keeping,metadata in
                     guard capture.route == .paper(day),editing else{return}
                     perform {
-                        try store.applyStudio(value,day:day,keeping:keeping,metadata:metadata)
+                        if let value {try store.applyStudio(value,day:day,keeping:keeping,metadata:metadata)}
+                        else {try store.detachStudioLayout(day:day,expected:store.displayPage(day))}
                         selection=nil
                         if !metadata {revealReplay=reduceMotion ? nil:UUID()}
                     }
@@ -7533,7 +7621,7 @@ struct PersonalRoot: View {
                         else {startBatch(day:day,sourceID:nil,count:data.count){index in data[index]}}
                     }
                 } else {
-                    let added=try store.keepMediaBatch(media,day:day,automatic:true)
+                    let added=try store.keepMediaBatch(media,day:day,automatic:false,natural:true)
                     finishOrdinaryImport(added,day:day)
                 }
                 livePhotoImportSession=nil
@@ -7549,6 +7637,7 @@ struct PersonalRoot: View {
         let providers:[JournalImportSelection]
         let shots:[PickedPaperBackground]
         let mode:JournalLayoutImportMode
+        let fixed:Bool
         var count:Int {providers.count+shots.count}
     }
     private typealias PaperLayoutPrepared=JournalLayoutPreparedMedia
@@ -7562,7 +7651,7 @@ struct PersonalRoot: View {
                   arrangementEpoch==livePhotoImportStartEpoch,store.displayPage(day)==baseline,
                   batchTask==nil else{return false}
             let request=PaperLayoutImport(day:day,group:directImportGroup,epoch:arrangementEpoch,baseline:baseline,
-                                          providers:providers,shots:shots,mode:mode)
+                                          providers:providers,shots:shots,mode:mode,fixed:layoutImportEpoch != nil || directImportGroup != nil)
             let existing=request.group.map{JournalDirectLayout.members(baseline,group:$0).count} ?? 0
             guard request.count>0,request.count+existing<=12 else{
                 show(studioText("每组最多12项素材，请减少选择","A layout holds up to 12 items."));return false
@@ -7717,7 +7806,10 @@ struct PersonalRoot: View {
         do {
             let ordered=prepared.sorted{$0.key<$1.key}.map(\.value)
             let added:[PersonalLayer]
-            switch request.mode {
+            if !request.fixed {
+                added=try store.appendCreationMedia(ordered,stickerIDs:[],day:request.day,
+                    expected:request.baseline,automatic:false)
+            } else {switch request.mode {
             case .photo:
                 let media=ordered.compactMap{item -> PickedPaperBackground? in if case .photo(let value)=item{return value};return nil}
                 guard media.count==ordered.count else{throw PersonalStorageError.invalid}
@@ -7725,7 +7817,7 @@ struct PersonalRoot: View {
                 added=try store.commitStagedDirectBatch(staged,day:request.day,group:request.group)
             case .sticker:
                 added=try store.commitImportedLayoutMedia(ordered,day:request.day,group:request.group,expected:request.baseline)
-            }
+            }}
             directImportGroup=nil
             finishOrdinaryImport(added,day:request.day,preserveCurrentTool:request.group != nil)
             let ids=Set(added.map(\.id))
@@ -7734,7 +7826,7 @@ struct PersonalRoot: View {
             }
         } catch PersonalStorageError.paperOverflow where request.group != nil {
             let fresh=PaperLayoutImport(day:request.day,group:nil,epoch:request.epoch,baseline:request.baseline,
-                                        providers:request.providers,shots:request.shots,mode:request.mode)
+                                        providers:request.providers,shots:request.shots,mode:request.mode,fixed:true)
             var pending=PendingOrderedImport(retry:{commitPaperLayoutImport(request,prepared:prepared)},
                 useLoaded:nil,loaded:prepared.count,total:request.count,
                 reason:studioText("当前排版空间不足，已保留处理好的素材。可新建排版，不必重新选材。","This layout has no room. Prepared items are retained; create a new layout without selecting again."))
@@ -7816,7 +7908,7 @@ struct PersonalRoot: View {
                         try store.replacePhoto(picked.still,objectID:replacement.id,day:day,movie:movie)
                         selection=replacement.id
                     } else {
-                        let added=try store.keepMediaBatch(loaded,day:day,automatic:true)
+                        let added=try store.keepMediaBatch(loaded,day:day,automatic:false,natural:true)
                         finishOrdinaryImport(added,day:day)
                     }
                 } catch {show(error.localizedDescription,retry:{commitLoaded()})}
@@ -7952,6 +8044,10 @@ struct PersonalRoot: View {
     @ViewBuilder private func editorDirectActions(_ layer: PersonalLayer, day: String, page: PersonalPage) -> some View {
         editorSectionButton(.layers, icon: "square.3.layers.3d", label: "Arrange", day: day)
         if !layer.isSticker { editorDuplicateButton(layer, day: day) }
+        if layer.locked != true && layer.isPhoto && layer.directLayoutGroup != nil &&
+            layer.displayPhotoShape.isRectangular && layer.photoContour==nil {
+            collageFillMenu(day,ids:[layer.id],groupDefault:false)
+        }
         if layer.locked != true {
             editorDockButton("lock", "Lock", "Lock") {
                 var next = layer; next.locked = true; _ = commitEditorStyle(next, day: day)
@@ -9649,7 +9745,7 @@ struct PersonalRoot: View {
             guard newPageImport==nil,importedCollectionReceipt==nil else{return}
             let scope=validCollectionScope(collectionID)
             libraryImportTarget=nil
-            newPageImport=JournalImportRequest(day:PersonalDay.today,preferred:nil,collectsStickers:true,collectionScope:scope)
+            beginCreation(.collection,day:PersonalDay.today,scope:scope)
         } label: {
             Color.clear.aspectRatio(1,contentMode:.fit).overlay {
                 MomentIcon("plus",size:24).foregroundStyle(browseInk.opacity(0.72))
@@ -9921,18 +10017,20 @@ struct PersonalRoot: View {
                         renameValue = store.notebook.stickers[sticker.id]?.name ?? ""
                         renameOpen = true
                     }
-                Button("Place in today") {
-                    guard let image = store.collectionImage(sticker.id) else { return }
-                    detail = nil
-                    open(PersonalDay.today, edit: true)
-                    saveDrop(image, nil, sticker.id, PersonalDay.today, freeStickerPoint(PersonalDay.today), selectAfter: true)
+                    Button("Place in today") {
+                        guard let image=store.collectionImage(sticker.id) else{return}
+                        detail=nil;open(PersonalDay.today,edit:true)
+                        saveDrop(image,nil,sticker.id,PersonalDay.today,freeStickerPoint(PersonalDay.today),selectAfter:true)
+                    }
+                    Button("Place in a journal") {
+                        guard let image=store.collectionImage(sticker.id) else{return}
+                        detail=nil;editing=true
+                        capture.useSticker(image,key:sticker.id,day:nil)
+                    }
                 }
-                Button("Place in a journal") {
-                    guard let image = store.collectionImage(sticker.id) else { return }
-                    detail = nil
-                    editing = true
-                    capture.useSticker(image, key: sticker.id, day: nil)
-                }
+                Button(studioText("贴到手帐","Add to journal")) {
+                    detail=nil
+                    beginCreation(.reuse,day:PersonalDay.today,reuse:[sticker.id])
                 }
                 if store.notebook.pages[sticker.day] != nil && store.canOpen(sticker.day) {
                     Button("View source journal") { detail = nil; open(sticker.day) }
@@ -10474,6 +10572,7 @@ struct PersonalRoot: View {
         guard commitEditorProposal(day), finishInline(day) else { return }
         perform {
             try store.finish(day)
+            store.cancelCreationDraft(day)
             store.endHistory()
             if activeBook != nil, store.pageKeys(store.bookRef(day)).contains(day) {
                 try store.rememberPage(day)
@@ -10502,6 +10601,10 @@ struct PersonalRoot: View {
     private func finishPaper(_ day: String) {
         guard !promptBeforeDraftExit(day,{finishPaper(day)}) else{return}
         if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
+        if store.isCreationDraft(day) {
+            do {try store.saveCreationDraft(day)}
+            catch {show(error.localizedDescription,retry:{finishPaper(day)});return}
+        }
         // Custom book pages return to their selected cover. Keep the existing
         // daily reading-mode Done behavior and direct library/search routes.
         if PageRef.isCustom(day), activeBook != nil, !returnToSearch {
@@ -10528,16 +10631,18 @@ struct PersonalRoot: View {
 
     /// Media creation starts with the same native photo picker. Intent owns
     /// destination; showing or cancelling a picker never writes a page.
-    private func beginGlobalCapture() { beginDailyCapture(PersonalDay.today) }
+    private func beginGlobalCapture() {beginCreation(.global,day:PersonalDay.today)}
 
-    private func beginDailyCapture(_ day:String) {
+    private func beginDailyCapture(_ day:String) {beginCreation(.date,day:day)}
+
+    private func beginCreation(_ entry:JournalCreationEntry,day:String,preferred:NotebookRef?=nil,scope:UUID?=nil,reuse:[String]=[]) {
         guard capture.route == .home,newPageImport==nil,importedPageReceipt==nil,
               !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto,batchTask==nil,dailyDraft==nil,
               PersonalDay.date(day) != nil,day<=PersonalDay.today else{return}
         closeLibraryMenu();librarySearchFocused=false
         libraryImportTarget=nil;replacementID=nil;picker=[];pickerDay=nil;globalCaptureDay=nil
         batchImportMessage=nil
-        newPageImport=JournalImportRequest(day:day,preferred:activeBook)
+        newPageImport=JournalImportRequest(day:day,preferred:preferred,collectionScope:scope,creation:entry,reuseIDs:reuse)
     }
 
     private func beginDailyStickerCapture(_ day:String) {
@@ -10567,7 +10672,53 @@ struct PersonalRoot: View {
             }
         },close:{
             if newPageImport?.id==request.id {newPageImport=nil}
-        },requiresNotebook:!request.collectsStickers && !request.recordsDaily,mixed:true,limit:(request.collectsStickers || request.recordsDaily) ? 30:12,photosOnly:request.collectsStickers || request.recordsDaily).tint(theme.ink)
+        },requiresNotebook:request.creation==nil && !request.collectsStickers && !request.recordsDaily,
+           mixed:true,limit:(request.creation == .collection || request.collectsStickers || request.recordsDaily) ? 30:12,
+           photosOnly:request.collectsStickers || request.recordsDaily,
+           onCreation:{submission in try commitCreation(submission,request:request)}).tint(theme.ink)
+    }
+
+    private func commitCreation(_ submission:JournalCreationSubmission,request:JournalImportRequest)throws->[String] {
+        guard newPageImport?.id==request.id,capture.route == .home,scenePhase == .active,
+              !privacyEnabled || unlocked,importedPageReceipt==nil else{throw PersonalStorageError.invalid}
+        switch submission.purpose {
+        case .daily:
+            guard tab == .time,activeBook==nil,importedDailyReceipt==nil,
+                  submission.originals.allSatisfy({$0.movie==nil}) else{throw PersonalStorageError.invalid}
+            let media=submission.originals
+            importedDailyReceipt=DailyCaptureDraft(day:request.day,preparedData:media.map(\.still),preparedMetadata:media.map(\.importMetadata))
+        case .collect,.readySticker:
+            guard request.collectionScope==nil || validCollectionScope(request.collectionScope)==request.collectionScope else {
+                throw PersonalStorageError.invalid
+            }
+            let target=LibraryImportTarget(scope:request.collectionScope)
+            return try store.collectCreationStickers(submission.extracted,scope:target.collection,day:request.day,assignDefault:target.assignDefault)
+        case .free,.collage,.template,.extract:
+            let automatic=submission.purpose == .collage
+            let hasContent = !submission.originals.isEmpty || !submission.stickers.isEmpty || !submission.extracted.isEmpty
+            if let key=submission.page,let baseline=submission.baseline {
+                let prepared=submission.originals.map{JournalLayoutPreparedMedia.photo($0)}+submission.extracted
+                if hasContent {
+                    let added=try store.appendCreationMedia(prepared,stickerIDs:submission.stickers,day:key,
+                        expected:baseline,automatic:automatic,template:submission.template,collect:submission.alsoCollect)
+                    importedPageReceipt=JournalImportedPage(key:key,layers:added)
+                } else {
+                    guard store.canOpen(key),store.displayPage(key)==baseline else{throw PersonalStorageError.invalid}
+                    if let template=submission.template {try store.applyStudio(template,day:key,expected:baseline)}
+                    importedPageReceipt=JournalImportedPage(key:key,layers:[])
+                }
+            } else if hasContent {
+                let result=try store.createImportedPage(submission.originals,in:submission.notebook,day:request.day,
+                    newBook:submission.newBook,automatic:automatic,template:submission.template,
+                    stickerIDs:submission.stickers,extracted:submission.extracted,collect:submission.alsoCollect)
+                importedPageReceipt=JournalImportedPage(key:result.key,layers:result.layers)
+            } else {
+                let key=try store.beginCreationDraft(in:submission.notebook,day:request.day,
+                    newBook:submission.newBook,template:submission.template)
+                importedPageReceipt=JournalImportedPage(key:key,layers:[])
+            }
+        }
+        return []
     }
 
     private func finishNewPageImport() {
@@ -10586,6 +10737,7 @@ struct PersonalRoot: View {
         guard let receipt=importedPageReceipt else{return}
         guard capture.route == .home,store.canOpen(receipt.key) else{importedPageReceipt=nil;return}
         dailyExpanded=false
+        selectingLibrary=false;librarySelection.removeAll()
         enterBook(store.bookRef(receipt.key));currentCover=receipt.key
         open(receipt.key)
     }

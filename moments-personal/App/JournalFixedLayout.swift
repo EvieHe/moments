@@ -682,11 +682,25 @@ enum JournalDirectLayout {
         var layer=original
         guard layer.locked != true,frame.width>=12,frame.height>=12 else{throw PersonalStorageError.paperOverflow}
         layer.angle=0
+        if layer.directLayoutGroup==nil {
+            layer.naturalSourceFrame=JournalNaturalSourceFrame(layer)
+            layer.previousCollage=nil
+        }
         if layer.isPhoto && layer.displayPhotoShape.isRectangular && layer.photoContour==nil {
             let pad=layer.photoPadding
-            let w=Double(frame.width)-2*Double(pad.side)
-            let h=Double(frame.height)-Double(pad.side+pad.bottom)
-            guard (12...680).contains(w),(12...680).contains(h) else{throw PersonalStorageError.paperOverflow}
+            let availableWidth=Double(frame.width)-2*Double(pad.side)
+            let availableHeight=Double(frame.height)-Double(pad.side+pad.bottom)
+            let fit:CGSize
+            if layer.directLayoutContainsPhoto {
+                let crop=layer.naturalSourceFrame?.crop ?? PhotoCrop()
+                let aspect=min(100,max(0.01,(layer.photoAspect ?? 1)*crop.width/max(0.001,crop.height)))
+                let width=min(availableWidth,availableHeight*aspect)
+                fit=CGSize(width:width,height:width/aspect)
+                layer.crop=layer.naturalSourceFrame?.crop
+            } else {fit=CGSize(width:availableWidth,height:availableHeight)}
+            let w=Double(fit.width),h=Double(fit.height)
+            let minimum=layer.directLayoutContainsPhoto ? 0.1:12.0
+            guard (minimum...680).contains(w),(minimum...680).contains(h) else{throw PersonalStorageError.paperOverflow}
             // Keep the authored source crop; effectivePhotoCrop fits the new
             // frame non-destructively, so switching back can recover it.
             layer.photoFrameWidth=w;layer.photoFrameHeight=h
@@ -730,7 +744,7 @@ enum JournalDirectLayout {
         guard let i=page.items.firstIndex(where:{$0.id==id}),zoom.isFinite,zoom>0,
               translation.width.isFinite,translation.height.isFinite else{throw PersonalStorageError.invalid}
         let item=page.items[i]
-        guard item.isPhoto,item.locked != true,item.directLayoutGroup != nil,item.explicitPhotoFrame else{throw PersonalStorageError.invalid}
+        guard item.isPhoto,item.locked != true,item.directLayoutGroup != nil,item.explicitPhotoFrame,!item.directLayoutContainsPhoto else{throw PersonalStorageError.invalid}
         if abs(zoom-1)<0.000001 && abs(translation.width)<0.000001 && abs(translation.height)<0.000001 {return page}
         let size=CGSize(width:item.photoContentWidth*item.displayScale,height:item.photoContentHeight*item.displayScale)
         guard size.width>0,size.height>0 else{throw PersonalStorageError.invalid}
@@ -1126,6 +1140,39 @@ extension JournalDirectLayout {
         let dy=y.map{paper.minY+(paper.height-bounds.height)*CGFloat(min(1,max(0,$0)))-bounds.minY} ?? 0
         return try transformGroup(page,ids:ids,translation:CGSize(width:dx,height:dy))
     }
+    static func settingContain(_ page:PersonalPage,ids:Set<UUID>,contain:Bool?,groupDefault:Bool)throws->PersonalPage {
+        let members=page.items.filter{ids.contains($0.id)}
+        guard let group=members.first?.directLayoutGroup,!members.isEmpty,members.count==ids.count,
+              members.allSatisfy({$0.directLayoutGroup==group && $0.locked != true}),
+              !groupDefault || Set(page.items.filter{$0.directLayoutGroup==group}.map(\.id))==ids else {
+            throw PersonalStorageError.invalid
+        }
+        var next=page
+        for i in next.items.indices where ids.contains(next.items[i].id) {
+            let original=next.items[i]
+            var item=original
+            if groupDefault {item.directLayoutGroupContain=contain}
+            else {
+                guard item.isPhoto,item.displayPhotoShape.isRectangular,item.photoContour==nil else{throw PersonalStorageError.invalid}
+                item.directLayoutContainOverride=contain
+            }
+            if item.isPhoto,item.displayPhotoShape.isRectangular,item.photoContour==nil,
+               original.directLayoutContainsPhoto != item.directLayoutContainsPhoto,
+               let choice=item.directLayoutChoice {
+                let size=item.logicalSize(),fit=item.directLayoutSlotFit ?? CGSize(width:1,height:1)
+                let frame=CGRect(x:CGFloat(item.at.x*340)-size.width*fit.width/2,
+                                 y:CGFloat(item.at.y*340)-size.height*fit.height/2,
+                                 width:size.width*fit.width,height:size.height*fit.height)
+                item=try placed(item,in:frame,group:group,choiceID:choice,index:item.directLayoutOrder ?? i,initial:false)
+                item.angle=original.angle
+                item.directLayoutOuterBounds=original.directLayoutOuterBounds
+            }
+            next.items[i]=item
+        }
+        guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
+
     static func styled(_ page:PersonalPage,ids:Set<UUID>,parameter:Parameter,value:Double)throws->PersonalPage {
         guard value.isFinite else{throw PersonalStorageError.invalid}
         let moving=page.items.filter{ids.contains($0.id) && $0.hasMedia && $0.locked != true}

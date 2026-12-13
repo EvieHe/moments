@@ -215,4 +215,141 @@ final class JournalImportExperienceTests:XCTestCase {
         }
     }
 
+    func testNaturalPackingRetainsAspectsAndDoesNotOverlap() {
+        let samples=[CGSize(width:23,height:150),CGSize(width:200,height:45),CGSize(width:60,height:60),
+                     CGSize(width:120,height:82),CGSize(width:80,height:150),CGSize(width:180,height:65)]
+        for count in [1,2,5,12] {
+            let sizes=(0..<count).map{samples[$0 % samples.count]}
+            for paper in [CGRect(x:15,y:15,width:310,height:425),CGRect(x:15,y:15,width:310,height:242)] {
+                for composition in JournalNaturalPacking.Composition.allCases {
+                    let frames=JournalNaturalPacking.frames(for:sizes,in:paper,composition:composition)
+                    XCTAssertEqual(frames,JournalNaturalPacking.frames(for:sizes,in:paper,composition:composition))
+                    XCTAssertEqual(frames.count,count)
+                    for (index,frame) in frames.enumerated() {
+                        XCTAssertTrue(paper.insetBy(dx:-0.01,dy:-0.01).contains(frame))
+                        XCTAssertEqual(frame.width/frame.height,sizes[index].width/sizes[index].height,accuracy:0.001)
+                        XCTAssertTrue(frames.dropFirst(index+1).allSatisfy{!$0.intersects(frame)})
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testCreationDraftDoesNotAllocatePageBeforeEditOrDone() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let book=JournalBook(name:"Travel",finish:.fine,paperRatio:.portrait)
+        let ref=NotebookRef.custom(book.id)
+        let cancelled=try store.beginCreationDraft(in:ref,day:PersonalDay.today,newBook:book)
+        XCTAssertTrue(store.canOpen(cancelled))
+        XCTAssertTrue(store.books.isEmpty)
+        XCTAssertTrue(store.pageKeys(ref).isEmpty)
+        XCTAssertFalse(PersonalStore(root:root).canOpen(cancelled))
+        store.cancelCreationDraft(cancelled)
+        XCTAssertFalse(store.canOpen(cancelled))
+        XCTAssertTrue(store.books.isEmpty)
+        let saved=try store.beginCreationDraft(in:ref,day:PersonalDay.today,newBook:book)
+        try store.saveCreationDraft(saved)
+        XCTAssertEqual(store.pageKeys(ref),[saved])
+        XCTAssertTrue(PersonalStore(root:root).canOpen(saved))
+        let edited=try store.beginCreationDraft(in:ref,day:PersonalDay.today)
+        store.beginHistory()
+        try store.draft("First line",day:edited)
+        XCTAssertFalse(store.isCreationDraft(edited))
+        XCTAssertTrue(store.canOpen(edited))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(edited).text,"First line")
+        try store.undoEdit()
+        XCTAssertTrue(store.canOpen(edited))
+        XCTAssertEqual(store.displayPage(edited).text,"")
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(edited).text,"First line")
+    }
+
+    @MainActor
+    func testFreeCreationAndTemplateOverflowRetainEveryOriginal() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let originals=[CGSize(width:80,height:240),CGSize(width:160,height:90),CGSize(width:80,height:80)].map {size in
+            PickedPaperBackground(still:creationPhoto(size),movie:nil)
+        }
+        let new=try store.createImportedPage(originals,in:.diary,automatic:false)
+        XCTAssertTrue(new.layers.allSatisfy{$0.directLayoutGroup==nil && $0.crop==nil})
+        for (layer,source) in zip(new.layers,originals) {
+            XCTAssertEqual(store.bytes(layer.sticker),source.still)
+        }
+        let result=try store.createImportedPage(originals,in:.diary,automatic:false,template:MomentTemplate(.coast))
+        XCTAssertNotEqual(new.key,result.key)
+        let reopened=PersonalStore(root:root)
+        let templated=reopened.displayPage(result.key)
+        XCTAssertEqual(templated.items.filter(\.hasMedia).count,1)
+        XCTAssertEqual(templated.offPaperMedia.count,2)
+        XCTAssertEqual(Set(templated.retainedItems.filter(\.hasMedia).map(\.sticker)),
+                       Set(originals.map{PersonalStore.digest($0.still)}))
+        XCTAssertTrue(reopened.page(PersonalDay.today).items.isEmpty)
+    }
+
+    @MainActor
+    func testCollageFitAndRoundTripKeepCropAndIdentity() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let originals=[CGSize(width:90,height:150),CGSize(width:170,height:100)].map {size in
+            PickedPaperBackground(still:creationPhoto(size),movie:nil)
+        }
+        let result=try store.createImportedPage(originals,in:.diary)
+        let fixed=store.displayPage(result.key),ids=Set(result.layers.map(\.id))
+        store.beginHistory()
+        try store.setCollageContain(true,ids:ids,groupDefault:true,day:result.key,expected:fixed)
+        let contained=store.displayPage(result.key)
+        for layer in contained.items {
+            XCTAssertTrue(layer.directLayoutContainsPhoto)
+            XCTAssertEqual(layer.photoContentWidth/layer.photoContentHeight,try XCTUnwrap(layer.photoAspect),accuracy:0.001)
+        }
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(result.key),fixed)
+        try store.applyNaturalComposition(.orderly,ids:ids,day:result.key,expected:fixed)
+        let natural=store.displayPage(result.key)
+        XCTAssertTrue(natural.items.allSatisfy{$0.directLayoutGroup==nil && $0.previousCollage != nil})
+        try store.restoreCollage(ids:ids,day:result.key,expected:natural)
+        let restored=store.displayPage(result.key)
+        XCTAssertEqual(restored.items.map(\.id),fixed.items.map(\.id))
+        XCTAssertEqual(restored.items.map(\.at),fixed.items.map(\.at))
+        XCTAssertEqual(restored.items.map(\.logicalAspect),fixed.items.map(\.logicalAspect))
+        XCTAssertEqual(restored.items.map(\.directLayoutChoice),fixed.items.map(\.directLayoutChoice))
+    }
+
+    @MainActor
+    func testSelectedStickerReuseAndUndoDoNotChangeCollection() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let data=creationPhoto(CGSize(width:80,height:120))
+        let prepared=JournalLayoutPreparedMedia.sticker(.still(original:data,cutout:data))
+        let ids=try store.collectCreationStickers([prepared],scope:nil,day:PersonalDay.today)
+        let id=try XCTUnwrap(ids.first)
+        XCTAssertTrue(store.pageKeys(.diary).isEmpty)
+        let result=try store.createImportedPage([],in:.diary,automatic:false,stickerIDs:[id,id])
+        XCTAssertEqual(Set(result.layers.map(\.id)).count,2)
+        XCTAssertEqual(Set(result.layers.map(\.sticker)),[id])
+        store.beginHistory()
+        let source=store.displayPage(result.key)
+        let added=try store.appendCreationMedia([],stickerIDs:[id],day:result.key,expected:source,automatic:false)
+        XCTAssertEqual(added.count,1)
+        XCTAssertThrowsError(try store.appendCreationMedia([],stickerIDs:[id],day:result.key,expected:source,automatic:false))
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(result.key),source)
+        XCTAssertNotNil(store.notebook.stickers[id])
+    }
+
+    @MainActor
+    private func creationPhoto(_ size:CGSize)->Data {
+        UIGraphicsImageRenderer(size:size).image {context in
+            UIColor.systemBlue.setFill()
+            context.fill(CGRect(origin:.zero,size:size))
+        }.pngData()!
+    }
+
 }
