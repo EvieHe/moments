@@ -2,6 +2,32 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 49094757042,
+      "attempt": 1,
+      "source": "fc47c2f62ab0491b6c2ef205b95ece34a068338f",
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 151019204415,
+          "name": "Fast feedback (Linux; not iOS acceptance)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 151019265045,
+          "name": "Native build (once)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 151019265046,
+          "name": "Device SDK build (unsigned arm64)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-13T09:50:42Z"
+    },
+    {
       "run": 49094702656,
       "attempt": 1,
       "source": "eaf98ae4190a0638740a1988a3667ef0a2275960",
@@ -518,22 +544,6 @@
         }
       ],
       "completed_at": "2026-12-12T20:06:10Z"
-    },
-    {
-      "run": 49015565144,
-      "attempt": 1,
-      "source": "e9c073704a78c1491f5c99209784ede73a871524",
-      "branch": "integration/ios-v1",
-      "conclusion": "cancelled",
-      "full_gate": false,
-      "failed_jobs": [
-        {
-          "id": 150765057740,
-          "name": "Fast feedback (Linux; not iOS acceptance)",
-          "conclusion": "failure"
-        }
-      ],
-      "completed_at": "2026-12-12T19:23:12Z"
     }
   ]
 }
