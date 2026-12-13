@@ -1061,8 +1061,11 @@ enum DailyFlightGeometry {
     private static func usable(_ frame:CGRect)->Bool {
         [frame.minX,frame.minY,frame.width,frame.height].allSatisfy(\.isFinite) && frame.width>0 && frame.height>0
     }
+    static func validSource(_ normalized:CGRect,in source:CGRect)->Bool {
+        usable(source) && usable(normalized) && CGRect(x:0,y:0,width:1,height:1).insetBy(dx:-0.001,dy:-0.001).contains(normalized)
+    }
     static func fit(_ size:CGSize,in rect:CGRect)->CGRect {
-        guard size.width>0,size.height>0,rect.width>0,rect.height>0 else {return .zero}
+        guard size.width.isFinite,size.height.isFinite,size.width>0,size.height>0,usable(rect) else {return .zero}
         let scale=min(rect.width/size.width,rect.height/size.height)
         let w=size.width*scale,h=size.height*scale
         return CGRect(x:rect.midX-w/2,y:rect.midY-h/2,width:w,height:h)
