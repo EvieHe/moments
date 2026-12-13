@@ -2484,6 +2484,43 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    /// The keyboard commits exactly one text transaction, with identity and
+    /// revision checked inside the store's atomic write. Blank input is not
+    /// an implicit delete. Only newly authored text chooses a paper position.
+    @discardableResult
+    func commitTextInput(_ original:PersonalLayer,text:String,creating:Bool,day:String)throws->PersonalLayer? {
+        guard original.isText,original.locked != true else{throw PersonalStorageError.invalid}
+        var result:PersonalLayer?
+        try write { value in
+            var page=Self.openPage(day,in:value)
+            let index=page.items.firstIndex(where:{$0.id==original.id})
+            if creating {
+                guard index==nil,!original.isPrimary else{throw PersonalStorageError.invalid}
+            } else {
+                guard let index,page.items[index]==original else{throw PersonalStorageError.invalid}
+            }
+            if text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                result=creating ? nil:original
+                return
+            }
+            var next=original
+            next.content=text
+            if creating {
+                next=page.initialTextPlacement(next)
+            }
+            guard next.editorPropertiesValid else{throw PersonalStorageError.invalid}
+            if let index {
+                guard next != page.items[index] else{result=next;return}
+                page.items[index]=next
+            } else {
+                page.items.append(next)
+            }
+            try Self.save(page,day:day,in:&value)
+            result=next
+        }
+        return result
+    }
+
     func editIndependentText(_ layer: PersonalLayer, day: String, index: Int) throws {
         guard layer.isText, !layer.isPrimary, layer.locked != true else { throw PersonalStorageError.invalid }
         try write(draftDay: day + ":" + layer.id.uuidString) {
