@@ -43,6 +43,15 @@ struct PaperBoardGeometry: Equatable {
                        y: component(point.y, low: viewport.minY, high: viewport.maxY))
     }
 
+    /// Screen-space handle centers remain separated at small artwork sizes.
+    /// Positions are independent of the artwork's own clipping/compositing.
+    static func mediaHandleCenters(center:CGPoint,size:CGSize,angle:Double)->[CGPoint] {
+        let x=max(44,size.width/2),y=max(44,size.height/2)
+        let a=angle * .pi / 180
+        return [CGPoint(x:-x,y:-y),CGPoint(x:x,y:-y),CGPoint(x:-x,y:y),CGPoint(x:x,y:y)].map { p in
+            CGPoint(x:center.x+p.x*cos(a)-p.y*sin(a),y:center.y+p.x*sin(a)+p.y*cos(a))
+        }
+    }
     static func clamp(_ n: Double) -> Double { min(limit.upperBound, max(limit.lowerBound, n)) }
     static func occupied(_ items: [PersonalLayer]) -> CGRect {
         items.reduce(CGRect.null) { rect, item in
