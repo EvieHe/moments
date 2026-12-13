@@ -35,15 +35,38 @@ enum JournalTextMetrics {
         return chosen
     }
 
-    /// Shared explicit-line geometry for the new text mode; old manifests keep wrapping.
-    static func explicitSize(_ layer:PersonalLayer)->CGSize {
-        let font=font(size:layer.noteSize,typeface:layer.typeface ?? .system,bold:layer.bold == true,italic:layer.italic == true,postScriptName:layer.fontPostScriptName)
-        let lines=(layer.content ?? "").components(separatedBy:"\n")
-        let kern=layer.letterSpacing ?? 0
-        let width=lines.map { ($0 as NSString).size(withAttributes:[.font:font,.kern:kern]).width }.max() ?? 0
-        let advance=max(0,font.lineHeight+(layer.lineSpacing ?? 0))
-        return CGSize(width:max(36,ceil(width)+12),height:max(40,ceil(font.lineHeight+Double(max(0,lines.count-1))*advance)+12))
+    struct ExplicitLine {
+        let text:String
+        let rect:CGRect
     }
+    struct ExplicitLayout {
+        let font:UIFont
+        let size:CGSize
+        let lines:[ExplicitLine]
+    }
+
+    /// Measure and draw from the same logical line geometry, without wrapping.
+    static func explicitLayout(_ layer:PersonalLayer)->ExplicitLayout {
+        let font=font(size:layer.noteSize,typeface:layer.typeface ?? .system,bold:layer.bold == true,italic:layer.italic == true,postScriptName:layer.fontPostScriptName)
+        let strings=(layer.content ?? "").components(separatedBy:"\n")
+        let kern=layer.letterSpacing ?? 0
+        let widths=strings.map { max(0,ceil(($0 as NSString).size(withAttributes:[.font:font,.kern:kern]).width)) }
+        let width=max(36,(widths.max() ?? 0)+12)
+        let advance=max(0,font.lineHeight+(layer.lineSpacing ?? 0))
+        let height=max(40,ceil(font.lineHeight+Double(max(0,strings.count-1))*advance)+12)
+        let lines=strings.indices.map { index -> ExplicitLine in
+            let w=widths[index]
+            let x:CGFloat
+            switch layer.alignment ?? .leading {
+            case .leading:x=6
+            case .center:x=(width-w)/2
+            case .trailing:x=width-w-6
+            }
+            return ExplicitLine(text:strings[index],rect:CGRect(x:x,y:6+CGFloat(index)*advance,width:w,height:font.lineHeight))
+        }
+        return ExplicitLayout(font:font,size:CGSize(width:width,height:height),lines:lines)
+    }
+    static func explicitSize(_ layer:PersonalLayer)->CGSize { explicitLayout(layer).size }
 
     static func width(text: String, size: CGFloat, typeface: NoteTypeface, bold: Bool,
                       italic: Bool = false, spacing: CGFloat = 0, postScriptName: String? = nil) -> CGFloat {
