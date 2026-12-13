@@ -5460,25 +5460,74 @@ struct PersonalRoot: View {
         GeometryReader { proxy in
             let root: CGPoint = capture.frames[.paper(day)]?.origin ?? .zero
             let anchor = CGPoint(x: root.x + center.x, y: root.y + center.y)
-            let compact=proxy.size.width<88 || proxy.size.height<88
             let handleSize=proxy.size
-            let corners: [Int] = layer.isText && compact ? [3] : [0, 1, 2, 3]
-            if layer.decoration?.kind == .curve {
+            if layer.isText {
+                if editorSession.editorInspector.map({ [EditorV3Section.font,.style,.layout,.color].contains($0) }) == true {
+                    textActionHandle("xmark",label:"Delete") {
+                        guard commitEditorProposal(day),finishInline(day) else{return}
+                        perform {try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil}
+                    }.position(x:handleSize.width,y:0)
+                    textActionHandle("plus.square.on.square",label:"Duplicate") {
+                        guard commitEditorProposal(day),finishInline(day) else{return}
+                        perform {selection=try store.duplicateLayer(layer,day:day).id}
+                    }.position(x:0,y:handleSize.height)
+                    textTransformHandle(layer,day:day,anchor:anchor)
+                        .position(x:handleSize.width,y:handleSize.height)
+                }
+            } else if layer.decoration?.kind == .curve {
                 curveEndpointHandles(layer, day: day, size: handleSize, board: board)
             } else {
-                ForEach(corners, id: \.self) { corner in
+                ForEach([0,1,2,3], id: \.self) { corner in
                     objectCornerHandle(layer, day: day, corner: corner, handleSize: handleSize,
                                        anchor: anchor, size: size, aspect: aspect, center: center, board: board)
                 }
             }
-            if layer.isText {
-                textWidthHandle(layer, day: day, handleSize: handleSize, board: board)
-            }
-            if layer.decoration?.kind != .curve {
+            if !layer.isText && layer.decoration?.kind != .curve {
                 objectRotationHandle(layer,day:day,anchor:anchor)
                     .position(x:handleSize.width/2,y:-19)
             }
         }
+    }
+
+    private func textActionHandle(_ icon:String,label:String,action:@escaping ()->Void)->some View {
+        Button(action:action) {
+            Image(systemName:icon).font(.system(size:10,weight:.semibold))
+                .foregroundStyle(theme.ink).frame(width:22,height:22)
+                .background(theme.tint,in:Circle()).frame(width:44,height:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(label)
+    }
+
+    private func textTransformHandle(_ layer:PersonalLayer,day:String,anchor:CGPoint)->some View {
+        Image(systemName:"rotate.right").font(.system(size:10,weight:.semibold))
+            .foregroundStyle(theme.ink).frame(width:22,height:22)
+            .background(theme.tint,in:Circle()).frame(width:44,height:44).contentShape(Rectangle())
+            .highPriorityGesture(DragGesture(minimumDistance:3,coordinateSpace:.named("personalCapture"))
+                .updating($objectHandleActive){_,active,transaction in active=true;transaction.animation=nil}
+                .onChanged {value in
+                    guard !paperTouches.blocked,!paperPinching,selection==layer.id,capture.route == .paper(day),
+                          layer.locked != true,transformOwner==nil,editorSession.inspectorProposal==nil else{return}
+                    if widthOriginal==nil {widthOriginal=store.displayPage(day).items.first{$0.id==layer.id}}
+                    guard let original=widthOriginal,original.id==layer.id else{return}
+                    let x0=value.startLocation.x-anchor.x,y0=value.startLocation.y-anchor.y
+                    let x=value.location.x-anchor.x,y=value.location.y-anchor.y
+                    let initial=hypot(x0,y0),distance=hypot(x,y)
+                    guard initial>2,distance>2 else{return}
+                    let delta=atan2(sin(atan2(y,x)-atan2(y0,x0)),cos(atan2(y,x)-atan2(y0,x0)))
+                    var next=original
+                    next.scale=min(2.5,max(0.25,original.displayScale*Double(distance/initial)))
+                    next.angle=original.angle+Double(delta)*180/Double.pi
+                    let snap=(next.angle/90).rounded()*90
+                    if abs(next.angle-snap)<2 {next.angle=snap}
+                    if let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
+                    widthProposal=next
+                }.onEnded {_ in
+                    guard !paperTouches.blocked,!paperPinching,let old=widthOriginal,let next=widthProposal,
+                          old.id==layer.id,capture.route == .paper(day),
+                          store.displayPage(day).items.first(where:{$0.id==old.id})==old else{resetTransform();return}
+                    resetTransform();_ = changeSticker(next,previous:old,day:day)
+                })
+            .accessibilityLabel(studioText("缩放与旋转文字","Scale and rotate text"))
+            .accessibilityIdentifier("text-transform-handle")
     }
 
     private func objectRotationHandle(_ layer:PersonalLayer,day:String,anchor:CGPoint)->some View {
@@ -6062,16 +6111,6 @@ struct PersonalRoot: View {
                             else { beginInline(layer, day: day) }
                         }
                     }
-                    editorDockButton("textformat.size", "Fit", "Fit text") {
-                        guard commitEditorProposal(day),finishInline(day) else{return}
-                        perform {
-                            if typing {try store.finish(day);typing=false}
-                            store.closeDraftGroup()
-                            try store.fitTextToContent(layer.id,day:day)
-                            selection=layer.id
-                        }
-                    }.disabled((layer.content ?? "").trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-                        .accessibilityIdentifier("editor-fit-text")
                     editorSectionButton(.font, icon: "textformat", label: "Font", day: day)
                     editorSectionButton(.color, icon: "paintpalette", label: "Color", day: day)
                     editorSectionButton(.style, icon: "bold", label: "Style", day: day)
