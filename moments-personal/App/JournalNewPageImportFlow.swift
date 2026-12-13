@@ -168,6 +168,7 @@ struct JournalNewPageImportFlow:View {
     private var count:Int {providers.count+shots.count}
     private var capacity:JournalImportCapacity {JournalImportCapacity(limit:limit,library:providers.count,captured:shots.count)}
     @State private var targetUnavailable=false
+    @State private var reselectLoaded=false
     private var busy:Bool {task != nil || committing}
     private var total:Int {frozenProviders.count+frozenShots.count}
     private var importProgress:JournalImportProgress {JournalImportProgress(total:total,completed:progress)}
@@ -194,7 +195,10 @@ struct JournalNewPageImportFlow:View {
         }
         .alert(MomentL10n.text(saveError ? "Could not save page":"Could not import media"),isPresented:Binding(get:{errorMessage != nil},set:{if !$0 {errorMessage=nil}})) {
             if targetUnavailable {
-                Button(MomentL10n.text("Choose another notebook")) {cancelLoad();navigate(1)}
+                Button(MomentL10n.text("Choose another notebook")) {
+                    errorMessage=nil;targetUnavailable=false;saveError=false;destination=nil;newBook=nil
+                    reselectLoaded=true;navigate(1)
+                }
             } else if saveError {
                 Button(MomentL10n.text("Retry")) {commitLoaded()}
             } else if loadError {
@@ -326,7 +330,7 @@ struct JournalNewPageImportFlow:View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:0) {
                 VStack(alignment:.leading,spacing:5) {
-                    Text(MomentL10n.format("%lld selected",Int64(count))).font(.title2.weight(.semibold))
+                    Text(MomentL10n.format("%lld selected",Int64(reselectLoaded ? ordered.entries.count:count))).font(.title2.weight(.semibold))
                     Text(MomentL10n.text("Choose where to create your new page.")).font(.subheadline).foregroundStyle(.secondary)
                 }.padding(.bottom,18)
                 ForEach(bookRows) {row in
@@ -454,6 +458,9 @@ struct JournalNewPageImportFlow:View {
     private func select(_ ref:NotebookRef,new:JournalBook?) {
         guard !busy,!finished,!preparingShot,capacity.canContinue else{return}
         destination=ref;newBook=new
+        if reselectLoaded,!ordered.entries.isEmpty {
+            reselectLoaded=false;commitLoaded();return
+        }
         ordered = .init();missing=[];frozenProviders=providers;frozenShots=shots.map(\.media)
         startLoad(indices:Array(0..<count))
     }
@@ -463,6 +470,8 @@ struct JournalNewPageImportFlow:View {
         let frozen=frozenProviders,photos=frozenShots,epoch=UUID()
         token=epoch;progress=ordered.entries.count
         task=Task { @MainActor in
+            let span=JournalTrace.begin("ImportPrepareMedia")
+            defer {JournalTrace.end(span)}
             var loaded=ordered
             var failures:[Int]=[]
             for index in indices {
@@ -499,7 +508,7 @@ struct JournalNewPageImportFlow:View {
     private func cancelLoad() {
         guard !committing else{return}
         token=UUID();task?.cancel();task=nil
-        errorMessage=nil;loadError=false;saveError=false;targetUnavailable=false;progress=0
+        errorMessage=nil;loadError=false;saveError=false;targetUnavailable=false;reselectLoaded=false;progress=0
         ordered = .init();missing=[];destination=nil;newBook=nil;frozenProviders=[];frozenShots=[]
     }
     private func commitLoaded() {
@@ -517,6 +526,8 @@ struct JournalNewPageImportFlow:View {
             guard token==epoch,!finished else{committing=false;return}
             do {
                 guard scenePhase == .active else{throw PersonalStorageError.invalid}
+                let span=JournalTrace.begin("ImportCommitPage")
+                defer {JournalTrace.end(span)}
                 try commit(destination,book,media)
                 finished=true;committing=false;close()
             } catch {
