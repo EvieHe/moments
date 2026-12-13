@@ -66,6 +66,8 @@ struct JournalImportRequest:Identifiable {
     let id=UUID()
     let day:String
     let preferred:NotebookRef?
+    var collectsStickers=false
+    var collectionScope:UUID?=nil
 }
 
 struct JournalImportedPage {
