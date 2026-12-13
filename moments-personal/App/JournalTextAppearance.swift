@@ -304,7 +304,9 @@ struct JournalExplicitTextArt:View {
             }
         }
         .frame(width:(layout.size.width+effects.extent*2)*factor,height:(layout.size.height+effects.extent*2)*factor)
+        .accessibilityElement(children:.ignore)
         .accessibilityLabel(layer.content ?? "")
+        .accessibilityAddTraits(.isStaticText)
     }
 }
 
@@ -457,5 +459,6 @@ struct JournalTextEraseSurface:View {
             }
             .onDisappear {if active != nil {cancel();clear()}}
             .accessibilityLabel("Text eraser canvas")
+            .accessibilityIdentifier("text-eraser-canvas")
     }
 }
