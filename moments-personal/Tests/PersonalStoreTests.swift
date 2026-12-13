@@ -161,12 +161,14 @@ final class PersonalStoreTests: XCTestCase {
         try fm.removeItem(at:manifest)
         try fm.moveItem(at:saved,to:manifest)
         try store.update(styled,day:day,expected:original)
-        XCTAssertEqual(store.displayPage(day).items,[styled])
+        var persisted=styled
+        persisted.localStyleProperties=(original.localStyleProperties ?? []).union([.textColor])
+        XCTAssertEqual(store.displayPage(day).items,[persisted])
         try store.undoEdit()
         XCTAssertEqual(store.displayPage(day).items,[original])
         XCTAssertFalse(store.canUndoEdit)
         try store.redoEdit()
-        XCTAssertEqual(PersonalStore(root:root).displayPage(day).items,[styled])
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day).items,[persisted])
     }
 
     func testTextCopyUndoRedoAndDeletePreserveDistinctMasksAndSessionTarget() throws {
