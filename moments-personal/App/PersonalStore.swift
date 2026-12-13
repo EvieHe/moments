@@ -2337,6 +2337,7 @@ final class PersonalStore: ObservableObject {
             case .photo(let asset):
                 // Original fallback uses the same lossless source geometry and
                 // camera framing as a regular import, including still captures.
+                guard asset.still.count<=40_000_000 else{throw PersonalStorageError.invalid}
                 let (photoStills,photoMovies,photoLayers)=try prepareImportedMedia([asset])
                 guard let layer=photoLayers.first else{throw PersonalStorageError.invalid}
                 stills.merge(photoStills){_,new in new}
