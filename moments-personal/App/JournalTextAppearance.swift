@@ -152,6 +152,83 @@ struct JournalSpecialStyledText:View {
 }
 
 
+/// Build the silhouette of aligned text rows (or columns) before rounding.
+/// This avoids both double alpha and sharp re-entrant corners between rows.
+enum JournalTextBackgroundGeometry {
+    static func path(rectangles:[CGRect],radius:CGFloat,vertical:Bool)->CGPath {
+        let rects=rectangles.filter{!$0.isEmpty && !$0.isNull}.map { r in
+            vertical ? CGRect(x:r.minY,y:r.minX,width:r.height,height:r.width):r
+        }
+        let result=CGMutablePath()
+        // Bound the work for unusually long notes. The fallback is still a
+        // single union fill; typical titles/notes use the rounded silhouette.
+        if rects.count>128 {
+            for r in rects {
+                let corner=min(max(0,radius),min(r.width,r.height)/2)
+                result.addRoundedRect(in:r,cornerWidth:corner,cornerHeight:corner)
+            }
+        } else {
+            let ys=Array(Set(rects.flatMap{[$0.minY,$0.maxY]})).sorted()
+            var slabs:[CGRect]=[]
+            func flush() {
+                guard let first=slabs.first,let last=slabs.last else{return}
+                var vertices:[CGPoint]=[CGPoint(x:first.minX,y:first.minY)]
+                var edge=first.minX
+                for slab in slabs {
+                    if abs(edge-slab.minX)>0.0001 {
+                        vertices.append(CGPoint(x:edge,y:slab.minY))
+                        vertices.append(CGPoint(x:slab.minX,y:slab.minY))
+                    }
+                    edge=slab.minX
+                }
+                vertices.append(CGPoint(x:last.minX,y:last.maxY))
+                vertices.append(CGPoint(x:last.maxX,y:last.maxY))
+                edge=last.maxX
+                for slab in slabs.reversed() {
+                    if abs(edge-slab.maxX)>0.0001 {
+                        vertices.append(CGPoint(x:edge,y:slab.maxY))
+                        vertices.append(CGPoint(x:slab.maxX,y:slab.maxY))
+                    }
+                    edge=slab.maxX
+                }
+                vertices.append(CGPoint(x:first.maxX,y:first.minY))
+                addRounded(vertices,to:result,radius:radius)
+                slabs.removeAll(keepingCapacity:true)
+            }
+            if ys.count>1 {
+                for i in 0..<(ys.count-1) {
+                    let y=ys[i],bottom=ys[i+1]
+                    guard bottom-y>0.0001 else{continue}
+                    let middle=(y+bottom)/2
+                    let active=rects.filter{$0.minY<=middle && $0.maxY>=middle}
+                    guard let left=active.map(\.minX).min(),let right=active.map(\.maxX).max() else {flush();continue}
+                    slabs.append(CGRect(x:left,y:y,width:right-left,height:bottom-y))
+                }
+            }
+            flush()
+        }
+        guard vertical else{return result}
+        var transpose=CGAffineTransform(a:0,b:1,c:1,d:0,tx:0,ty:0)
+        return result.copy(using:&transpose) ?? result
+    }
+    private static func addRounded(_ vertices:[CGPoint],to path:CGMutablePath,radius:CGFloat) {
+        guard vertices.count>=3 else{return}
+        func point(_ from:CGPoint,toward to:CGPoint,distance:CGFloat)->CGPoint {
+            let length=hypot(to.x-from.x,to.y-from.y)
+            guard length>0.0001 else{return from}
+            return CGPoint(x:from.x+(to.x-from.x)*distance/length,y:from.y+(to.y-from.y)*distance/length)
+        }
+        for i in vertices.indices {
+            let current=vertices[i],previous=vertices[(i+vertices.count-1)%vertices.count],next=vertices[(i+1)%vertices.count]
+            let r=min(max(0,radius),min(hypot(current.x-previous.x,current.y-previous.y),hypot(current.x-next.x,current.y-next.y))/2)
+            let start=point(current,toward:previous,distance:r),end=point(current,toward:next,distance:r)
+            if i==0 {path.move(to:start)} else {path.addLine(to:start)}
+            path.addQuadCurve(to:end,control:current)
+        }
+        path.closeSubpath()
+    }
+}
+
 /// Explicit-line text shares its measured glyph layout with the object's bounds.
 /// Effects are composed locally, before the common non-destructive text mask.
 struct JournalExplicitTextArt:View {
@@ -170,13 +247,9 @@ struct JournalExplicitTextArt:View {
                 defer { UIGraphicsPopContext();cg.restoreGState() }
                 if effects.backgroundEnabled != false,let color=layer.textBackground {
                     // Fill the union once, not one translucent box per line.
-                    let path=CGMutablePath()
-                    for line in layout.lines where !line.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
-                        let r=line.rect.insetBy(dx:-effects.padding,dy:-effects.padding)
-                        let radius=min(effects.corner,min(r.width,r.height)/2)
-                        path.addRoundedRect(in:r,cornerWidth:radius,cornerHeight:radius)
-                    }
-                    cg.addPath(path)
+                    let rectangles=layout.lines.filter{!$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
+                        .map{$0.rect.insetBy(dx:-effects.padding,dy:-effects.padding)}
+                    cg.addPath(JournalTextBackgroundGeometry.path(rectangles:rectangles,radius:effects.corner,vertical:layer.verticalText == true))
                     cg.setFillColor(UIColor(color.color).withAlphaComponent(effects.opacity).cgColor)
                     cg.fillPath()
                 }
@@ -275,28 +348,32 @@ struct JournalTextAlphaMask:View {
                     }
                     let points=stroke.points.map(screen)
                     guard let first=points.first else{continue}
-                    if stroke.hardness>=0.999 {
-                        var path=Path()
-                        path.move(to:first)
-                        for point in points.dropFirst() {path.addLine(to:point)}
-                        canvas.stroke(path,with:.color(.white),style:StrokeStyle(lineWidth:radius*2,lineCap:.round,lineJoin:.round))
-                        canvas.fill(Path(ellipseIn:CGRect(x:first.x-radius,y:first.y-radius,width:radius*2,height:radius*2)),with:.color(.white))
-                    } else {
-                        func dab(_ point:CGPoint) {
-                            let gradient=Gradient(stops:[.init(color:.white,location:0),
-                                .init(color:.white,location:stroke.hardness),
-                                .init(color:.clear,location:1)])
-                            canvas.fill(Path(ellipseIn:CGRect(x:point.x-radius,y:point.y-radius,width:radius*2,height:radius*2)),
-                                with:.radialGradient(gradient,center:point,startRadius:0,endRadius:radius))
+                    var path=Path()
+                    path.move(to:first)
+                    for point in points.dropFirst() {path.addLine(to:point)}
+                    // One isolated brush alpha per stroke. Repeated samples
+                    // inside a single stroke do not turn a soft edge opaque.
+                    canvas.drawLayer { brush in
+                        brush.blendMode = .normal
+                        func draw(width:CGFloat,alpha:Double) {
+                            let color=Color.white.opacity(alpha)
+                            if points.count>1 {
+                                brush.stroke(path,with:.color(color),style:StrokeStyle(lineWidth:width,lineCap:.round,lineJoin:.round))
+                            } else {
+                                brush.fill(Path(ellipseIn:CGRect(x:first.x-width/2,y:first.y-width/2,width:width,height:width)),with:.color(color))
+                            }
                         }
-                        dab(first)
-                        for index in 1..<points.count {
-                            let from=points[index-1],to=points[index]
-                            let distance=hypot(to.x-from.x,to.y-from.y)
-                            let count=max(1,min(1024,Int(ceil(distance/max(0.5,radius*0.22)))))
-                            for step in 1...count {
-                                let t=CGFloat(step)/CGFloat(count)
-                                dab(CGPoint(x:from.x+(to.x-from.x)*t,y:from.y+(to.y-from.y)*t))
+                        if stroke.hardness>=0.999 {
+                            draw(width:radius*2,alpha:1)
+                        } else {
+                            let layers=16
+                            var previous=0.0
+                            for index in 1...layers {
+                                let progress=Double(index)/Double(layers)
+                                let r=max(0.02,radius*(1-(1-stroke.hardness)*progress))
+                                let alpha=(progress-previous)/max(0.0001,1-previous)
+                                draw(width:r*2,alpha:alpha)
+                                previous=progress
                             }
                         }
                     }
