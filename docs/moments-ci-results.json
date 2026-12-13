@@ -2,6 +2,16 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 49059862196,
+      "attempt": 1,
+      "source": "3b74f743a44b67550d4a8fecfea4ca3cf3ff8abc",
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "full_gate": false,
+      "failed_jobs": [],
+      "completed_at": "2026-12-13T03:09:56Z"
+    },
+    {
       "run": 49059630975,
       "attempt": 1,
       "source": "319dde37f6717ba8e83c04a608372509c62bcc44",
@@ -499,37 +509,6 @@
         }
       ],
       "completed_at": "2026-12-12T15:55:12Z"
-    },
-    {
-      "run": 48984016540,
-      "attempt": 1,
-      "source": "20d1b2be1d20419ea764862e2ec09669a8f85051",
-      "branch": "integration/ios-v1",
-      "conclusion": "failure",
-      "full_gate": false,
-      "failed_jobs": [
-        {
-          "id": 150678924143,
-          "name": "Test (ui-0)",
-          "conclusion": "failure"
-        },
-        {
-          "id": 150678924236,
-          "name": "Test (ui-2)",
-          "conclusion": "failure"
-        },
-        {
-          "id": 150678924243,
-          "name": "Test (ui-3)",
-          "conclusion": "failure"
-        },
-        {
-          "id": 150678924276,
-          "name": "Test (ui-1)",
-          "conclusion": "failure"
-        }
-      ],
-      "completed_at": "2026-12-12T15:40:00Z"
     }
   ]
 }
