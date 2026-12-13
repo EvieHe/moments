@@ -81,6 +81,8 @@ struct PaperObjectArt: View {
         case .text:
             if layer.compositionTextCurve != nil || layer.templateCompactText==true {
                 JournalSpecialStyledText(layer:layer,unit:unit).opacity(layer.calendarLabelDate != nil ? layer.displayOpacity:1)
+            } else if layer.explicitTextLines == true {
+                JournalExplicitTextArt(layer:layer,unit:unit)
             } else {
                 JournalStyledText(layer:layer,unit:unit)
             }
