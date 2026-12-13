@@ -4078,6 +4078,9 @@ struct PersonalRoot: View {
             JournalDirectLayoutLibrary(page:page,ids:members,choose:{choice in
                 guard flushDirectParameter(day) else{return}
                 let source=store.displayPage(day)
+                if explicit==nil,let group,source.items.contains(where:{$0.directLayoutGroup==group && $0.locked == true}) {
+                    show(studioText("请先解锁排版中的素材","Unlock the layout members before reflowing."));return
+                }
                 do {
                     let next=try JournalDirectLayout.reflow(source,ids:members,choice:choice)
                     commitDirectSave(day,source:source,preview:next,action:{
