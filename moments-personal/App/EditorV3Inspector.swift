@@ -338,6 +338,8 @@ struct EditorV3Inspector: View {
                     Button { set { value in update(&value,nil) } } label: { Image(systemName:"nosign").frame(width:44,height:44).background(selected == nil ? ink.opacity(0.12):.clear,in:Circle()) }
                         .buttonStyle(.plain).accessibilityLabel("None").accessibilityAddTraits(selected == nil ? .isSelected:[])
                 }
+                // Text color tools stay reachable without scrolling past recent colors.
+                if layer.isText {swatchTools(selected:selected,update:update)}
                 ForEach(paletteColors.indices,id:\.self) { index in
                     let color=paletteColors[index]
                     Button {
@@ -353,24 +355,28 @@ struct EditorV3Inspector: View {
                     }.buttonStyle(.plain).accessibilityLabel("Color \(index+1)")
                         .accessibilityAddTraits(selected == color ? .isSelected : [])
                 }
-                editorColorButton("Custom color",selected:selected ?? JournalRGB(color:ink) ?? JournalRGB(r:0.18,g:0.17,b:0.16)) { value,rgb in
-                    update(&value,rgb)
-                }
-                if let colorPaper,layer.isText {
-                    Button {
-                        guard flushSlider() else{return}
-                        do {
-                            let source=try colorPaper()
-                            paperColorRequest=PaperColorRequest(source:source,baseline:layer,mutate:{value,rgb in update(&value,rgb)})
-                        } catch {paperColorError=true}
-                    } label: {
-                        Image(systemName:"eyedropper").font(.system(size:20)).frame(width:44,height:44)
-                    }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Pick color from paper"))
-                        .accessibilityIdentifier("text-paper-color-picker")
-                }
+                if !layer.isText {swatchTools(selected:selected,update:update)}
             }
         }.scrollIndicators(.hidden)
             .accessibilityIdentifier(layer.isText ? "text-paper-color-swatches":"editor-color-swatches")
+    }
+    @ViewBuilder private func swatchTools(selected:JournalRGB?,
+                                          update:@escaping (inout PersonalLayer,JournalRGB?) -> Void) -> some View {
+        editorColorButton("Custom color",selected:selected ?? JournalRGB(color:ink) ?? JournalRGB(r:0.18,g:0.17,b:0.16)) { value,rgb in
+            update(&value,rgb)
+        }
+        if let colorPaper,layer.isText {
+            Button {
+                guard flushSlider() else{return}
+                do {
+                    let source=try colorPaper()
+                    paperColorRequest=PaperColorRequest(source:source,baseline:layer,mutate:{value,rgb in update(&value,rgb)})
+                } catch {paperColorError=true}
+            } label: {
+                Image(systemName:"eyedropper").font(.system(size:20)).frame(width:44,height:44)
+            }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Pick color from paper"))
+                .accessibilityIdentifier("text-paper-color-picker")
+        }
     }
     private func editorColorButton(_ title:String,selected:JournalRGB,
                                    update:@escaping (inout PersonalLayer,JournalRGB) -> Void) -> some View {
