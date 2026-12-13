@@ -1346,11 +1346,13 @@ struct PersonalRoot: View {
         }
     }
 
-    private var photoPresentation: some View {
-        captureSurface
-        .allowsHitTesting(batchTask == nil && batchSelection == nil && dailyDraft == nil && !loadingPhoto)
-        .accessibilityHidden(batchTask != nil || batchSelection != nil || dailyDraft != nil || loadingPhoto)
-        .confirmationDialog(MomentL10n.text("Keep this preview?"),isPresented:$confirmingDraftExit) {
+    // Isolate dialog hosts at concrete boundaries. The combined expression
+    // exceeded the native compiler's type-check budget after adding import recovery.
+    private var photoDialogHost:AnyView {
+        let gated=AnyView(captureSurface
+            .allowsHitTesting(batchTask == nil && batchSelection == nil && dailyDraft == nil && !loadingPhoto)
+            .accessibilityHidden(batchTask != nil || batchSelection != nil || dailyDraft != nil || loadingPhoto))
+        let draft=AnyView(gated.confirmationDialog(MomentL10n.text("Keep this preview?"),isPresented:$confirmingDraftExit) {
             Button(MomentL10n.text("Apply and continue")) {
                 let action=pendingDraftExit;pendingDraftExit=nil
                 guard case .paper(let day)=capture.route,commitEditorProposal(day,applyArrangement:true) else{return}
@@ -1362,27 +1364,11 @@ struct PersonalRoot: View {
                 action?()
             }
             Button(MomentL10n.text("Keep editing"),role:.cancel) {pendingDraftExit=nil}
-        }
-        .confirmationDialog(studioText("导入结果","Import results"),isPresented:$orderedImportChoice,titleVisibility:.visible) {
-            if let pending=pendingOrderedImport {
-                Button(MomentL10n.text("Retry")) {pendingOrderedImport=nil;pending.retry()}
-                if let useLoaded=pending.useLoaded {
-                    Button(studioText("使用已加载素材","Use loaded items")) {pendingOrderedImport=nil;useLoaded()}
-                }
-                if let manual=pending.manual {
-                    Button(studioText("手动选择主体","Choose subject manually")) {pendingOrderedImport=nil;manual()}
-                }
-                if let fallback=pending.fallback {
-                    Button(studioText("失败项改为原图","Use originals for failed items")) {pendingOrderedImport=nil;fallback()}
-                }
-            }
-            Button(MomentL10n.text("Cancel"),role:.cancel) {pendingOrderedImport=nil}
-        } message:{
-            if let pending=pendingOrderedImport {
-                Text(studioText("成功","Loaded")+" "+String(pending.loaded)+" · "+studioText("失败","Failed")+" "+String(max(0,pending.total-pending.loaded))+(pending.reason.map{"\n"+$0} ?? ""))
-            }
-        }
-        .confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
+        })
+        let result=AnyView(draft.confirmationDialog(studioText("导入结果","Import results"),isPresented:$orderedImportChoice,titleVisibility:.visible) {
+            orderedImportActions
+        } message:{Text(orderedImportSummary)})
+        let studio=AnyView(result.confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
             if let day=studioFillDay {
                 Button(MomentL10n.text("Photo library")) {beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
                 Button(MomentL10n.text("Live Photos")) {beginLivePhotoImport(layoutDraftOnly:true)}
@@ -1394,13 +1380,39 @@ struct PersonalRoot: View {
             Button(MomentL10n.text("Cancel"),role:.cancel) {clearStudioFill()}
         } message:{
             Text(MomentL10n.format("Fill %lld template slots",Int64(studioFillRemaining ?? 0)))
-        }
-        .confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
+        })
+        return AnyView(studio.confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
             Button("Photo library") { gallery = true }
             Button("Take photo") { takePhoto() }
             Button("Keep writing") { confirmingSource = false }
-        }
+        })
+    }
 
+    @ViewBuilder private var orderedImportActions:some View {
+        if let pending=pendingOrderedImport {
+            Button(MomentL10n.text("Retry")) {pendingOrderedImport=nil;pending.retry()}
+            if let useLoaded=pending.useLoaded {
+                Button(studioText("使用已加载素材","Use loaded items")) {pendingOrderedImport=nil;useLoaded()}
+            }
+            if let manual=pending.manual {
+                Button(studioText("手动选择主体","Choose subject manually")) {pendingOrderedImport=nil;manual()}
+            }
+            if let fallback=pending.fallback {
+                Button(studioText("失败项改为原图","Use originals for failed items")) {pendingOrderedImport=nil;fallback()}
+            }
+        }
+        Button(MomentL10n.text("Cancel"),role:.cancel) {pendingOrderedImport=nil}
+    }
+
+    private var orderedImportSummary:String {
+        guard let pending=pendingOrderedImport else{return ""}
+        let loaded=studioText("成功","Loaded")+" "+String(pending.loaded)
+        let failed=studioText("失败","Failed")+" "+String(max(0,pending.total-pending.loaded))
+        return [loaded+" · "+failed,pending.reason].compactMap{$0}.joined(separator:"\n")
+    }
+
+    private var photoPresentation: some View {
+        photoDialogHost
         .overlay { StartupDeferredView { photoImportOverlay } }
         .momentsTypeBoundary()
         .onPreferenceChange(DailyPhotoFrames.self) {dailySourceFrames=$0}
