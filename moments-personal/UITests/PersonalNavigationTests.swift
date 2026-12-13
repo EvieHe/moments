@@ -2710,6 +2710,39 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testTextSpecialistControlsAndEraserEntry() {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        let primary=app.descendants(matching:.any)["journal-text"].firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        primary.tap();primary.typeText("Memory")
+        app.buttons["journal-done"].tap()
+        app.buttons["Edit journal"].tap()
+        tapEditorTool(app,"Write text")
+        let input=app.descendants(matching:.any)["inline-object-text"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:5))
+        input.tap();input.typeText("Little moments")
+        app.buttons["Done editing text"].tap()
+        let handle=app.descendants(matching:.any)["text-transform-handle"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout:5))
+        let tabs=app.scrollViews["editor-text-style-tabs"].firstMatch
+        let eraser=app.buttons["text-style-tab-Eraser"].firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout:5))
+        for _ in 0..<4 where !eraser.isHittable {tabs.swipeLeft()}
+        XCTAssertTrue(eraser.isHittable)
+        eraser.tap()
+        XCTAssertTrue(app.descendants(matching:.any)["text-eraser-canvas"].firstMatch.waitForExistence(timeout:5))
+        XCTAssertFalse(handle.exists)
+        app.buttons["Done Text eraser"].tap()
+        XCTAssertFalse(handle.exists)
+        let open=app.buttons["editor-text-open"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        XCTAssertTrue(handle.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Edit text on paper"].exists)
+    }
+
+    @MainActor
     func testIndependentTextEditsOnPaperAndUndoRestoresOriginal() throws {
         continueAfterFailure = false
         let run = UUID().uuidString
