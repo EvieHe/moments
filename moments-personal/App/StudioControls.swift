@@ -221,8 +221,9 @@ struct StudioPicker: View {
         var next=current
         next.month=MomentTemplate.calendar.component(.month,from:date)
         next.year=MomentTemplate.calendar.component(.year,from:date)
-        next.slots=[]
-        request(next,preserveGrid:true)
+        // A period change is metadata-only, not a new preset application.
+        // Keep custom slots and authored geometry (including a deleted grid).
+        apply(next,nil,true)
     }
     private func card(_ recipe:MomentTemplate,_ name:String)->some View {
         Button {
