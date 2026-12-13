@@ -1473,6 +1473,40 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testEditorDoneButtonRemainsHorizontalWithPopulatedToolbar() throws {
+        for language in ["zh-Hans","en"] {
+            let fixture=try mixedJournalBackup(twoPhotos:true)
+            let app=app(run:UUID().uuidString,backup:fixture.data,language:language)
+            let day=app.buttons["day-"+fixture.day]
+            XCTAssertTrue(day.waitForExistence(timeout:5));day.tap()
+            openSelectedDailyJournal(app)
+            let done=app.buttons["journal-done"]
+            XCTAssertTrue(done.waitForExistence(timeout:8))
+            XCTAssertEqual(done.label,language=="zh-Hans" ? "完成":"Done")
+            XCTAssertTrue(done.isHittable)
+            XCTAssertGreaterThanOrEqual(done.frame.width,67)
+            XCTAssertGreaterThanOrEqual(done.frame.height,43)
+            XCTAssertGreaterThan(done.frame.width,done.frame.height*1.25,"Done must not collapse into a circular/wrapped label")
+            XCTAssertTrue(app.frame.contains(done.frame),"Done must remain within the visible window")
+            let originalFrame=done.frame
+            let menu=app.buttons["studio-page-menu"]
+            XCTAssertTrue(menu.isHittable)
+            let multi=app.buttons["paper-multi-open"]
+            if !multi.isHittable {menu.tap()}
+            XCTAssertTrue(multi.waitForExistence(timeout:5));multi.tap()
+            let cancel=app.buttons["paper-multi-cancel"]
+            XCTAssertTrue(cancel.waitForExistence(timeout:5));cancel.tap()
+            XCTAssertTrue(done.waitForExistence(timeout:5))
+            XCTAssertEqual(done.frame.maxX,originalFrame.maxX,accuracy:1)
+            XCTAssertEqual(done.frame.width,originalFrame.width,accuracy:1)
+            captureScreenshot(app,name:"Editor-Done-"+language)
+            done.tap()
+            XCTAssertTrue(app.buttons["journal-share-direct"].waitForExistence(timeout:5))
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testAutoLayoutPreviewCancelApplyAndUndo() throws {
         let fixture=try mixedJournalBackup()
         let app=app(run:UUID().uuidString,backup:fixture.data)
