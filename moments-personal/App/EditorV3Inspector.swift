@@ -451,7 +451,7 @@ struct EditorV3Inspector: View {
                                 VStack(spacing:3) {
                                     Image(systemName:["textformat","circle.dashed","square.on.square","sun.max","rectangle.fill","text.alignleft","eraser"][index])
                                         .font(.system(size:16))
-                                    Text(MomentL10n.text(title)).font(.system(size:11,weight:textStyleTab == index ? .semibold:.regular)).lineLimit(1)
+                                    Text(MomentL10n.text(index == 1 ? "Text outline":title)).font(.system(size:11,weight:textStyleTab == index ? .semibold:.regular)).lineLimit(1)
                                 }.padding(.horizontal,7).frame(minWidth:44,minHeight:44)
                                     .background(textStyleTab == index ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:9))
                                     .animation(JournalMotion.local(reduced:textReduceMotion),value:textStyleTab == index)
@@ -888,7 +888,7 @@ struct EditorV3Inspector: View {
             // Separate horizontal and vertical alignment. A row of six
             // competing labels is ambiguous and too narrow on small phones.
             VStack(alignment:.leading,spacing:2) {
-                Text(MomentL10n.text("Horizontal")).font(.caption2).foregroundStyle(.secondary)
+                Text(MomentL10n.text("Horizontal text")).font(.caption2).foregroundStyle(.secondary)
                 HStack(spacing:4) {
                     ForEach(NoteAlignment.allCases,id:\.self) { align in
                         chip(align.rawValue,selected:layer.verticalText != true && (layer.alignment ?? .leading)==align) {
@@ -897,7 +897,7 @@ struct EditorV3Inspector: View {
                     }
                 }
                 if layer.compositionTextCurve == nil && layer.templateCompactText != true {
-                    Text(MomentL10n.text("Vertical")).font(.caption2).foregroundStyle(.secondary)
+                    Text(MomentL10n.text("Vertical text")).font(.caption2).foregroundStyle(.secondary)
                     HStack(spacing:4) {
                         ForEach(NoteAlignment.allCases,id:\.self) { align in
                             chip(align == .leading ? "Top":align == .center ? "Middle":"Bottom",
@@ -966,7 +966,7 @@ struct EditorV3Inspector: View {
                                 if JournalFontCatalog.requestedFont(name) != nil && !JournalFontCatalog.isInstalled(name) {
                                     Text(MomentL10n.text("Temporary system substitute · exact font not installed")).font(.caption2).foregroundStyle(.secondary)
                                 } else if !JournalDeviceFonts.covers(fontSample,font:name) {
-                                    Text("Some characters use fallback").font(.caption2).foregroundStyle(.secondary)
+                                    Text(MomentL10n.text("Some characters use fallback")).font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Text(fontTitle(name)).font(.caption).foregroundStyle(.secondary)
                             }
