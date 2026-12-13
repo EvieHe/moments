@@ -2,6 +2,32 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 49068216522,
+      "attempt": 1,
+      "source": "51857fde58f781e15d7dd84359c14b64fa9088be",
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 150937304137,
+          "name": "Release cold-start smoke",
+          "conclusion": "failure"
+        },
+        {
+          "id": 150937304174,
+          "name": "Test (ui-2)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 150937304212,
+          "name": "Test (ui-0)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-13T05:22:08Z"
+    },
+    {
       "run": 49068153092,
       "attempt": 1,
       "source": "d4cf14efb50ae3572c34eaa65ae5d7c3ab3209b8",
@@ -470,22 +496,6 @@
       "full_gate": false,
       "failed_jobs": [],
       "completed_at": "2026-12-12T16:58:10Z"
-    },
-    {
-      "run": 49000243254,
-      "attempt": 1,
-      "source": "17fed8418fcb780f2e057a860a3b1bb58c89d44b",
-      "branch": "integration/ios-v1",
-      "conclusion": "cancelled",
-      "full_gate": false,
-      "failed_jobs": [
-        {
-          "id": 150715112321,
-          "name": "Native build (once)",
-          "conclusion": "failure"
-        }
-      ],
-      "completed_at": "2026-12-12T16:55:34Z"
     }
   ]
 }
