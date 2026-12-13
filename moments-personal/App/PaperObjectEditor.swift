@@ -34,6 +34,7 @@ struct PaperObjectArt: View {
     var dynamicStore:PersonalStore?=nil
     var playDecoration=false
     var showCalendarSlots=false
+    var cacheTextMaskHistory=false
 
     var body: some View {
         switch layer.objectKind {
@@ -89,7 +90,7 @@ struct PaperObjectArt: View {
                 }
             }
             .frame(width:layer.logicalSize().width*unit,height:layer.logicalSize().height*unit,alignment:.top)
-            .modifier(JournalTextMaskModifier(layer:layer,unit:unit))
+            .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
         }
     }
 }
