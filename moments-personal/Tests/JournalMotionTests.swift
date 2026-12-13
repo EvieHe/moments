@@ -98,6 +98,13 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertFalse(JournalMotion.readerPageCommit(translation:CGSize(width:100,height:0),projected:CGSize(width:100,height:0),width:0))
     }
 
+    func testMonthIntentUsesObservedDeltaWhenVelocityIsMissingOrNoisy() {
+        XCTAssertTrue(JournalMotion.monthPanHasHorizontalIntent(translation:.init(width:14,height:2),velocity:.zero))
+        XCTAssertTrue(JournalMotion.monthPanHasHorizontalIntent(translation:.init(width:-20,height:3),velocity:.init(width:0,height:90)))
+        XCTAssertFalse(JournalMotion.monthPanHasHorizontalIntent(translation:.init(width:12,height:18),velocity:.init(width:100,height:0)))
+        XCTAssertTrue(JournalMotion.monthPanHasHorizontalIntent(translation:.init(width:2,height:1),velocity:.init(width:90,height:5)))
+    }
+
     func testMonthDirectionIgnoresDiagonalAndSmallMotion() {
         XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: -120, height: 10)), 1)
         XCTAssertEqual(JournalMotion.monthDirection(CGSize(width: 100, height: 10)), -1)

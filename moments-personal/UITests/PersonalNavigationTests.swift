@@ -1014,17 +1014,27 @@ final class PersonalNavigationTests: XCTestCase {
                 $0.isHittable && $0.isEnabled && $0.frame.midX > app.frame.width * 0.30 && $0.frame.midX < app.frame.width * 0.70
             }
             guard let date else { XCTFail("No visible date"); return }
-            let start = date.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-            start.press(forDuration: 0.04, thenDragTo: start.withOffset(CGVector(dx: dx, dy: 0)))
+            // Freeze the real date center before synthesizing either endpoint.
+            // The month grid may re-render its accessibility nodes mid-drag.
+            let frame=date.frame,appFrame=app.frame
+            let origin=app.coordinate(withNormalizedOffset:.zero)
+            let start=origin.withOffset(CGVector(dx:frame.midX-appFrame.minX,dy:frame.midY-appFrame.minY))
+            start.press(forDuration:0.06,thenDragTo:start.withOffset(CGVector(dx:dx,dy:0)))
             XCTAssertTrue(header.exists)
             XCTAssertFalse(app.buttons["journal-done"].exists)
         }
         for _ in 0..<3 {
             let before = header.value as? String
+            XCTAssertNotNil(before)
             drag(100)
-            XCTAssertNotEqual(header.value as? String, before)
+            let switched=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+                guard let value=header.value as? String else{return false}
+                return value != before
+            },object:nil)
+            XCTAssertEqual(XCTWaiter.wait(for:[switched],timeout:5),.completed,"A 100pt rightward drag must switch the month")
             drag(-100)
-            XCTAssertEqual(header.value as? String, before)
+            let restored=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in header.value as? String == before },object:nil)
+            XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:5),.completed,"A 100pt reverse drag must restore the original month")
             drag(30)
             XCTAssertEqual(header.value as? String, before)
         }

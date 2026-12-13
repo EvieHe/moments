@@ -80,6 +80,13 @@ enum JournalMotion {
         guard width>0,abs(translation.width)>24,abs(translation.width)>abs(translation.height)*1.5 else {return false}
         return abs(translation.width)>=min(75,width*0.30) || (translation.width*projected.width>0 && abs(projected.width)>width*0.42)
     }
+    static func monthPanHasHorizontalIntent(translation:CGSize,velocity:CGSize)->Bool {
+        // UIKit can report zero or cross-axis instantaneous velocity when
+        // the first movement samples arrive in a single frame.
+        let observed = hypot(translation.width,translation.height)>=8 ? translation:velocity
+        return abs(observed.width)>abs(observed.height)*1.4
+    }
+
     static func monthDirection(_ translation:CGSize,velocity:CGSize,width:CGFloat)->Int {
         // Preserve the established 65pt threshold for an intentional swipe.
         // A 30pt drag is never a month switch, even with noisy velocity.
@@ -466,9 +473,11 @@ struct CalendarHorizontalPan:UIViewRepresentable {
             guard owner.enabled,let pan=gestureRecognizer as? UIPanGestureRecognizer,
                   let scroll,let probe,probe.window != nil else { return false }
             let velocity=pan.velocity(in:scroll)
-            guard abs(velocity.x)>abs(velocity.y)*1.4 else { return false }
-            let location=pan.location(in:probe)
             let delta=pan.translation(in:probe)
+            guard JournalMotion.monthPanHasHorizontalIntent(
+                translation:CGSize(width:delta.x,height:delta.y),
+                velocity:CGSize(width:velocity.x,height:velocity.y)) else { return false }
+            let location=pan.location(in:probe)
             let start=CGPoint(x:location.x-delta.x,y:location.y-delta.y)
             return probe.bounds.contains(start)
         }
