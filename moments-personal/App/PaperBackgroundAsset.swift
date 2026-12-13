@@ -92,6 +92,11 @@ struct PickedPaperBackground {
     let movie:Data?
     var cameraAspect:JournalCameraAspect?=nil
     var importMetadata:DailyPhotoMetadata?=nil
+
+    init(still:Data,movie:Data?,cameraAspect:JournalCameraAspect?=nil,importMetadata:DailyPhotoMetadata?=nil) {
+        self.still=still;self.movie=movie;self.cameraAspect=cameraAspect;self.importMetadata=importMetadata
+    }
+
     // Derived only from these immutable bytes; the UI prepares it off-main.
     private(set) var importGeometry:ImportGeometry?=nil
 
