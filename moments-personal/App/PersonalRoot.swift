@@ -396,6 +396,9 @@ struct PersonalRoot: View {
     @State private var paperBackgroundImport:PaperBackgroundImportRequest?
     @State private var livePhotoImportOpen=false
     @State private var livePhotoImportSession:UUID?
+    @State private var livePhotoImportPhotosOnly=false
+    @State private var livePhotoImportExtract=false
+    @EditorHeapState private var deferredExistingImport:(()->Void)? = nil
     @State private var livePhotoImportStartEpoch:UUID?
     @EditorHeapState private var livePhotoImportBaseline:PersonalPage? = nil
     @State private var mixedForegroundImport=false
@@ -7089,8 +7092,8 @@ struct PersonalRoot: View {
             dynamicStickerOpen=true
         }
     }
-    private func beginLivePhotoImport(replacing:UUID?=nil,layoutDraftOnly:Bool=false,mixed:Bool=false) {
-        guard case .paper(let day)=capture.route,editing,livePhotoImportTask==nil,
+    private func beginLivePhotoImport(replacing:UUID?=nil,layoutDraftOnly:Bool=false,mixed:Bool=false,photosOnly:Bool=false,extract:Bool=false) {
+        guard case .paper(let day)=capture.route,editing,livePhotoImportTask==nil,!livePhotoImportOpen,livePhotoImportSession==nil,
               (layoutDraftOnly || commitEditorProposal(day)),finishInline(day) else{return}
         if let replacing {
             guard let target=store.displayPage(day).items.first(where:{$0.id==replacing && $0.isPhoto && $0.locked != true}) else{return}
@@ -7099,7 +7102,8 @@ struct PersonalRoot: View {
         if !layoutDraftOnly {clearStudioFill();directImportGroup=nil}
         layoutExternalImportDay=layoutDraftOnly ? day:nil
         layoutImportEpoch=layoutDraftOnly ? arrangementEpoch:nil
-        mixedForegroundImport=mixed;livePhotoImportDay=day;palette=false
+        mixedForegroundImport=mixed;livePhotoImportPhotosOnly=photosOnly;livePhotoImportExtract=extract
+        livePhotoImportDay=day;palette=false
         let session=UUID()
         livePhotoImportSession=session;livePhotoImportStartEpoch=arrangementEpoch
         livePhotoImportBaseline=store.displayPage(day)
@@ -7112,7 +7116,8 @@ struct PersonalRoot: View {
     private var existingMediaImportView:some View {
         let day=livePhotoImportDay,session=livePhotoImportSession
         let replacement=livePhotoReplacement,mixed=mixedForegroundImport
-        let limit=replacement == nil ? max(1,min(12,explicitFillRemaining ?? 12)):1
+        let photosOnly=livePhotoImportPhotosOnly,extract=livePhotoImportExtract
+        let limit=replacement == nil ? max(1,min(extract ? 30:12,explicitFillRemaining ?? (extract ? 30:12))):1
         return JournalNewPageImportFlow(store:store,request:JournalImportRequest(day:day ?? PersonalDay.today,preferred:nil),
             commit:{_,_,media in
                 guard let day,let session,livePhotoImportSession==session,
@@ -7127,21 +7132,32 @@ struct PersonalRoot: View {
                           store.displayPage(day).items.first(where:{$0.id==replacement.id})==replacement else{throw PersonalStorageError.invalid}
                     try store.replacePhoto(picked.still,objectID:replacement.id,day:day,movie:picked.movie)
                     selection=replacement.id
+                } else if extract {
+                    let data=media.map(\.still),baseline=store.displayPage(day),epoch=arrangementEpoch
+                    deferredExistingImport={
+                        guard capture.route == .paper(day),editing,scenePhase == .active,
+                              arrangementEpoch==epoch,store.displayPage(day)==baseline else{return}
+                        if data.count==1,let first=data.first {openPhoto(first,day:day)}
+                        else {startBatch(day:day,sourceID:nil,count:data.count){index in data[index]}}
+                    }
                 } else {
                     let added=try store.keepMediaBatch(media,day:day,automatic:true)
                     finishOrdinaryImport(added,day:day)
                 }
                 livePhotoImportSession=nil
             },close:{if livePhotoImportSession==session || livePhotoImportSession==nil {livePhotoImportOpen=false}},
-            requiresNotebook:false,mixed:mixed,limit:limit).tint(theme.ink)
+            requiresNotebook:false,mixed:mixed,limit:limit,photosOnly:photosOnly).tint(theme.ink)
     }
 
     private func finishExistingMediaImport() {
         let cancelled=livePhotoImportSession != nil
         livePhotoImportSession=nil;livePhotoImportStartEpoch=nil;livePhotoImportBaseline=nil
         livePhotoImportDay=nil;livePhotoReplacement=nil;mixedForegroundImport=false
+        livePhotoImportPhotosOnly=false;livePhotoImportExtract=false
         layoutExternalImportDay=nil;layoutImportEpoch=nil
+        let deferred=deferredExistingImport;deferredExistingImport=nil
         if cancelled {calendarSlotImportTarget=nil;directImportGroup=nil;clearStudioFill()}
+        else {deferred?()}
     }
 
     private func loadLivePhotos(_ providers:[NSItemProvider],day:String,replacement:PersonalLayer?=nil,mixed:Bool=false,
@@ -9243,10 +9259,8 @@ struct PersonalRoot: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button("Take photo") { beginTrayCapture(camera: true) }
-                        Button("Photo library") { beginTrayCapture(camera: false) }
-                    } label: { MomentIcon("plus", size: 21) }.accessibilityLabel("Create sticker")
+                    Button {beginTrayCapture(camera:false,intent:.extract)} label:{MomentIcon("plus",size:21)}
+                        .accessibilityLabel("Create sticker")
                 }
             }
         }
@@ -9925,9 +9939,11 @@ struct PersonalRoot: View {
         libraryImportTarget=nil;globalCaptureDay=nil;picker=[]
         pickerDay=day;replacementID=replacing;typing=false
         editorPhotoImportIntent=replacing == nil ? intent:.choose
-        if fromLibrary,replacing==nil,intent == .originals {
-            cameraContext=nil;beginLivePhotoImport(layoutDraftOnly:layoutDraftOnly,mixed:true)
-        } else if fromLibrary {cameraContext=nil;gallery=true} else {takePhoto()}
+        if fromLibrary {
+            cameraContext=nil;pickerDay=nil;replacementID=nil
+            beginLivePhotoImport(replacing:replacing,layoutDraftOnly:layoutDraftOnly,mixed:true,
+                                 photosOnly:replacing != nil || intent == .extract,extract:intent == .extract && replacing==nil)
+        } else {takePhoto()}
     }
 
     private func takePhoto() {
