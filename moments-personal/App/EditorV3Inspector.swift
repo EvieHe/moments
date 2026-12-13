@@ -118,7 +118,9 @@ struct EditorV3Panel<Content: View>: View {
     var advance: (() -> Void)? = nil
     var textInspector:Bool=false
     var confirmClose:Bool=false
+    var cancel:(()->Void)?=nil
     @ViewBuilder let content: () -> Content
+    @State private var confirmDiscard=false
     @Environment(\.dynamicTypeSize) private var typeSize
     private var panelHeight:CGFloat {
         if textInspector {return typeSize.isAccessibilitySize ? 340:300}
@@ -134,6 +136,11 @@ struct EditorV3Panel<Content: View>: View {
                 content().frame(height:panelHeight)
             } else {
             HStack {
+                if cancel != nil {
+                    Button {confirmDiscard=true} label: {
+                        Image(systemName:"xmark").font(.system(size:11,weight:.semibold)).frame(width:44,height:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Discard text edits"))
+                }
                 Text(MomentL10n.text(title)).font(.system(size: 13, weight: .semibold))
                     .accessibilityIdentifier("editor-inspector-" + title)
                 Spacer()
@@ -161,6 +168,10 @@ struct EditorV3Panel<Content: View>: View {
         .padding(.horizontal, 12).padding(.bottom, 8)
         .foregroundStyle(surface.theme.ink)
         .background { surface.chrome(corner: 20).allowsHitTesting(false) }
+        .confirmationDialog(MomentL10n.text("Discard text edits?"),isPresented:$confirmDiscard,titleVisibility:.visible) {
+            Button(MomentL10n.text("Discard"),role:.destructive){cancel?()}
+            Button(MomentL10n.text("Keep editing"),role:.cancel){}
+        }
     }
 }
 
