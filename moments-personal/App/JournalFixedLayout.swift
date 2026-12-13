@@ -613,7 +613,8 @@ enum JournalDirectLayout {
     static func arranged(_ incoming:[PersonalLayer],choice:Choice,in rect:CGRect,group:UUID,initial:Bool)throws->[PersonalLayer] {
         let frames=choice.frames(count:incoming.count,in:rect,gap:gap(for:rect,count:incoming.count))
         guard frames.count==incoming.count else{throw PersonalStorageError.paperOverflow}
-        return try zip(incoming,frames).map { original,frame in
+        return try zip(incoming,frames).enumerated().map { index,pair in
+            let (original,frame)=pair
             var layer=original
             guard layer.locked != true,frame.width>=12,frame.height>=12 else{throw PersonalStorageError.paperOverflow}
             layer.angle=0
@@ -643,7 +644,7 @@ enum JournalDirectLayout {
                 }
             }
             layer.at=LayerPoint(x:Double(frame.midX/340),y:Double(frame.midY/340))
-            layer.directLayoutGroup=group;layer.directLayoutChoice=choice.id
+            layer.directLayoutGroup=group;layer.directLayoutChoice=choice.id;layer.directLayoutOrder=index
             guard frame.insetBy(dx:-0.02,dy:-0.02).contains(PaperBoardGeometry.occupied([layer])) else{throw PersonalStorageError.paperOverflow}
             return layer
         }
@@ -671,20 +672,29 @@ enum JournalDirectLayout {
         throw PersonalStorageError.paperOverflow
     }
     static func reflow(_ page:PersonalPage,ids:Set<UUID>,choice:Choice)throws->PersonalPage {
-        let members=page.items.filter{ids.contains($0.id)}
-        guard members.count==ids.count,members.count>=2,members.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
+        let picked=page.items.filter{ids.contains($0.id)}
+        guard picked.count==ids.count,picked.count>=2,picked.allSatisfy({$0.hasMedia && $0.locked != true}) else{throw PersonalStorageError.invalid}
+        let sameGroup=picked.first?.directLayoutGroup != nil && picked.allSatisfy{$0.directLayoutGroup==picked.first?.directLayoutGroup}
+        let members=sameGroup ? picked.enumerated().sorted { a,b in
+            let ai=a.element.directLayoutOrder ?? a.offset,bi=b.element.directLayoutOrder ?? b.offset
+            return ai==bi ? a.offset<b.offset:ai<bi
+        }.map(\.element):picked
         let paper=page.fixedBounds ?? page.boardExtent()
         let safe=paper.insetBy(dx:11.9,dy:11.9)
         let old=PaperBoardGeometry.occupied(members)
-        let group=members.first?.directLayoutGroup ?? UUID()
-        let w=min(safe.width,max(old.width,12)),h=min(safe.height,max(old.height,12))
-        // Preserve the current collage's center/scale, fit only as necessary.
-        let sized=fit(choice.ratio,in:CGRect(x:0,y:0,width:w,height:h))
+        let group=(sameGroup ? members.first?.directLayoutGroup:nil) ?? UUID()
+        let oldRatio=members.first?.directLayoutChoice.flatMap{Double($0.split(separator:":").last ?? "")}.map{$0/10000} ?? Double(old.width/max(1,old.height))
+        let oldFull=fit(oldRatio,in:safe)
+        let factor=min(1,max(0.08,max(old.width/max(1,oldFull.width),old.height/max(1,oldFull.height))))
+        let full=fit(choice.ratio,in:safe)
+        // Keep normalized group size across ratios instead of repeatedly
+        // fitting into the previous aspect's smaller box.
+        let sized=CGRect(x:0,y:0,width:full.width*factor,height:full.height*factor)
         let cx=min(safe.maxX-sized.width/2,max(safe.minX+sized.width/2,old.midX))
         let cy=min(safe.maxY-sized.height/2,max(safe.minY+sized.height/2,old.midY))
         let rect=CGRect(x:cx-sized.width/2,y:cy-sized.height/2,width:sized.width,height:sized.height)
         // An ungrouped explicit selection may be a tiny overlapping stack.
-        let target=members.allSatisfy({$0.directLayoutGroup==nil}) ? fit(choice.ratio,in:safe):rect
+        let target=sameGroup ? rect:fit(choice.ratio,in:safe)
         let changed=try arranged(members,choice:choice,in:target,group:group,initial:false)
         let byID=Dictionary(uniqueKeysWithValues:changed.map{($0.id,$0)})
         var result=page
@@ -738,7 +748,9 @@ struct JournalDirectLayoutLibrary:View {
                                 VStack(spacing:3) {
                                     Canvas {context,size in
                                         let b=JournalDirectLayout.fit(option.ratio,in:CGRect(origin:.zero,size:size).insetBy(dx:3,dy:3))
-                                        let slots=option.frames(count:members.count,in:b,gap:1.4)
+                                        let logical=JournalDirectLayout.fit(option.ratio,in:paper.insetBy(dx:11.9,dy:11.9))
+                                        let gap=JournalDirectLayout.gap(for:logical,count:members.count)*b.width/max(1,logical.width)
+                                        let slots=option.frames(count:members.count,in:b,gap:gap)
                                         for slot in slots {
                                             context.stroke(Path(roundedRect:slot,cornerRadius:2),with:.color(.primary.opacity(selected ? 0.95:0.5)),lineWidth:selected ? 1.6:1)
                                         }
