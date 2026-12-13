@@ -4876,6 +4876,7 @@ struct PersonalRoot: View {
         GeometryReader { geometry in
             let size = geometry.size
             let graded=page.pageGrade?.nonNeutral != nil
+            let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
@@ -4903,7 +4904,7 @@ struct PersonalRoot: View {
                             // Native text controls must never be inside a colorEffect subtree.
                             EmptyView()
                         } else {
-                            canvasArtworkLayer(layer,day:day,size:size,board:board,index:index,graded:graded || page.fixedBounds != nil)
+                            canvasArtworkLayer(layer,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
                                 .zIndex(Double(index))
                         }
                     }
@@ -5273,7 +5274,7 @@ struct PersonalRoot: View {
                     readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)
                 } label: {
                     PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day))
-                        .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
+                        .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                 }
                 .buttonStyle(.plain)
                 .frame(width: logical.width * unit, height: logical.height * unit)
@@ -5282,7 +5283,7 @@ struct PersonalRoot: View {
                 .accessibilityLabel("View original photo")
             } else {
                 PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil)
-                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
+                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .rotationEffect(.degrees(layer.angle))
                     .position(board.local(layer.at))
@@ -5419,7 +5420,7 @@ struct PersonalRoot: View {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
         let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && layer.isText && selection==layer.id && editorSession.editorInspector == .textErase)
-            .journalReveal(paperReveal(layer,day:day),style:.paper,order:store.displayPage(day).revealRecipe?.rank(layer,in:store.displayPage(day)) ?? revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
+            .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             // Movie/cutout renderers are intentionally non-interactive. A stable
             // sibling hit surface keeps the object selectable across frame swaps.
