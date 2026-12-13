@@ -5030,6 +5030,9 @@ struct PersonalRoot: View {
         typing = false
         editorSession.editorInspector=nil
         textEditCheckpoint=nil
+        // A new title starts on the readable Text tab. Reopening an existing
+        // title still uses the last chosen style tab.
+        UserDefaults.standard.set(0,forKey:"moments.editor.text-style-tab.v2")
         resetTransform()
         store.closeDraftGroup()
         var note = PersonalLayer(sticker: "", at: .center, kind: .text)
