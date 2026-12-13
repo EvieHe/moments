@@ -8230,6 +8230,21 @@ struct PersonalRoot: View {
         return nil
     }
 
+    // Layout panels shorten the viewport without resizing the sheet. Keep
+    // the group controls reachable while leaving the drawn group bounds and
+    // persisted transform anchor at their actual paper positions.
+    private func reachableGroupHandle(_ point:CGPoint,day:String,group:CGRect)->CGPoint {
+        guard let paper=capture.frames[.paper(day)],let viewport=capture.frames[.viewport] else{return point}
+        let local=viewport.offsetBy(dx:-paper.minX,dy:-paper.minY)
+        guard local.width>56,local.height>112,local.intersects(group) else{return point}
+        let inset:CGFloat=24
+        let x=max(local.minX+inset,min(local.maxX-inset,point.x))
+        // The floating zoom strip owns the lower-right corner of the viewport.
+        let zoomStripInset:CGFloat=x>local.maxX-168 ? 56:0
+        let y=max(local.minY+inset,min(local.maxY-inset-zoomStripInset,point.y))
+        return CGPoint(x:x,y:y)
+    }
+
     @ViewBuilder private func directGroupCanvas(_ day:String,source:PersonalPage,ids:Set<UUID>,board:PaperBoardGeometry)->some View {
         let preview=directParameterPreview ?? multiTransformPreview ?? source
         let sourceMembers=source.items.filter{ids.contains($0.id)}
@@ -8253,24 +8268,28 @@ struct PersonalRoot: View {
             RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.8),lineWidth:1.2)
                 .frame(width:vw,height:vh).position(x:visibleOrigin.x+vw/2,y:visibleOrigin.y+vh/2)
                 .allowsHitTesting(false).accessibilityHidden(true)
+            let artworkBounds=CGRect(origin:visibleOrigin,size:CGSize(width:vw,height:vh))
+            let gestureBounds=CGRect(origin:origin,size:CGSize(width:w,height:h))
             ForEach(0..<4,id:\.self) {index in
                 let right=index%2==1,bottom=index>=2
+                let marker=CGPoint(x:visibleOrigin.x+(right ? vw:0),y:visibleOrigin.y+(bottom ? vh:0))
+                let target=CGPoint(x:origin.x+(right ? w:0),y:origin.y+(bottom ? h:0))
                 Circle().fill(theme.tint).overlay(Circle().strokeBorder(theme.ink,lineWidth:1))
                     .frame(width:9,height:9)
-                    .position(x:visibleOrigin.x+(right ? vw:0),y:visibleOrigin.y+(bottom ? vh:0))
+                    .position(reachableGroupHandle(marker,day:day,group:artworkBounds))
                     .allowsHitTesting(false).accessibilityHidden(true)
                 Rectangle().fill(.clear).frame(width:44,height:44).contentShape(Rectangle())
                     .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:index,body:false))
-                    .position(x:origin.x+(right ? w:0),y:origin.y+(bottom ? h:0))
+                    .position(reachableGroupHandle(target,day:day,group:gestureBounds))
                     .accessibilityLabel(studioText("缩放整体","Scale group"))
                     .accessibilityIdentifier("direct-group-corner-"+String(index))
             }
             Capsule().fill(theme.ink.opacity(0.75)).frame(width:28,height:7)
-                .position(x:visibleOrigin.x+vw/2,y:visibleOrigin.y)
+                .position(reachableGroupHandle(CGPoint(x:visibleOrigin.x+vw/2,y:visibleOrigin.y),day:day,group:artworkBounds))
                 .allowsHitTesting(false).accessibilityHidden(true)
             Rectangle().fill(.clear).frame(width:48,height:44).contentShape(Rectangle())
                 .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:nil,body:false))
-                .position(x:origin.x+w/2,y:origin.y)
+                .position(reachableGroupHandle(CGPoint(x:origin.x+w/2,y:origin.y),day:day,group:gestureBounds))
                 .accessibilityLabel(studioText("移动整体","Move group"))
                 .accessibilityIdentifier("direct-group-move")
             if let id=calendarSlotDragID,let item=source.items.first(where:{$0.id==id}) {
