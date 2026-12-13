@@ -656,5 +656,16 @@
   "Only applicable items": "仅修改适用项",
   "Applicable %lld / %lld": "适用 %lld / %lld",
   "Decrease items per row": "减少每行数量",
-  "Increase items per row": "增加每行数量"
+  "Increase items per row": "增加每行数量",
+  "Select photos": "选择素材",
+  "Next": "下一步",
+  "New blank page": "新建空白页",
+  "Could not import media": "素材导入失败",
+  "Use loaded items": "使用已加载素材",
+  "Selection is full.": "已达选择上限。",
+  "Turn on Live Photo to add a moving photo.": "请开启实况照片后拍摄。",
+  "Importing %lld / %lld": "正在导入 %lld / %lld",
+  "%lld of %lld items could not be loaded.": "%lld / %lld 项素材读取失败。",
+  "Add": "添加",
+  "Paper size": "纸张比例"
 }
