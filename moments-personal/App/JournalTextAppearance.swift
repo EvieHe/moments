@@ -641,6 +641,8 @@ struct JournalTextEraseSurface:View {
     @State private var active:JournalTextMaskStroke?
     @State private var baseline:PersonalLayer?
     @State private var cursor:CGPoint?
+    @State private var strokePointLimit=JournalTextMaskStroke.maxPoints
+    @State private var rejectedGesture=false
     @GestureState private var tracking=false
 
     private func local(_ point:CGPoint)->LayerPoint {
@@ -649,7 +651,10 @@ struct JournalTextEraseSurface:View {
         let x=(point.x-center.x)/factor,y=(point.y-center.y)/factor
         return LayerPoint(x:x*cos(angle)+y*sin(angle),y:-x*sin(angle)+y*cos(angle))
     }
-    private func clear() {active=nil;baseline=nil;cursor=nil}
+    private func clear() {
+        active=nil;baseline=nil;cursor=nil
+        strokePointLimit=JournalTextMaskStroke.maxPoints;rejectedGesture=false
+    }
     var body:some View {
         Rectangle().fill(.clear).contentShape(Rectangle())
             .overlay {
@@ -664,39 +669,53 @@ struct JournalTextEraseSurface:View {
             .highPriorityGesture(DragGesture(minimumDistance:0,coordinateSpace:.local)
                 .updating($tracking){_,state,transaction in state=true;transaction.animation=nil}
                 .onChanged { value in
-                    guard canDraw() else {if active != nil {cancel();clear()};return}
+                    // Never restart a rejected single-finger gesture after
+                    // a second finger takes ownership, or repeat limit toasts.
+                    guard !rejectedGesture else{return}
+                    guard canDraw() else {
+                        if active != nil {cancel();clear()}
+                        rejectedGesture=true
+                        return
+                    }
                     if baseline==nil {
-                        guard JournalTextMaskStroke.canStart(target.textMask ?? []) else {return}
+                        let history=target.textMask ?? []
+                        guard JournalTextMaskStroke.canStart(history) else {
+                            rejectedGesture=true;limit();return
+                        }
+                        strokePointLimit=JournalTextMaskStroke.remainingPoints(history)
                         baseline=target
                         active=JournalTextMaskStroke(points:[],radius:max(0.1,min(500,diameter/(2*max(0.001,unit*target.displayScale)))),hardness:hardness,restore:restore)
                     }
                     guard let baseline,var stroke=active else{return}
                     cursor=value.location
-                    guard stroke.append(local(value.location),pointLimit:JournalTextMaskStroke.remainingPoints(baseline.textMask ?? [])) else{return}
+                    guard stroke.append(local(value.location),pointLimit:strokePointLimit) else{return}
                     active=stroke
                     var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
                     preview(next)
                 }.onEnded { value in
                     if let baseline,var stroke=active {
                         if canDraw(){
-                            stroke.append(local(value.location),force:true,pointLimit:JournalTextMaskStroke.remainingPoints(baseline.textMask ?? []))
+                            stroke.append(local(value.location),force:true,pointLimit:strokePointLimit)
                             if stroke.valid {
                                 var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
                                 preview(next);finish()
                             } else {cancel()}
                         }else{cancel()}
-                    } else if !JournalTextMaskStroke.canStart(target.textMask ?? []) {limit()}
+                    }
                     clear()
                 })
             .onChange(of:tracking){was,now in
                 if was && !now {
                     Task { @MainActor in
                         await Task.yield()
-                        if !tracking && active != nil {cancel();clear()}
+                        if !tracking {
+                            if active != nil {cancel()}
+                            clear()
+                        }
                     }
                 }
             }
-            .onDisappear {if active != nil {cancel();clear()}}
+            .onDisappear {if active != nil {cancel()};clear()}
             .accessibilityLabel("Text eraser canvas")
             .accessibilityIdentifier("text-eraser-canvas")
     }
