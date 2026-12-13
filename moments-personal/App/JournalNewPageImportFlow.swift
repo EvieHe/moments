@@ -7,6 +7,7 @@ import AVFoundation
 struct JournalInlinePhotoPicker: UIViewControllerRepresentable {
     let limit:Int
     let mixed:Bool
+    var photosOnly=false
     let changed:([NSItemProvider])->Void
     final class Host:UIViewController {
         var picker:PHPickerViewController?
@@ -33,7 +34,7 @@ struct JournalInlinePhotoPicker: UIViewControllerRepresentable {
         var config=PHPickerConfiguration(photoLibrary:.shared())
         config.selectionLimit=max(1,limit)
         config.selection = .continuous
-        config.filter=mixed ? .any(of:[.images,.livePhotos,.videos]):.livePhotos
+        config.filter=photosOnly ? .images : (mixed ? .any(of:[.images,.livePhotos,.videos]):.livePhotos)
         config.preferredAssetRepresentationMode = .current
         config.disabledCapabilities = .selectionActions
         let picker=PHPickerViewController(configuration:config)
@@ -81,6 +82,7 @@ struct JournalNewPageImportFlow:View {
     var requiresNotebook=true
     var mixed=true
     var limit=12
+    var photosOnly=false
     @State private var providers:[NSItemProvider]=[]
     @State private var shots:[PickedPaperBackground]=[]
     @State private var step=0
@@ -120,7 +122,7 @@ struct JournalNewPageImportFlow:View {
         }
         .interactiveDismissDisabled(true)
         .fullScreenCover(isPresented:$camera) {
-            JournalCaptureCamera(allowLive:true,onGallery:{camera=false},onCancel:{camera=false},onPhoto:acceptShot)
+            JournalCaptureCamera(allowLive:!photosOnly,onGallery:{camera=false},onCancel:{camera=false},onPhoto:acceptShot)
         }
         .alert("Could not import media",isPresented:Binding(get:{errorMessage != nil},set:{if !$0 {errorMessage=nil}})) {
             if loadError {
@@ -152,7 +154,7 @@ struct JournalNewPageImportFlow:View {
     }
     private var pickerPage:some View {
         VStack(spacing:8) {
-            JournalInlinePhotoPicker(limit:max(1,limit-shots.count),mixed:mixed,changed:{if step==0 && !busy && !finished {providers=$0}})
+            JournalInlinePhotoPicker(limit:max(1,limit-shots.count),mixed:mixed,photosOnly:photosOnly,changed:{if step==0 && !busy && !finished {providers=$0}})
                 .allowsHitTesting(shots.count<limit)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             if !shots.isEmpty {
@@ -259,7 +261,7 @@ struct JournalNewPageImportFlow:View {
     private func acceptShot(_ shot:JournalCameraResult) {
         camera=false
         guard count<limit else{return}
-        guard mixed || shot.movie != nil else {loadError=false;errorMessage="Turn on Live Photo to add a moving photo.";return}
+        guard photosOnly || mixed || shot.movie != nil else {loadError=false;errorMessage="Turn on Live Photo to add a moving photo.";return}
         do {
             let bytes:Data
             if shot.movie==nil {bytes=try shot.aspect.staticData(shot.still)} else {bytes=shot.still}
@@ -284,7 +286,10 @@ struct JournalNewPageImportFlow:View {
                 guard !Task.isCancelled,token==epoch else{return}
                 do {
                     let picked:PickedPaperBackground
-                    if frozen.indices.contains(index) {picked=try await PaperBackgroundLoader.loadForeground(frozen[index],mixed:mixed)}
+                    if frozen.indices.contains(index) {
+                        if photosOnly {picked=try await PaperBackgroundLoader.load(frozen[index],kind:.photo)}
+                        else {picked=try await PaperBackgroundLoader.loadForeground(frozen[index],mixed:mixed)}
+                    }
                     else {guard photos.indices.contains(index-frozen.count) else{throw PersonalStorageError.invalid};picked=photos[index-frozen.count]}
                     guard !Task.isCancelled,token==epoch else{return}
                     if !loaded.insert(picked,at:index) {failures.append(index)}
