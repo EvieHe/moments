@@ -2807,6 +2807,44 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testTextPaperColorSamplingDoesNotShiftCanvas() {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        let primary=app.descendants(matching:.any)["journal-text"].firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        primary.tap();primary.typeText("Memory")
+        app.buttons["journal-done"].tap()
+        app.buttons["Edit journal"].tap()
+        tapEditorTool(app,"Write text")
+        let input=app.descendants(matching:.any)["inline-object-text"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:5))
+        input.tap();input.typeText("Color study")
+        app.buttons["Done editing text"].tap()
+        let palette=app.scrollViews["text-paper-color-swatches"].firstMatch
+        let picker=app.buttons["text-paper-color-picker"].firstMatch
+        XCTAssertTrue(palette.waitForExistence(timeout:5))
+        for _ in 0..<8 where !picker.isHittable {palette.swipeLeft()}
+        XCTAssertTrue(picker.isHittable)
+        picker.tap()
+        let area=app.descendants(matching:.any)["text-paper-color-sampling-area"].firstMatch
+        let apply=app.buttons["text-paper-color-apply"].firstMatch
+        XCTAssertTrue(area.waitForExistence(timeout:5))
+        XCTAssertFalse(apply.isEnabled)
+        let before=area.frame
+        area.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+        XCTAssertTrue(apply.isEnabled)
+        let after=area.frame
+        XCTAssertEqual(before.midX,after.midX,accuracy:1)
+        XCTAssertEqual(before.midY,after.midY,accuracy:1)
+        XCTAssertEqual(before.width,after.width,accuracy:1)
+        XCTAssertEqual(before.height,after.height,accuracy:1)
+        captureScreenshot(app,name:"Text-paper-color-sampling-stable")
+        apply.tap()
+        XCTAssertTrue(app.buttons["Edit text on paper"].waitForExistence(timeout:5))
+    }
+
+    @MainActor
     func testIndependentTextEditsOnPaperAndUndoRestoresOriginal() throws {
         continueAfterFailure = false
         let run = UUID().uuidString
