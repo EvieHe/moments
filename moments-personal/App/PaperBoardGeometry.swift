@@ -200,14 +200,22 @@ final class PaperBoardScroll: NSObject, ObservableObject {
         guard let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating,
               !rect.isEmpty, !viewport.isEmpty else { return }
         let visible = viewport.insetBy(dx: 12, dy: 12)
-        guard visible.height > 0 else { return }
-        let dy: CGFloat = rect.height > visible.height ? rect.minY-visible.minY :
-            (rect.maxY > visible.maxY ? rect.maxY-visible.maxY : rect.minY < visible.minY ? rect.minY-visible.minY : 0)
-        guard abs(dy) > 1 else { return }
-        let inset = scroll.adjustedContentInset
-        let low = -inset.top
-        let high = max(low, scroll.contentSize.height-scroll.bounds.height+inset.bottom)
-        scroll.setContentOffset(CGPoint(x:scroll.contentOffset.x,y:min(high,max(low,scroll.contentOffset.y+dy))),animated:animated)
+        guard visible.height > 0,visible.width>0 else { return }
+        func delta(_ lo:CGFloat,_ hi:CGFloat,_ visibleLo:CGFloat,_ visibleHi:CGFloat)->CGFloat {
+            if hi-lo>visibleHi-visibleLo {return lo-visibleLo}
+            if hi>visibleHi {return hi-visibleHi}
+            if lo<visibleLo {return lo-visibleLo}
+            return 0
+        }
+        let dx=delta(rect.minX,rect.maxX,visible.minX,visible.maxX)
+        let dy=delta(rect.minY,rect.maxY,visible.minY,visible.maxY)
+        guard abs(dx)>1 || abs(dy)>1 else{return}
+        let inset=scroll.adjustedContentInset
+        let lowX = -inset.left,lowY = -inset.top
+        let highX=max(lowX,scroll.contentSize.width-scroll.bounds.width+inset.right)
+        let highY=max(lowY,scroll.contentSize.height-scroll.bounds.height+inset.bottom)
+        scroll.setContentOffset(CGPoint(x:min(highX,max(lowX,scroll.contentOffset.x+dx)),
+                                        y:min(highY,max(lowY,scroll.contentOffset.y+dy))),animated:animated)
     }
     func cancelRebase() {
         pendingDelta = .zero
