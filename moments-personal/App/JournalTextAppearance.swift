@@ -196,8 +196,16 @@ struct JournalExplicitTextArt:View {
                         attributes[.strokeColor]=stroke
                         attributes[.strokeWidth] = -100*width/max(1,Double(layout.font.pointSize))
                     }
-                    for line in layout.lines where !line.text.isEmpty {
-                        (line.text as NSString).draw(at:line.rect.origin,withAttributes:attributes)
+                    for run in layout.runs where !run.text.isEmpty {
+                        if run.rotated {
+                            cg.saveGState()
+                            cg.translateBy(x:run.rect.maxX,y:run.rect.minY)
+                            cg.rotate(by:.pi/2)
+                            (run.text as NSString).draw(at:.zero,withAttributes:attributes)
+                            cg.restoreGState()
+                        } else {
+                            (run.text as NSString).draw(at:run.rect.origin,withAttributes:attributes)
+                        }
                     }
                 }
                 let ink=UIColor(layer.noteColor).withAlphaComponent(effects.glyphOpacity ?? 1)
