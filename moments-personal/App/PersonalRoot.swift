@@ -5445,7 +5445,7 @@ struct PersonalRoot: View {
                 if result.entersGuide(from:activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
                 if activeAlignment != result { activeAlignment=result }
                 var next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
-                if session.original.permitsTextPaperClipping,store.displayPage(day).fixedBounds != nil {
+                if session.original.permitsIndependentPaperClipping,store.displayPage(day).fixedBounds != nil {
                     next.width=min(session.paperSize.width-session.center.x,max(-session.center.x,next.width))
                     next.height=min(session.paperSize.height-session.center.y,max(-session.center.y,next.height))
                 }
@@ -5474,7 +5474,7 @@ struct PersonalRoot: View {
                     revised.at=session.board.logical(CGPoint(x:session.center.x+translation.width,y:session.center.y+translation.height))
                     guard revised.at.x.isFinite,revised.at.y.isFinite else { return }
                     let page=store.displayPage(day)
-                    if revised.permitsTextPaperClipping,let point=page.clampedFixedPosition(for:revised,near:revised.at) {
+                    if revised.permitsIndependentPaperClipping,let point=page.independentFixedPosition(for:revised,near:revised.at) {
                         revised.at=point
                     } else if let paper=page.fixedBounds {
                         let box=PaperBoardGeometry.occupied([revised])
@@ -5846,7 +5846,7 @@ struct PersonalRoot: View {
                     let snap=(raw/45).rounded()*45
                     var next=original
                     next.angle=abs(raw-snap)<3 ? snap:raw
-                    if let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
+                    if !next.permitsIndependentPaperClipping,let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
                     if next.angle==snap,widthProposal?.angle != snap {UISelectionFeedbackGenerator().selectionChanged()}
                     widthProposal=next
                 }.onEnded {_ in
@@ -5948,11 +5948,15 @@ struct PersonalRoot: View {
             let scale = CGFloat(original.displayScale)
             let result = EditorV3Geometry.anchoredCornerScale(center:originalCenter,size:before,
                 angle:original.angle,corner:corner,translation:delta,
-                minScale:0.25/scale,maxScale:2.5/scale,bounds:fixedBounds)
+                minScale:0.25/scale,maxScale:2.5/scale,bounds:original.permitsIndependentPaperClipping ? nil:fixedBounds)
             var next = original
             next.scale = min(2.5,max(0.25,original.displayScale*Double(result.scale)))
             next.at = LayerPoint(x:result.center.x/340,y:result.center.y/340)
             guard PaperBoardGeometry.limit.contains(next.at.x),PaperBoardGeometry.limit.contains(next.at.y) else { return }
+            if original.permitsIndependentPaperClipping,let paper=fixedBounds {
+                // Preserve the fixed opposite anchor; do not snap the proposal.
+                guard paper.insetBy(dx:-0.01,dy:-0.01).contains(result.center) else{return}
+            }
             widthProposal = next
         }
     }
@@ -8064,9 +8068,9 @@ struct PersonalRoot: View {
                 let vx=seed.box.width*sx,vy=seed.box.height*sy
                 let factor=Double(1+(dx*vx+dy*vy)/max(1,vx*vx+vy*vy))
                 let anchor=CGPoint(x:sx>0 ? seed.box.minX:seed.box.maxX,y:sy>0 ? seed.box.minY:seed.box.maxY)
-                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:anchor,factor:max(0.01,factor),rotation:0,translation:.zero)
+                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:anchor,factor:max(0.01,factor),rotation:0,translation:.zero,allowIndependentClipping:false)
             } else {
-                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:CGPoint(x:seed.box.midX,y:seed.box.midY),factor:1,rotation:0,translation:CGSize(width:dx,height:dy))
+                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:CGPoint(x:seed.box.midX,y:seed.box.midY),factor:1,rotation:0,translation:CGSize(width:dx,height:dy),allowIndependentClipping:false)
             }
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             withTransaction(transaction){multiTransformPreview=proposed}
