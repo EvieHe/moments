@@ -732,6 +732,19 @@ final class PersonalNavigationTests: XCTestCase {
             }
             return
         }
+        // Photo precision belongs to More in the compact photo dock. A
+        // selected sticker still exposes the same capability directly.
+        let photoMore=app.buttons["editor-photo-more"]
+        if label=="Precise transform and advanced style",photoMore.exists {
+            let moreReady=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == true AND hittable == true"),object:photoMore)
+            XCTAssertEqual(XCTWaiter.wait(for:[moreReady],timeout:5),.completed,"The photo More menu must be reachable")
+            photoMore.tap()
+            let precision=app.buttons.matching(NSPredicate(format:"label IN %@",[label,"Precision"])).firstMatch
+            XCTAssertTrue(precision.waitForExistence(timeout:5),"More must expose the photo precision inspector")
+            XCTAssertTrue(precision.isHittable)
+            precision.tap()
+            return
+        }
         // The selected-object dock replaces the page dock asynchronously.
         // Prefer the actual selected-sticker tool; never tap a departing
         // page-level Style node merely because its AX identifier still exists.
@@ -1353,7 +1366,13 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.descendants(matching:.any)["pending-placement"].firstMatch.exists)
         XCTAssertTrue(placed.isHittable,app.debugDescription)
         captureScreenshot(app,name:"Collection-placement-visible-after-commit")
+        let outline=app.buttons["Outline"]
+        XCTAssertTrue(outline.waitForExistence(timeout:5),"Center placement auto-selects the new sticker")
         placed.tap()
+        let deselected=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:outline)
+        XCTAssertEqual(XCTWaiter.wait(for:[deselected],timeout:5),.completed,"Tapping the already-selected sticker deselects it")
+        placed.tap()
+        XCTAssertTrue(outline.waitForExistence(timeout:5),"Tapping again restores the single-sticker dock")
         tapEditorTool(app, "Rotate sticker")
         tapEditorTool(app, "Outline")
         let originalEdge = app.buttons["editor-sample-Original"]
