@@ -969,7 +969,7 @@ struct PersonalRoot: View {
         .disabled(pendingDrop != nil || savingDrop)
         .overlay(alignment: .bottom) { pendingPlacementNotice }
         .background {
-            if case .paper(let day)=capture.route,store.displayPage(day).paperRatio != nil {
+            if case .paper=capture.route {
                 paperWorkspaceChrome.ignoresSafeArea()
             } else {ivory.ignoresSafeArea()}
         }
@@ -1408,7 +1408,8 @@ struct PersonalRoot: View {
         guard let pending=pendingOrderedImport else{return ""}
         let loaded=studioText("成功","Loaded")+" "+String(pending.loaded)
         let failed=studioText("失败","Failed")+" "+String(max(0,pending.total-pending.loaded))
-        return [loaded+" · "+failed,pending.reason].compactMap{$0}.joined(separator:"\n")
+        let summary=loaded+" · "+failed
+        return pending.reason.map{summary+"\n"+$0} ?? summary
     }
 
     private var photoPresentation: some View {
@@ -3773,12 +3774,9 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .background {
-            // Fixed paper is a separate sheet, not the editor chrome.
-            if page.paperRatio != nil { paperWorkspaceChrome.ignoresSafeArea() }
-            else if let color=page.paperColor {color.color}
-            else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
-        }
+        // Fixed and legacy free paper use the same workbench. The sheet
+        // itself still owns its color, texture, geometry and export data.
+        .background(paperWorkspaceChrome.ignoresSafeArea())
         .onChange(of:directGroupGestureActive) {was,active in
             if was && !active {
                 let token=directGroupGesture?.token
@@ -3910,7 +3908,7 @@ struct PersonalRoot: View {
             .frame(maxWidth:.infinity,alignment:.top)
             .padding(.top,16)
             .frame(width:viewport.width,height:viewport.height,alignment:.top)
-            .background { if page.paperRatio != nil {paperWorkspaceChrome} else if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)} }
+            .background(paperWorkspaceChrome)
             .clipped()
     }
 
@@ -5056,7 +5054,7 @@ struct PersonalRoot: View {
         }
         .frame(width: board.size.width, height: board.size.height)
         .background {
-            if page.pageGrade?.nonNeutral == nil && page.paperRatio != nil && page.compositionPaper == nil {
+            if page.pageGrade?.nonNeutral == nil && page.compositionPaper == nil {
                 if let color = page.paperColor { color.color }
                 else { PersonalPaper(theme:theme,finish:paperPreview ?? page.finish) }
             }
@@ -5937,7 +5935,7 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("place-sticker-center")
                     .accessibilityLabel(MomentL10n.text("Place in center"))
             }.padding(.horizontal,16).padding(.vertical,6)
-                .background(page.paperRatio != nil ? paperWorkspaceChrome:ivory)
+                .background(paperWorkspaceChrome)
         } else if capture.held != nil {
             StartupDeferredView {AnyView(legacyPaperToolbar(day, page: page))}
         } else if let selected=paperMultiSelection {
@@ -8851,7 +8849,7 @@ struct PersonalRoot: View {
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(page.paperRatio != nil ? paperWorkspaceChrome:ivory)
+        .background(paperWorkspaceChrome)
         .overlay(alignment: .top) { Rectangle().fill(theme.ink.opacity(0.12)).frame(height: 0.5) }
         .padding(.bottom, 7)
     }
