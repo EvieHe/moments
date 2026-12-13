@@ -4313,7 +4313,12 @@ struct PersonalRoot: View {
             let image=try JournalExport.render(day:day,page:page,theme:theme,images:images,
                 pageTitle:PageRef.isCustom(day) ? store.pageLabel(day):nil,trimmedImages:trimmedImages)
             var preview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image:image,pdf:pdf,workPageKey:day,sectionRects:JournalExport.sectionRects(page:page,image:image))
-            if page.studio != nil,page.fixedBounds != nil {
+            // Ordinary collages are real editable pages too; do not require a
+            // studio recipe to expose the existing frame-by-frame exporter.
+            let hasMotion=page.paperBackground?.movie != nil || page.items.contains {
+                $0.motionPaused != true && ($0.photoMovie != nil || $0.dynamicSticker?.valid == true)
+            }
+            if page.fixedBounds != nil && (page.studio != nil || hasMotion) {
                 preview.movie = { [store,theme,images,trimmedImages] in
                     try await StudioMovie.export(page:page,store:store,theme:theme,images:images,trim:trimmedImages)
                 }
