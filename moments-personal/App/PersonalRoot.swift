@@ -468,11 +468,7 @@ struct PersonalRoot: View {
     @State private var textBrushDiameter:Double=32
     @State private var textBrushHardness:Double=0.85
     @State private var textBrushRestore=false
-    private struct TextEditCheckpoint {
-        let day:String
-        let layer:PersonalLayer
-    }
-    @EditorHeapState private var textEditCheckpoint:TextEditCheckpoint? = nil
+    @EditorHeapState private var textEditCheckpoint:PersonalStore.TextSessionCheckpoint? = nil
     @State private var objectAnchor: CGPoint?
     @State private var objectDrag = CGSize.zero
     @EditorHeapState private var widthProposal: PersonalLayer? = nil
@@ -3722,7 +3718,8 @@ struct PersonalRoot: View {
             let keepText=next != nil && textInspectorOpen && page.items.contains{$0.id==next && $0.isText}
             if previous != next {
                 if keepText,let target=store.displayPage(day).items.first(where:{$0.id==next}) {
-                    textEditCheckpoint=TextEditCheckpoint(day:day,layer:target)
+                    textEditCheckpoint=store.textSessionCheckpoint(target.id,day:day)
+                    if editorSession.editorInspector == .textErase {editorSession.editorInspector = .style}
                 } else if inlineText == nil {textEditCheckpoint=nil}
             }
             if !keepDecorLibrary && !fillingNewFrame && !keepText && (editorSession.editorInspector != .layers || next == nil) {editorSession.editorInspector=nil}
@@ -5046,8 +5043,9 @@ struct PersonalRoot: View {
         }
         inlineIndex = page.items.count
         inlineDraft = ""
-        selection = note.id
         inlineText = note
+        textEditCheckpoint=store.textSessionCheckpoint(note.id,day:day)
+        selection = note.id
         editorSession.inspectorReveal = UUID()
     }
 
@@ -5660,6 +5658,14 @@ struct PersonalRoot: View {
                           store.displayPage(day).items.first(where:{$0.id==old.id})==old else{resetTransform();return}
                     resetTransform();_ = changeSticker(next,previous:old,day:day)
                 })
+            .onChange(of:objectHandleActive) { was,active in
+                if was && !active && widthOriginal?.id==layer.id {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !objectHandleActive && widthOriginal?.id==layer.id {resetTransform()}
+                    }
+                }
+            }
             .accessibilityLabel(studioText("缩放与旋转文字","Scale and rotate text"))
             .accessibilityIdentifier("text-transform-handle")
     }
@@ -5899,6 +5905,7 @@ struct PersonalRoot: View {
                                 let existing=store.displayPage(day).items.first(where:{$0.id==layer.id})
                                 inlineFocused=false;inlineText=nil;inlineDraft="";typing=false
                                 selection=existing?.id
+                                if existing == nil {textEditCheckpoint=nil}
                                 editorSession.editorInspector=existing == nil ? nil:.style
                             }
                         }
@@ -5906,8 +5913,8 @@ struct PersonalRoot: View {
                             if commitEditorProposal(day), finishInline(day) {
                                 typing=false
                                 selection=store.displayPage(day).items.contains(where:{$0.id==layer.id}) ? layer.id:nil
-                                if let current=store.displayPage(day).items.first(where:{$0.id==selection}), textEditCheckpoint?.layer.id != current.id {
-                                    textEditCheckpoint=TextEditCheckpoint(day:day,layer:current)
+                                if let current=store.displayPage(day).items.first(where:{$0.id==selection}), textEditCheckpoint?.id != current.id {
+                                    textEditCheckpoint=store.textSessionCheckpoint(current.id,day:day)
                                 }
                                 editorSession.editorInspector=selection == nil ? nil:.style
                             }
@@ -6142,7 +6149,7 @@ struct PersonalRoot: View {
             editorDockButton("textformat",studioText("编辑文字","Edit text"),"Edit text") {
                 guard commitEditorProposal(day),finishInline(day) else{return}
                 if let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) {
-                    textEditCheckpoint=TextEditCheckpoint(day:day,layer:current)
+                    textEditCheckpoint=store.textSessionCheckpoint(current.id,day:day)
                 }
                 editorSession.editorInspector = .style;editorSession.inspectorReveal=UUID()
             }.accessibilityIdentifier("editor-text-open")
@@ -6214,7 +6221,7 @@ struct PersonalRoot: View {
     private func paperInspectorContent(_ section:EditorV3Section,day:String,page:PersonalPage,selected:PersonalLayer?,surface:EditorV3Surface)->AnyView {
         AnyView(Group {
             if section == .textErase,let layer=selected,layer.isText {
-                EditorV3Panel(title:"Text eraser",surface:surface,close:{closeEditorInspector(day)},confirmClose:true,cancel:textEditCheckpoint?.layer.id==layer.id ? {discardTextEdit(day)}:nil) {
+                EditorV3Panel(title:"Text eraser",surface:surface,close:{closeEditorInspector(day)},confirmClose:true,cancel:textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
                     textEraseControls(layer,day:day)
                     if editorSession.inspectorFailed {
                         HStack {
@@ -6293,7 +6300,7 @@ struct PersonalRoot: View {
                     editorLayerStrip(day,page:page,selected:layer)
                 }
             } else if let layer = selected, layer.locked != true {
-                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && section == .style,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.layer.id==layer.id ? {discardTextEdit(day)}:nil) {
+                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && section == .style,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
                         change: { commitEditorStyle($0, day: day,expected:layer) },
                         preview: { stageEditorStyle($0, day: day,expected:layer) },
@@ -8162,11 +8169,12 @@ struct PersonalRoot: View {
     }
     // Explicit discard is scoped to the selected text, never a page-wide undo.
     private func discardTextEdit(_ day:String) {
-        guard let checkpoint=textEditCheckpoint,checkpoint.day==day,selection==checkpoint.layer.id,
+        guard let checkpoint=textEditCheckpoint,checkpoint.day==day,selection==checkpoint.id,
               capture.route == .paper(day),pendingDirectSave==nil,
-              let current=store.displayPage(day).items.first(where:{$0.id==checkpoint.layer.id}),current.locked != true else{return}
+              let current=store.displayPage(day).items.first(where:{$0.id==checkpoint.id}),current.locked != true else{return}
         do {
-            if current != checkpoint.layer {try store.update(checkpoint.layer,day:day,expected:current)}
+            try store.discardTextSession(checkpoint,expected:current)
+            if !store.displayPage(day).items.contains(where:{$0.id==checkpoint.id}) {selection=nil}
             editorSession.discardProposal();editorSession.editorInspector=nil;textEditCheckpoint=nil
         } catch {show(error.localizedDescription)}
     }
