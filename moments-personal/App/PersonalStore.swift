@@ -2205,6 +2205,9 @@ final class PersonalStore: ObservableObject {
     /// One ordered mixed static/dynamic sticker import, one page transaction.
     /// Nothing is persisted before the original page and target group are checked.
     func commitImportedLayoutStickers(_ prepared:[JournalLayoutPreparedSticker],day:String,group:UUID?,expected:PersonalPage)throws->[PersonalLayer] {
+        try commitImportedLayoutMedia(prepared.map{.sticker($0)},day:day,group:group,expected:expected)
+    }
+    func commitImportedLayoutMedia(_ prepared:[JournalLayoutPreparedMedia],day:String,group:UUID?,expected:PersonalPage)throws->[PersonalLayer] {
         guard (1...12).contains(prepared.count),displayPage(day)==expected,canOpen(day),
               !stagingPlacement,pendingPlacement==nil,
               prepared.reduce(0,{$0+$1.byteCount})<=128_000_000 else{throw PersonalStorageError.invalid}
@@ -2212,8 +2215,25 @@ final class PersonalStore: ObservableObject {
         var incoming:[PersonalLayer]=[]
         var records:[(String,String,JournalDynamicSticker?)]=[]
         for item in prepared {
-            let original:Data,firstFrame:Data,sequence:JournalDynamicSticker?
+            let sticker:JournalLayoutPreparedSticker
             switch item {
+            case .photo(let asset):
+                guard asset.still.count<=40_000_000,let display=Self.previewImage(asset.still),display.size.height>0 else{throw PersonalStorageError.invalid}
+                let key=Self.digest(asset.still)
+                var layer=PersonalLayer(sticker:key,at:.center,kind:.photo)
+                layer.photoAspect=Double(display.size.width/display.size.height);stills[key]=asset.still
+                if let movie=asset.movie {
+                    guard PaperBackgroundAsset.validMovie(movie) else{throw PersonalStorageError.invalid}
+                    let movieKey=Self.digest(movie);movies[movieKey]=movie;layer.photoMovie=movieKey
+                    if let cameraAspect=asset.cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
+                        layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+                    }
+                }
+                incoming.append(layer);continue
+            case .sticker(let extracted):sticker=extracted
+            }
+            let original:Data,firstFrame:Data,sequence:JournalDynamicSticker?
+            switch sticker {
             case .still(let source,let cutout):
                 original=source;firstFrame=cutout;sequence=nil
             case .motion(let result):
