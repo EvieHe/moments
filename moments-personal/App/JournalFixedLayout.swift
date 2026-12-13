@@ -1070,7 +1070,7 @@ extension JournalDirectLayout {
         let box=PaperBoardGeometry.occupied(moving),paper=usablePaper(page)
         guard box.width>0,box.height>0 else{throw PersonalStorageError.invalid}
         if page.fixedBounds != nil {
-            return try PaperPairGeometry.transformed(page,ids:ids,anchor:anchor ?? CGPoint(x:box.midX,y:box.midY),factor:requested,rotation:0,translation:translation)
+            return try PaperPairGeometry.transformed(page,ids:ids,anchor:anchor ?? CGPoint(x:box.midX,y:box.midY),factor:requested,rotation:0,translation:translation,allowIndependentClipping:false)
         }
         let lower=max(0.25,moving.map{0.25/$0.displayScale}.max() ?? 1)
         let upper=min(2.5,moving.map{2.5/$0.displayScale}.min() ?? 1,Double(paper.width/box.width),Double(paper.height/box.height))
