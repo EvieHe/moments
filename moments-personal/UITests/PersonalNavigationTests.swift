@@ -163,14 +163,35 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(add.isEnabled); add.tap()
     }
 
+    // Keep the historical test names for focused CI and migration tracking.
+    // MF-20261213-LAYOUT supersedes ordinary layout previews/Apply.
+    @MainActor
+    private func directLayoutCandidates(_ app:XCUIApplication)->XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","direct-layout-"))
+    }
+
+    @MainActor
+    private func openDirectLayoutCandidates(_ app:XCUIApplication) {
+        let candidates=directLayoutCandidates(app)
+        if !candidates.firstMatch.exists {
+            let select=app.buttons["Select page media"]
+            XCTAssertTrue(select.waitForExistence(timeout:5));select.tap()
+            let all=app.buttons["paper-multi-all"]
+            XCTAssertTrue(all.waitForExistence(timeout:5));all.tap()
+        }
+        XCTAssertTrue(candidates.firstMatch.waitForExistence(timeout:8))
+    }
+
     @MainActor
     private func r4ApplyLayout(_ app: XCUIApplication) {
-        let rebuild=app.buttons["layout-rebuild"]
-        if rebuild.exists { rebuild.tap() }
-        let apply=app.buttons["layout-apply"]
-        XCTAssertTrue(apply.waitForExistence(timeout:8)); apply.tap()
+        openDirectLayoutCandidates(app)
+        let candidates=directLayoutCandidates(app)
+        XCTAssertGreaterThanOrEqual(candidates.count,2)
+        candidates.firstMatch.tap()
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
-        XCTAssertFalse(apply.exists)
+        XCTAssertFalse(app.buttons["layout-apply"].exists)
+        let close=app.buttons["Close Layout"]
+        if close.exists {close.tap()}
     }
 
     @MainActor
@@ -192,7 +213,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(stickers.count, 2); XCTAssertEqual(photos.count, 1)
         let undoBefore = app.buttons["Undo edit"].isEnabled
         r4OpenLayout(app)
-        XCTAssertTrue(app.descendants(matching:.any)["recipe-per-row"].firstMatch.waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["Select page media"].waitForExistence(timeout:8))
         app.buttons["Close Layout"].tap()
         XCTAssertEqual(r4MediaIDs(app), stickers); XCTAssertEqual(r4MediaIDs(app, label: "Placed photo"), photos)
         XCTAssertEqual(app.buttons["Undo edit"].isEnabled, undoBefore, "Opening and closing Layout without choosing must not write")
@@ -1417,37 +1438,32 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     func testAutoLayoutPreviewCancelApplyAndUndo() throws {
-        let fixture = try mixedJournalBackup()
-        let app = app(run: UUID().uuidString, backup: fixture.data)
-        app.buttons["day-\(fixture.day)"].tap()
-        openSelectedDailyJournal(app)
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
         r4FitLegacyPaperIfNeeded(app)
-        let ids=r4MediaIDs(app)
-        let undo=app.buttons["Undo edit"], hadUndo=undo.isEnabled
-        let open=app.buttons["editor-layout-menu"]
-        open.tap()
-        let perRow=app.descendants(matching:.any)["recipe-per-row"].firstMatch
-        XCTAssertTrue(perRow.waitForExistence(timeout:8))
-        XCTAssertFalse(app.buttons["fixed-layout-variant-0"].exists,"Ordinary layout must not expose obsolete presets")
-        let previewApply=app.buttons["layout-apply"]
-        XCTAssertTrue(previewApply.waitForExistence(timeout:5))
-        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
-        XCTAssertTrue(paper.exists)
-        paper.coordinate(withNormalizedOffset:CGVector(dx:0.02,dy:0.02)).tap()
-        XCTAssertTrue(previewApply.exists,"Touching the paper is not an explicit Apply")
-        XCTAssertEqual(undo.isEnabled,hadUndo,"A paper tap must not add an undo event")
-        let close=app.buttons["Close Layout"]
-        XCTAssertTrue(close.waitForExistence(timeout:5));close.tap()
-        XCTAssertEqual(r4MediaIDs(app),ids,"Cancel must preserve all media identities")
-        XCTAssertEqual(undo.isEnabled,hadUndo,"Closing preview must not add an undo event")
-        open.tap()
-        let apply=app.buttons["layout-apply"]
-        XCTAssertTrue(apply.waitForExistence(timeout:5));apply.tap()
+        let ids=r4MediaIDs(app),photos=r4MediaIDs(app,label:"Placed photo")
+        let undo=app.buttons["Undo edit"],hadUndo=undo.isEnabled
+        r4OpenLayout(app)
+        XCTAssertTrue(app.buttons["Select page media"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["layout-apply"].exists)
+        app.buttons["Close Layout"].tap()
+        XCTAssertEqual(undo.isEnabled,hadUndo,"Opening and closing without choosing must not write")
         XCTAssertEqual(r4MediaIDs(app),ids)
-        XCTAssertTrue(undo.isEnabled);undo.tap()
+        r4OpenLayout(app);openDirectLayoutCandidates(app)
+        let candidate=directLayoutCandidates(app).firstMatch
+        XCTAssertTrue(candidate.exists);candidate.tap()
+        XCTAssertFalse(app.buttons["layout-apply"].exists)
+        XCTAssertTrue(undo.isEnabled)
+        XCTAssertEqual(r4MediaIDs(app),ids)
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        let close=app.buttons["Close Layout"]
+        if close.exists {close.tap()}
+        undo.tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
         XCTAssertEqual(r4MediaIDs(app),ids)
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
     }
 
     @MainActor
@@ -1467,14 +1483,20 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["paper-multi-arrange"].tap()
         let action=app.buttons["Layout selected"]
         XCTAssertTrue(action.waitForExistence(timeout:5));action.tap()
-        let apply=app.buttons["layout-apply"]
-        XCTAssertTrue(apply.waitForExistence(timeout:8));apply.tap()
+        let candidate=directLayoutCandidates(app).firstMatch
+        XCTAssertTrue(candidate.waitForExistence(timeout:8));candidate.tap()
         XCTAssertFalse(app.buttons["paper-multi-all"].exists)
-        XCTAssertFalse(app.buttons["Close Layout"].exists)
+        XCTAssertFalse(app.buttons["layout-apply"].exists)
+        let close=app.buttons["Close Layout"]
+        if close.exists {close.tap()}
         XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
         XCTAssertEqual(r4MediaIDs(app),stickers)
         let photo=app.descendants(matching:.any)[try XCTUnwrap(photos.sorted().first)].firstMatch
         XCTAssertTrue(photo.isHittable);photo.tap()
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
+        photo.tap()
+        XCTAssertFalse(app.buttons["Crop photo"].exists,"Tapping the same selected photo must deselect even on a full paper")
+        photo.tap()
         XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
         let sticker=app.descendants(matching:.any)[try XCTUnwrap(stickers.sorted().first)].firstMatch
         XCTAssertTrue(sticker.isHittable);sticker.tap()
@@ -1639,13 +1661,17 @@ final class PersonalNavigationTests: XCTestCase {
         let stickers = r4MediaIDs(app), photos = r4MediaIDs(app, label: "Placed photo")
         XCTAssertEqual(stickers.count, 2); XCTAssertEqual(photos.count, 2)
         r4OpenLayout(app)
-        XCTAssertTrue(app.descendants(matching:.any)["recipe-per-row"].firstMatch.waitForExistence(timeout:8))
+        openDirectLayoutCandidates(app)
         XCTAssertFalse(app.buttons["layout-category-Photo"].exists)
         XCTAssertFalse(app.buttons["layout-category-Template"].exists)
-        XCTAssertTrue(app.sliders["recipe-size"].exists)
-        XCTAssertTrue(app.sliders["recipe-margin"].exists)
-        XCTAssertTrue(app.sliders["recipe-spacing"].exists)
-        r4ApplyLayout(app)
+        directLayoutCandidates(app).firstMatch.tap()
+        for key in ["size","margin","gap","corner"] {
+            let tool=app.buttons["direct-group-tool-"+key]
+            XCTAssertTrue(tool.waitForExistence(timeout:5));tool.tap()
+            XCTAssertTrue(app.sliders["direct-parameter-"+key].waitForExistence(timeout:5))
+        }
+        XCTAssertFalse(app.buttons["layout-apply"].exists)
+        let close=app.buttons["Close Layout"];if close.exists {close.tap()}
         XCTAssertEqual(r4MediaIDs(app), stickers); XCTAssertEqual(r4MediaIDs(app, label: "Placed photo"), photos)
         captureScreenshot(app, name: "Unified-photo-and-sticker-layout")
         app.buttons["Undo edit"].tap()
@@ -1698,15 +1724,26 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     func testGridLayoutShowsIndependentSpacingControls() throws {
-        let fixture = try mixedJournalBackup(twoPhotos: true)
-        let app = app(run: UUID().uuidString, backup: fixture.data)
-        app.buttons["day-\(fixture.day)"].tap()
-        openSelectedDailyJournal(app)
-        r4OpenLayout(app)
-        let fine=app.buttons["Fine adjustments"]
-        XCTAssertTrue(fine.waitForExistence(timeout:8)); fine.tap()
-        XCTAssertTrue(app.sliders["recipe-column-spacing"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.sliders["recipe-row-spacing"].exists)
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        r4FitLegacyPaperIfNeeded(app)
+        r4OpenLayout(app);openDirectLayoutCandidates(app)
+        directLayoutCandidates(app).firstMatch.tap()
+        let gap=app.buttons["direct-group-tool-gap"],margin=app.buttons["direct-group-tool-margin"]
+        XCTAssertTrue(gap.waitForExistence(timeout:5));gap.tap()
+        XCTAssertTrue(app.sliders["direct-parameter-gap"].waitForExistence(timeout:5))
+        margin.tap()
+        XCTAssertTrue(app.sliders["direct-parameter-margin"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.sliders["direct-parameter-gap"].exists)
+        let size=app.buttons["direct-group-tool-size"]
+        size.tap();XCTAssertTrue(app.sliders["direct-parameter-size"].waitForExistence(timeout:5))
+        app.sliders["direct-parameter-size"].adjust(toNormalizedSliderPosition:0.5)
+        let position=app.buttons["direct-group-tool-position"];position.tap()
+        XCTAssertTrue(app.buttons["direct-position-0-0"].waitForExistence(timeout:5))
+        app.buttons["direct-position-0-0"].tap()
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        XCTAssertFalse(app.buttons["layout-apply"].exists)
     }
 
     @MainActor
@@ -1923,6 +1960,8 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     func testPhysicalPaperPinchOnPhotoChangesViewportNotObject() throws {
+        // Name retained for CI discovery. Same-photo pairs now own the
+        // photo; viewport ownership is still tested by the router unit gates.
         let app=app(run:UUID().uuidString,backup:try photoBackup())
         openLibrary(app,section:"Journals")
         app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","cover-")).firstMatch.tap()
@@ -1932,23 +1971,18 @@ final class PersonalNavigationTests: XCTestCase {
         let photo=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout:5))
         let before=fit.value as? String
+        let width=photo.frame.width
         XCTAssertFalse(app.buttons["Undo edit"].isEnabled)
-        photo.pinch(withScale:1.5,velocity:1.1)
-        let changed=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
-            fit.exists && (fit.value as? String) != before
+        photo.pinch(withScale:0.7,velocity:-1.1)
+        let edited=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            app.buttons["Undo edit"].isEnabled && photo.exists && abs(photo.frame.width-width)>2
         },object:app)
-        XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:7),.completed)
-        let zoomed=try XCTUnwrap(fit.value as? String)
-        // Wait beyond the old 800ms automatic reset and verify the user-owned
-        // viewport stays at the selected magnification.
-        let reset=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
-            fit.exists && (fit.value as? String) != zoomed
-        },object:app)
-        reset.isInverted=true
-        XCTAssertEqual(XCTWaiter.wait(for:[reset],timeout:1.5),.completed)
-        XCTAssertFalse(app.buttons["Undo edit"].isEnabled,"Viewport pinch must not write an object edit")
-        XCTAssertFalse(app.buttons["Shape"].exists,"Viewport pinch must not select a photo")
-        XCTAssertTrue(app.buttons["editor-content-drawer"].exists)
+        XCTAssertEqual(XCTWaiter.wait(for:[edited],timeout:7),.completed)
+        XCTAssertEqual(fit.value as? String,before,"Same-photo pinch must not change the viewport")
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        XCTAssertEqual(photo.frame.width,width,accuracy:3)
     }
 
     @MainActor
@@ -3281,13 +3315,12 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertTrue(r4MediaIDs(app).isEmpty)
         r4OpenLayout(app);r6ChooseLayoutMedia(app);r4ConfirmStickers(app, count: 1)
-        XCTAssertTrue(app.descendants(matching:.any)["recipe-per-row"].firstMatch.waitForExistence(timeout:8))
         let preview=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in self.r4MediaIDs(app).count==1 },object:nil)
-        XCTAssertEqual(XCTWaiter.wait(for:[preview],timeout:8),.completed,"The staged sticker must appear before applying")
+        XCTAssertEqual(XCTWaiter.wait(for:[preview],timeout:8),.completed,"A single imported sticker appears without Apply")
         let ids=r4MediaIDs(app)
         XCTAssertEqual(ids.count,1)
-        r4ApplyLayout(app)
-        XCTAssertEqual(r4MediaIDs(app),ids,"Apply must keep the staged sticker identity")
+        XCTAssertFalse(app.buttons["layout-apply"].exists)
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         captureScreenshot(app, name: "Layout-empty-page-confirmed")
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
@@ -3300,29 +3333,27 @@ final class PersonalNavigationTests: XCTestCase {
         let app = app(run: UUID().uuidString, backup: try objectAtlasBackup())
         tapWriteToday(app)
         r4OpenLayout(app);r6ChooseLayoutMedia(app);r4ConfirmStickers(app, count: 3)
-        let perRow=app.descendants(matching:.any)["recipe-per-row"].firstMatch
-        XCTAssertTrue(perRow.waitForExistence(timeout:8))
+        let candidates=directLayoutCandidates(app)
+        XCTAssertTrue(candidates.firstMatch.waitForExistence(timeout:8))
         let preview=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in self.r4MediaIDs(app).count==3 },object:nil)
-        XCTAssertEqual(XCTWaiter.wait(for:[preview],timeout:8),.completed,"All three staged stickers must appear before applying")
-        let ids=r4MediaIDs(app); XCTAssertEqual(ids.count,3)
-        let before=perRow.label
-        let increment=app.buttons["recipe-per-row-increase"]
-        XCTAssertTrue(increment.waitForExistence(timeout:5))
-        XCTAssertTrue(increment.isEnabled)
-        increment.tap()
-        let newCount=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label != %@",before),object:perRow)
-        XCTAssertEqual(XCTWaiter.wait(for:[newCount],timeout:5),.completed,"Changing the column count must update the control")
-        let sameObjects=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in self.r4MediaIDs(app)==ids },object:nil)
-        XCTAssertEqual(XCTWaiter.wait(for:[sameObjects],timeout:3),.completed,
-                       "Changing columns must retain exactly the same sticker IDs; observed \(r4MediaIDs(app))")
-        captureScreenshot(app,name:"Cluster-alternative-columns")
-        r4ApplyLayout(app)
-        XCTAssertEqual(r4MediaIDs(app),ids,"Apply must preserve the preview identities")
+        XCTAssertEqual(XCTWaiter.wait(for:[preview],timeout:8),.completed,"All three imported stickers appear without Apply")
+        let ids=r4MediaIDs(app);XCTAssertEqual(ids.count,3)
+        // Choose a distinct candidate and require separate history for the
+        // layout change and the already-saved import.
+        XCTAssertGreaterThanOrEqual(candidates.count,3)
+        let selected=candidates.allElementsBoundByIndex.first(where:{$0.isSelected})
+        let alternative=try XCTUnwrap(candidates.allElementsBoundByIndex.first(where:{$0.identifier != selected?.identifier}))
+        alternative.tap()
+        XCTAssertFalse(app.buttons["layout-apply"].exists)
+        XCTAssertEqual(r4MediaIDs(app),ids)
+        let close=app.buttons["Close Layout"];if close.exists {close.tap()}
+        captureScreenshot(app,name:"Direct-layout-alternative")
         app.buttons["Undo edit"].tap()
-        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
-        XCTAssertTrue(r4MediaIDs(app).isEmpty,"One undo must remove the batch from the previously empty page")
+        XCTAssertEqual(r4MediaIDs(app),ids,"Undo of layout keeps the batch")
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(r4MediaIDs(app).isEmpty,"Undo of import removes the whole batch")
         app.buttons["Redo edit"].tap()
-        XCTAssertEqual(r4MediaIDs(app),ids,"Redo must restore the same stickers, not recreate them")
+        XCTAssertEqual(r4MediaIDs(app),ids,"Redo restores the same stickers")
     }
 
     private func objectAtlasBackup() throws -> Data {
