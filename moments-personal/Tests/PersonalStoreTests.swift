@@ -5,6 +5,38 @@ import UIKit
 @MainActor
 final class PersonalStoreTests: XCTestCase {
 
+    func testLocalDamagedMaskRecoversTextAndPreservesOriginalManifest() throws {
+        let root = directory()
+        let day = PersonalDay.today
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        var draft = PersonalLayer(sticker: "", at: .center, kind: .text)
+        draft.explicitTextLines = true
+        let title = try XCTUnwrap(store.commitTextInput(draft, text: "Restore this title", creating: true, day: day))
+        let manifest = root.appendingPathComponent("Notebook.json")
+        let data = try Data(contentsOf: manifest)
+        var notebook = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var pages = try XCTUnwrap(notebook["pages"] as? [String: [String: Any]])
+        var page = try XCTUnwrap(pages[day])
+        var objects = try XCTUnwrap(page["items"] as? [[String: Any]])
+        let index = try XCTUnwrap(objects.firstIndex { $0["kind"] as? String == "text" })
+        objects[index]["textMask"] = [["radius": "damaged"]]
+        page["items"] = objects
+        pages[day] = page
+        notebook["pages"] = pages
+        let damaged = try JSONSerialization.data(withJSONObject: notebook)
+        try damaged.write(to: manifest, options: .atomic)
+
+        let reopened = PersonalStore(root: root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(day).items.first { $0.id == title.id }, title)
+        XCTAssertTrue(reopened.consumeTextMaskRecoveryNotice())
+        XCTAssertFalse(reopened.consumeTextMaskRecoveryNotice())
+        XCTAssertEqual(try Data(contentsOf: manifest), damaged)
+        let preserved = root.appendingPathComponent("Notebook-mask-recovery-" + PersonalStore.digest(damaged) + ".json")
+        XCTAssertEqual(try Data(contentsOf: preserved), damaged)
+    }
+
     func testFourPhotoLayoutThenTextInputPreservesMediaAndPage() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

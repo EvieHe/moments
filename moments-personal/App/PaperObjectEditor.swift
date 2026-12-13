@@ -82,7 +82,7 @@ struct PaperObjectArt: View {
         case .text:
             Group {
                 if layer.compositionTextCurve != nil || layer.templateCompactText==true {
-                    JournalSpecialStyledText(layer:layer,unit:unit).opacity(layer.calendarLabelDate != nil ? layer.displayOpacity:1)
+                    JournalSpecialStyledText(layer:layer,unit:unit)
                 } else if layer.explicitTextLines == true {
                     JournalExplicitTextArt(layer:layer,unit:unit)
                 } else {
@@ -91,6 +91,7 @@ struct PaperObjectArt: View {
             }
             .frame(width:layer.logicalSize().width*unit,height:layer.logicalSize().height*unit,alignment:.top)
             .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
+            .opacity(layer.calendarLabelDate != nil || layer.permitsTextPaperClipping ? layer.displayOpacity : 1)
         }
     }
 }

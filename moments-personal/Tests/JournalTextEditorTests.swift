@@ -10,6 +10,103 @@ final class JournalTextEditorTests:XCTestCase {
         return item
     }
 
+    func testFontCoverageDoesNotTreatMissingFaceOrSystemCascadeAsTheSelectedFont() {
+        XCTAssertFalse(JournalDeviceFonts.covers("Little moments", font: "UnavailableMomentsTestFace"))
+        XCTAssertTrue(JournalDeviceFonts.covers("Little moments 123", font: "CourierNewPSMT"))
+        XCTAssertFalse(JournalDeviceFonts.covers("手帐", font: "CourierNewPSMT"))
+    }
+
+    func testEveryTextPresetPreservesPlacementTextLayoutAndEraserHistory() {
+        var item = note("记录\nLittle moments")
+        item.angle = 27
+        item.scale = 1.3
+        item.lineSpacing = -4
+        item.verticalText = true
+        item.textMask = [.init(points: [.center], radius: 8, hardness: 1, restore: false)]
+        item.fontPostScriptName = "CourierNewPSMT"
+        for preset in JournalTextPreset.allCases {
+            let styled = preset.apply(to: item)
+            XCTAssertEqual(styled.id, item.id)
+            XCTAssertEqual(styled.content, item.content)
+            XCTAssertEqual(styled.at, item.at)
+            XCTAssertEqual(styled.angle, item.angle)
+            XCTAssertEqual(styled.scale, item.scale)
+            XCTAssertEqual(styled.lineSpacing, item.lineSpacing)
+            XCTAssertEqual(styled.verticalText, item.verticalText)
+            XCTAssertEqual(styled.textMask, item.textMask)
+            XCTAssertEqual(preset.apply(to: styled), styled)
+            let preview = preset.preview(of: item, sample: "Moments")
+            XCTAssertEqual(preview.textAppearance, styled.textAppearance)
+            XCTAssertEqual(preview.textBackground, styled.textBackground)
+            XCTAssertNil(preview.textMask)
+        }
+        XCTAssertNil(JournalTextPreset.plain.apply(to: JournalTextPreset.softLabel.apply(to: item)).textBackground)
+    }
+
+    func testExplicitSpacingExtremesAndMixedScriptKeepCompleteGlyphBounds() {
+        var item = note("ffi, 中\r\ne\u{301} + 12 👩‍👩‍👧‍👦\n短")
+        item.fontSize = 72
+        item.italic = true
+        for vertical in [false, true] {
+            item.verticalText = vertical
+            for alignment in NoteAlignment.allCases {
+                item.alignment = alignment
+                for sign in [-1.0, 0.0, 1.0] {
+                    item.letterSpacing = sign * item.letterSpacingLimit
+                    item.lineSpacing = sign * item.lineSpacingLimit
+                    let layout = JournalTextMetrics.explicitLayout(item)
+                    XCTAssertEqual(layout.lines.map(\.text), ["ffi, 中", "e\u{301} + 12 👩‍👩‍👧‍👦", "短"])
+                    let frame = CGRect(origin: .zero, size: layout.size)
+                    for run in layout.runs where !run.rect.isEmpty {
+                        XCTAssertTrue(frame.contains(run.rect), "\(run.text) escaped \(frame)")
+                    }
+                    if vertical {
+                        XCTAssertTrue(layout.runs.contains { $0.text.contains("12") && $0.rotated })
+                        XCTAssertTrue(layout.runs.contains { $0.text == "👩‍👩‍👧‍👦" && !$0.rotated })
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor func testTextMaskOnlyErasesTheFullStyledForegroundAndCanRestoreIt() throws {
+        var layer = note("Moments\n记录")
+        layer.fontSize = 32
+        layer.textBackground = JournalRGB(r: 0.9, g: 0.7, b: 0.3)
+        layer.changeTextEffects {
+            $0.strokeEnabled = true
+            $0.stroke = 2
+            $0.shadowEnabled = true
+            $0.shadow = 0
+            $0.shadowDistance = 8
+            $0.glowEnabled = true
+            $0.padding = 6
+            $0.corner = 3
+            $0.opacity = 0.5
+        }
+        func pixels(_ item: PersonalLayer?) throws -> Data {
+            let renderer = ImageRenderer(content: ZStack {
+                Color.blue
+                if let item {
+                    PaperObjectArt(layer: item, image: nil, unit: 1)
+                        .rotationEffect(.degrees(23))
+                }
+            }.frame(width: 280, height: 220))
+            renderer.scale = 1
+            return try XCTUnwrap(renderer.uiImage?.pngData())
+        }
+        let untouched = try pixels(nil)
+        let visible = try pixels(layer)
+        XCTAssertNotEqual(untouched, visible)
+        let erase = JournalTextMaskStroke(points: [.init(x: 0, y: 0)], radius: 400, hardness: 1, restore: false)
+        var restore = erase
+        restore.restore = true
+        layer.textMask = [erase]
+        XCTAssertEqual(try pixels(layer), untouched)
+        layer.textMask = [erase, restore]
+        XCTAssertEqual(try pixels(layer), visible)
+    }
+
     func testTextTransformSeparatesRadialScaleAndArcRotation() throws {
         let center=CGPoint(x:100,y:100),start=CGPoint(x:140,y:100)
         let radial=try XCTUnwrap(JournalTextTransform.resolve(start:start,current:CGPoint(x:160,y:100),

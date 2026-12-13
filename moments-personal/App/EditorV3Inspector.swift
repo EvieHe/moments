@@ -379,61 +379,7 @@ struct EditorV3Inspector: View {
             switch section {
             case .textErase: EmptyView()
             case .textPreset: textPresetStrip
-            case .font:
-                ScrollView(.horizontal) {
-                    HStack(spacing:4) {
-                        ForEach(["Curated","Chinese","English","Favorites","Recent"],id:\.self) { name in
-                            Button { textFontShelf=name } label: {
-                                Text(MomentL10n.text(name)).font(.caption).padding(.horizontal,10).frame(minHeight:44)
-                                    .background(textFontShelf == name ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:8))
-                            }.buttonStyle(.plain).accessibilityAddTraits(textFontShelf == name ? .isSelected:[])
-                        }
-                    }
-                }.scrollIndicators(.hidden)
-                HStack(spacing:4) {
-                    ScrollView(.horizontal) {
-                        HStack(spacing:4) {
-                            ForEach(textFontShelf == "Curated" ? Array(textShelfFonts.prefix(24)):textShelfFonts,id:\.self) { name in
-                                Button { chooseDeviceFont(name) } label: {
-                                    VStack(spacing:1) {
-                                        Text(fontSample).font(fontPreview(name,size:22)).lineLimit(1).minimumScaleFactor(0.45)
-                                        Text(fontTitle(name).components(separatedBy:"-").first ?? fontTitle(name)).font(.system(size:10)).lineLimit(1)
-                                        if JournalFontCatalog.requestedFont(name) != nil && !JournalFontCatalog.isInstalled(name) {
-                                            Text(MomentL10n.text("Substitute")).font(.system(size:9)).foregroundStyle(.secondary)
-                                        }
-                                    }.frame(width:64).frame(minHeight:44)
-                                        .background(selectedFontIdentity == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
-                                }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(selectedFontIdentity == name ? .isSelected : [])
-                                .contextMenu {Button(favoriteFonts.contains(name) ? "Unfavorite":"Favorite") {toggleFavoriteFont(name)}}
-                            }
-                            if textShelfFonts.isEmpty && textFontShelf != "Curated" {
-                                Text(textFontShelf == "Favorites" ? MomentL10n.text("Favorite") : MomentL10n.text("Recent")).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }.scrollIndicators(.hidden)
-                    Button { showDeviceFonts=true } label: {
-                        VStack(spacing:2) {
-                            Image(systemName:"textformat")
-                            Text(MomentL10n.text("All fonts")).font(.system(size:10)).lineLimit(1)
-                        }.frame(width:54).frame(minHeight:44)
-                    }.buttonStyle(.plain).accessibilityIdentifier("editor-device-fonts")
-                }
-                Group {
-                    let name=selectedFontIdentity
-                    HStack(spacing:6) {
-                        Text(fontTitle(name)).font(.caption).lineLimit(1)
-                        Spacer(minLength:4)
-                        Button {toggleFavoriteFont(name)} label:{
-                            Label(MomentL10n.text(favoriteFonts.contains(name) ? "Unfavorite":"Favorite"),
-                                  systemImage:favoriteFonts.contains(name) ? "star.fill":"star")
-                                .font(.caption).lineLimit(1).frame(minHeight:44)
-                        }.buttonStyle(.plain)
-                    }
-                    if JournalFontCatalog.requestedFont(name) != nil && !JournalFontCatalog.isInstalled(name) {
-                        Text(MomentL10n.text("Temporary system substitute · exact font not installed"))
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
+            case .font: textFontControls
             case .color:
                 if let decor=layer.decoration, decor.kitComponentSpec?.family == .palette, let colors=decor.kitColors {
                     HStack {
@@ -501,17 +447,17 @@ struct EditorV3Inspector: View {
                   VStack(spacing:3) {
                   switch min(5,max(0,textStyleTab)) {
                 case 1:
-                    swatches(selected:layer.textEffects.strokeEnabled == false ? nil:layer.textEffects.strokeColor,allowNone:true) { v,c in
+                    swatches(selected:layer.textEffects.hasStroke ? layer.textEffects.strokeColor ?? JournalRGB(r:1,g:1,b:1) : nil,allowNone:true) { v,c in
                         v.changeTextEffects { e in e.strokeEnabled=c != nil; if let c { if e.strokeColor == nil && e.stroke == 0 { e.stroke=0.75 }; e.strokeColor=c } }
                     }
-                    let enabled=layer.textEffects.strokeEnabled == true || (layer.textEffects.strokeEnabled == nil && layer.textEffects.stroke>0)
+                    let enabled=layer.textEffects.hasStroke
                     Group {
                         knob("Width",value:layer.textEffects.stroke,range:0...3,step:0.25){v,x in v.changeTextEffects{$0.stroke=x}}
                         knob("Opacity",value:layer.textEffects.strokeOpacity ?? 1,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.strokeOpacity=x}}
                     }.disabled(!enabled).opacity(enabled ? 1:0.45)
                     if !enabled {Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary)}
                 case 2:
-                    swatches(selected:layer.textEffects.shadowEnabled == false ? nil:layer.textEffects.shadowColor,allowNone:true) { v,c in
+                    swatches(selected:layer.textEffects.hasShadow ? layer.textEffects.shadowColor ?? JournalRGB(r:0,g:0,b:0) : nil,allowNone:true) { v,c in
                         v.changeTextEffects { e in e.shadowEnabled=c != nil; if let c { if e.shadowColor == nil && e.shadow == 0 { e.shadow=4 }; e.shadowColor=c } }
                     }
                     Group {
@@ -522,8 +468,8 @@ struct EditorV3Inspector: View {
                     }.disabled(!layer.textEffects.hasShadow).opacity(layer.textEffects.hasShadow ? 1:0.45)
                     if !layer.textEffects.hasShadow {Text(MomentL10n.text("Choose a color")).font(.caption).foregroundStyle(.secondary)}
                 case 3:
-                    swatches(selected:layer.textEffects.glowEnabled == true ? layer.textEffects.glowColor:nil,allowNone:true) { v,c in
-                        v.changeTextEffects { e in e.glowEnabled=c != nil; if let c { e.glowColor=c; if e.glowWidth == nil { e.glowWidth=2; e.glowBlur=3 } } }
+                    swatches(selected:layer.textEffects.glowEnabled == true ? layer.textEffects.glowColor ?? JournalRGB(r:1,g:1,b:1) : nil,allowNone:true) { v,c in
+                        v.changeTextEffects { e in e.glowEnabled=c != nil; if let c { e.glowColor=c; if e.glowWidth == nil { e.glowWidth=2 }; if e.glowBlur == nil { e.glowBlur=3 } } }
                     }
                     Group {
                         knob("Opacity",value:layer.textEffects.glowOpacity ?? 0.6,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.glowOpacity=x}}
@@ -812,13 +758,12 @@ struct EditorV3Inspector: View {
                     Text(MomentL10n.text(customColorTitle)).font(.system(size:14,weight:.semibold))
                     Spacer()
                     Button("Apply") {
-                        if let rgb=JournalRGB(color:customColor) {
-                            stageColor(rgb)
-                            if finish() {
-                                remember(rgb); customColorApplied=true; customColorOpen=false
-                            }
+                        guard let rgb = parseHex(customHex) else { return }
+                        stageColor(rgb)
+                        if finish() {
+                            remember(rgb); customColorApplied=true; customColorOpen=false
                         }
-                    }.fontWeight(.semibold)
+                    }.fontWeight(.semibold).disabled(parseHex(customHex) == nil)
                 }.frame(minHeight:44)
                 ColorPicker("Color",selection:$customColor,supportsOpacity:false)
                     .frame(minHeight:44)
@@ -858,12 +803,74 @@ struct EditorV3Inspector: View {
             Button("Cancel",role:.cancel) { pendingShape=nil }
         } message: { Text("This frame needs a rectangular photo.") }
     }
+    private var textFontControls: some View {
+        VStack(spacing: 3) {
+            ScrollView(.horizontal) {
+                HStack(spacing:4) {
+                    ForEach(["Curated","Chinese","English","Favorites","Recent"],id:\.self) { name in
+                        Button { textFontShelf=name } label: {
+                            Text(MomentL10n.text(name)).font(.caption).padding(.horizontal,10).frame(minHeight:44)
+                                .background(textFontShelf == name ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:8))
+                        }.buttonStyle(.plain).accessibilityAddTraits(textFontShelf == name ? .isSelected:[])
+                    }
+                }
+            }.scrollIndicators(.hidden)
+            HStack(spacing:4) {
+                ScrollView(.horizontal) {
+                    HStack(spacing:4) {
+                        ForEach(textFontShelf == "Curated" ? Array(textShelfFonts.prefix(24)):textShelfFonts,id:\.self) { name in
+                            Button { _ = chooseDeviceFont(name) } label: {
+                                VStack(spacing:1) {
+                                    Text(fontSample).font(fontPreview(name,size:22)).lineLimit(1).minimumScaleFactor(0.45)
+                                    Text(fontTitle(name).components(separatedBy:"-").first ?? fontTitle(name)).font(.system(size:10)).lineLimit(1)
+                                    if missingFont(name) {
+                                        Text(MomentL10n.text("Substitute")).font(.system(size:9)).foregroundStyle(.secondary)
+                                    }
+                                }.frame(width:64).frame(minHeight:44)
+                                    .background(selectedFontIdentity == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
+                            }.buttonStyle(.plain).accessibilityLabel(fontTitle(name))
+                                .accessibilityIdentifier("text-font-" + name)
+                                .accessibilityAddTraits(selectedFontIdentity == name ? .isSelected : [])
+                            .contextMenu {Button(favoriteFonts.contains(name) ? "Unfavorite":"Favorite") {toggleFavoriteFont(name)}}
+                        }
+                        if textShelfFonts.isEmpty && textFontShelf != "Curated" {
+                            Text(textFontShelf == "Favorites" ? MomentL10n.text("Favorite") : MomentL10n.text("Recent")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+                Button { showDeviceFonts=true } label: {
+                    VStack(spacing:2) {
+                        Image(systemName:"textformat")
+                        Text(MomentL10n.text("All fonts")).font(.system(size:10)).lineLimit(1)
+                    }.frame(width:54).frame(minHeight:44)
+                }.buttonStyle(.plain).accessibilityIdentifier("editor-device-fonts")
+            }
+            Group {
+                let name=selectedFontIdentity
+                HStack(spacing:6) {
+                    Text(fontTitle(name)).font(.caption).lineLimit(1)
+                    Spacer(minLength:4)
+                    Button {toggleFavoriteFont(name)} label:{
+                        Label(MomentL10n.text(favoriteFonts.contains(name) ? "Unfavorite":"Favorite"),
+                              systemImage:favoriteFonts.contains(name) ? "star.fill":"star")
+                            .font(.caption).lineLimit(1).frame(minHeight:44)
+                    }.buttonStyle(.plain)
+                }
+                if let status = fontStatus(name) {
+                    Text(MomentL10n.text(status)).font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
     private var builtinFontIDs:[String] {NoteTypeface.allCases.map{"builtin:"+$0.rawValue}}
     private func builtinTypeface(_ name:String)->NoteTypeface? {
         guard name.hasPrefix("builtin:") else{return nil}
         return NoteTypeface(rawValue:String(name.dropFirst("builtin:".count)))
     }
-    private var selectedFontIdentity:String {layer.fontPostScriptName ?? "builtin:"+(layer.typeface ?? .system).rawValue}
+    private var selectedFontIdentity: String {
+        if let name = layer.fontPostScriptName { return JournalFontCatalog.requestedFont(name)?.id ?? name }
+        return "builtin:" + (layer.typeface ?? .system).rawValue
+    }
     private var textShelfFonts:[String] {
         switch textFontShelf {
         case "Chinese":return JournalDeviceFonts.preferredChinese
@@ -874,52 +881,34 @@ struct EditorV3Inspector: View {
         }
     }
 
-    // The preview and the applied layer use exactly the same style recipe.
-    private func textPreset(_ index:Int, source:PersonalLayer)->PersonalLayer {
-        var v=source
-        let faces:[NoteTypeface]=[.system,.serif,.mono,.handwritten,.serif,.system,.serif]
-        let dark=JournalRGB(r:0.18,g:0.17,b:0.16)
-        let warm=JournalRGB(r:0.92,g:0.87,b:0.76)
-        let white=JournalRGB(r:1,g:0.98,b:0.94)
-        v.typeface=faces[index];v.fontPostScriptName=nil
-        v.customInk=(index==5 || index==6) ? white:dark
-        v.bold=index==1;v.italic=index==3
-        v.underlined=false;v.struckThrough=false
-        v.textBackground=index==4 ? warm:index==6 ? JournalRGB(r:0.42,g:0.48,b:0.37):nil
-        v.highlight=nil
-        v.textAppearance=nil
-        if index==4 || index==6 {
-            let size=v.noteSize
-            v.changeTextEffects{$0.backgroundEnabled=true;$0.padding=min(8,size*0.25);$0.corner=index==6 ? min(24,size*0.7):min(8,size*0.25)}
-        }
-        if index==5 {v.changeTextEffects{$0.shadowEnabled=true;$0.shadow=3;$0.shadowOpacity=0.4}}
-        return v
-    }
-
-    private var textPresetStrip:some View {
+    private var textPresetStrip: some View {
         ScrollView(.horizontal) {
-            HStack(spacing:6) {
-                ForEach(0..<7,id:\.self) { index in
-                    let titles=["Plain","Editorial","Date","Handwritten","Paper label","Photo title","Soft label"]
-                    let candidate=textPreset(index,source:layer)
-                    let bounds=candidate.logicalSize()
-                    let unit=min(1,min(80/max(1,bounds.width),32/max(1,bounds.height)))
-                    Button { _ = change(candidate) } label: {
-                        VStack(spacing:3) {
-                            PaperObjectArt(layer:candidate,image:nil,unit:unit)
-                                .frame(width:84,height:36)
-                                .background(index==5 ? Color.gray:.clear,in:RoundedRectangle(cornerRadius:5))
+            LazyHStack(spacing: 6) {
+                ForEach(JournalTextPreset.allCases, id: \.self) { preset in
+                    let candidate = preset.apply(to: layer)
+                    let sample = preset.preview(of: layer, sample: fontSample)
+                    let bounds = sample.logicalSize()
+                    let unit = min(1, 80 / max(1, bounds.width), 32 / max(1, bounds.height))
+                    Button { if candidate != layer { _ = change(candidate) } } label: {
+                        VStack(spacing: 3) {
+                            PaperObjectArt(layer: sample, image: nil, unit: unit)
+                                .frame(width: 84, height: 36)
+                                .background(preset == .photoTitle ? Color.gray : .clear, in: RoundedRectangle(cornerRadius: 5))
                                 .clipped()
                                 .accessibilityHidden(true)
-                            Text(MomentL10n.text(titles[index])).font(.caption2).lineLimit(1)
-                        }.frame(width:92,height:60)
-                            .background(ink.opacity(candidate == layer ? 0.16:0.06),in:RoundedRectangle(cornerRadius:8))
-                    }.buttonStyle(.plain)
-                        .accessibilityLabel(MomentL10n.text(titles[index]))
-                        .accessibilityAddTraits(candidate == layer ? .isSelected:[])
+                            Text(MomentL10n.text(preset.rawValue)).font(.caption2).lineLimit(1)
+                        }
+                        .frame(width: 92, height: 60)
+                        .background(ink.opacity(candidate == layer ? 0.16 : 0.06), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(MomentL10n.text(preset.rawValue))
+                    .accessibilityAddTraits(candidate == layer ? .isSelected : [])
                 }
             }
-        }.scrollIndicators(.hidden)
+            .frame(height: 60)
+        }
+        .scrollIndicators(.hidden)
     }
 
     private var textAlignmentControls:some View {
@@ -971,20 +960,36 @@ struct EditorV3Inspector: View {
         if let face=builtinTypeface(name) {return MomentL10n.text(face.rawValue)}
         return JournalFontCatalog.requestedFont(name)?.displayName ?? name
     }
-    private func chooseDeviceFont(_ name:String) {
+    private func missingFont(_ name: String) -> Bool {
+        builtinTypeface(name) == nil && !JournalFontCatalog.isInstalled(name)
+    }
+    private func fontStatus(_ name: String) -> String? {
+        if missingFont(name) { return "Temporary system substitute · exact font not installed" }
+        if builtinTypeface(name) == nil && !JournalDeviceFonts.covers(fontSample, font: name) {
+            return "Some characters use fallback"
+        }
+        return nil
+    }
+    @discardableResult private func chooseDeviceFont(_ name:String) -> Bool {
         var next=layer
         if let face=builtinTypeface(name) {next.typeface=face;next.fontPostScriptName=nil}
         else {next.fontPostScriptName=name}
-        guard change(next) else{return}
+        guard next == layer || change(next) else { return false }
         let recent=Array(([name]+recentFonts.filter{$0 != name}).prefix(16))
         recentFontData=(try? JSONEncoder().encode(recent)) ?? Data()
+        return true
     }
-    private var favoriteFonts:[String] {(try? JSONDecoder().decode([String].self,from:favoriteFontData)) ?? []}
+    private func savedFontIDs(_ data: Data) -> [String] {
+        let names = (try? JSONDecoder().decode([String].self, from: data)) ?? []
+        var seen = Set<String>()
+        return names.map { JournalFontCatalog.requestedFont($0)?.id ?? $0 }.filter { seen.insert($0).inserted }
+    }
+    private var favoriteFonts: [String] { savedFontIDs(favoriteFontData) }
     private func toggleFavoriteFont(_ name:String) {
         let next=favoriteFonts.contains(name) ? favoriteFonts.filter{$0 != name} : [name]+favoriteFonts
         favoriteFontData=(try? JSONEncoder().encode(Array(next.prefix(64)))) ?? Data()
     }
-    private var recentFonts: [String] { (try? JSONDecoder().decode([String].self, from: recentFontData)) ?? [] }
+    private var recentFonts: [String] { savedFontIDs(recentFontData) }
     private var fontSample:String {
         let sample=(layer.content ?? "").components(separatedBy:.newlines).first(where:{!$0.trimmingCharacters(in:.whitespaces).isEmpty}) ?? ""
         return sample.isEmpty ? "Little moments Aa":String(sample.prefix(50))
@@ -1004,16 +1009,13 @@ struct EditorV3Inspector: View {
                 let filtered = names.filter { fontSearch.isEmpty || fontTitle($0).localizedCaseInsensitiveContains(fontSearch) }
                 List(filtered,id:\.self) { name in
                     Button {
-                        chooseDeviceFont(name)
-                        showDeviceFonts = false
+                        if chooseDeviceFont(name) { showDeviceFonts = false }
                     } label: {
                         HStack {
                             VStack(alignment:.leading,spacing:3) {
                                 Text(fontSample).font(fontPreview(name,size:23)).lineLimit(2)
-                                if JournalFontCatalog.requestedFont(name) != nil && !JournalFontCatalog.isInstalled(name) {
-                                    Text(MomentL10n.text("Temporary system substitute · exact font not installed")).font(.caption2).foregroundStyle(.secondary)
-                                } else if builtinTypeface(name) == nil && !JournalDeviceFonts.covers(fontSample,font:name) {
-                                    Text(MomentL10n.text("Some characters use fallback")).font(.caption2).foregroundStyle(.secondary)
+                                if let status = fontStatus(name) {
+                                    Text(MomentL10n.text(status)).font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Text(fontTitle(name)).font(.caption).foregroundStyle(.secondary)
                             }

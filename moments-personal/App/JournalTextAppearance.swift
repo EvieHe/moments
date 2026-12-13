@@ -35,19 +35,25 @@ struct JournalTextAppearance:Codable,Equatable {
         (shadowColor?.valid ?? true) && (glowColor?.valid ?? true)
     }
     var nonNeutral:Self?{self == .init() ? nil:self}
-    var activeStroke:Double { strokeEnabled == false ? 0:stroke }
+    var hasStroke: Bool { strokeEnabled ?? (stroke > 0) }
+    var activeStroke:Double { hasStroke ? stroke : 0 }
     var activeShadow:Double { shadowEnabled == false ? 0:shadow }
     var hasShadow:Bool { shadowEnabled ?? (shadow>0) }
-    var activeGlow:Double { glowEnabled == true ? (glowWidth ?? 0)+(glowBlur ?? 0)*2:0 }
+    var activeGlow:Double { glowEnabled == true ? glowSpread+glowRadius*2:0 }
     var extent:Double { max(max(activeStroke,hasShadow ? activeShadow*2+(shadowDistance ?? 0):0),activeGlow)+(backgroundEnabled == false ? 0:padding) }
     // Explicit text needs room for the outlined glyph *and* its shadow.
     // Keep the legacy extent unchanged for old template geometry.
     var explicitExtent:Double {
         let outline=activeStroke
         let shadow=hasShadow ? outline+activeShadow*3+(shadowDistance ?? 0):0
-        let glow=glowEnabled == true ? (glowWidth ?? 0)+(glowBlur ?? 0)*3:0
+        let glow=glowEnabled == true ? glowSpread+glowRadius*3:0
         return max(extent,max(max(outline,shadow),max(glow,backgroundEnabled == false ? 0:padding)))
     }
+    /// A hard shadow still draws at radius zero. Explicitly enabled glow
+    /// with either dimension zero keeps the other dimension independently.
+    var glowSpread: Double { glowWidth ?? 2 }
+    var glowRadius: Double { glowBlur ?? 3 }
+
     var shadowOffset:CGSize {
         let radians=(shadowAngle ?? 90)*Double.pi/180
         let distance=shadowDistance ?? shadow/2
@@ -61,6 +67,70 @@ extension PersonalLayer {
         guard isText else{return}
         var value=textEffects;change(&value)
         if value.valid {textAppearance=value.nonNeutral}
+    }
+}
+
+/// A recipe owns appearance only. The layer's layout, transform, identity
+/// and brush history are independent of the selected preset.
+enum JournalTextPreset: String, CaseIterable {
+    case plain = "Plain"
+    case editorial = "Editorial"
+    case date = "Date"
+    case handwritten = "Handwritten"
+    case paperLabel = "Paper label"
+    case photoTitle = "Photo title"
+    case softLabel = "Soft label"
+
+    func apply(to layer: PersonalLayer) -> PersonalLayer {
+        var styled = layer
+        styled.typeface = switch self {
+        case .plain, .photoTitle: .system
+        case .editorial, .paperLabel, .softLabel: .serif
+        case .date: .mono
+        case .handwritten: .handwritten
+        }
+        styled.fontPostScriptName = nil
+        styled.ink = .black
+        styled.customInk = self == .photoTitle || self == .softLabel ? JournalRGB(r: 1, g: 0.98, b: 0.94) : nil
+        styled.bold = self == .editorial
+        styled.italic = self == .handwritten
+        styled.underlined = false
+        styled.struckThrough = false
+        styled.textBackground = switch self {
+        case .paperLabel: JournalRGB(r: 0.92, g: 0.87, b: 0.76)
+        case .softLabel: JournalRGB(r: 0.42, g: 0.48, b: 0.37)
+        default: nil
+        }
+        styled.highlight = nil
+        styled.textAppearance = nil
+        if self == .paperLabel || self == .softLabel {
+            let size = styled.noteSize
+            styled.changeTextEffects {
+                $0.backgroundEnabled = true
+                $0.padding = min(8, size * 0.25)
+                $0.corner = self == .softLabel ? min(24, size * 0.7) : min(8, size * 0.25)
+            }
+        }
+        if self == .photoTitle {
+            styled.changeTextEffects {
+                $0.shadowEnabled = true
+                $0.shadow = 3
+                $0.shadowOpacity = 0.4
+            }
+        }
+        return styled
+    }
+
+    func preview(of layer: PersonalLayer, sample: String) -> PersonalLayer {
+        var preview = apply(to: layer)
+        // A short specimen keeps the card legible even when the original
+        // text is very long, vertical, or completely erased on the paper.
+        preview.content = String(sample.prefix(16))
+        preview.textMask = nil
+        preview.verticalText = false
+        preview.lineSpacing = nil
+        preview.letterSpacing = nil
+        return preview
     }
 }
 
@@ -296,12 +366,12 @@ struct JournalExplicitTextArt:View {
             for run in layout.runs where !run.text.isEmpty {
                 if run.rotated {
                     cg.saveGState()
-                    cg.translateBy(x:run.rect.maxX,y:run.rect.minY)
+                    cg.translateBy(x:run.origin.x,y:run.origin.y)
                     cg.rotate(by:.pi/2)
                     (run.text as NSString).draw(at:.zero,withAttributes:attributes)
                     cg.restoreGState()
                 } else {
-                    (run.text as NSString).draw(at:run.rect.origin,withAttributes:attributes)
+                    (run.text as NSString).draw(at:run.origin,withAttributes:attributes)
                 }
             }
         }
@@ -345,10 +415,10 @@ struct JournalExplicitTextArt:View {
                 context.drawLayer { glow in
                     var effect=glow
                     effect.addFilter(.shadow(color:(effects.glowColor?.color ?? .white).opacity(effects.glowOpacity ?? 0.6),
-                        radius:(effects.glowBlur ?? 3)*factor,options:.shadowOnly))
+                        radius:effects.glowRadius*factor,options:.shadowOnly))
                     effect.drawLayer { source in
                         drawGlyphs(in:source,layout:layout,factor:factor,fill:.white,
-                            stroke:.white,width:effects.glowWidth ?? 2)
+                            stroke:.white,width:effects.glowSpread)
                     }
                     // Outer glow must not turn transparent glyph interiors
                     // into a second opaque text fill.
@@ -396,6 +466,20 @@ struct JournalTextMaskStroke:Codable,Equatable {
         strokes.reduce(0){$0+$1.points.count}<=maxTotalPoints &&
         strokes.allSatisfy(\.valid)
     }
+    func drawFeather(radius: CGFloat, _ draw: (CGFloat, Double) -> Void) {
+        if hardness >= 0.999 {
+            draw(radius * 2, 1)
+            return
+        }
+        // Each nested ring adds 1/16 total coverage over the wider rings.
+        // Both renderers must use the exact same widths and coverage.
+        for ring in 0..<16 {
+            let progress = Double(ring + 1) / 16
+            let width = max(0.04, radius * 2 * (1 - (1 - hardness) * progress))
+            draw(width, 1 / Double(16 - ring))
+        }
+    }
+
     var valid:Bool {
         !points.isEmpty && points.count<=Self.maxPoints &&
         radius.isFinite && (0.1...500).contains(radius) &&
@@ -560,19 +644,13 @@ enum JournalTextMaskPrefixCache {
                     cg.fillEllipse(in:CGRect(x:first.x-width/2,y:first.y-width/2,width:width,height:width))
                 }
             }
-            if stroke.hardness>=0.999 {draw(radius*2,1)}
-            else {
-                // Isolate the soft brush; its overlapping rings are composed
-                // once onto the history just like the vector Canvas renderer.
-                cg.beginTransparencyLayer(auxiliaryInfo:nil)
+            if stroke.hardness >= 0.999 {
+                stroke.drawFeather(radius: radius, draw)
+            } else {
+                // Apply the soft brush as one operation to mask history.
+                cg.beginTransparencyLayer(auxiliaryInfo: nil)
                 cg.setBlendMode(.normal)
-                var previous=0.0
-                for index in 1...16 {
-                    let progress=Double(index)/16
-                    let r=max(0.02,radius*(1-(1-stroke.hardness)*progress))
-                    draw(r*2,(progress-previous)/max(0.0001,1-previous))
-                    previous=progress
-                }
+                stroke.drawFeather(radius: radius, draw)
                 cg.endTransparencyLayer()
             }
             cg.restoreGState()
@@ -626,18 +704,8 @@ struct JournalTextAlphaMask:View {
                                 brush.fill(Path(ellipseIn:CGRect(x:first.x-width/2,y:first.y-width/2,width:width,height:width)),with:.color(color))
                             }
                         }
-                        if stroke.hardness>=0.999 {
-                            draw(width:radius*2,alpha:1)
-                        } else {
-                            let layers=16
-                            var previous=0.0
-                            for index in 1...layers {
-                                let progress=Double(index)/Double(layers)
-                                let r=max(0.02,radius*(1-(1-stroke.hardness)*progress))
-                                let alpha=(progress-previous)/max(0.0001,1-previous)
-                                draw(width:r*2,alpha:alpha)
-                                previous=progress
-                            }
+                        stroke.drawFeather(radius: radius) { width, alpha in
+                            draw(width: width, alpha: alpha)
                         }
                     }
                 }
@@ -666,6 +734,7 @@ struct JournalTextEraseSurface:View {
     let diameter:Double
     let hardness:Double
     let restore:Bool
+    let ownsBrushInput: Bool
     let canDraw:()->Bool
     let preview:(PersonalLayer)->Void
     let finish:()->Void
@@ -676,6 +745,7 @@ struct JournalTextEraseSurface:View {
     @State private var cursor:CGPoint?
     @State private var strokePointLimit=JournalTextMaskStroke.maxPoints
     @State private var rejectedGesture=false
+    @State private var gestureID: UUID?
     @GestureState private var tracking=false
 
     private func local(_ point:CGPoint)->LayerPoint {
@@ -687,6 +757,14 @@ struct JournalTextEraseSurface:View {
     private func clear() {
         active=nil;baseline=nil;cursor=nil
         strokePointLimit=JournalTextMaskStroke.maxPoints;rejectedGesture=false
+        gestureID = nil
+    }
+    private func reject() {
+        if active != nil { cancel() }
+        active = nil
+        baseline = nil
+        cursor = nil
+        rejectedGesture = true
     }
     var body:some View {
         Rectangle().fill(.clear).contentShape(Rectangle())
@@ -704,12 +782,9 @@ struct JournalTextEraseSurface:View {
                 .onChanged { value in
                     // Never restart a rejected single-finger gesture after
                     // a second finger takes ownership, or repeat limit toasts.
-                    guard !rejectedGesture else{return}
-                    guard canDraw() else {
-                        if active != nil {cancel();clear()}
-                        rejectedGesture=true
-                        return
-                    }
+                    if gestureID == nil { gestureID = UUID() }
+                    guard !rejectedGesture else { return }
+                    guard canDraw() else { reject(); return }
                     if baseline==nil {
                         let history=target.textMask ?? []
                         guard JournalTextMaskStroke.canStart(history) else {
@@ -728,21 +803,27 @@ struct JournalTextEraseSurface:View {
                 }.onEnded { value in
                     if let baseline,var stroke=active {
                         if canDraw(){
-                            stroke.append(local(value.location),force:true,pointLimit:strokePointLimit)
+                            let appended = stroke.append(local(value.location),force:true,pointLimit:strokePointLimit)
                             if stroke.valid {
-                                var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
-                                preview(next);finish()
+                                if appended {
+                                    var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
+                                    preview(next)
+                                }
+                                finish()
                             } else {cancel()}
                         }else{cancel()}
                     }
                     clear()
                 })
-            .onChange(of:tracking){was,now in
-                if was && !now {
+            .onChange(of: ownsBrushInput) { _, ownsInput in
+                if !ownsInput && gestureID != nil { reject() }
+            }
+            .onChange(of: tracking) { was, now in
+                if was && !now, let gestureID {
                     Task { @MainActor in
                         await Task.yield()
-                        if !tracking {
-                            if active != nil {cancel()}
+                        if !tracking && self.gestureID == gestureID {
+                            if active != nil { cancel() }
                             clear()
                         }
                     }

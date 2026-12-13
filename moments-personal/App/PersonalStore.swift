@@ -1170,6 +1170,7 @@ final class PersonalStore: ObservableObject {
     @Published private(set) var notebook = PersonalNotebook()
     private(set) var manifestRevision:UInt64=0
     @Published private(set) var openingError: String?
+    private var hasTextMaskRecoveryNotice = false
     @Published private(set) var canUndoEdit = false
     @Published private(set) var canRedoEdit = false
     private(set) var historyActive = false
@@ -1336,12 +1337,8 @@ final class PersonalStore: ObservableObject {
         do {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: manifest.path) {
-                let decoded = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
-                if decoded.requiresEditorReader || decoded.requiresArtReader || decoded.requiresCompositionReader || decoded.requiresCaptureReader || decoded.dailyStickers != nil ||
-                    decoded.dailyRepresentatives != nil || decoded.retainedDailyStickers != nil ||
-                    decoded.books != nil || (Array(decoded.pages.values)+Array((decoded.deletedPages ?? [:]).values)).contains(where: { $0.items.contains { $0.decoration?.isKitArtwork == true } }) {
-                    try Self.validateNotebook(decoded)
-                }
+                let data = try Data(contentsOf: manifest)
+                let decoded = try openLocalNotebook(data)
                 notebook = hydrateLegacyPhotoGeometry(decoded)
             }
             manifestRevision &+= 1
@@ -1353,6 +1350,68 @@ final class PersonalStore: ObservableObject {
         } catch {
             openingError = "The notebook could not be opened."
         }
+    }
+
+    private func openLocalNotebook(_ data: Data) throws -> PersonalNotebook {
+        let decoder = JSONDecoder()
+        do {
+            let value = try decoder.decode(PersonalNotebook.self, from: data)
+            if value.requiresEditorReader || value.requiresArtReader || value.requiresCompositionReader ||
+                value.requiresCaptureReader || value.dailyStickers != nil || value.dailyRepresentatives != nil ||
+                value.retainedDailyStickers != nil || value.books != nil ||
+                (Array(value.pages.values) + Array((value.deletedPages ?? [:]).values))
+                    .contains(where: { $0.items.contains { $0.decoration?.isKitArtwork == true } }) {
+                try Self.validateNotebook(value)
+            }
+            return value
+        } catch {
+            // Recover only invalid text mask fields from our local manifest.
+            // Imports and backups continue to use the strict validator.
+            guard let recovered = try Self.recoverLocalTextMasks(data, decoder: decoder) else { throw error }
+            let original = root.appendingPathComponent("Notebook-mask-recovery-" + Self.digest(data) + ".json")
+            if !FileManager.default.fileExists(atPath: original.path) {
+                try data.write(to: original, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+            hasTextMaskRecoveryNotice = true
+            return recovered
+        }
+    }
+
+    private static func recoverLocalTextMasks(_ data: Data, decoder: JSONDecoder) throws -> PersonalNotebook? {
+        guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        var recovered = false
+        for key in ["pages", "deletedPages"] {
+            guard var pages = root[key] as? [String: [String: Any]] else { continue }
+            for day in Array(pages.keys) {
+                guard var page = pages[day] else { continue }
+                for collection in ["items", "layers"] {
+                    guard var items = page[collection] as? [[String: Any]] else { continue }
+                    for index in items.indices {
+                        guard items[index]["kind"] as? String == PaperObjectKind.text.rawValue,
+                              let rawMask = items[index]["textMask"], !(rawMask is NSNull) else { continue }
+                        if let array = rawMask as? [Any],
+                           let encoded = try? JSONSerialization.data(withJSONObject: array),
+                           let strokes = try? decoder.decode([JournalTextMaskStroke].self, from: encoded),
+                           JournalTextMaskStroke.validHistory(strokes) { continue }
+                        items[index].removeValue(forKey: "textMask")
+                        recovered = true
+                    }
+                    page[collection] = items
+                }
+                pages[day] = page
+            }
+            root[key] = pages
+        }
+        guard recovered else { return nil }
+        let value = try decoder.decode(PersonalNotebook.self, from: JSONSerialization.data(withJSONObject: root))
+        try validateNotebook(value)
+        return value
+    }
+
+    func consumeTextMaskRecoveryNotice() -> Bool {
+        let needsNotice = hasTextMaskRecoveryNotice
+        hasTextMaskRecoveryNotice = false
+        return needsNotice
     }
 
     // MARK: Notebook identities (one existing manifest / renderer / editor)

@@ -73,6 +73,35 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertEqual(end.pngData(),withoutCache.pngData())
     }
 
+    func testMovieBackgroundSampleDoesNotReplaceAStaticPhotoWithTheSamePoster() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        func fill(_ color: UIColor) -> UIImage {
+            UIGraphicsImageRenderer(size: CGSize(width: 80, height: 80), format: format).image {
+                color.setFill()
+                $0.cgContext.fill(CGRect(x: 0, y: 0, width: 80, height: 80))
+            }
+        }
+        let poster = fill(.red)
+        let frame = fill(.blue)
+        let key = PersonalStore.digest(try XCTUnwrap(poster.pngData()))
+        let movie = String(repeating: "b", count: 64)
+        var page = PersonalPage()
+        page.paperRatio = .portrait
+        page.paperBackground = PaperBackgroundAsset(still: key, movie: movie)
+        var photo = PersonalLayer(sticker: key, at: .center, kind: .photo)
+        photo.photoAspect = 1
+        page.items = [photo]
+        let actual = try StudioMovie.renderFrame(page: page, theme: .coffee, images: [key: poster], trim: [:],
+                                                samples: [movie: frame], time: 0, frameData: { _ in nil })
+        let frameKey = PersonalStore.digest(try XCTUnwrap(frame.pngData()))
+        page.paperBackground = PaperBackgroundAsset(still: frameKey, movie: nil)
+        let expected = try JournalExport.render(day: "", page: page, theme: .coffee,
+                                                images: [key: poster, frameKey: frame], sampleTime: 0)
+        XCTAssertEqual(actual.pngData(), expected.pngData())
+    }
+
     func testDynamicPlaybackUsesVisibleResolutionAndElapsedTime() {
         XCTAssertEqual(JournalDynamicPlayback.tier(logical:CGSize(width:80,height:90),unit:0.5,displayScale:3),.small)
         XCTAssertEqual(JournalDynamicPlayback.tier(logical:CGSize(width:80,height:90),unit:2,displayScale:3),.medium)

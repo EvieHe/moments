@@ -33,7 +33,11 @@ enum StudioMovie {
         var rendered=page,media=images,frameTrim=trim
         if let bg=page.paperBackground,let key=bg.movie {
             guard let sample=samples[key] else{throw PersonalStorageError.invalid}
-            media[bg.still]=sample
+            // The background poster may also be used by a static layer.
+            // Give only the temporary background its own sampled pixels.
+            let key = "movie-background-" + bg.id
+            media[key] = sample
+            rendered.paperBackground = PaperBackgroundAsset(still: key, movie: nil)
         }
         for (i,item) in page.items.enumerated() where item.motionPaused != true {
             let key=item.id.uuidString
