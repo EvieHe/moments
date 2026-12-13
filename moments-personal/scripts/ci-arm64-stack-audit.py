@@ -74,7 +74,17 @@ def main(binary):
     found = set()
     reports = []
     problems = []
-    for name, rows in parse(out):
+    entries = list(parse(out))
+    # Swift's mangling substitutes words from the module name (e.g.
+    # PersonalRoot can become 0B4Root). Match demangled symbols, not text
+    # guesses against the mangled identifiers.
+    names = subprocess.check_output(
+        ["xcrun", "swift-demangle", "--compact"],
+        input="\n".join(name for name, _ in entries) + "\n", text=True
+    ).splitlines()
+    if len(names) != len(entries):
+        raise RuntimeError("Cannot reliably demangle device symbols")
+    for name, (_, rows) in zip(names, entries):
         if not any(key in name for key in ROOT):
             continue
         matching = [key for key in CRITICAL if key in name]
@@ -99,5 +109,14 @@ def main(binary):
     print("Static entry-frame audit only; dynamic allocations and aggregate runtime depth require Release UI/device testing.")
     return bool(problems)
 
+def self_check():
+    assert frame([("stp", "x29, x30, [sp, #-16]!"), ("sub", "sp, sp, #0x20, lsl #12")])[0] == 131088
+    assert frame([("mov", "w9, #0x1234"), ("movk", "w9, #0x1, lsl #16"), ("sub", "sp, sp, x9")]) == (70196, [])
+    assert frame([("sub", "sp, sp, x8")])[1]
+    assert list(parse("_symbol:\n0000000100000000\tsub\tsp, sp, #0x20\n")) == [("_symbol", [("sub", "sp, sp, #0x20")])]
+    print("ARM64 prologue parser self-check passed")
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    self_check()
+    if sys.argv[1] != "--self-check":
+        sys.exit(main(sys.argv[1]))
