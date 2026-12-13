@@ -1162,7 +1162,27 @@
           "status": "in_progress",
           "conclusion": null
         }
-      ]
+      ],
+      "current_regression": {
+        "failed_source": "878c2a9788cd685076c444a7f331a500ea90a685",
+        "failed_run": 49111416456,
+        "cases": [
+          {
+            "test": "testTextSpecialistControlsAndEraserEntry",
+            "job": 151074049580,
+            "observed": "Transform handle absent after Done; test did not reach eraser."
+          },
+          {
+            "test": "testTextPaperColorSamplingDoesNotShiftCanvas",
+            "job": 151074049536,
+            "observed": "Paper sampling area absent after opening picker; canvas geometry not exercised."
+          }
+        ],
+        "verification_source": "c58a016fe1e43148b640be5dbcaa66da420f0919",
+        "verification_run": 49116869446,
+        "state": "in_progress",
+        "note": "Checkpoint includes the text precision-route removal, but subsequent active text, layout and import work is not covered. Recheck original assertions and validate the final cumulative candidate; do not rerun this SHA or promote as latest."
+      }
     }
   ],
   "audit": {
