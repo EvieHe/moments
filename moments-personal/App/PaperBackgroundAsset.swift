@@ -422,14 +422,18 @@ struct PaperBackgroundSurface:View {
     var framing:PaperBackgroundFraming = .initial
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.displayScale) private var displayScale
     var body:some View {
         GeometryReader { geo in
+            let size=geo.size
+            let zoom=framing.valid ? framing.zoom:1
+            let maxPixel=PaperRasterMovieGeometry.previewMaxPixel(width:size.width*zoom,height:size.height*zoom,displayScale:displayScale)
             ZStack {
                 if let image {
-                    Image(uiImage:image).resizable().scaledToFill()
+                    still(image,in:size)
                 } else if let store {
                     JournalThumbnail(store:store,key:asset.still,tier:.detail,showProgress:false) { image in
-                        Image(uiImage:image).resizable().scaledToFill()
+                        still(image,in:size)
                     }
                 }
                 if play,scenePhase == .active,!reduced,let movie=asset.movie,
@@ -437,13 +441,20 @@ struct PaperBackgroundSurface:View {
                     // A UIKit player layer produces the system's yellow
                     // placeholder when a parent canvas is composited. Every
                     // surface uses real SwiftUI pixels, graded or ungraded.
-                    PaperRasterMovie(url:url).id(movie)
+                    PaperRasterMovie(url:url,maxPixel:maxPixel)
+                        .frame(width:size.width,height:size.height).clipped().id(movie)
                 }
-            }.frame(width:geo.size.width,height:geo.size.height).clipped()
-                .scaleEffect(framing.valid ? framing.zoom:1)
-                .offset(framing.offset(in:geo.size))
-                .frame(width:geo.size.width,height:geo.size.height).clipped()
+            }
+            .frame(width:size.width,height:size.height)
+            .scaleEffect(zoom)
+            .offset(framing.offset(in:size))
+            .frame(width:size.width,height:size.height).clipped()
         }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func still(_ image:UIImage,in size:CGSize)->some View {
+        Image(uiImage:image).resizable().scaledToFill()
+            .frame(width:size.width,height:size.height).clipped()
     }
 }
 
@@ -480,6 +491,8 @@ struct PaperRasterMovie:View {
             if session==token {session=nil;frame=nil}
         }
         guard playback.active else{return}
+        let span=JournalTrace.begin("LivePaperPlayback")
+        defer {JournalTrace.end(span)}
         let temp=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
         defer {try? FileManager.default.removeItem(at:temp)}
         do {
@@ -519,11 +532,14 @@ struct PaperRasterMovie:View {
                    let pixels=output.copyPixelBuffer(forItemTime:time,itemTimeForDisplay:nil),
                    let image=await PaperRasterFrameRenderer.shared.render(.init(buffer:pixels),transform:transform,maxPixel:playback.maxPixel) {
                     try Task.checkCancellation()
-                    if session==token {frame=UIImage(cgImage:image)}
+                    if session==token {
+                        if frame==nil {JournalTrace.event("LivePaperFirstFrame")}
+                        frame=UIImage(cgImage:image)
+                    }
                 }
                 // Conversion time is part of the frame interval; don't add a
                 // second full sleep after rendering, or queue missed frames.
-                let next=max(deadline,clock.now + .milliseconds(2))
+                let next=max(deadline,clock.now + tick/2)
                 try await clock.sleep(until:next)
             }
         } catch {

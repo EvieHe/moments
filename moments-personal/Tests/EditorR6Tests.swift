@@ -67,6 +67,50 @@ final class EditorR6Tests:XCTestCase {
         try restored.update(returned,day:day,expected:outside)
         XCTAssertEqual(restored.displayPage(day).items.first{$0.id==initial.id},initial)
     }
+    func testPaperEdgeFrameStyleSharesGeometryBetweenDirectAndBatchEdits() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let fixture=UIGraphicsImageRenderer(size:CGSize(width:80,height:100)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x:0,y:0,width:80,height:100))
+        }
+        try store.keepPhoto(try XCTUnwrap(fixture.pngData()),day:day)
+        let page=store.displayPage(day)
+        let paper=try XCTUnwrap(page.fixedBounds)
+        var photo=try XCTUnwrap(page.items.first(where: \.isPhoto))
+        photo.photoFrameWidth=100;photo.photoFrameHeight=80
+        photo.photoFrame = .original
+        photo.at=LayerPoint(x:(paper.maxX-51)/340,y:0.5)
+        try store.update(photo,day:day)
+        let source=store.displayPage(day)
+        let before=try XCTUnwrap(source.items.first(where: \.isPhoto))
+        XCTAssertNil(before.authoredPaperOverflow)
+        store.beginHistory()
+        var framed=before
+        framed.photoFrame = .polaroid
+        try store.update(framed,day:day,expected:before)
+        let direct=store.displayPage(day)
+        XCTAssertTrue(try XCTUnwrap(direct.items.first(where: \.isPhoto)).permitsAuthoredMediaOverflow)
+        XCTAssertEqual(direct.authoredClippedItems.map(\.id),[before.id])
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),source)
+
+        var draft=PageStyleDraft(source:source,selected:[before.id])
+        draft.edit(.photos){$0.photoFrame = .polaroid}
+        XCTAssertEqual(draft.page,direct)
+        XCTAssertFalse(draft.page.containsNewLayoutGeometry(from:source))
+        try store.applyPageStyle(draft,day:day)
+        XCTAssertEqual(store.displayPage(day),direct)
+        XCTAssertThrowsError(try store.applyPageStyle(draft,day:day))
+
+        var clear=PageStyleDraft(source:direct,selected:[])
+        clear.edit(.photos){$0.photoFrame = .original}
+        try store.applyPageStyle(clear,day:day)
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),source)
+    }
+
     func testPageGradeRoundTripAndResetDoNotChangeLayer() throws {
         var page=PersonalPage()
         let original=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center,kind:.photo)

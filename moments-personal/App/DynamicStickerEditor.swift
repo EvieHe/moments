@@ -553,6 +553,8 @@ struct JournalDynamicStickerFrame:View {
                 playbackToken=token;frame=nil;frameKey=nil
                 defer {if playbackToken==token {playbackToken=nil;frame=nil;frameKey=nil}}
                 guard playback.active,playback.motion.valid else{return}
+                let span=JournalTrace.begin("DynamicStickerPlayback")
+                defer {JournalTrace.end(span)}
                 let started=ProcessInfo.processInfo.systemUptime
                 let clock=ContinuousClock()
                 let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.sampleRate))
@@ -567,7 +569,7 @@ struct JournalDynamicStickerFrame:View {
                     }
                     // Retain the last valid frame on a transient decode miss;
                     // elapsed time skips late frames rather than queuing work.
-                    do {try await clock.sleep(until:max(deadline,clock.now + .milliseconds(2)))}
+                    do {try await clock.sleep(until:max(deadline,clock.now + tick/2))}
                     catch {return}
                 }
             }.allowsHitTesting(false)

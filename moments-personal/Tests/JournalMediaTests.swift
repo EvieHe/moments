@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import UIKit
 @testable import MomentsPersonal
 
@@ -127,6 +128,35 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertEqual(JournalDynamicPlayback.index(elapsed:2.25,fps:10,count:20),2)
         XCTAssertNil(JournalDynamicPlayback.index(elapsed:.infinity,fps:10,count:20))
         XCTAssertNil(JournalDynamicPlayback.index(elapsed:1,fps:0,count:20))
+    }
+
+    func testLiveBackgroundFallbackKeepsItsFramingWhenMovieIsUnavailable() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        let still=UIGraphicsImageRenderer(size:CGSize(width:100,height:100),format:format).image { context in
+            UIColor.red.setFill()
+            context.cgContext.fill(CGRect(x:0,y:0,width:50,height:100))
+            UIColor.blue.setFill()
+            context.cgContext.fill(CGRect(x:50,y:0,width:50,height:100))
+        }
+        let asset=PaperBackgroundAsset(still:String(repeating:"a",count:64),movie:String(repeating:"b",count:64))
+        for x in [1.0,-1.0] {
+            let view=PaperBackgroundSurface(asset:asset,image:still,play:true,framing:.init(zoom:2,x:x))
+                .frame(width:60,height:80)
+            let renderer=ImageRenderer(content:view)
+            renderer.scale=1
+            let rendered=try XCTUnwrap(renderer.cgImage)
+            XCTAssertEqual(rendered.width,60)
+            XCTAssertEqual(rendered.height,80)
+            let pixel=try XCTUnwrap(rendered.cropping(to:CGRect(x:30,y:40,width:1,height:1)))
+            let bitmap=CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            let context=try XCTUnwrap(CGContext(data:nil,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:bitmap))
+            context.draw(pixel,in:CGRect(x:0,y:0,width:1,height:1))
+            let channel=try XCTUnwrap(context.data).assumingMemoryBound(to:UInt8.self)
+            XCTAssertGreaterThan(channel[x>0 ? 0:2],220)
+            XCTAssertLessThan(channel[x>0 ? 2:0],30)
+            XCTAssertEqual(channel[3],255)
+        }
     }
 
     func testLivePhotoStillValidationIsBoundedAndRejectsIncompleteData() throws {

@@ -1975,6 +1975,30 @@ final class PersonalNavigationTests: XCTestCase {
         for id in ["object-crop-handle","object-rotation-handle","paper-object-more-actions","object-corner-3"] {
             XCTAssertTrue(app.descendants(matching:.any)[id].firstMatch.waitForExistence(timeout:5),"Missing media control: "+id)
         }
+        let more=app.buttons["paper-object-more-actions"]
+        XCTAssertTrue(more.isHittable)
+        more.tap()
+        XCTAssertTrue(app.buttons["Live Photo"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Lock"].exists)
+        app.buttons["Cancel"].tap()
+
+        let crop=app.buttons["object-crop-handle"]
+        XCTAssertTrue(crop.isHittable)
+        crop.tap()
+        XCTAssertTrue(app.descendants(matching:.any)["editor-crop-surface"].firstMatch.waitForExistence(timeout:5))
+        app.buttons["Close Crop"].tap()
+        let placed=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).firstMatch
+        let originalFrame=placed.frame
+        placed.doubleTap()
+        let closeReframe=app.buttons["Close Reframe"]
+        XCTAssertTrue(closeReframe.waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["1:1"].exists)
+        closeReframe.tap()
+        XCTAssertEqual(placed.frame.midX,originalFrame.midX,accuracy:1)
+        XCTAssertEqual(placed.frame.midY,originalFrame.midY,accuracy:1)
+        XCTAssertEqual(placed.frame.width,originalFrame.width,accuracy:1)
+        XCTAssertEqual(placed.frame.height,originalFrame.height,accuracy:1)
+
         tapScrollableEditorDockButton(app, identifier:"editor-photo-more")
         let live = app.buttons["editor-replace-live-photo"]
         XCTAssertTrue(live.waitForExistence(timeout:5))

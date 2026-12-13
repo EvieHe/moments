@@ -25,6 +25,8 @@ struct EditorV3Session {
     var cropOriginal: PersonalLayer?
     var cropDay:String?
     var cropDraft: PersonalLayer?
+    var cropInitialDraft:PersonalLayer?
+    var cropKeepsFrame=false
     var cropGestureStart: PersonalLayer?
     var cropDisplayWindow: PhotoCrop?
     var cropGestureWindow: PhotoCrop?
@@ -34,6 +36,8 @@ struct EditorV3Session {
         cropOriginal = nil
         cropDay=nil
         cropDraft = nil
+        cropInitialDraft=nil
+        cropKeepsFrame=false
         cropGestureStart = nil
         cropDisplayWindow = nil
         cropGestureWindow = nil

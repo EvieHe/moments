@@ -1185,6 +1185,8 @@ final class PersonalStore: ObservableObject {
 
     @Published private(set) var notebook = PersonalNotebook()
     private(set) var manifestRevision:UInt64=0
+    private var movieIndexRevision:UInt64?
+    private var movieIndex:Set<String>=[]
     @Published private(set) var openingError: String?
     @Published private(set) var canUndoEdit = false
     @Published private(set) var canRedoEdit = false
@@ -1837,7 +1839,12 @@ final class PersonalStore: ObservableObject {
     }
 
     func paperMovieURL(_ key:String)->URL? {
-        guard WorkPackageCodec.validDigest(key),Self.paperMovieKeys(notebook).contains(key) else {return nil}
+        guard WorkPackageCodec.validDigest(key) else{return nil}
+        if movieIndexRevision != manifestRevision {
+            movieIndex=Self.paperMovieKeys(notebook)
+            movieIndexRevision=manifestRevision
+        }
+        guard movieIndex.contains(key) else{return nil}
         let url=mediaDirectory.appendingPathComponent(key)
         return FileManager.default.fileExists(atPath:url.path) ? url:nil
     }
@@ -4125,7 +4132,7 @@ final class PersonalStore: ObservableObject {
             if layer.isText && (layer.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 page.items.remove(at: index)
             } else {
-                page.items[index] = layer
+                page.items[index] = PaperBoardGeometry.authoredEdit(layer,previous:page.items[index],in:page.fixedBounds)
             }
             try Self.save(page, day: day, in: &$0)
         }

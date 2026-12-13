@@ -4879,6 +4879,10 @@ struct PersonalRoot: View {
             let size = geometry.size
             let graded=page.pageGrade?.nonNeutral != nil
             let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
+            let rendered=editing || page.fixedBounds == nil ? page.items :
+                JournalStaticCanvas.visibleItems(page.items,board:board,height:size.height)
+            let motionLoad=editing ? 1:rendered.filter(JournalPlaybackBudget.playsInReader).count +
+                (page.paperBackground?.movie == nil ? 0:1)
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
@@ -4900,7 +4904,7 @@ struct PersonalRoot: View {
                         setBoardZoom(paperZoom * 1.35)
                     }
                     .accessibilityAction(named: Text("Fit all content")) { fitBoard(day) }
-                ForEach(Array(page.items.enumerated()), id: \.element.id) { index, layer in
+                ForEach(Array(rendered.enumerated()), id: \.element.id) { index, layer in
                     if !(layer.isPrimary && editing && capture.held == nil) {
                         if editing && (inlineText?.id == layer.id || (graded && editorSession.cropOriginal?.id == layer.id)) {
                             // Native text controls must never be inside a colorEffect subtree.
@@ -4940,8 +4944,8 @@ struct PersonalRoot: View {
                 }
               }
               .frame(width:size.width,height:size.height)
-              .journalGrade(page.pageGrade)
               .modifier(JournalFixedArtworkClip(fixed:page.fixedBounds != nil))
+              .journalGrade(page.pageGrade)
               if graded && editing {
                 if let layer=page.items.first(where:{$0.id==editorSession.cropOriginal?.id}) {
                     JournalPaperMedia(store:store,key:layer.sticker,tier:.detail){image in
@@ -5001,6 +5005,7 @@ struct PersonalRoot: View {
                         .allowsHitTesting(false)
                 }
             }
+            .environment(\.journalMotionLoad,motionLoad)
         }
         .frame(width: board.size.width, height: board.size.height)
         .background {
@@ -5015,7 +5020,6 @@ struct PersonalRoot: View {
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
-        .environment(\.journalMotionLoad,editing ? 1:page.items.filter(JournalPlaybackBudget.playsInReader).count+(page.paperBackground?.movie == nil ? 0:1))
         .personalBoard(day, board: board)
         })
     }
@@ -5465,8 +5469,9 @@ struct PersonalRoot: View {
                     if editing {beginInline(layer,day:day)}
                 }
                 else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
+                else if layer.isPhoto && editing {beginEditorCrop(layer,day:day,keepingFrame:true)}
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
-            },including:layer.isText || layer.isEmptyPhotoFrame || !editing ? .all:.none)
+            },including:layer.isText || layer.isPhoto || !editing ? .all:.none)
             .onTapGesture {
                 guard !paperTouches.blocked,!paperPinching else { return }
                 if editing && commitEditorProposal(day) && finishInline(day) {
@@ -5896,11 +5901,8 @@ struct PersonalRoot: View {
     private func changeSticker(_ revised: PersonalLayer, previous: PersonalLayer, day: String) -> Bool {
         guard revised != previous else { return true }
         do {
-            var next = revised.isText && revised.at == previous.at && revised.scale == previous.scale && revised.angle == previous.angle ? previous.anchoredLayout(revised) : revised
-            if next.supportsAuthoredMediaOverflow, next.at != previous.at || next.scale != previous.scale || next.angle != previous.angle || next.logicalSize() != previous.logicalSize() {
-                next=PaperBoardGeometry.authoredPlacement(next,in:store.displayPage(day).fixedBounds)
-            }
-            let committed=next
+            let next = revised.isText && revised.at == previous.at && revised.scale == previous.scale && revised.angle == previous.angle ? previous.anchoredLayout(revised) : revised
+            let committed=PaperBoardGeometry.authoredEdit(next,previous:previous,in:store.displayPage(day).fixedBounds)
             if store.historyActive && editing {
                 let source=store.displayPage(day)
                 guard source.items.contains(previous) else{return false}
@@ -6738,20 +6740,24 @@ struct PersonalRoot: View {
         _=changeSticker(next,previous:current,day:day)
     }
 
-    private func beginEditorCrop(_ layer: PersonalLayer, day: String) {
-        guard layer.isPhoto, layer.locked != true, commitEditorProposal(day) else { return }
-        editorSession.editorInspector = nil
-        guard capture.route == .paper(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}),current==layer else{return}
-        editorSession.cropOriginal = layer
+    private func beginEditorCrop(_ layer: PersonalLayer, day: String,keepingFrame:Bool=false) {
+        guard layer.isPhoto,!layer.isEmptyPhotoFrame,layer.locked != true,
+              commitEditorProposal(day),finishInline(day),
+              capture.route == .paper(day),store.displayPage(day).items.contains(layer) else{return}
+        editorSession.editorInspector=nil
+        selection=layer.id
+        editorSession.cropOriginal=layer
         editorSession.cropDay=day
+        editorSession.cropKeepsFrame=keepingFrame
         var draft = layer
         if layer.displayPhotoShape.squareAspect || layer.explicitPhotoFrame || layer.photoContour != nil {
             let window = layer.effectivePhotoCrop
             let adjusted = PhotoCrop(x: window.minX, y: window.minY, width: window.width, height: window.height)
             if adjusted.valid { draft.crop = adjusted }
         }
-        editorSession.cropDraft = draft
-        editorSession.cropDisplayWindow = EditorV3Geometry.cropDisplayWindow(draft.normalizedCrop,sourceAspect:draft.photoAspect ?? 1)
+        editorSession.cropDraft=draft
+        editorSession.cropInitialDraft=draft
+        editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(draft.normalizedCrop,sourceAspect:draft.photoAspect ?? 1)
         editorSession.cropGestureStart = nil
         editorSession.cropGestureWindow = nil
         editorSession.inspectorReveal = UUID()
@@ -6770,13 +6776,15 @@ struct PersonalRoot: View {
             show("The photo changed. Discard crop and reopen it.");return false
         }
         do {
-            if draft != baseline {
-                draft=PaperBoardGeometry.authoredPlacement(draft,in:store.displayPage(day).fixedBounds)
+            if draft != editorSession.cropInitialDraft {
+                draft=PaperBoardGeometry.authoredEdit(draft,previous:baseline,in:store.displayPage(day).fixedBounds)
                 try store.update(draft,day:day,expected:baseline)
+                draft=store.displayPage(day).items.first(where:{$0.id==draft.id}) ?? draft
+                editorSession.cropOriginal=draft
             }
             if close {cancelEditorCrop()}
             else {
-                editorSession.cropOriginal=draft;editorSession.cropDraft=draft
+                editorSession.cropDraft=draft;editorSession.cropInitialDraft=draft
                 editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
                 editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(draft.normalizedCrop,sourceAspect:draft.photoAspect ?? 1)
                 editorSession.cropSaveFailed=false
@@ -6788,9 +6796,9 @@ struct PersonalRoot: View {
     private func editorCropToolbar(_ day: String, layer: PersonalLayer, finish: PaperFinish) -> some View {
         let surface = EditorV3Surface(theme: theme, finish: finish)
         return VStack(spacing: 8) {
-            EditorV3Panel(title: "Crop", surface: surface, close: { _ = commitEditorCrop(day) }) {
+            EditorV3Panel(title: editorSession.cropKeepsFrame ? studioText("取景","Reframe"):"Crop", surface: surface, close: { _ = commitEditorCrop(day) }) {
                 HStack(spacing: 3) {
-                    if layer.displayPhotoShape.isRectangular && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
+                    if !editorSession.cropKeepsFrame && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
                         Text("Free").font(.caption.weight(.semibold)).frame(minHeight:44)
                         ForEach([("1:1", 1.0), ("4:3", 4.0/3), ("3:4", 3.0/4), ("16:9", 16.0/9)], id: \.0) { item in
                             Button(item.0) {
@@ -6814,7 +6822,11 @@ struct PersonalRoot: View {
                                     next.crop=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
                                 }
                             }
-                            if next.displayPhotoShape.squareAspect || next.explicitPhotoFrame {
+                            if editorSession.cropKeepsFrame,let original=editorSession.cropOriginal {
+                                let rect=EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),
+                                    sourceAspect:next.photoAspect ?? 1,targetAspect:original.logicalAspect)
+                                if let rect {next.crop=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)}
+                            } else if next.displayPhotoShape.squareAspect || next.explicitPhotoFrame {
                                 let w = next.effectivePhotoCrop
                                 let c = PhotoCrop(x:w.minX,y:w.minY,width:w.width,height:w.height)
                                 if c.valid { next.crop = c }
@@ -6886,11 +6898,9 @@ struct PersonalRoot: View {
             artwork
             panSurface
             outline
-            if editorSession.cropGestureStart != nil && layer.displayPhotoShape == .original && !original.explicitPhotoFrame && layer.photoContour==nil {
-                cropGuideGrid(frame: frame)
-            }
-            if layer.displayPhotoShape == .original && !original.explicitPhotoFrame && layer.photoContour==nil {
-                cropResizeHandles(frame: frame, full: full, angle: angle)
+            if !editorSession.cropKeepsFrame && layer.displayPhotoShape == .original && layer.photoContour==nil {
+                if editorSession.cropGestureStart != nil {cropGuideGrid(frame:frame)}
+                cropResizeHandles(frame:frame,full:full,angle:angle)
             }
         })
         return content.frame(width: full.width, height: full.height)
@@ -6905,9 +6915,9 @@ struct PersonalRoot: View {
                         // A cancelled recognizer must not leave an uncommitted
                         // crop that later gets saved by closing the drawer.
                         if !cropGestureActive,editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed {
-                            editorSession.cropDraft=editorSession.cropOriginal
-                            if let original=editorSession.cropOriginal {
-                                editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(original.normalizedCrop,sourceAspect:original.photoAspect ?? 1)
+                            editorSession.cropDraft=editorSession.cropInitialDraft
+                            if let initial=editorSession.cropInitialDraft {
+                                editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(initial.normalizedCrop,sourceAspect:initial.photoAspect ?? 1)
                             }
                             editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
                         }
@@ -8644,7 +8654,7 @@ struct PersonalRoot: View {
                 inlineText = next
                 inlineWasNew = false
             } else if previous != nil {
-                try store.update(next, day: day)
+                try store.update(next,day:day,expected:previous)
             } else { throw PersonalStorageError.invalid }
             store.closeDraftGroup()
             editorSession.discardProposal()

@@ -78,6 +78,19 @@ struct PaperBoardGeometry: Equatable {
         next.authoredPaperOverflow=paper.insetBy(dx:-0.01,dy:-0.01).contains(occupied([layer])) ? nil:true
         return next
     }
+    /// Recompute the marker for a user edit that changes existing artwork geometry.
+    /// Layout generation continues to use full containment.
+    static func authoredEdit(_ layer:PersonalLayer,previous:PersonalLayer,in paper:CGRect?)->PersonalLayer {
+        guard layer != previous,layer.supportsAuthoredMediaOverflow,let paper else{return layer}
+        guard layer.at != previous.at || layer.scale != previous.scale ||
+              layer.angle != previous.angle || layer.logicalSize() != previous.logicalSize() else {
+            var next=layer
+            next.authoredPaperOverflow=previous.authoredPaperOverflow
+            return next
+        }
+        return authoredPlacement(layer,in:paper)
+    }
+
     static func fitted(_ items: [PersonalLayer]) -> CGRect {
         let occupied = occupied(items)
         return occupied.isNull ? initial : occupied.insetBy(dx: -24, dy: -24)
@@ -381,6 +394,6 @@ enum PaperPairGeometry {
 struct JournalFixedArtworkClip:ViewModifier {
     let fixed:Bool
     @ViewBuilder func body(content:Content)->some View {
-        if fixed {content.clipped()} else {content}
+        if fixed {content.clipped().contentShape(Rectangle())} else {content}
     }
 }

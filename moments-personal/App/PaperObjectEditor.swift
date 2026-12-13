@@ -127,7 +127,8 @@ struct PaperPhotoArt: View {
                 ZStack {
                     Image(uiImage:rasterImage).resizable()
                     if let motionURL,scenePhase == .active,!reducedMotion,!rasterGrade {
-                        PaperRasterMovie(url:motionURL,maxPixel:PaperRasterMovieGeometry.previewMaxPixel(width:fullWidth,height:fullHeight,displayScale:displayScale)).id(motionURL)
+                        PaperRasterMovie(url:motionURL,maxPixel:PaperRasterMovieGeometry.previewMaxPixel(width:fullWidth,height:fullHeight,displayScale:displayScale))
+                            .frame(width:fullWidth,height:fullHeight).clipped().id(motionURL)
                     }
                 }
                     .journalGrade(rasterGrade ? nil:filter?.grade)

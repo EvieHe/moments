@@ -44,7 +44,7 @@ enum JournalPlaybackBudget {
     enum Surface { case readingPage, notebookPager, coverPreview }
 
     static func playsInReader(_ layer:PersonalLayer)->Bool {
-        layer.motionPaused != true && (layer.photoMovie != nil || layer.dynamicSticker != nil)
+        layer.motionPaused != true && (layer.photoMovie != nil || layer.dynamicSticker?.frames.first == layer.sticker)
     }
 
     static func foregroundIDs(_ page:PersonalPage,surface:Surface = .readingPage,
