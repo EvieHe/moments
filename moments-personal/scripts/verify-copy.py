@@ -9,7 +9,7 @@ catalog = json.loads((root / "docs/experience-polish/R01-COPY-CANDIDATES.json").
 def table(path):
     result = {}
     for line in path.read_text().splitlines():
-        if not line.strip():
+        if not line.strip() or re.fullmatch(r'\s*(?:/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*)\s*', line):
             continue
         m = re.fullmatch(r'\s*("(?:[^"\\]|\\.)*")\s*=\s*("(?:[^"\\]|\\.)*");\s*', line)
         if not m:
