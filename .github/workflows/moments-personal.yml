@@ -1,7 +1,7 @@
 name: Moments Personal iOS
 on:
   push:
-    branches: ['fix/feedback-independent-20261213', 'feat/moments-personal', 'feat/notebooks-architecture', 'feat/vector-template-kit-v1', 'feat/vector-kit-native-components', 'feat/vector-kit-visual-polish', 'feat/sticker-library-batch', 'feat/object-atlas-layout', 'integration/ios-v1', 'feat/sticker-art-rendering', 'feat/art-studio-v6-delivery', 'feat/template-composition-v3']
+    branches: ['feat/moments-personal', 'feat/notebooks-architecture', 'feat/vector-template-kit-v1', 'feat/vector-kit-native-components', 'feat/vector-kit-visual-polish', 'feat/sticker-library-batch', 'feat/object-atlas-layout', 'integration/ios-v1', 'feat/sticker-art-rendering', 'feat/art-studio-v6-delivery', 'feat/template-composition-v3']
     paths:
       - 'moments-personal/**'
       - '!moments-personal/docs/**'
@@ -466,7 +466,7 @@ jobs:
   tests:
     name: Test (${{ matrix.suite }})
     needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair') }}
+    if: needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair')
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:
@@ -558,7 +558,7 @@ jobs:
   release-startup:
     name: Release cold-start smoke
     needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'repair') }}
+    if: needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'repair')
     runs-on: macos-15
     # Cold caches must leave time for the three real launch assertions after Swift optimization.
     timeout-minutes: 40
@@ -596,7 +596,7 @@ jobs:
   verified-simulator:
     name: Full regression gate and verified simulator app
     needs: [fast, build, device-build, tests, release-startup]
-    if: ${{ !cancelled() && needs.fast.result == 'success' && needs.device-build.result == 'success' && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'repair') && needs.tests.result == 'success' && needs.release-startup.result == 'success' }}
+    if: needs.fast.result == 'success' && needs.device-build.result == 'success' && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'repair') && needs.tests.result == 'success' && needs.release-startup.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
