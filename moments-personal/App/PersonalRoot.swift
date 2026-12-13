@@ -3865,7 +3865,7 @@ struct PersonalRoot: View {
             tool("chevron.left","Back") {leavePaper(day)}.accessibilityIdentifier("journal-back")
             Text(store.pageLabel(day)).font(.callout.weight(.semibold)).lineLimit(1)
                 .truncationMode(.tail)
-                .frame(minWidth:minimumTitleWidth,maxWidth:.infinity)
+                .frame(minWidth:minimumTitleWidth,idealWidth:minimumTitleWidth,maxWidth:.infinity)
             paperEditingActions(day,page:page,showSelect:showSelect,showShare:showShare,menuSelect:menuSelect)
         }
         .padding(.horizontal,10)
