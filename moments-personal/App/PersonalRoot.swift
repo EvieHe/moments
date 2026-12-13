@@ -3938,10 +3938,17 @@ struct PersonalRoot: View {
                     HStack {
                         ForEach(Array(groups.enumerated()),id:\.element) { index,id in
                             Button {
-                                directLayoutGroupSelection=id
+                                clearDirectGroupInteraction();directLayoutGroupSelection=id;directLayoutTool = .layout
                             } label:{
-                                Text(studioText("排版","Layout")+" "+String(index+1))
-                                    .font(.caption.weight(group==id ? .semibold:.regular))
+                                HStack(spacing:5) {
+                                    if let first=eligible.first(where:{$0.directLayoutGroup==id}) {
+                                        JournalThumbnail(store:store,key:first.sticker,tier:.small,showProgress:false) {image in
+                                            Image(uiImage:image).resizable().scaledToFill()
+                                        }.frame(width:26,height:30).clipShape(RoundedRectangle(cornerRadius:4))
+                                    }
+                                    Text(studioText("排版","Layout")+" "+String(index+1))
+                                        .font(.caption.weight(group==id ? .semibold:.regular))
+                                }
                             }.buttonStyle(.bordered)
                         }
                     }
@@ -4245,6 +4252,7 @@ struct PersonalRoot: View {
                     // Revoke the first finger's tentative object or handle
                     // transform even if it already began before finger two.
                     cancelArrangementGesture()
+                    clearDirectGroupInteraction()
                     resetTransform()
                     selection=selectionBeforeTouch
                     guard !typing,inlineText==nil,editorSession.inspectorProposal==nil,
@@ -5490,7 +5498,7 @@ struct PersonalRoot: View {
                 EditorV3Panel(title:"Layout",surface:surface,close:{closeEditorInspector(day)},advance:{chooseStudioTool(.style,day:day)}) {
                     let source=calendarDraft?.source ?? layoutDraft?.source ?? layoutBaseline(day)
                     if activeDirectGroup==nil && source.paperRatio != nil && source.calendarSheet==nil {layoutMode(day)}
-                    if source.items.isEmpty || stagedLayoutMedia != nil || layoutDraft != nil || calendarDraft != nil {layoutSourceMenu(day)}
+                    if activeDirectGroup==nil && (!source.items.isEmpty && stagedLayoutMedia != nil || layoutDraft != nil || calendarDraft != nil) {layoutSourceMenu(day)}
                     if source.paperRatio != nil && calendarLayoutDay==day {
                         CalendarLayoutPanel(source:source,store:store,ink:theme.ink,rebuilding:source.calendarSheet != nil,stage:{recipe,autoFill,proposed,draftID,assignments,overflowIDs in
                             guard capture.route == .paper(day),layoutBaseline(day)==source else{return}
@@ -6519,7 +6527,10 @@ struct PersonalRoot: View {
             let index = page.items.firstIndex(where: { $0.id == layer.id }) ?? 0
             perform {
                 try store.remove(layer.id, day: day); selection = nil; editorSession.editorInspector = nil
-                show(MomentL10n.text("Removed."), undo: { try store.restoreRemovedLayer(layer, day: day, index: index) })
+                // Active history restores the entire pre-deletion snapshot,
+                // including a surviving member's group metadata. A local inverse
+                // write could restore only the photo, not the dissolved group.
+                show(MomentL10n.text("Removed."), undo: store.historyActive ? nil : { try store.restoreRemovedLayer(layer, day: day, index: index) })
             }
         }
     }
@@ -6579,7 +6590,7 @@ struct PersonalRoot: View {
             let vw=actual.width*board.unit,vh=actual.height*board.unit
             Rectangle().fill(.clear).contentShape(Rectangle())
                 .frame(width:w,height:h)
-                .gesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:nil,body:true))
+                .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:nil,body:true))
                 .position(x:origin.x+w/2,y:origin.y+h/2)
                 .accessibilityLabel(studioText("整体排版","Layout group"))
                 .accessibilityIdentifier("direct-layout-body")
@@ -6594,7 +6605,7 @@ struct PersonalRoot: View {
                     .position(x:visibleOrigin.x+(right ? vw:0),y:visibleOrigin.y+(bottom ? vh:0))
                     .allowsHitTesting(false).accessibilityHidden(true)
                 Rectangle().fill(.clear).frame(width:44,height:44).contentShape(Rectangle())
-                    .gesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:index,body:false))
+                    .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:index,body:false))
                     .position(x:origin.x+(right ? w:0),y:origin.y+(bottom ? h:0))
                     .accessibilityLabel(studioText("缩放整体","Scale group"))
                     .accessibilityIdentifier("direct-group-corner-"+String(index))
@@ -6603,7 +6614,7 @@ struct PersonalRoot: View {
                 .position(x:visibleOrigin.x+vw/2,y:visibleOrigin.y)
                 .allowsHitTesting(false).accessibilityHidden(true)
             Rectangle().fill(.clear).frame(width:48,height:44).contentShape(Rectangle())
-                .gesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:nil,body:false))
+                .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:nil,body:false))
                 .position(x:origin.x+w/2,y:origin.y)
                 .accessibilityLabel(studioText("移动整体","Move group"))
                 .accessibilityIdentifier("direct-group-move")
