@@ -239,3 +239,25 @@ enum JournalDeviceFonts {
     }
 
 }
+
+
+/// The text handle has one stable center. A radial gesture never snaps a
+/// previously unsnapped angle; an arc keeps scale independent of rotation.
+enum JournalTextTransform {
+    static func resolve(start:CGPoint,current:CGPoint,center:CGPoint,
+                        scale:Double,angle:Double,previousAngle:Double?=nil)->(scale:Double,angle:Double)? {
+        let x0=start.x-center.x,y0=start.y-center.y
+        let x=current.x-center.x,y=current.y-center.y
+        let initial=hypot(x0,y0),distance=hypot(x,y)
+        guard initial>2,distance>2,scale.isFinite,angle.isFinite else{return nil}
+        let delta=atan2(sin(atan2(y,x)-atan2(y0,x0)),cos(atan2(y,x)-atan2(y0,x0)))*180/Double.pi
+        let raw=angle+Double(delta)
+        var rotation=raw
+        if abs(delta)>0.5 {
+            let snap=(raw/90).rounded()*90
+            let wasSnapped=previousAngle.map{abs($0-snap)<0.001} ?? false
+            if abs(raw-snap)<(wasSnapped ? 3.5:2) {rotation=snap}
+        }
+        return (min(2.5,max(0.25,scale*Double(distance/initial))),rotation)
+    }
+}
