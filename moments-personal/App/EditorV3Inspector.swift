@@ -1063,7 +1063,7 @@ private struct JournalPaperColorSampler:View {
         point=CGPoint(x:x,y:y)
         let px=min(cg.width-1,Int(x*CGFloat(cg.width)))
         let py=min(cg.height-1,Int(y*CGFloat(cg.height)))
-        guard let pixel=cg.cropping(to:CGRect(x:px,y:py,width:1,height:1)) else{return}
+        guard let pixel=cg.cropping(to:CGRect(x:px,y:py,width:1,height:1)) else{selected=nil;return}
         var bytes=[UInt8](repeating:0,count:4)
         let ok=bytes.withUnsafeMutableBytes { buffer -> Bool in
             guard let context=CGContext(data:buffer.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
@@ -1071,7 +1071,7 @@ private struct JournalPaperColorSampler:View {
             context.draw(pixel,in:CGRect(x:0,y:0,width:1,height:1))
             return true
         }
-        guard ok,bytes[3]>0 else{return}
+        guard ok,bytes[3]>0 else{selected=nil;return}
         let alpha=Double(bytes[3])
         selected=JournalRGB(r:min(1,Double(bytes[0])/alpha),g:min(1,Double(bytes[1])/alpha),b:min(1,Double(bytes[2])/alpha))
     }
@@ -1101,16 +1101,26 @@ private struct JournalPaperColorSampler:View {
                         }
                     }
                     .contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance:0).onChanged{sample($0.location,size:size)})
+                    .gesture(DragGesture(minimumDistance:0)
+                        .onChanged{sample($0.location,size:size)}
+                        .onEnded{sample($0.location,size:size)})
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                     .accessibilityLabel(MomentL10n.text("Paper color sampling area"))
             }
-            if let selected {
-                HStack {
-                    Circle().fill(selected.color).frame(width:30,height:30).overlay{Circle().strokeBorder(ink.opacity(0.3))}
+            // Reserve the preview row before the first touch. Otherwise
+            // sampling inserts a footer, resizes the paper under the finger,
+            // and immediately changes the sampled pixel.
+            HStack(spacing:8) {
+                Circle().fill(selected?.color ?? .clear).frame(width:30,height:30)
+                    .overlay{Circle().strokeBorder(ink.opacity(0.3))}
+                if let selected {
                     Text(JournalColorPalette.hex(selected)).font(.system(.body,design:.monospaced))
-                }.frame(minHeight:44)
-            }
+                } else {
+                    Text(MomentL10n.text("Touch or drag on the paper to choose a color"))
+                        .font(.caption).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.secondary)
+                }
+            }.frame(height:44)
+                .accessibilityElement(children:.combine)
         }.padding(16).tint(ink)
     }
 }
