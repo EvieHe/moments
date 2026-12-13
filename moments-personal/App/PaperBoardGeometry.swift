@@ -234,13 +234,20 @@ enum PaperPairGeometry {
         return 0.25/item.displayScale
     }
 
+    static func maximumScaleFactor(_ item:PersonalLayer)->Double {
+        if item.isSticker && item.directLayoutGroup != nil {
+            return (108.8*2.5)/((item.templateStickerBaseEdge ?? 108.8)*item.displayScale)
+        }
+        return 2.5/item.displayScale
+    }
+
     static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize)throws->PersonalPage {
         guard !ids.isEmpty,factor.isFinite,factor>0,radians.isFinite,
               [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite) else{throw PersonalStorageError.invalid}
         let moving=source.items.filter{ids.contains($0.id) && $0.locked != true}
         guard moving.count==ids.count else{throw PersonalStorageError.invalid}
         let lower=moving.map{minimumScaleFactor($0)}.max() ?? 1
-        var upper=moving.map{2.5/$0.displayScale}.min() ?? 1
+        var upper=moving.map{maximumScaleFactor($0)}.min() ?? 1
         let angle=ids.count==1 ? rotation(radians):0
         if abs(factor-1)<0.000001,angle==0,abs(translation.width)<0.000001,abs(translation.height)<0.000001 {return source}
         // Rotation may change the bounding box. Determine legal scale at the
@@ -268,6 +275,10 @@ enum PaperPairGeometry {
                 let edge=item.templateStickerBaseEdge ?? 108.8
                 next.items[i].templateStickerBaseEdge=max(0.5,edge*desired/0.25)
                 next.items[i].scale=0.25
+            } else if item.isSticker && item.directLayoutGroup != nil && desired>2.5 {
+                let edge=item.templateStickerBaseEdge ?? 108.8
+                next.items[i].templateStickerBaseEdge=min(108.8,edge*desired/2.5)
+                next.items[i].scale=2.5
             } else {
                 next.items[i].scale=min(2.5,max(0.25,desired))
             }
