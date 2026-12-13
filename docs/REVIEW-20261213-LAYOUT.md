@@ -156,3 +156,10 @@
 额外发现：原 initial 单一推荐失败即可能错误溢出（已补候选回退）；纸面批量提取异步hash后缺版本检查（已补）；P0 52.1排版工具栏崩溃由并行修复并纳入同源候选。旧CI 49060788462 原生与arm64成功，UI-1/UI-2通过、UI-0/UI-3失败；实际失败为媒体角点、两项旧工具入口、全页亮度最终值；基线 55464b4 已包含工具定位/重选测试修订，不宣称这4项已经复验。亮度和其余旧门禁仍需CI复核，未修改无关断言。
 
 验证：本轮实际执行 Swift Foundation-only 缩放编码等价实现与最小模型桩，8种baseEdge×5种贴纸scale×5种照片scale×10种factor=2000场景、12000断言0失败（合法scale/baseEdge、真实尺寸和逆变换），不是完整iOS源码编译。新增3项 MomentTemplateTests 和1项物理空白纸面 UI 回归；尚无此候选原生测试结果。Review代码提交到 d9c90d6f6d8334fe1044ccced956fba18e84b678；集成P0修复候选 ace20fa0fd1d10c80e7db605f499fa7711eda57e，CI 49065022708；之前本轮CI 49064982208 被新P0候选取代，不重复触发。实际核对上一 TestFlight 49060831992 的 Archive/Upload success，build52.1；不建议继续使用已知触发崩溃的52.1。最新内部发布元数据 d0921179ac8fd8649aa7362168dfa4c83d8d9eac 已由并行Agent提交，冻结源ace20fa（包含本轮优化），Moments TestFlight 49065053494 in_progress；复用其请求，不另发。未通过全量验收、未确认新版本可安装、不合并PR。
+
+
+### 52.1 真机闪退专项横向排查（2026-12-13）
+- 锁定已发布52.1及 #53 冻结源 ace20fa，核对历史27/31/32/33.1 启动栈溢出故障、52.1两份同栈真机诊断（私有保留）。52.1明确是 directGroupDock/Menu.init 主线程栈耗尽，不是素材导入/存储失败。#53含原始修复及Review修复。
+- 扫描 PersonalRoot 9857行的 View 构建函数及菜单、弹窗、容器和已有类型边界；重点阅读 paperFooter/Toolbar/Dock/Inspector、photoMoreMenu、paperMultiToolbar、layoutSourceMenu、paperHeader、placementMenu、studioPanel 及根部既有启动隔离。photoMoreMenu（内部还嵌套 editorDirectActions）、multiToolbar 两个菜单、layoutSourceMenu 属相似结构风险，无对应真机崩溃证据；a5ec5fe 将这四个菜单改为轻量独立 View + 命令值及延迟动作，保留入口和行为。其余旧入口（收藏、设置、分享、模板、纸面角点）尚未在真机逐个执行，不判定安全，也不为了静态复杂度大改稳定路径。
+- 扫描 JournalFixedLayout、PaperBoardGeometry、PersonalStore、JournalTemplateComposition 的强制转换/字典键/范围；已有媒体身份及存储校验仍保留；ce16f54 防护非有限、极端几何与shape输入的 Int 转换，9b1167c 新增异常输入测试。仅风险预防，不宣称正常用户曾触发。未完成大批量媒体峰值内存/设备帧率实测。
+- 777cbc3 将原有 Release 三次冷启动检查扩展到实际编辑UI：整组工具栏/菜单重进、多选排版后单图/贴纸编辑、照片更多和精确样式。精确 CI 49065658080 在途，尚无新原生编译或真机通过证据；模拟器 Release 与 iPhone 仍不等价。使用 [replace-queued-beta] 请求 e6cbe37 替换 #53，候选 777cbc335e136bb4f973895b8a27faf56c4a471b。新发布 Run 49065683892 pending。不重复触发其他 TestFlight；实际确认旧任务取消及新任务归档状态后回写。
