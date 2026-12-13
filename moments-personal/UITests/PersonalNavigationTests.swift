@@ -1684,6 +1684,28 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["layout-category-Photo"].exists)
         XCTAssertFalse(app.buttons["layout-category-Template"].exists)
         directLayoutCandidates(app).firstMatch.tap()
+        // 52.1 device stack overflow occurred during dock construction,
+        // before opening its Menu. Verify the live group dock and menu.
+        let more=app.buttons["direct-group-more"]
+        XCTAssertTrue(more.waitForExistence(timeout:8))
+        XCTAssertEqual(app.state,.runningForeground)
+        if !more.isHittable {
+            app.buttons["direct-group-tool-position"].swipeLeft()
+        }
+        XCTAssertTrue(more.isHittable)
+        more.tap()
+        let shape=app.buttons["Shape"]
+        XCTAssertTrue(shape.waitForExistence(timeout:5))
+        shape.tap()
+        XCTAssertEqual(app.state,.runningForeground)
+        let layout=app.buttons["direct-group-tool-layout"]
+        if !layout.isHittable {app.buttons["direct-group-more"].swipeRight()}
+        XCTAssertTrue(layout.isHittable);layout.tap()
+        let dismiss=app.buttons["Close Layout"]
+        XCTAssertTrue(dismiss.waitForExistence(timeout:5));dismiss.tap()
+        r4OpenLayout(app)
+        XCTAssertTrue(app.buttons["direct-group-more"].waitForExistence(timeout:8))
+        XCTAssertEqual(app.state,.runningForeground)
         for key in ["size","margin","gap","corner"] {
             let tool=app.buttons["direct-group-tool-"+key]
             XCTAssertTrue(tool.waitForExistence(timeout:5));tool.tap()
