@@ -6093,7 +6093,7 @@ struct PersonalRoot: View {
     private func paperInspectorContent(_ section:EditorV3Section,day:String,page:PersonalPage,selected:PersonalLayer?,surface:EditorV3Surface)->AnyView {
         AnyView(Group {
             if section == .textErase,let layer=selected,layer.isText {
-                EditorV3Panel(title:"Text eraser",surface:surface,close:{closeEditorInspector(day)}) {
+                EditorV3Panel(title:"Text eraser",surface:surface,close:{closeEditorInspector(day)},confirmClose:true) {
                     textEraseControls(layer,day:day)
                     if editorSession.inspectorFailed {
                         HStack {
@@ -6172,7 +6172,7 @@ struct PersonalRoot: View {
                     editorLayerStrip(day,page:page,selected:layer)
                 }
             } else if let layer = selected, layer.locked != true {
-                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) }) {
+                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && section == .style,confirmClose:layer.isText) {
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
                         change: { commitEditorStyle($0, day: day,expected:layer) },
                         preview: { stageEditorStyle($0, day: day,expected:layer) },
