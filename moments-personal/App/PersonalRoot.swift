@@ -3590,6 +3590,7 @@ struct PersonalRoot: View {
         } message:{Text("Fit a copy of the existing layout to this notebook’s fixed paper size. Original media are preserved and you can undo. If it cannot fit, your original page stays unchanged.")}
         .onChange(of: editing) { _, active in
             if !active {
+                cancelPaperPair();templateGroupSelected=false
                 paperMultiSelection=nil;paperMultiPrevious=nil
                 cancelPageStyle()
                 editorSession.reset()
@@ -4415,7 +4416,7 @@ struct PersonalRoot: View {
                     factor:Double(scale),rotation:{if case .object=session.owner{return rotation};return 0}(),
                     translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit)) {
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-            withTransaction(transaction){paperPairPreview=page}
+            if paperPairPreview != page {withTransaction(transaction){paperPairPreview=page}}
         }
     }
 
@@ -4478,7 +4479,9 @@ struct PersonalRoot: View {
         } else if let image=pageStyleDraft?.art?.images[layer.sticker] {
             paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
         } else {
-            JournalPaperMedia(store:store,key:layer.sticker,tier:editing && selection != layer.id ? .medium:.detail) {image in
+            // Selection and gesture frames must not change the decode tier.
+            // The crop workspace owns its separate detail request.
+            JournalPaperMedia(store:store,key:layer.sticker,tier:editing ? .medium:.detail) {image in
                 paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
             }
         }
@@ -4500,7 +4503,7 @@ struct PersonalRoot: View {
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { clearDirectGroupInteraction();templateGroupSelected=false;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil }
+                        else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { templateGroupSelected=false;clearDirectGroupInteraction();templateGroupSelected=false;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil }
                     }
                     .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
                         .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
@@ -5608,7 +5611,7 @@ struct PersonalRoot: View {
                 layoutRecovery(day)
             }
         } else {
-            EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:false) {
+            EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true) {
                 HStack(spacing:12) {
                     Button(studioText("日历模板","Calendar templates")) {
                         guard !promptBeforeDraftExit(day,{calendarLayoutDay=day}) else{return}
@@ -5633,7 +5636,7 @@ struct PersonalRoot: View {
                 },commitPreview:{commitEditorProposal(day,applyArrangement:true)},discardPreview:{
                     invalidateArrangementImports();studioDraft=nil;layoutFailure=nil
                 },media:{beginStudioFill(day)},error:{show($0)})
-                .frame(minHeight:220)
+                .frame(maxHeight:.infinity)
                 layoutRecovery(day)
             }
         }
