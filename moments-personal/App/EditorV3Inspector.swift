@@ -3,6 +3,7 @@ import UIKit
 
 enum EditorV3Section: String, Hashable {
     case font = "Font", color = "Color", style = "Style", layout = "Layout"
+    case textErase = "Text eraser"
     case studio = "Presets"
     case pageStyle = "Page style", pageLayout = "Page layout", pageMotion = "Page motion"
     case outline = "Outline", effect = "Effect", flip = "Flip"
@@ -299,6 +300,7 @@ struct EditorV3Inspector: View {
     var body: some View {
         VStack(spacing: 3) {
             switch section {
+            case .textErase: EmptyView()
             case .font:
                 HStack(spacing:4) {
                     ScrollView(.horizontal) {
