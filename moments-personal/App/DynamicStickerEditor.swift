@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import ImageIO
 import UIKit
 
 struct JournalDynamicSticker:Codable,Equatable {
@@ -37,6 +38,9 @@ struct DynamicStickerResult {
     @Published var working=false
     @Published var error:String?
     @Published var result:DynamicStickerResult?
+    // Layout import accepts bounded ordinary video files as well as Live Photos.
+    // The generated sticker is still capped to three seconds and 36 frames.
+    var acceptsLongVideo=false
     private var picked:PickedPaperBackground?
     private var directory:URL?
     private var candidateDirectory:URL?
@@ -85,7 +89,7 @@ struct DynamicStickerResult {
         let asset=AVURLAsset(url:url)
         let loadedDuration=try await asset.load(.duration).seconds
         try Task.checkCancellation()
-        guard loadedDuration.isFinite,loadedDuration>0,loadedDuration<=10 else{throw JournalLiftError.invalidPhoto}
+        guard loadedDuration.isFinite,loadedDuration>0,(acceptsLongVideo || loadedDuration<=10) else{throw JournalLiftError.invalidPhoto}
         duration=loadedDuration
         try await sampleSelection(time:0)
     }
@@ -220,6 +224,7 @@ enum JournalLayoutPreparedSticker {
         try Task.checkCancellation()
         if picked.movie != nil {
             let session=DynamicStickerSession()
+            session.acceptsLongVideo=true
             defer {session.cancel()}
             session.load(picked)
             while session.working {
@@ -252,6 +257,11 @@ enum JournalLayoutPreparedSticker {
             try Task.checkCancellation()
             guard let result=session.result else{throw JournalLiftError.noSubjects}
             return .motion(result)
+        }
+        // Do not silently flatten a multi-frame image into a static sticker.
+        // The current motion model requires a real source video.
+        if let image=CGImageSourceCreateWithData(picked.still as CFData,nil),CGImageSourceGetCount(image)>1 {
+            throw JournalLiftError.invalidPhoto
         }
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent("LayoutLift-"+UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:directory)}
@@ -492,7 +502,7 @@ struct DynamicStickerEditor:View {
          }}
             .onAppear {
                 guard !didLoadInitialSource,let initialSource else{return}
-                didLoadInitialSource=true;session.load(initialSource)
+                didLoadInitialSource=true;session.acceptsLongVideo = !allowSourceChange;session.load(initialSource)
             }
             .onChange(of:scenePhase){_,phase in
                 if phase == .background && session.working {
