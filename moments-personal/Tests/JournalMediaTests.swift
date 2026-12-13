@@ -39,6 +39,40 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertNil(PaperRasterMovieGeometry.scale(for:source,maxPixel:10000))
         XCTAssertEqual(PaperRasterMovieGeometry.scale(for:CGRect(x:0,y:0,width:80,height:100),maxPixel:240),1)
     }
+    func testRotatedTransparentStickerIsClippedOnlyByThePaper() throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:120,height:64),format:format).image { context in
+            UIColor.red.setFill();context.cgContext.fill(CGRect(x:4,y:8,width:112,height:48))
+            UIColor.blue.setFill();context.cgContext.fill(CGRect(x:8,y:12,width:16,height:16))
+        }
+        let key=PersonalStore.digest(try XCTUnwrap(image.pngData()))
+        var item=PersonalLayer(sticker:key,at:LayerPoint(x:0.5,y:0.5),whiteEdge:false,kind:.sticker)
+        item.stickerAspect=120.0/64.0;item.edge = .original;item.shadow=false
+        var page=PersonalPage();page.paperRatio = .portrait;page.paperColor=JournalRGB(r:1,g:1,b:1);page.items=[item]
+        let paper=try XCTUnwrap(page.fixedBounds)
+        func countRed(_ page:PersonalPage)throws->Int {
+            let rendered=try JournalExport.render(day:"2026-12-13",page:page,theme:.coffee,images:[key:image],sampleTime:10)
+            let cg=try XCTUnwrap(rendered.cgImage),w=cg.width,h=cg.height
+            var pixels=[UInt8](repeating:0,count:w*h*4)
+            try pixels.withUnsafeMutableBytes { data in
+                let context=try XCTUnwrap(CGContext(data:data.baseAddress,width:w,height:h,bitsPerComponent:8,bytesPerRow:w*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue|CGBitmapInfo.byteOrder32Big.rawValue))
+                context.draw(cg,in:CGRect(x:0,y:0,width:w,height:h))
+            }
+            var count=0
+            for i in stride(from:0,to:pixels.count,by:4) where pixels[i]>180 && pixels[i+1]<70 && pixels[i+2]<70 {count+=1}
+            return count
+        }
+        let upright=try countRed(page);XCTAssertGreaterThan(upright,1000)
+        page.items[0].angle=37
+        let rotated=try countRed(page)
+        XCTAssertEqual(Double(rotated),Double(upright),accuracy:Double(upright)*0.06,"Rotation must not crop an interior sticker")
+        let center=page.items[0].at
+        page.items[0].at.x=(paper.maxX+8)/340
+        page.items[0]=PaperBoardGeometry.authoredPlacement(page.items[0],in:paper)
+        let clipped=try countRed(page);XCTAssertGreaterThan(clipped,0);XCTAssertLessThan(clipped,rotated)
+        page.items[0].at=center;page.items[0]=PaperBoardGeometry.authoredPlacement(page.items[0],in:paper)
+        XCTAssertEqual(try countRed(page),rotated,"Returning to center restores the entire sticker")
+    }
     func testMovieFrameRenderDoesNotUseStaticTrimForMovingSticker() throws {
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
         func frame(_ color:UIColor)->UIImage {
