@@ -1208,6 +1208,14 @@ extension JournalDirectLayout {
 /// sticker renderer. Keep this bounded to one cached preview pixel; no
 /// synchronous media loading or full-resolution alpha mask on gesture begin.
 enum JournalLayoutHitTest {
+    /// Ordinary selection uses visible artwork. Inside an active layout, a blank
+    /// part of an authored slot may start a swap, but never steals another
+    /// visible object or a different group's selection.
+    static func eligibleSwapSlots(visibleHit:UUID?,members:Set<UUID>)->Set<UUID> {
+        guard let visibleHit else{return members}
+        return members.contains(visibleHit) ? [visibleHit]:[]
+    }
+
     static func opaquePixel(_ image:CGImage,at normalized:CGPoint)->Bool {
         guard normalized.x.isFinite,normalized.y.isFinite,
               normalized.x>=0,normalized.x<1,normalized.y>=0,normalized.y<1,
