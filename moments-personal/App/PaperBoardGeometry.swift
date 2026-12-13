@@ -292,6 +292,7 @@ enum PaperPairGeometry {
                 next.items[i].at.x += Double(dx/340);next.items[i].at.y += Double(dy/340)
             }
         }
+        JournalDirectLayout.updateOuterBounds(source:source,proposed:&next,ids:ids)
         guard next.fitsPaper,next.items.allSatisfy({PaperBoardGeometry.limit.contains($0.at.x) && PaperBoardGeometry.limit.contains($0.at.y)}) else{throw PersonalStorageError.paperOverflow}
         return next
     }
