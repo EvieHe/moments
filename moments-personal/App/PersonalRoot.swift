@@ -8133,8 +8133,13 @@ struct PersonalRoot: View {
                 hit.addRect(local(PaperBoardGeometry.occupied([layer])))
             }
         }
-        return AnyView(Rectangle().fill(.clear).frame(width:width,height:height)
-            .contentShape(hit)
+        let surface=Rectangle().fill(.clear).frame(width:width,height:height).contentShape(hit)
+        if browsingDirectSlots {
+            return AnyView(surface
+                .highPriorityGesture(directSlotBrowsingDrag(day,source:source,ids:ids,box:bodyBox,unit:board.unit))
+                .position(x:origin.x+width/2,y:origin.y+height/2))
+        }
+        return AnyView(surface
             .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:bodyBox,unit:board.unit,corner:nil,body:true))
             .position(x:origin.x+width/2,y:origin.y+height/2))
     }
@@ -8173,7 +8178,28 @@ struct PersonalRoot: View {
             }
     }
 
-    private func updateDirectGroupDrag(_ value:DragGesture.Value,day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,unit:CGFloat,corner:Int?,body:Bool) {
+    // The hold recognizer starts on touch-down, independently of the first
+    // drag callback. A quick drag remains a crop; a stationary hold owns
+    // the subsequent drag for slot exchange. Handle gestures stay unchanged.
+    private func directSlotBrowsingDrag(_ day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,unit:CGFloat)->some Gesture {
+        DragGesture(minimumDistance:0,coordinateSpace:.local)
+            .simultaneously(with:LongPressGesture(minimumDuration:0.35,maximumDistance:8))
+            .updating($directGroupGestureActive){_,state,transaction in state=true;transaction.animation=nil}
+            .onChanged {value in
+                if let drag=value.first {
+                    updateDirectGroupDrag(drag,day:day,source:source,ids:ids,box:box,unit:unit,
+                                          corner:nil,body:true,holdRecognized:value.second == true)
+                } else if value.second == true {
+                    recognizeDirectSlotSwap(day)
+                }
+            }
+            .onEnded {value in
+                guard let drag=value.first else{clearDirectGroupInteraction();return}
+                endDirectGroupDrag(drag,day:day,corner:nil,body:true)
+            }
+    }
+
+    private func updateDirectGroupDrag(_ value:DragGesture.Value,day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,unit:CGFloat,corner:Int?,body:Bool,holdRecognized:Bool=false) {
         guard capture.route == .paper(day),editing,!paperPinching,!paperTouches.blocked,
               unit>0,(activeDirectGroup != nil || !activeTemplateIDs.isEmpty),directParameterSource==nil else{return}
         if directGroupGesture==nil {
@@ -8187,10 +8213,8 @@ struct PersonalRoot: View {
                 started:value.time,hit:body ? (browsingDirectSlots ? slotHit:topHit):nil,corner:corner,
                 slotBrowsing:body && browsingDirectSlots)
             directGroupGesture=seed
-            if seed.slotBrowsing,let hit=seed.hit,seed.ids.contains(hit) {
-                armDirectSlotSwap(seed.token,hit:hit,day:day)
-            }
         }
+        if holdRecognized {recognizeDirectSlotSwap(day)}
         guard var seed=directGroupGesture,seed.day==day,seed.corner==corner,
               seed.revision==store.manifestRevision,store.displayPage(day)==seed.source else{return}
         let dx=value.translation.width/seed.unit,dy=value.translation.height/seed.unit
@@ -8232,18 +8256,15 @@ struct PersonalRoot: View {
         } catch { /* retain the last legal preview */ }
     }
 
-    private func armDirectSlotSwap(_ token:UUID,hit:UUID,day:String) {
-        Task { @MainActor in
-            try? await Task.sleep(for:.milliseconds(350))
-            guard !Task.isCancelled,var seed=directGroupGesture,seed.token==token,
-                  directGroupGestureActive,!seed.moving,!seed.swapping,
-                  capture.route == .paper(day),activeDirectGroup != nil,
-                  !paperTouches.blocked,!paperPinching,store.manifestRevision==seed.revision,
-                  store.displayPage(day)==seed.source else{return}
-            seed.swapping=true;directGroupGesture=seed
-            calendarSlotDragID=hit
-            UISelectionFeedbackGenerator().selectionChanged()
-        }
+    private func recognizeDirectSlotSwap(_ day:String) {
+        guard var seed=directGroupGesture,seed.day==day,seed.slotBrowsing,
+              let hit=seed.hit,seed.ids.contains(hit),!seed.moving,!seed.swapping,
+              capture.route == .paper(day),activeDirectGroup != nil,
+              !paperTouches.blocked,!paperPinching,store.manifestRevision==seed.revision,
+              store.displayPage(day)==seed.source else{return}
+        seed.swapping=true;directGroupGesture=seed
+        calendarSlotDragID=hit
+        UISelectionFeedbackGenerator().selectionChanged()
     }
 
     private func endDirectGroupDrag(_ value:DragGesture.Value,day:String,corner:Int?,body:Bool) {
