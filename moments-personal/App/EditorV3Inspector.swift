@@ -118,13 +118,18 @@ struct EditorV3Panel<Content: View>: View {
     var advance: (() -> Void)? = nil
     var textInspector:Bool=false
     var fixedTextTabs:Bool=false
+    var textWorkspaceHeight:CGFloat?=nil
     var confirmClose:Bool=false
     var cancel:(()->Void)?=nil
     @ViewBuilder let content: () -> Content
     @State private var confirmDiscard=false
     @Environment(\.dynamicTypeSize) private var typeSize
     private var panelHeight:CGFloat {
-        if textInspector {return typeSize.isAccessibilitySize ? 340:300}
+        if textInspector {
+            let preferred:CGFloat=typeSize.isAccessibilitySize ? 340:300
+            guard let height=textWorkspaceHeight,height>100 else{return preferred}
+            return min(preferred,max(150,height*0.43))
+        }
         return typeSize.isAccessibilitySize ? 224:192
     }
     var body: some View {
