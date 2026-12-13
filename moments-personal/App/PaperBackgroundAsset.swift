@@ -456,13 +456,15 @@ struct PaperRasterMovie:View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var frame:UIImage?
     @State private var session:UUID?
+    @Environment(\.journalMotionLoad) private var motionLoad
     private struct Playback:Equatable {
         let url:URL
         let active:Bool
         let maxPixel:Int
+        let fps:Int
     }
     var body:some View {
-        let playback=Playback(url:url,active:scenePhase == .active && !reduced,maxPixel:maxPixel)
+        let playback=Playback(url:url,active:scenePhase == .active && !reduced,maxPixel:maxPixel,fps:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24))
         Group {
             if playback.active,let frame {Image(uiImage:frame).resizable().scaledToFill()}
             else {Color.clear}
@@ -507,7 +509,7 @@ struct PaperRasterMovie:View {
             defer {loop.cancel();player.pause();item.remove(output);player.replaceCurrentItem(with:nil)}
             player.play()
             let clock=ContinuousClock()
-            let tick=Duration.nanoseconds(41_666_667)
+            let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.fps))
             while !Task.isCancelled,session==token,item.status != .failed {
                 let deadline=clock.now+tick
                 // Pull only newly available frames from the sequential decoder,
