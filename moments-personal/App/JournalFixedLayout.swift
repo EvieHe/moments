@@ -648,7 +648,9 @@ enum JournalDirectLayout {
         }
         layer.at=LayerPoint(x:Double(frame.midX/340),y:Double(frame.midY/340))
         layer.directLayoutGroup=group;layer.directLayoutChoice=choiceID;layer.directLayoutOrder=index
-        guard frame.insetBy(dx:-0.02,dy:-0.02).contains(PaperBoardGeometry.occupied([layer])) else{throw PersonalStorageError.paperOverflow}
+        let occupied=PaperBoardGeometry.occupied([layer])
+        guard occupied.minX>=frame.minX-0.02,occupied.minY>=frame.minY-0.02,
+              occupied.maxX<=frame.maxX+0.02,occupied.maxY<=frame.maxY+0.02 else{throw PersonalStorageError.paperOverflow}
         return layer
     }
 
