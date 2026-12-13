@@ -1963,11 +1963,15 @@ final class PersonalStore: ObservableObject {
         var incoming:[PersonalLayer]=[]
         for pair in picked {
             guard pair.movie.map(PaperBackgroundAsset.validMovie) ?? true,
-                  pair.still.count<=40_000_000,let image=Self.previewImage(pair.still),image.size.height>0 else{throw PersonalStorageError.invalid}
+                  pair.still.count<=40_000_000,
+                  let aspect=autoreleasepool(invoking: { () -> Double? in
+                      guard let image=Self.previewImage(pair.still),image.size.height>0 else{return nil}
+                      return Double(image.size.width/image.size.height)
+                  }) else{throw PersonalStorageError.invalid}
             let stillKey=Self.digest(pair.still)
             stills[stillKey]=pair.still
             var layer=PersonalLayer(sticker:stillKey,at:.center,kind:.photo)
-            layer.photoAspect=Double(image.size.width/image.size.height)
+            layer.photoAspect=aspect
             if let cameraAspect=pair.cameraAspect ?? cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
                 layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
             }
