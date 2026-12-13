@@ -6957,62 +6957,70 @@ struct PersonalRoot: View {
         DragGesture(minimumDistance:0,coordinateSpace:.local)
             .updating($directGroupGestureActive){_,state,transaction in state=true;transaction.animation=nil}
             .onChanged {value in
-                guard capture.route == .paper(day),editing,!paperPinching,!paperTouches.blocked,
-                      unit>0,(activeDirectGroup != nil || !activeTemplateIDs.isEmpty),directParameterSource==nil else{return}
-                if directGroupGesture==nil {
-                    let point=CGPoint(x:box.minX+value.startLocation.x/unit,y:box.minY+value.startLocation.y/unit)
-                    directGroupGesture=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
-                        started:value.time,hit:body ? directGroupHit(point,page:source):nil,corner:corner)
-                }
-                guard var seed=directGroupGesture,seed.day==day,seed.corner==corner,
-                      seed.revision==store.manifestRevision,store.displayPage(day)==seed.source else{return}
-                let dx=value.translation.width/seed.unit,dy=value.translation.height/seed.unit
-                if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=5 {
-                    if body,activeDirectGroup != nil,let hit=seed.hit,seed.ids.contains(hit),value.time.timeIntervalSince(seed.started)>=0.35 {
-                        seed.swapping=true;calendarSlotDragID=hit
-                        UISelectionFeedbackGenerator().selectionChanged()
-                    } else {seed.moving=true}
-                    directGroupGesture=seed
-                }
-                if seed.swapping {calendarSlotDragOffset=value.translation;return}
-                guard seed.moving else{return}
-                do {
-                    let proposed:PersonalPage
-                    if let corner=seed.corner {
-                        let sx:CGFloat=corner%2==1 ? 1:-1,sy:CGFloat=corner>=2 ? 1:-1
-                        let vx=seed.box.width*sx,vy=seed.box.height*sy
-                        let factor=Double(1+(dx*vx+dy*vy)/max(1,vx*vx+vy*vy))
-                        let anchor=CGPoint(x:sx>0 ? seed.box.minX:seed.box.maxX,y:sy>0 ? seed.box.minY:seed.box.maxY)
-                        proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:anchor,factor:max(0.01,factor),rotation:0,translation:.zero)
-                    } else {
-                        proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:CGPoint(x:seed.box.midX,y:seed.box.midY),factor:1,rotation:0,translation:CGSize(width:dx,height:dy))
-                    }
-                    var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-                    withTransaction(transaction){multiTransformPreview=proposed}
-                } catch { /* retain the last legal preview */ }
+                updateDirectGroupDrag(value,day:day,source:source,ids:ids,box:box,unit:unit,corner:corner,body:body)
             }
             .onEnded {value in
-                guard let seed=directGroupGesture,seed.day==day,seed.corner==corner else{return}
-                let proposed=multiTransformPreview
-                clearDirectGroupInteraction()
-                guard !paperTouches.blocked,!paperPinching,capture.route == .paper(day),
-                      seed.revision==store.manifestRevision,store.displayPage(day)==seed.source else{return}
-                if seed.swapping,let hit=seed.hit {
-                    let point=CGPoint(x:seed.box.minX+value.location.x/seed.unit,y:seed.box.minY+value.location.y/seed.unit)
-                    if let target=directGroupHit(point,page:seed.source),target != hit,seed.ids.contains(target) {
-                        do {
-                            let next=try JournalDirectLayout.swapped(seed.source,first:hit,second:target)
-                            commitDirectSave(day,source:seed.source,preview:next,action:{try store.swapDirectLayoutSlots(hit,target,day:day,expected:seed.source)})
-                        } catch {show(error.localizedDescription)}
-                    }
-                } else if seed.moving,let proposed {
-                    var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-                    withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day)})}
-                } else if body {
-                    if let hit=seed.hit {selectDirectObject(hit,day:day)}
-                    else {templateGroupSelected=false;editorSession.editorInspector=nil;selection=nil}
-                }
+                endDirectGroupDrag(value,day:day,corner:corner,body:body)
             }
+    }
+
+    private func updateDirectGroupDrag(_ value:DragGesture.Value,day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,unit:CGFloat,corner:Int?,body:Bool) {
+        guard capture.route == .paper(day),editing,!paperPinching,!paperTouches.blocked,
+              unit>0,(activeDirectGroup != nil || !activeTemplateIDs.isEmpty),directParameterSource==nil else{return}
+        if directGroupGesture==nil {
+            let point=CGPoint(x:box.minX+value.startLocation.x/unit,y:box.minY+value.startLocation.y/unit)
+            directGroupGesture=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
+                started:value.time,hit:body ? directGroupHit(point,page:source):nil,corner:corner)
+        }
+        guard var seed=directGroupGesture,seed.day==day,seed.corner==corner,
+              seed.revision==store.manifestRevision,store.displayPage(day)==seed.source else{return}
+        let dx=value.translation.width/seed.unit,dy=value.translation.height/seed.unit
+        if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=5 {
+            if body,activeDirectGroup != nil,let hit=seed.hit,seed.ids.contains(hit),value.time.timeIntervalSince(seed.started)>=0.35 {
+                seed.swapping=true;calendarSlotDragID=hit
+                UISelectionFeedbackGenerator().selectionChanged()
+            } else {seed.moving=true}
+            directGroupGesture=seed
+        }
+        if seed.swapping {calendarSlotDragOffset=value.translation;return}
+        guard seed.moving else{return}
+        do {
+            let proposed:PersonalPage
+            if let corner=seed.corner {
+                let sx:CGFloat=corner%2==1 ? 1:-1,sy:CGFloat=corner>=2 ? 1:-1
+                let vx=seed.box.width*sx,vy=seed.box.height*sy
+                let factor=Double(1+(dx*vx+dy*vy)/max(1,vx*vx+vy*vy))
+                let anchor=CGPoint(x:sx>0 ? seed.box.minX:seed.box.maxX,y:sy>0 ? seed.box.minY:seed.box.maxY)
+                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:anchor,factor:max(0.01,factor),rotation:0,translation:.zero)
+            } else {
+                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:CGPoint(x:seed.box.midX,y:seed.box.midY),factor:1,rotation:0,translation:CGSize(width:dx,height:dy))
+            }
+            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+            withTransaction(transaction){multiTransformPreview=proposed}
+        } catch { /* retain the last legal preview */ }
+    }
+
+    private func endDirectGroupDrag(_ value:DragGesture.Value,day:String,corner:Int?,body:Bool) {
+        guard let seed=directGroupGesture,seed.day==day,seed.corner==corner else{return}
+        let proposed=multiTransformPreview
+        clearDirectGroupInteraction()
+        guard !paperTouches.blocked,!paperPinching,capture.route == .paper(day),
+              seed.revision==store.manifestRevision,store.displayPage(day)==seed.source else{return}
+        if seed.swapping,let hit=seed.hit {
+            let point=CGPoint(x:seed.box.minX+value.location.x/seed.unit,y:seed.box.minY+value.location.y/seed.unit)
+            if let target=directGroupHit(point,page:seed.source),target != hit,seed.ids.contains(target) {
+                do {
+                    let next=try JournalDirectLayout.swapped(seed.source,first:hit,second:target)
+                    commitDirectSave(day,source:seed.source,preview:next,action:{try store.swapDirectLayoutSlots(hit,target,day:day,expected:seed.source)})
+                } catch {show(error.localizedDescription)}
+            }
+        } else if seed.moving,let proposed {
+            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+            withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day)})}
+        } else if body {
+            if let hit=seed.hit {selectDirectObject(hit,day:day)}
+            else {templateGroupSelected=false;editorSession.editorInspector=nil;selection=nil}
+        }
     }
 
     private func clusterDraftSlotControl(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {
