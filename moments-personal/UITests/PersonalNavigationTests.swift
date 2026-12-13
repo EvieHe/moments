@@ -1867,32 +1867,45 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     func testMediaCornerActionsOpenForPhotoAndSticker() throws {
+        continueAfterFailure = false
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap()
         openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
-        for name in ["Placed photo", "Placed sticker"] {
+        func select(_ name: String) {
             let item = app.descendants(matching:.any).matching(NSPredicate(format:"label == %@",name)).firstMatch
             XCTAssertTrue(item.waitForExistence(timeout:5))
             item.tap()
-            let actions = app.buttons["paper-object-more-actions"]
-            XCTAssertTrue(actions.waitForExistence(timeout:5))
-            XCTAssertTrue(actions.isHittable)
-            actions.tap()
-            XCTAssertTrue(app.buttons["Duplicate"].waitForExistence(timeout:5))
-            XCTAssertTrue(app.buttons["Delete"].exists)
-            XCTAssertEqual(app.buttons["Live Photo"].exists,name == "Placed photo")
-            let cancel=app.buttons["Cancel"]
-            if cancel.isHittable {cancel.tap()}
-            else {
-                // UIKit presents these anchored actions as a popover on some
-                // simulator layouts. Tapping the scrim dismisses that dialog.
-                app.coordinate(withNormalizedOffset:CGVector(dx:0.95,dy:0.15)).tap()
-            }
-            XCTAssertFalse(app.buttons["Live Photo"].exists)
-            XCTAssertTrue(app.buttons["journal-done"].exists)
         }
+
+        // The photo menu moved off the artwork into its editor dock. Verify
+        // the same actions rather than requiring the old in-canvas AX node.
+        select("Placed photo")
+        tapScrollableEditorDockButton(app, identifier:"editor-photo-more")
+        let live = app.buttons["editor-replace-live-photo"]
+        XCTAssertTrue(live.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["photo-duplicate"].exists)
+        XCTAssertTrue(app.buttons["photo-delete"].exists)
+        let cancel=app.buttons["Cancel"]
+        if cancel.isHittable {cancel.tap()}
+        else {app.coordinate(withNormalizedOffset:CGVector(dx:0.95,dy:0.15)).tap()}
+        XCTAssertFalse(live.exists)
+
+        // Stickers expose Copy and Delete directly. Exercise both on a copy
+        // and require the original sticker and photo IDs to be unchanged.
+        let stickers = r4MediaIDs(app)
+        let photos = r4MediaIDs(app, label:"Placed photo")
+        select("Placed sticker")
+        tapScrollableEditorDockButton(app, identifier:"Duplicate")
+        let duplicated = r4MediaIDs(app)
+        XCTAssertEqual(duplicated.count,stickers.count+1)
+        XCTAssertTrue(Set(stickers).isSubset(of:Set(duplicated)))
+        XCTAssertFalse(live.exists)
+        tapScrollableEditorDockButton(app, identifier:"Remove placement")
+        XCTAssertEqual(r4MediaIDs(app),stickers)
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        XCTAssertTrue(app.buttons["journal-done"].exists)
     }
 
     @MainActor
