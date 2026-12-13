@@ -130,11 +130,15 @@ struct DailyCaptureDraft: Identifiable {
     var capturedAt: Date? = nil
     var cameraMetadata:DailyPhotoMetadata?=nil
     var preparedData:[Data]=[]
+    var preparedMetadata:[DailyPhotoMetadata?]=[]
     var count: Int { !preparedData.isEmpty ? preparedData.count : (cameraData == nil ? items.count : 1) }
     func retryDraft(indices:[Int])->DailyCaptureDraft? {
         let requested=Array(Set(indices)).sorted().filter{(0..<count).contains($0)}
         guard !requested.isEmpty else {return nil}
-        if !preparedData.isEmpty {return DailyCaptureDraft(day:day,preparedData:requested.map{preparedData[$0]})}
+        if !preparedData.isEmpty {
+            return DailyCaptureDraft(day:day,preparedData:requested.map{preparedData[$0]},
+                preparedMetadata:requested.map{preparedMetadata.indices.contains($0) ? preparedMetadata[$0]:nil})
+        }
         if let cameraData {
             return DailyCaptureDraft(day:day,cameraData:cameraData,capturedAt:capturedAt,cameraMetadata:cameraMetadata)
         }
@@ -149,6 +153,9 @@ struct DailyCaptureDraft: Identifiable {
         return data
     }
     func metadata(at index: Int) -> DailyPhotoMetadata? {
+        if preparedData.indices.contains(index) {
+            return preparedMetadata.indices.contains(index) ? preparedMetadata[index]:nil
+        }
         if let cameraMetadata {return cameraMetadata}
         if let capturedAt { return DailyPhotoMetadata(capturedAt: capturedAt) }
         guard items.indices.contains(index), let identifier = items[index].itemIdentifier,
