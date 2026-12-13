@@ -2799,7 +2799,7 @@ struct PersonalRoot: View {
                         .font(.system(size: 14, weight: .medium)).monospacedDigit().frame(minHeight: 44)
                 }.buttonStyle(.plain).disabled(bookKeys.isEmpty).accessibilityIdentifier("notebook-page-jump")
                 Spacer()
-                Button { beginDailyCapture(PersonalDay.today) } {
+                Button { beginDailyCapture(PersonalDay.today) } label: {
                     MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(browseTile, in: Circle())
                 }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
             }.foregroundStyle(browseInk).padding(.horizontal, 20).padding(.bottom, 8)
