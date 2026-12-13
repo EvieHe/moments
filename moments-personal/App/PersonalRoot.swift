@@ -4933,6 +4933,7 @@ struct PersonalRoot: View {
         note.primaryNote = false
         note.content = ""
         note.autoTextWidth = true
+        note.explicitTextLines = true
         if let board=page.fixedBounds {
             let center=LayerPoint(x:0.5,y:Double(board.midY)/340)
             guard let point=page.clampedFixedPosition(for:note,near:center) else{return}
