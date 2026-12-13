@@ -347,6 +347,7 @@ struct PersonalRoot: View {
         var manual:(()->Void)?=nil
         var fallback:(()->Void)?=nil
         var newLayout:(()->Void)?=nil
+        var retryAvailable=true
         var reason:String?=nil
     }
     private struct PaperLayoutManualRequest:Identifiable {
@@ -1399,7 +1400,9 @@ struct PersonalRoot: View {
 
     @ViewBuilder private var orderedImportActions:some View {
         if let pending=pendingOrderedImport {
-            Button(MomentL10n.text("Retry")) {pendingOrderedImport=nil;pending.retry()}
+            if pending.retryAvailable {
+                Button(MomentL10n.text("Retry")) {pendingOrderedImport=nil;pending.retry()}
+            }
             if let useLoaded=pending.useLoaded {
                 Button(studioText("使用已加载素材","Use loaded items")) {pendingOrderedImport=nil;useLoaded()}
             }
@@ -7468,12 +7471,14 @@ struct PersonalRoot: View {
             var failed:[Int]=[]
             var failedSources:[Int:PickedPaperBackground]=[:]
             var retainedFailureBytes=0
-            var reason:String?
+            var reasons:[String]=[]
+            func note(_ reason:String) {if !reasons.contains(reason) {reasons.append(reason)}}
             var byteCount=prior.values.reduce(0){$0+$1.byteCount}
             for index in indices {
                 guard !Task.isCancelled,paperLayoutImportToken==token,paperLayoutImportIsCurrent(request) else{return}
                 var loadedSource:PickedPaperBackground?
                 do {
+                    batchProgress=studioText("正在读取素材","Reading media")
                     let picked:PickedPaperBackground
                     if request.providers.indices.contains(index) {
                         picked=try await PaperBackgroundLoader.loadForeground(request.providers[index].provider,mixed:true)
@@ -7486,15 +7491,17 @@ struct PersonalRoot: View {
                     let result:PaperLayoutPrepared
                     switch request.mode {
                     case .photo:
+                        batchProgress=studioText("正在准备照片","Preparing photos")
                         result = .photo(try await Task.detached(priority:.userInitiated){try picked.preparingImportGeometry()}.value)
                     case .sticker:
+                        batchProgress=picked.movie == nil ? studioText("正在提取主体","Extracting subjects"):studioText("正在跟踪动态主体","Tracking moving subjects")
                         result = .sticker(try await JournalLayoutPreparedSticker.extract(picked))
                     }
                     try Task.checkCancellation()
                     guard paperLayoutImportIsCurrent(request) else{return}
                     if result.byteCount>128_000_000-byteCount-retainedFailureBytes {
                         failed.append(index)
-                        reason=studioText("本批素材超出处理容量，请使用已处理素材或减少数量。","This batch exceeds the processing limit. Use loaded items or choose fewer.")
+                        note(studioText("本批素材超出处理容量，请使用已处理素材或减少数量。","This batch exceeds the processing limit. Use loaded items or choose fewer."))
                         batchCompleted+=1
                         continue
                     }
@@ -7503,12 +7510,12 @@ struct PersonalRoot: View {
                     if Task.isCancelled || !paperLayoutImportIsCurrent(request) {return}
                     failed.append(index)
                     if case .sticker=request.mode,let picked=loadedSource {
-                        reason=studioText("未能识别或跟踪主体，可重试失败项。","A subject could not be detected or tracked. Retry the failed items.")
+                        note(studioText("未能识别或跟踪主体，可重试失败项。","A subject could not be detected or tracked. Retry the failed items."))
                         let bytes=picked.still.count+(picked.movie?.count ?? 0)
                         if bytes<=128_000_000-byteCount-retainedFailureBytes {
                             failedSources[index]=picked;retainedFailureBytes+=bytes
                         }
-                    } else {reason=studioText("素材读取失败，请重试。","Media could not be read. Try again.")}
+                    } else {note(studioText("素材读取失败，请重试。","Media could not be read. Try again."))}
                 }
                 batchCompleted+=1
             }
@@ -7516,7 +7523,7 @@ struct PersonalRoot: View {
             if failed.isEmpty {
                 commitPaperLayoutImport(request,prepared:prepared)
             } else {
-                presentPaperLayoutFailure(request,prepared:prepared,failed:failed,failedSources:failedSources,reason:reason)
+                presentPaperLayoutFailure(request,prepared:prepared,failed:failed,failedSources:failedSources,reason:reasons.isEmpty ? nil:reasons.joined(separator:"\n"))
             }
         }
     }
@@ -7587,6 +7594,7 @@ struct PersonalRoot: View {
             var pending=PendingOrderedImport(retry:{commitPaperLayoutImport(request,prepared:prepared)},
                 useLoaded:nil,loaded:prepared.count,total:request.count,
                 reason:studioText("当前排版空间不足，已保留处理好的素材。可新建排版，不必重新选材。","This layout has no room. Prepared items are retained; create a new layout without selecting again."))
+            pending.retryAvailable=false
             pending.newLayout={commitPaperLayoutImport(fresh,prepared:prepared)}
             pendingOrderedImport=pending;orderedImportChoice=true
         } catch {
