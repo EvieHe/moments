@@ -346,6 +346,7 @@ struct PersonalRoot: View {
         let total:Int
         var manual:(()->Void)?=nil
         var fallback:(()->Void)?=nil
+        var newLayout:(()->Void)?=nil
         var reason:String?=nil
     }
     private struct PaperLayoutManualRequest:Identifiable {
@@ -1407,6 +1408,9 @@ struct PersonalRoot: View {
             }
             if let fallback=pending.fallback {
                 Button(studioText("失败项改为原图","Use originals for failed items")) {pendingOrderedImport=nil;fallback()}
+            }
+            if let newLayout=pending.newLayout {
+                Button(studioText("改为新建排版","Create a new layout")) {pendingOrderedImport=nil;newLayout()}
             }
         }
         Button(MomentL10n.text("Cancel"),role:.cancel) {pendingOrderedImport=nil}
@@ -4868,7 +4872,8 @@ struct PersonalRoot: View {
             paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
         } else if let page=try? PaperPairGeometry.transformed(session.baseline,ids:session.ids,anchor:session.anchor,
                     factor:Double(scale),rotation:{if case .object=session.owner{return rotation};return 0}(),
-                    translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit)) {
+                    translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit),
+                    allowIndependentClipping:{if case .object=session.owner{return true};return false}()) {
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             if paperPairPreview != page {withTransaction(transaction){paperPairPreview=page}}
         }
@@ -6720,7 +6725,7 @@ struct PersonalRoot: View {
         let paper=source.fixedBounds ?? source.boardExtent()
         let delta=center ? CGSize(width:paper.midX-box.midX,height:paper.midY-box.midY):.zero
         do {
-            let next=try PaperPairGeometry.transformed(source,ids:ids,anchor:pivot,factor:factor,rotation:0,translation:delta)
+            let next=try PaperPairGeometry.transformed(source,ids:ids,anchor:pivot,factor:factor,rotation:0,translation:delta,allowIndependentClipping:false)
             commitDirectSave(day,source:source,preview:next,action:{try store.applySelectionTransform(next,source:source,ids:ids,day:day)})
         } catch {show(error.localizedDescription)}
     }
@@ -7487,7 +7492,12 @@ struct PersonalRoot: View {
                     }
                     try Task.checkCancellation()
                     guard paperLayoutImportIsCurrent(request) else{return}
-                    guard result.byteCount<=128_000_000-byteCount-retainedFailureBytes else{throw PersonalStorageError.invalid}
+                    if result.byteCount>128_000_000-byteCount-retainedFailureBytes {
+                        failed.append(index)
+                        reason=studioText("本批素材超出处理容量，请使用已处理素材或减少数量。","This batch exceeds the processing limit. Use loaded items or choose fewer.")
+                        batchCompleted+=1
+                        continue
+                    }
                     prepared[index]=result;byteCount+=result.byteCount
                 } catch {
                     if Task.isCancelled || !paperLayoutImportIsCurrent(request) {return}
@@ -7571,6 +7581,14 @@ struct PersonalRoot: View {
             if !added.isEmpty,store.displayPage(request.day).items.filter({ids.contains($0.id)}).count==added.count {
                 show(studioText("已导入","Imported")+" "+String(added.count)+studioText(" 项素材"," items"))
             }
+        } catch PersonalStorageError.paperOverflow where request.group != nil {
+            let fresh=PaperLayoutImport(day:request.day,group:nil,epoch:request.epoch,baseline:request.baseline,
+                                        providers:request.providers,shots:request.shots,mode:request.mode)
+            var pending=PendingOrderedImport(retry:{commitPaperLayoutImport(request,prepared:prepared)},
+                useLoaded:nil,loaded:prepared.count,total:request.count,
+                reason:studioText("当前排版空间不足，已保留处理好的素材。可新建排版，不必重新选材。","This layout has no room. Prepared items are retained; create a new layout without selecting again."))
+            pending.newLayout={commitPaperLayoutImport(fresh,prepared:prepared)}
+            pendingOrderedImport=pending;orderedImportChoice=true
         } catch {
             show(error.localizedDescription,retry:{commitPaperLayoutImport(request,prepared:prepared)})
         }
@@ -8376,14 +8394,12 @@ struct PersonalRoot: View {
         var commands:[PaperMenuCommand]=[] 
         if let group,store.displayPage(day).items.filter({$0.directLayoutGroup==group}).count<12 {
             commands += [
-                .init(id:"layout-add-group-photos",title:studioText("添加照片／视频到当前组","Add photos / videos to this layout"),action:{directImportGroup=group;calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
+                .init(id:"layout-add-group-photos",title:studioText("添加到当前排版","Add to this layout"),action:{directImportGroup=group;calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
                 .init(id:"layout-add-group-stickers",title:studioText("添加贴纸到当前组","Add stickers to this layout"),action:{directImportGroup=group;calendarSlotImportTarget=nil;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true})
             ]
         }
         commands += [
-             .init(id:"layout-source-photos",title:group == nil ? MomentL10n.text("Photo library"):studioText("新建排版（照片／视频）","New layout (photos / videos)"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
-            .init(id:"layout-source-live",title:MomentL10n.text("Live Photos"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginLivePhotoImport(layoutDraftOnly:true)}),
-            .init(id:"layout-source-camera",title:MomentL10n.text("Take photo"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}),
+             .init(id:"layout-source-photos",title:group == nil ? MomentL10n.text("Photo library"):studioText("新建排版","New layout"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
             .init(id:"layout-source-stickers",title:group == nil ? MomentL10n.text("Choose from stickers"):studioText("新建排版（贴纸）","New layout (stickers)"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true})
         ]
         return AnyView(PaperCommandMenu(commands:commands,trigger:Label(group == nil ? MomentL10n.text("Choose media"):studioText("添加素材","Add media"),systemImage:"photo.on.rectangle").font(.caption).frame(minHeight:44))
