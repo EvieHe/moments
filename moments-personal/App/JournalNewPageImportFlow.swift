@@ -182,7 +182,8 @@ struct JournalNewPageImportFlow:View {
     @State private var token=UUID()
     @State private var finished=false
     private var count:Int {providers.count+shots.count}
-    private var capacity:JournalImportCapacity {JournalImportCapacity(limit:limit,library:providers.count,captured:shots.count)}
+    private var itemLimit:Int {templateFillAlbum ? max(0,min(limit,12-stickerIDs.count)):limit}
+    private var capacity:JournalImportCapacity {JournalImportCapacity(limit:itemLimit,library:providers.count,captured:shots.count)}
     @State private var targetUnavailable=false
     @State private var reselectLoaded=false
     private var busy:Bool {task != nil || committing}
@@ -226,6 +227,9 @@ struct JournalNewPageImportFlow:View {
     @State private var templateThumbnails:[Int:CGImage]=[:]
     private var creationScreen:CreationScreen {creationScreens.last ?? .entry}
     private var inCreation:Bool {request.creation != nil && onCreation != nil}
+    private var templateFillAlbum:Bool {
+        inCreation && creationScreen == .album && creationScreens.dropLast().last == .templatePreview
+    }
     private var choosingWork:Bool {request.creation == .journal || creationScreens.contains(.journal)}
     private var collectionMode:Bool {request.creation == .collection || purpose == .collect || purpose == .readySticker}
     private var creationRef:NotebookRef {destination ?? request.preferred ?? .diary}
@@ -334,7 +338,7 @@ struct JournalNewPageImportFlow:View {
     private var pickerPage:some View {
         VStack(spacing:0) {
             JournalInlinePhotoPicker(limit:capacity.pickerLimit,mixed:mixed,photosOnly:photosOnly,changed:{if step==0 && !busy && !finished {acceptProviders($0)}})
-                .allowsHitTesting(shots.count<limit && !preparingShot)
+                .allowsHitTesting(shots.count<itemLimit && !preparingShot)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             if !shots.isEmpty || preparingShot {captureStrip}
             selectionBar
@@ -418,7 +422,7 @@ struct JournalNewPageImportFlow:View {
         VStack(alignment:.leading,spacing:3) {
             Text(MomentL10n.format("%lld selected",Int64(count))).font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("import-selected-count")
-            Text(count>=limit ? MomentL10n.text("Selection is full."):MomentL10n.format("Up to %lld items",Int64(limit)))
+            Text(count>=itemLimit ? MomentL10n.text("Selection is full."):MomentL10n.format("Up to %lld items",Int64(itemLimit)))
                 .font(.caption).foregroundStyle(.secondary)
         }.fixedSize(horizontal:true,vertical:false)
     }
@@ -479,7 +483,9 @@ struct JournalNewPageImportFlow:View {
                     targetChip
                     creationRow("album",studioText("从相册","From photos"),"photo.on.rectangle") {openAlbum()}
                     creationRow("stickers",studioText("从贴纸列表","From stickers"),"square.stack") {pushCreation(.stickers)}
-                    creationRow("blank",studioText("空白","Blank"),"doc") {submitCreation(creationSubmission())}
+                    creationRow("blank",studioText("空白","Blank"),"doc") {
+                        submitCreation(creationSubmission(using:.free,includeSelection:false))
+                    }
                     creationRow("template",studioText("从模板","From a template"),"book.closed") {
                         purpose = .template;recipe=nil;pushCreation(.templates)
                     }
@@ -489,7 +495,7 @@ struct JournalNewPageImportFlow:View {
             JournalCreationStickerSelection(store:store,ids:$stickerIDs,
                 limit:creationScreens.contains(.collected) ? 12:max(0,12-count),
                 allowedIDs:creationScreens.contains(.collected) ? Set(collectedIDs):nil,confirm:{
-                if recipe != nil && purpose == .template {
+                if creationScreens.dropLast().last == .templatePreview {
                     withAnimation(JournalMotion.local(reduced:reduceMotion)) {_=creationScreens.popLast()}
                 } else {submitCreation(creationSubmission(using:.free))}
             },makeSticker:{openAlbum(for:.collect)})
@@ -573,7 +579,7 @@ struct JournalNewPageImportFlow:View {
 
     private var creationActions:[JournalCreationPurpose] {
         if collectionMode || purpose == .daily {return [purpose]}
-        if recipe != nil && purpose == .template {return [.template,.free,.collage,.extract]}
+        if templateFillAlbum {return [.template]}
         let work:[JournalCreationPurpose]=[.free,.collage,.template]
         return choosingWork ? work+[.extract]:work+[.collect,.extract]
     }
@@ -600,15 +606,14 @@ struct JournalNewPageImportFlow:View {
 
     private func creationAction(_ action:JournalCreationPurpose)->some View {
         Button {
-            if action == .template && recipe != nil && purpose == .template {
-                if creationScreens.dropLast().last == .templatePreview {
-                    withAnimation(JournalMotion.local(reduced:reduceMotion)) {_=creationScreens.popLast()}
-                } else {loadCreation(.template)}
+            if action == .template && templateFillAlbum {
+                withAnimation(JournalMotion.local(reduced:reduceMotion)) {_=creationScreens.popLast()}
+                loadCreation(.template,previewOnly:true)
             } else if action == .template {
                 purpose = .template;recipe=nil;pushCreation(.templates)
             } else {loadCreation(action)}
         } label:{
-            Text(action == .template && recipe != nil ? studioText("使用已选素材","Use selected media"):action.title)
+            Text(action == .template && templateFillAlbum ? studioText("使用已选素材","Use selected media"):action.title)
                 .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
                 .frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,3)
         }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius:12))
@@ -1100,14 +1105,14 @@ struct JournalNewPageImportFlow:View {
             let allowed=await AVCaptureDevice.requestAccess(for:.video)
             guard token==epoch,!finished else{return}
             permission=false
-            if allowed,count<limit {camera=true}
+            if allowed,count<itemLimit {camera=true}
             else if allowed {loadError=false;errorMessage=MomentL10n.text("Selection is full.")}
             else {loadError=false;errorMessage=MomentL10n.text("Camera access is off. Choose a photo instead.")}
         }
     }
     private func acceptShot(_ shot:JournalCameraResult) {
         camera=false
-        guard count<limit,!preparingShot else{loadError=false;saveError=false;errorMessage=MomentL10n.text("Selection is full.");return}
+        guard count<itemLimit,!preparingShot else{loadError=false;saveError=false;errorMessage=MomentL10n.text("Selection is full.");return}
         guard photosOnly || mixed || shot.movie != nil else {loadError=false;saveError=false;errorMessage=MomentL10n.text("Turn on Live Photo to add a moving photo.");return}
         preparingShot=true
         let preservesCameraOriginal=inCreation
@@ -1120,7 +1125,7 @@ struct JournalNewPageImportFlow:View {
                 }.value
                 guard token==epoch,!finished else{return}
                 preparingShot=false
-                guard count<limit else{loadError=false;saveError=false;errorMessage=MomentL10n.text("Selection is full.");return}
+                guard count<itemLimit else{loadError=false;saveError=false;errorMessage=MomentL10n.text("Selection is full.");return}
                 let media=PickedPaperBackground(still:bytes,movie:shot.movie,cameraAspect:preservesCameraOriginal || shot.movie != nil ? shot.aspect:nil,importMetadata:DailyPhotoMetadata.camera(at:shot.capturedAt,zone:.current))
                 let retained=shots.reduce(0){$0+$1.media.still.count+($1.media.movie?.count ?? 0)}
                 guard bytes.count+(shot.movie?.count ?? 0)<=128_000_000-retained else{

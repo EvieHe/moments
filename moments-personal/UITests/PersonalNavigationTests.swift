@@ -3880,7 +3880,15 @@ final class PersonalNavigationTests: XCTestCase {
         for entry in ["album","stickers","blank","template"] {
             XCTAssertTrue(app.buttons["creation-"+entry].waitForExistence(timeout:8))
         }
-        app.buttons["creation-blank"].tap()
+        app.buttons["creation-template"].tap()
+        let summer=app.buttons["creation-template-summer"]
+        XCTAssertTrue(summer.waitForExistence(timeout:5));summer.tap()
+        XCTAssertTrue(app.buttons["creation-empty-template"].waitForExistence(timeout:5))
+        app.buttons["import-back"].tap()
+        XCTAssertTrue(summer.waitForExistence(timeout:5))
+        app.buttons["import-back"].tap()
+        let blankChoice=app.buttons["creation-blank"]
+        XCTAssertTrue(blankChoice.waitForExistence(timeout:5));blankChoice.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
         let leave=app.buttons["journal-back"]
         if leave.exists {
