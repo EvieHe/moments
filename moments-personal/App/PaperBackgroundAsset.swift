@@ -450,6 +450,7 @@ struct PaperBackgroundSurface:View {
 @MainActor
 struct PaperRasterMovie:View {
     let url:URL
+    var maxPixel:Int = 720
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var frame:UIImage?
@@ -457,9 +458,10 @@ struct PaperRasterMovie:View {
     private struct Playback:Equatable {
         let url:URL
         let active:Bool
+        let maxPixel:Int
     }
     var body:some View {
-        let playback=Playback(url:url,active:scenePhase == .active && !reduced)
+        let playback=Playback(url:url,active:scenePhase == .active && !reduced,maxPixel:maxPixel)
         Group {
             if playback.active,let frame {Image(uiImage:frame).resizable().scaledToFill()}
             else {Color.clear}
@@ -512,7 +514,7 @@ struct PaperRasterMovie:View {
                 let time=output.itemTime(forHostTime:ProcessInfo.processInfo.systemUptime)
                 if time.isValid, output.hasNewPixelBuffer(forItemTime:time),
                    let pixels=output.copyPixelBuffer(forItemTime:time,itemTimeForDisplay:nil),
-                   let image=await PaperRasterFrameRenderer.shared.render(.init(buffer:pixels),transform:transform) {
+                   let image=await PaperRasterFrameRenderer.shared.render(.init(buffer:pixels),transform:transform,maxPixel:playback.maxPixel) {
                     try Task.checkCancellation()
                     if session==token {frame=UIImage(cgImage:image)}
                 }
@@ -542,10 +544,17 @@ enum PaperRasterMovieGeometry {
                           tx:transform.tx,ty:-transform.ty)
     }
 
-    static func scale(for extent:CGRect)->CGFloat? {
+    // Quantized display-sized conversion budgets avoid restarting a movie on
+    // every small zoom/layout change. Playback remains enabled for every item.
+    static func previewMaxPixel(width:CGFloat,height:CGFloat,displayScale:CGFloat)->Int {
+        let edge=max(width,height)*displayScale
+        guard edge.isFinite,edge>0 else{return 360}
+        return [240,360,540,720].first{CGFloat($0)>=edge} ?? 720
+    }
+    static func scale(for extent:CGRect,maxPixel:Int=720)->CGFloat? {
         let edge=max(extent.width,extent.height)
-        guard extent.width>0,extent.height>0,edge.isFinite else{return nil}
-        return min(1,720/edge)
+        guard extent.width>0,extent.height>0,edge.isFinite,(240...720).contains(maxPixel) else{return nil}
+        return min(1,CGFloat(maxPixel)/edge)
     }
 }
 
@@ -553,11 +562,11 @@ private actor PaperRasterFrameRenderer {
     static let shared=PaperRasterFrameRenderer()
     private let context=CIContext(options:[.cacheIntermediates:false])
 
-    func render(_ pixels:PaperVideoBuffer,transform:CGAffineTransform)->CGImage? {
+    func render(_ pixels:PaperVideoBuffer,transform:CGAffineTransform,maxPixel:Int)->CGImage? {
         guard !Task.isCancelled else{return nil}
         let oriented=CIImage(cvPixelBuffer:pixels.buffer)
             .transformed(by:PaperRasterMovieGeometry.coreImageTrackTransform(transform))
-        guard let factor=PaperRasterMovieGeometry.scale(for:oriented.extent) else{return nil}
+        guard let factor=PaperRasterMovieGeometry.scale(for:oriented.extent,maxPixel:maxPixel) else{return nil}
         let normalized=oriented
             .transformed(by:CGAffineTransform(translationX:-oriented.extent.minX,y:-oriented.extent.minY))
             .transformed(by:CGAffineTransform(scaleX:factor,y:factor))
