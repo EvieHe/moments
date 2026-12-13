@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import MomentsPersonal
 
 final class MomentTemplateTests: XCTestCase {
@@ -378,5 +379,77 @@ extension MomentTemplateTests {
         XCTAssertEqual(restored.items.first(where:{$0.id==authored.id}),authored)
         let reapplied=try store.studioProposal(recipe,source:restored)
         XCTAssertTrue(reapplied.items.contains(where:\.isLamplightGrid))
+    }
+}
+
+
+extension MomentTemplateTests {
+    @MainActor func testDirectEditAtomicFailureRetryHistoryAndBackup() throws {
+        let fm=FileManager.default
+        let root=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        let restoredRoot=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? fm.removeItem(at:root);try? fm.removeItem(at:restoredRoot)}
+        let store=PersonalStore(root:root)
+        let day="2026-12-13"
+        let photos=[UIColor.red,UIColor.blue].map {color in
+            UIGraphicsImageRenderer(size:CGSize(width:60,height:80)).pngData {context in
+                color.setFill();context.fill(CGRect(x:0,y:0,width:60,height:80))
+            }
+        }
+        store.beginHistory()
+        let added=try store.keepPhotos(photos,day:day,automatic:true)
+        XCTAssertEqual(added.count,2)
+        let source=store.displayPage(day),ids=Set(added.map(\.id))
+        let revision=store.manifestRevision
+        let next=try JournalDirectLayout.styled(source,ids:ids,parameter:.size,value:0.5)
+        XCTAssertNotEqual(next,source)
+        let manifest=root.appendingPathComponent("Notebook.json")
+        let parked=root.appendingPathComponent("Notebook.parked")
+        try fm.moveItem(at:manifest,to:parked)
+        try fm.createDirectory(at:manifest,withIntermediateDirectories:false)
+        XCTAssertThrowsError(try store.applySelectionTransform(next,source:source,ids:ids,day:day))
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertEqual(store.manifestRevision,revision)
+        try fm.removeItem(at:manifest)
+        try fm.moveItem(at:parked,to:manifest)
+        try store.applySelectionTransform(next,source:source,ids:ids,day:day)
+        let saved=store.displayPage(day)
+        XCTAssertEqual(saved.items.map(\.at),next.items.map(\.at))
+        XCTAssertEqual(store.manifestRevision,revision+1)
+        XCTAssertThrowsError(try store.applySelectionTransform(next,source:source,ids:ids,day:day))
+        try store.applySelectionTransform(saved,source:saved,ids:ids,day:day)
+        XCTAssertEqual(store.manifestRevision,revision+1)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),source)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),saved)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.displayPage(day),saved)
+        let restored=PersonalStore(root:restoredRoot)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.displayPage(day),saved)
+        for layer in saved.items {XCTAssertNotNil(restored.bytes(layer.sticker))}
+    }
+
+    func testDirectLayoutMetadataRepairIsIdempotentAndPreservesLegacyGeometry() throws {
+        let legacy=page(3)
+        var copy=legacy
+        copy.normalizeDirectLayoutGroups()
+        XCTAssertEqual(copy,legacy)
+        var grouped=legacy
+        grouped.items=try JournalDirectLayout.initial(legacy.items,on:legacy)
+        grouped.items[1].directLayoutOrder=grouped.items[0].directLayoutOrder
+        let original=grouped.items
+        grouped.normalizeDirectLayoutGroups()
+        XCTAssertEqual(Set(grouped.items.compactMap(\.directLayoutOrder)).count,3)
+        XCTAssertEqual(grouped.items.map(\.at),original.map(\.at))
+        XCTAssertEqual(grouped.items.map(\.sticker),original.map(\.sticker))
+        let normalized=grouped
+        grouped.normalizeDirectLayoutGroups()
+        XCTAssertEqual(grouped,normalized)
+        grouped.items[0].directLayoutGap = .infinity
+        grouped.normalizeDirectLayoutGroups()
+        XCTAssertNil(grouped.items[0].directLayoutGroup)
+        XCTAssertEqual(grouped.items[0].at,original[0].at)
     }
 }
