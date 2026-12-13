@@ -174,10 +174,11 @@ extension CompositionDecorShape {
 struct CompositionArcTextArt:View {
     let layer:PersonalLayer
     let unit:CGFloat
+    var rendersBackground=true
     var body:some View {
         let content=layer.content ?? ""
         if content.contains("\n") || content.unicodeScalars.contains(where:{$0.value>=0x0590 && $0.value<=0x08ff}) {
-            JournalCompactTextArt(layer:layer,unit:unit)
+            JournalCompactTextArt(layer:layer,unit:unit,rendersBackground:rendersBackground)
         } else {
             Canvas { context,size in
                 let chars=content.map(String.init)
@@ -198,7 +199,12 @@ struct CompositionArcTextArt:View {
                     let y=size.height/2-amplitude*(1-t*t)
                     let slope=4*amplitude*t/max(1,lineWidth)
                     var local=context;local.translateBy(x:x,y:y);local.rotate(by:.radians(atan(Double(slope))))
-                    local.draw(Text(ch).font(Font(font.withSize(font.pointSize*factor))).foregroundColor(layer.noteColor),at:.zero,anchor:.center)
+                    let glyph=Text(ch)
+                        .font(Font(font.withSize(font.pointSize*factor)))
+                        .foregroundColor(layer.noteColor)
+                        .underline(layer.underlined == true)
+                        .strikethrough(layer.struckThrough == true)
+                    local.draw(glyph,at:.zero,anchor:.center)
                 }
             }.accessibilityLabel(content)
         }

@@ -20,6 +20,7 @@ final class InteractionTouchGate {
 struct InteractionTouchProbe:UIViewRepresentable {
     let gate:InteractionTouchGate
     var enabled=true
+    var pairStartsInBounds=false
     var first:()->Void={}
     var begin:(CGPoint)->Void={_ in}
     var changed:(CGFloat,CGSize)->Void={_,_ in}
@@ -56,7 +57,7 @@ struct InteractionTouchProbe:UIViewRepresentable {
         }
         func gestureRecognizer(_ gesture:UIGestureRecognizer,shouldReceive touch:UITouch)->Bool {
             guard let owner,owner.enabled,window != nil else { return false }
-            return observer.hasTouches || bounds.contains(touch.location(in:self))
+            return bounds.contains(touch.location(in:self)) || (observer.hasTouches && !owner.pairStartsInBounds)
         }
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,
             shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool { true }

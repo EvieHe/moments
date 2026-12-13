@@ -88,7 +88,7 @@ enum JournalExport {
         return min(targetWidth/390,12000/height,sqrt(24_000_000/(390*height)))
     }
 
-    static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil,trimmedImages:[UUID:UIImage]=[:],sampleTime:Double?=nil) throws -> UIImage {
+    static func rasterInputs(page: PersonalPage, images: [String: UIImage]) throws -> (PersonalPage, [String: UIImage]) {
         // Resolve graded photos before creating ImageRenderer. Any failed
         // color conversion aborts the export rather than sharing wrong colors.
         var exportPage=page
@@ -105,6 +105,11 @@ enum JournalExport {
             exportImages[key]=graded;exportPage.items[index].sticker=key
             exportPage.items[index].photoGrade=nil;exportPage.items[index].photoFilter=nil
         }
+        return (exportPage, exportImages)
+    }
+
+    static func render(day: String, page: PersonalPage, theme: PaperTheme, images: [String: UIImage], pageTitle: String? = nil,trimmedImages:[UUID:UIImage]=[:],sampleTime:Double?=nil) throws -> UIImage {
+        let (exportPage, exportImages) = try rasterInputs(page: page, images: images)
         let renderer = ImageRenderer(content: JournalExportPaper(day: day, page: exportPage, theme: theme, images: exportImages, trimmedImages:trimmedImages,pageTitle: pageTitle,sampleTime:sampleTime))
         let extent = page.boardExtent()
         let full=page.paperRatio != nil || page.compositionPaper != nil

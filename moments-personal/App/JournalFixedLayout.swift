@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// All geometry is in the existing 340pt basis. No content or identity is
 /// replaced. If a fixed board cannot contain the originals at legal scale,
@@ -6,7 +7,12 @@ import SwiftUI
 enum JournalFixedLayout {
     static func fit(_ page:PersonalPage,ratio:JournalPaperRatio) throws -> PersonalPage {
         var result=page;result.paperRatio=ratio
-        if result.fitsPaper {return result}
+        // Explicit Fit adapts the whole sheet; unlike free object edits it
+        // retains the previous full-containment rule for photo/sticker art.
+        if result.fitsPaper {
+            let occupied=PaperBoardGeometry.occupied(result.items.filter{!$0.permitsTextPaperClipping})
+            if occupied.isNull || ratio.extent.insetBy(dx:-0.01,dy:-0.01).contains(occupied) {return result}
+        }
         guard !page.items.contains(where:{$0.locked == true}) else {throw PersonalStorageError.invalid}
         let occupied=PaperBoardGeometry.occupied(page.items)
         guard !occupied.isNull,occupied.width>0,occupied.height>0 else {return result}
@@ -23,7 +29,8 @@ enum JournalFixedLayout {
             let fittedY = target.midY + (originalY - occupied.midY) * factor
             result.items[i].at = LayerPoint(x:Double(fittedX / 340.0), y:Double(fittedY / 340.0))
         }
-        guard result.fitsPaper else {throw PersonalStorageError.invalid}
+        let fittedBounds=PaperBoardGeometry.occupied(result.items.filter{!$0.permitsTextPaperClipping})
+        guard result.fitsPaper,fittedBounds.isNull || ratio.extent.insetBy(dx:-0.01,dy:-0.01).contains(fittedBounds) else {throw PersonalStorageError.invalid}
         return result
     }
 
@@ -878,6 +885,8 @@ struct JournalDirectLayoutLibrary:View {
     @Binding var ratioFilter:String
     @Binding var scrollID:String?
     @State private var recommendation:JournalDirectLayout.Choice?
+    @State private var expanded=false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var recommendationKey:String {
         let items=members.map{item in
             let size=item.logicalSize()
@@ -959,9 +968,24 @@ struct JournalDirectLayoutLibrary:View {
         let options=ordered(choices,keys:keys)
         let selectedID=members.first?.directLayoutChoice
         return VStack(alignment:.leading,spacing:6) {
-            ScrollView(.horizontal,showsIndicators:false) {
-                HStack(spacing:4) {
-                    ForEach(["all"]+keys,id:\.self) {key in ratioButton(key)}
+            HStack(spacing:4) {
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:4) {
+                        ForEach(["all"]+keys,id:\.self) {key in ratioButton(key)}
+                    }
+                }
+                if options.count>10 {
+                    Button {
+                        withAnimation(JournalMotion.panel(reduced:reduceMotion)) {expanded.toggle()}
+                    } label:{
+                        Image(systemName:expanded ? "chevron.down":"chevron.up")
+                            .font(.system(size:13,weight:.medium))
+                            .foregroundStyle(ink)
+                            .frame(width:44,height:44)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(expanded ? studioText("收起版式","Collapse layouts"):studioText("展开版式","Expand layouts"))
+                        .accessibilityIdentifier("layout-gallery-expand")
                 }
             }
             if members.isEmpty {
@@ -975,7 +999,7 @@ struct JournalDirectLayoutLibrary:View {
                             tile(option,selected:selectedID==option.id,count:members.count,index:index).id(option.id)
                         }
                     }.scrollTargetLayout()
-                }.scrollPosition(id:$scrollID).frame(maxHeight:108)
+                }.scrollPosition(id:$scrollID).frame(maxHeight:expanded && options.count>10 ? 214:108)
                     .accessibilityIdentifier("layout-gallery")
             }
         }.task(id:recommendationKey) {
@@ -1069,7 +1093,7 @@ extension JournalDirectLayout {
         let box=PaperBoardGeometry.occupied(moving),paper=usablePaper(page)
         guard box.width>0,box.height>0 else{throw PersonalStorageError.invalid}
         if page.fixedBounds != nil {
-            return try PaperPairGeometry.transformed(page,ids:ids,anchor:anchor ?? CGPoint(x:box.midX,y:box.midY),factor:requested,rotation:0,translation:translation)
+            return try PaperPairGeometry.transformed(page,ids:ids,anchor:anchor ?? CGPoint(x:box.midX,y:box.midY),factor:requested,rotation:0,translation:translation,allowIndependentClipping:false)
         }
         let lower=max(0.25,moving.map{0.25/$0.displayScale}.max() ?? 1)
         let upper=min(2.5,moving.map{2.5/$0.displayScale}.min() ?? 1,Double(paper.width/box.width),Double(paper.height/box.height))
@@ -1176,5 +1200,30 @@ extension JournalDirectLayout {
         next.items=page.items.map{changes[$0.id] ?? $0}
         guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
         return next
+    }
+}
+
+
+/// A touch uses the same top-left normalized image coordinates as the
+/// sticker renderer. Keep this bounded to one cached preview pixel; no
+/// synchronous media loading or full-resolution alpha mask on gesture begin.
+enum JournalLayoutHitTest {
+    static func opaquePixel(_ image:CGImage,at normalized:CGPoint)->Bool {
+        guard normalized.x.isFinite,normalized.y.isFinite,
+              normalized.x>=0,normalized.x<1,normalized.y>=0,normalized.y<1,
+              image.width>0,image.height>0 else{return false}
+        let x=min(image.width-1,Int(normalized.x*CGFloat(image.width)))
+        let y=min(image.height-1,Int(normalized.y*CGFloat(image.height)))
+        guard let sample=image.cropping(to:CGRect(x:CGFloat(x),y:CGFloat(y),width:1,height:1)) else{return false}
+        var rgba=[UInt8](repeating:0,count:4)
+        let alpha:UInt8?=rgba.withUnsafeMutableBytes { buffer in
+            guard let context=CGContext(data:buffer.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else{return nil}
+            context.interpolationQuality = .none
+            context.draw(sample,in:CGRect(x:0,y:0,width:1,height:1))
+            return buffer[3]
+        }
+        // If the color conversion is unavailable, keep the object reachable.
+        return alpha.map{$0>=16} ?? true
     }
 }

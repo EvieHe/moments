@@ -45,6 +45,7 @@ enum JournalTextMetrics {
         let text:String
         let rect:CGRect
         let rotated:Bool
+        let origin: CGPoint
     }
     struct ExplicitLayout {
         let font:UIFont
@@ -69,96 +70,162 @@ enum JournalTextMetrics {
         let key="\(layer.noteSize)|\(layer.typeface?.rawValue ?? "")|\(layer.fontPostScriptName ?? "")|\(layer.bold == true)|\(layer.italic == true)|\(layer.letterSpacing ?? 0)|\(layer.lineSpacing ?? 0)|\(layer.alignment?.rawValue ?? "")|\(layer.verticalText == true)|\(layer.reverseTextColumns == true)|\(text)" as NSString
         if let box=explicitCache.object(forKey:key){return box.value}
         let font=font(size:layer.noteSize,typeface:layer.typeface ?? .system,bold:layer.bold == true,italic:layer.italic == true,postScriptName:layer.fontPostScriptName)
-        let strings=text.components(separatedBy:"\n")
-        let kern=layer.letterSpacing ?? 0
-        func measure(_ string:String)->CGFloat {
-            max(0,ceil((string as NSString).size(withAttributes:[.font:font,.kern:kern]).width))
+        let strings = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
+        let kern = CGFloat(layer.letterSpacing ?? 0)
+        struct LineInk {
+            let bounds: CGRect
+            var width: CGFloat { bounds.width }
         }
-        let value:ExplicitLayout
+        var measured: [String: LineInk] = [:]
+        func measure(_ string: String) -> LineInk {
+            if let cached = measured[string] { return cached }
+            let attributed = NSAttributedString(string: string, attributes: [.font: font, .kern: kern])
+            let line = CTLineCreateWithAttributedString(attributed as CFAttributedString)
+            var ascent: CGFloat = 0
+            var descent: CGFloat = 0
+            let advance = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, nil))
+            let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            // Extreme negative tracking can move an early glyph left of
+            // the pen origin or leave an earlier glyph past the final pen.
+            // Keep both the shaped ink and the advance in the common layout.
+            let left = min(0, advance, ink.isNull ? 0 : ink.minX)
+            let right = max(0, advance, ink.isNull ? 0 : ink.maxX)
+            let top = min(0, font.ascender - ascent, ink.isNull ? 0 : font.ascender - ink.maxY)
+            let bottom = max(font.lineHeight, font.ascender + descent, ink.isNull ? 0 : font.ascender - ink.minY)
+            let bounds = CGRect(x: floor(left), y: floor(top), width: ceil(right) - floor(left),
+                                height: ceil(bottom) - floor(top))
+            let value = LineInk(bounds: bounds)
+            measured[string] = value
+            return value
+        }
+        func trimmedTail(_ string: String) -> String {
+            String(string.reversed().drop(while: { $0.isWhitespace }).reversed())
+        }
+        func alignedOrigin(available: CGFloat, occupied: CGFloat) -> CGFloat {
+            switch layer.alignment ?? .leading {
+            case .leading: 6
+            case .center: (available - occupied) / 2
+            case .trailing: available - occupied - 6
+            }
+        }
+        let value: ExplicitLayout
         if layer.verticalText == true {
-            // Upright CJK/emoji; grouped Latin/numeric runs rotate as a unit.
-            // Common CJK punctuation uses its vertical presentation form.
-            let verticalPunctuation:[Character:String]=["，":"︐","、":"︑","。":"︒","：":"︓","；":"︔","！":"︕","？":"︖","（":"︵","）":"︶","【":"︻","】":"︼","《":"︽","》":"︾","〈":"︿","〉":"﹀","「":"﹁","」":"﹂","『":"﹃","』":"﹄","…":"︙","—":"︱"]
-            func sideways(_ character:Character)->Bool {
-                character.unicodeScalars.allSatisfy{scalar in
-                    scalar.value<0x0250 && !CharacterSet.whitespacesAndNewlines.contains(scalar)
-                }
+            // Preserve complete graphemes. Latin/Greek/Cyrillic and digits
+            // rotate as words, including combining marks and interior spaces.
+            // Upright CJK punctuation uses its standard vertical glyphs.
+            let verticalPunctuation: [Character: String] = [
+                "，":"︐","、":"︑","。":"︒","：":"︓","；":"︔","！":"︕","？":"︖",
+                "（":"︵","）":"︶","【":"︻","】":"︼","《":"︽","》":"︾","〈":"︿","〉":"﹀",
+                "「":"﹁","」":"﹂","『":"﹃","』":"﹄","…":"︙","—":"︱",
+                "〔":"︹","〕":"︺","［":"﹇","］":"﹈","｛":"︷","｝":"︸"
+            ]
+            func sideways(_ character: Character) -> Bool {
+                guard let first = character.unicodeScalars.first,
+                      !character.unicodeScalars.contains(where: { $0.properties.isEmojiPresentation || $0.value == 0xFE0F || $0.value == 0x20E3 })
+                else { return false }
+                return first.value < 0x0250 || (0x0370...0x052F).contains(first.value) ||
+                    (0x1E00...0x1EFF).contains(first.value)
             }
             struct Segment {
-                let text:String
-                let rotated:Bool
-                let length:CGFloat
+                let text: String
+                let rotated: Bool
+                let ink: LineInk
+                let advance: CGFloat
             }
-            let columns=strings.map { string -> [Segment] in
-                var result:[Segment]=[];var latin=""
+            let columns = strings.map { string -> [Segment] in
+                var segments: [Segment] = []
+                var word = ""
+                var gap = ""
+                func append(_ text: String, rotated: Bool) {
+                    let ink = measure(text)
+                    let advance = rotated ? ink.width : max(1, ink.bounds.height + kern)
+                    segments.append(Segment(text: text, rotated: rotated, ink: ink, advance: advance))
+                }
                 func flush() {
-                    if !latin.isEmpty {result.append(Segment(text:latin,rotated:true,length:max(1,measure(latin))));latin=""}
+                    if !word.isEmpty { append(word, rotated: true); word = "" }
+                    for space in gap { append(String(space), rotated: false) }
+                    gap = ""
                 }
                 for character in string {
-                    if sideways(character) {latin.append(character)}
-                    else {
+                    if character.isWhitespace {
+                        gap.append(character)
+                    } else if sideways(character) {
+                        if word.isEmpty { flush() }
+                        word += gap
+                        gap = ""
+                        word.append(character)
+                    } else {
                         flush()
-                        result.append(Segment(text:verticalPunctuation[character] ?? String(character),rotated:false,length:max(1,font.lineHeight+kern)))
+                        append(verticalPunctuation[character] ?? String(character), rotated: false)
                     }
                 }
                 flush()
-                return result
+                return segments
             }
-            let lengths=columns.map{$0.reduce(CGFloat.zero){$0+$1.length}}
-            let visibleLengths=columns.map { segments -> CGFloat in
-                // Keep interior spaces, but do not let trailing blank cells
-                // enlarge a colored label or create a label for an empty line.
-                guard let last=segments.lastIndex(where:{!$0.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}) else{return 0}
-                return segments[...last].reduce(CGFloat.zero){$0+$1.length}
+            func length(_ segments: ArraySlice<Segment>) -> CGFloat {
+                var advance: CGFloat = 0
+                var length: CGFloat = 0
+                for segment in segments {
+                    let ink = segment.rotated ? segment.ink.width : segment.ink.bounds.height
+                    length = max(length, advance + ink)
+                    advance += segment.advance
+                }
+                return max(length, advance)
             }
-            let cell=max(font.lineHeight,columns.flatMap{$0}.filter{!$0.rotated}.map{measure($0.text)}.max() ?? 0)
-            let advance=max(0,cell+(layer.lineSpacing ?? 0))
-            let width=max(36,cell+CGFloat(max(0,columns.count-1))*advance+12)
-            let height=max(40,(lengths.max() ?? 0)+12)
-            var lines:[ExplicitLine]=[];var runs:[ExplicitRun]=[]
+            let lengths = columns.map { length($0[...]) }
+            let cell = columns.flatMap { $0 }.reduce(font.lineHeight) { widest, segment in
+                max(widest, segment.rotated ? segment.ink.bounds.height : segment.ink.width)
+            }
+            let advance = max(0, cell + (layer.lineSpacing ?? 0))
+            let columnsWidth = cell + CGFloat(max(0, columns.count - 1)) * advance
+            let width = max(36, columnsWidth + 12)
+            let height = max(40, (lengths.max() ?? 0) + 12)
+            var lines: [ExplicitLine] = []
+            var runs: [ExplicitRun] = []
             for index in columns.indices {
-                let column=layer.reverseTextColumns == true ? index:columns.count-1-index
-                let x=(width-(cell+CGFloat(max(0,columns.count-1))*advance))/2+CGFloat(column)*advance
-                let length=lengths[index]
-                let y:CGFloat
-                switch layer.alignment ?? .leading {
-                case .leading:y=6
-                case .center:y=(height-length)/2
-                case .trailing:y=height-length-6
-                }
-                let rect=CGRect(x:x,y:y,width:cell,height:length)
-                let visibleLength=visibleLengths[index]
-                let background=visibleLength>0 ? CGRect(x:x,y:y,width:cell,height:visibleLength):nil
-                lines.append(ExplicitLine(text:strings[index],rect:rect,backgroundRect:background))
-                var position=y
-                for segment in columns[index] {
-                    let runWidth=segment.rotated ? cell:measure(segment.text)
-                    let left=x+(cell-runWidth)/2
-                    runs.append(ExplicitRun(text:segment.text,rect:CGRect(x:left,y:position,width:runWidth,height:segment.length),rotated:segment.rotated))
-                    position+=segment.length
+                let column = layer.reverseTextColumns == true ? index : columns.count - 1 - index
+                let x = (width - columnsWidth) / 2 + CGFloat(column) * advance
+                let y = alignedOrigin(available: height, occupied: lengths[index])
+                let rect = CGRect(x: x, y: y, width: cell, height: lengths[index])
+                let segments = columns[index]
+                let lastVisible = segments.lastIndex { !$0.text.allSatisfy(\.isWhitespace) }
+                let background = lastVisible.map { CGRect(x: x, y: y, width: cell, height: length(segments[...$0])) }
+                lines.append(ExplicitLine(text: strings[index], rect: rect, backgroundRect: background))
+                var position = y
+                for segment in segments {
+                    let bounds = segment.ink.bounds
+                    let runWidth = segment.rotated ? bounds.height : bounds.width
+                    let left = x + (cell - runWidth) / 2
+                    let runRect = CGRect(x: left, y: position, width: runWidth,
+                                         height: segment.rotated ? bounds.width : bounds.height)
+                    let origin = segment.rotated
+                        ? CGPoint(x: runRect.maxX + bounds.minY, y: runRect.minY - bounds.minX)
+                        : CGPoint(x: runRect.minX - bounds.minX, y: runRect.minY - bounds.minY)
+                    runs.append(ExplicitRun(text: segment.text, rect: runRect, rotated: segment.rotated, origin: origin))
+                    position += segment.advance
                 }
             }
-            value=ExplicitLayout(font:font,size:CGSize(width:width,height:height),lines:lines,runs:runs)
+            value = ExplicitLayout(font: font, size: CGSize(width: width, height: height), lines: lines, runs: runs)
         } else {
-            let widths=strings.map(measure)
-            let width=max(36,(widths.max() ?? 0)+12)
-            let advance=max(0,font.lineHeight+(layer.lineSpacing ?? 0))
-            let height=max(40,ceil(font.lineHeight+CGFloat(max(0,strings.count-1))*advance)+12)
-            let lines=strings.indices.map { index -> ExplicitLine in
-                let w=widths[index]
-                let x:CGFloat
-                switch layer.alignment ?? .leading {
-                case .leading:x=6
-                case .center:x=(width-w)/2
-                case .trailing:x=width-w-6
-                }
-                let rect=CGRect(x:x,y:6+CGFloat(index)*advance,width:w,height:font.lineHeight)
-                let visible=String(strings[index].reversed().drop(while:{$0.isWhitespace}).reversed())
-                let visibleWidth=min(w,measure(visible))
-                let background=visibleWidth>0 && !visible.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? CGRect(x:rect.minX,y:rect.minY,width:visibleWidth,height:rect.height):nil
-                return ExplicitLine(text:strings[index],rect:rect,backgroundRect:background)
+            let inks = strings.map(measure)
+            let width = max(36, (inks.map(\.width).max() ?? 0) + 12)
+            let advance = max(0, font.lineHeight + (layer.lineSpacing ?? 0))
+            let top = inks.map { $0.bounds.minY }.min() ?? 0
+            let bottom = inks.enumerated().map { CGFloat($0.offset) * advance + $0.element.bounds.maxY }.max() ?? font.lineHeight
+            let height = max(40, bottom - top + 12)
+            var lines: [ExplicitLine] = []
+            var runs: [ExplicitRun] = []
+            for (index, string) in strings.enumerated() {
+                let ink = inks[index].bounds
+                let x = alignedOrigin(available: width, occupied: ink.width)
+                let origin = CGPoint(x: x - ink.minX, y: 6 - top + CGFloat(index) * advance)
+                let rect = ink.offsetBy(dx: origin.x, dy: origin.y)
+                let visible = trimmedTail(string)
+                let background = visible.isEmpty ? nil : measure(visible).bounds.offsetBy(dx: origin.x, dy: origin.y)
+                lines.append(ExplicitLine(text: string, rect: rect, backgroundRect: background))
+                runs.append(ExplicitRun(text: string, rect: rect, rotated: false, origin: origin))
             }
-            value=ExplicitLayout(font:font,size:CGSize(width:width,height:height),lines:lines,runs:lines.map{ExplicitRun(text:$0.text,rect:$0.rect,rotated:false)})
+            value = ExplicitLayout(font: font, size: CGSize(width: width, height: height), lines: lines, runs: runs)
         }
         explicitCache.setObject(ExplicitLayoutBox(value),forKey:key,cost:text.utf16.count*4+value.runs.count*128+256)
         return value
@@ -212,12 +279,7 @@ enum JournalDeviceFonts {
         .filter { !$0.hasPrefix(".") && !$0.localizedCaseInsensitiveContains("symbol") }
         .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
 
-    static let chinese: Set<String> = Set(names.filter { name in
-        let font = CTFontCreateWithName(name as CFString, 16, nil)
-        let chars: [UniChar] = Array("时光手帐".utf16)
-        var glyphs = Array(repeating: CGGlyph(0), count: chars.count)
-        return CTFontGetGlyphsForCharacters(font, chars, &glyphs, chars.count) && glyphs.allSatisfy { $0 != 0 }
-    })
+    static let chinese: Set<String> = Set(names.filter { covers("时光手帐", font: $0) })
     // Curated shelves include registered device faces plus the five
     // user-requested title identities. Requested faces use an explicitly
     // disclosed system substitute until their exact licensed files are supplied.
@@ -235,15 +297,27 @@ enum JournalDeviceFonts {
         let requested=JournalFontCatalog.requested.filter{$0.shelf==shelf}.map(\.id)
         return Array(NSOrderedSet(array:requested+available).array.compactMap{$0 as? String})
     }
-    static func covers(_ text:String,font name:String)->Bool {
-        let font=CTFontCreateWithName(name as CFString,16,nil)
-        let chars=Array(text.utf16)
-        guard !chars.isEmpty else{return true}
-        var glyphs=Array(repeating:CGGlyph(0),count:chars.count)
-        return CTFontGetGlyphsForCharacters(font,chars,&glyphs,chars.count) && glyphs.allSatisfy{$0 != 0}
+    static func covers(_ text: String, font name: String) -> Bool {
+        guard let face = JournalFontCatalog.resolve(name, size: 16) else { return false }
+        let scalars = text.unicodeScalars.filter {
+            !CharacterSet.whitespacesAndNewlines.contains($0) &&
+            !CharacterSet.controlCharacters.contains($0) &&
+            !(0xFE00...0xFE0F).contains($0.value) &&
+            !(0xE0100...0xE01EF).contains($0.value)
+        }
+        guard !scalars.isEmpty else { return true }
+        let font = CTFontCreateWithName(face.fontName as CFString, 16, nil)
+        return scalars.allSatisfy { scalar in
+            let units = Array(String(scalar).utf16)
+            var glyphs = Array(repeating: CGGlyph(0), count: units.count)
+            // Core Text represents a supplementary-plane scalar with one
+            // glyph and an empty low-surrogate slot.
+            _ = CTFontGetGlyphsForCharacters(font, units, &glyphs, units.count)
+            return glyphs[0] != 0
+        }
     }
 
-    static var preferredChinese: [String] {
+    static let preferredChinese: [String] = {
         let prefixes=["PingFangSC-Regular","STSong","Songti","Kaiti","STKaiti","Yuanti","HiraginoSansGB","Heiti"]
         var result:[String]=[]
         for prefix in prefixes {
@@ -251,7 +325,7 @@ enum JournalDeviceFonts {
         }
         if result.count < 4 { result += names.filter{chinese.contains($0) && !result.contains($0)}.prefix(4-result.count) }
         return Array(result.prefix(6))
-    }
+    }()
 
 }
 
@@ -260,11 +334,11 @@ enum JournalDeviceFonts {
 /// previously unsnapped angle; an arc keeps scale independent of rotation.
 enum JournalTextTransform {
     static func resolve(start:CGPoint,current:CGPoint,center:CGPoint,
-                        scale:Double,angle:Double,previousAngle:Double?=nil)->(scale:Double,angle:Double)? {
+                        scale:Double,angle:Double,previousAngle:Double?=nil)->(scale:Double,angle:Double,snapped:Bool)? {
         let x0=start.x-center.x,y0=start.y-center.y
         let x=current.x-center.x,y=current.y-center.y
         let initial=hypot(x0,y0),distance=hypot(x,y)
-        guard initial>2,distance>2,scale.isFinite,angle.isFinite else{return nil}
+        guard initial.isFinite,distance.isFinite,initial>2,distance>2,scale.isFinite,angle.isFinite else{return nil}
         let delta=atan2(sin(atan2(y,x)-atan2(y0,x0)),cos(atan2(y,x)-atan2(y0,x0)))*180/Double.pi
         let principal=angle+Double(delta)
         // Unwrap against the last preview. Crossing ±180° must not jump
@@ -272,11 +346,20 @@ enum JournalTextTransform {
         let reference=previousAngle.flatMap{$0.isFinite ? $0:nil} ?? angle
         let raw=principal+((reference-principal)/360).rounded()*360
         var rotation=raw
+        var snapped=false
         if abs(raw-angle)>0.5 {
             let snap=(raw/90).rounded()*90
             let wasSnapped=previousAngle.map{abs($0-snap)<0.001} ?? false
-            if abs(raw-snap)<(wasSnapped ? 3.5:2) {rotation=snap}
+            if abs(raw-snap)<(wasSnapped ? 4.5:3) {rotation=snap;snapped=true}
         }
-        return (min(2.5,max(0.25,scale*Double(distance/initial))),rotation)
+        return (min(2.5,max(0.25,scale*Double(distance/initial))),rotation,snapped)
+    }
+
+    static func containedScale(_ proposed:Double,rotatedSize:CGSize,center:CGPoint,paper:CGRect)->Double? {
+        let width=2*min(center.x-paper.minX,paper.maxX-center.x)
+        let height=2*min(center.y-paper.minY,paper.maxY-center.y)
+        guard rotatedSize.width>0,rotatedSize.height>0,width>0,height>0 else{return nil}
+        let fitted=proposed*min(1,min(Double(width/rotatedSize.width),Double(height/rotatedSize.height)))
+        return fitted>=0.25 ? fitted:nil
     }
 }

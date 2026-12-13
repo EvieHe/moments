@@ -4,6 +4,8 @@ import Photos
 import AVFoundation
 import ImageIO
 
+enum JournalLayoutImportMode {case photo,sticker}
+
 struct JournalImportSelection {
     let provider:NSItemProvider
     let assetID:String?
@@ -139,6 +141,8 @@ struct JournalNewPageImportFlow:View {
     var mixed=true
     var limit=12
     var photosOnly=false
+    // Only paper imports opt in. Global creation and replacement retain their existing flow.
+    var onLayoutSelection:(([JournalImportSelection],[PickedPaperBackground],JournalLayoutImportMode)->Bool)?=nil
     @State private var providers:[JournalImportSelection]=[]
     @State private var shots:[JournalImportCapture]=[]
     @State private var bookRows:[JournalImportBookRow]=[]
@@ -283,6 +287,16 @@ struct JournalNewPageImportFlow:View {
         }.padding(.top,8)
     }
     private var selectionBar:some View {
+        Group {
+        if onLayoutSelection != nil {
+            VStack(spacing:8) {
+                selectionSummary.frame(maxWidth:.infinity,alignment:.leading)
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:8) {layoutImportButton(.sticker);layoutImportButton(.photo)}
+                    VStack(spacing:8) {layoutImportButton(.sticker);layoutImportButton(.photo)}
+                }
+            }
+        } else {
         ViewThatFits(in:.horizontal) {
             HStack(spacing:12) {
                 selectionSummary
@@ -293,8 +307,26 @@ struct JournalNewPageImportFlow:View {
                 selectionSummary
                 nextButton.frame(maxWidth:.infinity)
             }
+        }
+        }
         }.padding(.horizontal,16).padding(.vertical,12)
             .background(.regularMaterial)
+    }
+    private func layoutImportButton(_ mode:JournalLayoutImportMode)->some View {
+        Button {
+            guard capacity.canContinue,!permission,!preparingShot,!busy,!finished,
+                  let onLayoutSelection,onLayoutSelection(providers,shots.map(\.media),mode) else{return}
+            finished=true;close()
+        } label:{
+            VStack(spacing:3) {
+                Label(mode == .sticker ? studioText("作为贴纸导入","As stickers"):studioText("作为照片导入","As photos"),systemImage:mode == .sticker ? "scissors":"photo")
+                    .font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(mode == .sticker ? studioText("自动提取主体","Extract subjects"):studioText("保留完整画面","Keep full media"))
+                    .font(.caption2).lineLimit(1)
+            }.frame(maxWidth:.infinity,minHeight:48).padding(.horizontal,4)
+        }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius:12))
+            .disabled(!capacity.canContinue || permission || preparingShot || busy || finished)
+            .accessibilityIdentifier(mode == .sticker ? "layout-import-stickers":"layout-import-photos")
     }
     private var selectionSummary:some View {
         VStack(alignment:.leading,spacing:3) {

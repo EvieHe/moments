@@ -131,6 +131,9 @@ struct PersonalRoot: View {
     @State private var inlineDraft = ""
     @State private var inlineIndex = 0
     @State private var inlineWasNew = false
+    @State private var inlineInputToken = UUID()
+    @State private var lastTextSection:EditorV3Section = .style
+    @State private var inlineReturnSection:EditorV3Section = .style
     @State private var revealPaperEnd = UUID()
     @EditorHeapState private var stylePreview: PersonalLayer? = nil
     @EditorHeapState private var editorSession = EditorV3Session()
@@ -146,6 +149,7 @@ struct PersonalRoot: View {
     @State private var directLayoutTool:DirectGroupTool = .layout
     @State private var directLayoutFilter="all"
     @State private var directLayoutScrollID:String?
+    @State private var directLayoutScrollByGroup:[UUID:String]=[:]
     @State private var directImportGroup:UUID?
     @State private var directGroupDeleteConfirm=false
     @State private var templateGroupSelected=false
@@ -214,7 +218,7 @@ struct PersonalRoot: View {
     @State private var directParameterLimited=false
     @EditorHeapState private var directParameterPreview:PersonalPage? = nil
     private var activeDirectGroup:UUID? {
-        guard editorSession.editorInspector == .pageLayout,paperMultiSelection==nil,
+        guard editing,editorSession.editorInspector == .pageLayout,paperMultiSelection==nil,
               selection==nil,calendarLayoutDay==nil,calendarDraft==nil,layoutDraft==nil,
               studioDraft==nil,stagedLayoutMedia==nil else{return nil}
         guard let group=directLayoutGroupSelection,case .paper(let day)=capture.route,
@@ -222,7 +226,7 @@ struct PersonalRoot: View {
         return group
     }
     private var browsingDirectSlots:Bool {
-        activeDirectGroup != nil && directLayoutTool != .size && directLayoutTool != .position
+        activeDirectGroup != nil
     }
     private var activeTemplateIDs:Set<UUID> {
         guard templateGroupSelected,editing,selection==nil,paperMultiSelection==nil,editorSession.editorInspector==nil,case .paper(let day)=capture.route else{return []}
@@ -237,11 +241,38 @@ struct PersonalRoot: View {
     }
     private func selectDirectObject(_ id:UUID,day:String) {
         guard commitEditorProposal(day),finishInline(day) else{return}
+        if selection==id,textInspectorOpen,store.displayPage(day).items.contains(where:{$0.id==id && $0.isText}) {return}
+        if activeDirectGroup != nil {
+            if let group=store.displayPage(day).items.first(where:{$0.id==id && $0.locked != true})?.directLayoutGroup {
+                selectLayoutGroup(group,day:day)
+            }
+            return
+        }
         let next=directSelection.tapping(id)
         clearDirectGroupInteraction()
         paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
         typing=false;templateGroupSelected=false;editorSession.editorInspector=nil
         if case .single(let id)=next {selection=id}else{selection=nil}
+    }
+    private func selectLayoutGroup(_ group:UUID,day:String) {
+        guard let previous=activeDirectGroup,previous != group,
+              capture.route == .paper(day),pendingDirectSave==nil,
+              !JournalDirectLayout.members(store.displayPage(day),group:group).isEmpty,
+              flushDirectParameter(day) else{return}
+        directLayoutScrollByGroup[previous]=directLayoutScrollID
+        clearDirectGroupInteraction()
+        invalidateArrangementImports()
+        directLayoutGroupSelection=group
+        directLayoutScrollID=directLayoutScrollByGroup[group]
+        // The library validates the current ratio against the new group.
+    }
+    private func clearPaperTapSelection() {
+        if editorSession.editorInspector == .pageLayout {
+            invalidateArrangementImports();leaveLayoutGroup()
+        } else {
+            clearDirectGroupInteraction();templateGroupSelected=false;paperMultiSelection=nil;paperMultiPrevious=nil
+            paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil
+        }
     }
     private func clearDirectGroupInteraction() {
         directGroupGesture=nil;directParameterCommit=nil;directParameterSource=nil;directParameterValue=nil;directParameterPreview=nil;directParameterLimited=false
@@ -313,13 +344,28 @@ struct PersonalRoot: View {
         let useLoaded:(()->Void)?
         let loaded:Int
         let total:Int
+        var manual:(()->Void)?=nil
+        var fallback:(()->Void)?=nil
+        var newLayout:(()->Void)?=nil
+        var retryAvailable=true
+        var reason:String?=nil
     }
+    private struct PaperLayoutManualRequest:Identifiable {
+        let id=UUID()
+        let source:PickedPaperBackground
+        let save:(JournalLayoutPreparedSticker)throws->Void
+    }
+    @State private var paperLayoutManual:PaperLayoutManualRequest?
+    @EditorHeapState private var paperLayoutManualResume:(()->Void)? = nil
     @State private var pendingOrderedImport:PendingOrderedImport?
     @State private var orderedImportChoice=false
+    @State private var paperLayoutImportToken:UUID?
     private func invalidateArrangementImports() {
         arrangementEpoch=UUID()
         directImportGroup=nil
         pendingOrderedImport=nil;orderedImportChoice=false
+        paperLayoutManual=nil;paperLayoutManualResume=nil
+        if paperLayoutImportToken != nil {batchTask?.cancel()}
         if layoutImportEpoch != nil {photoReadTask?.cancel();livePhotoImportTask?.cancel()}
     }
     private func arrangementImportIsCurrent(_ epoch:UUID?,day:String)->Bool {
@@ -705,6 +751,9 @@ struct PersonalRoot: View {
     private let ivory = Color(red: 0.997, green: 0.991, blue: 0.979)
     private let browseInk = Color(red: 55.0/255, green: 53.0/255, blue: 49.0/255)
     private let browseTile = Color(red: 155.0/255, green: 149.0/255, blue: 138.0/255).opacity(0.10)
+    // Opaque equivalent of browseTile over ivory. One backdrop extends under
+    // the system bars; the paper texture and content are rendered separately.
+    private var paperWorkspaceChrome:Color {EditorV3Surface.workspace}
     // Calendar A: deliberately independent of other browse controls.
     private let calendarTile = Color(red: 239.0/255, green: 238.0/255, blue: 234.0/255).opacity(0.55)
     private let calendarDateInk = Color(red: 114.0/255, green: 111.0/255, blue: 105.0/255)
@@ -921,7 +970,11 @@ struct PersonalRoot: View {
         .overlay(alignment: .bottom) { toast }
         .disabled(pendingDrop != nil || savingDrop)
         .overlay(alignment: .bottom) { pendingPlacementNotice }
-        .background(ivory.ignoresSafeArea())
+        .background {
+            if case .paper=capture.route {
+                paperWorkspaceChrome.ignoresSafeArea()
+            } else {ivory.ignoresSafeArea()}
+        }
         .tint(store.notebook.theme.ink)
         .momentsTypeBoundary()
         .onAppear {
@@ -1032,10 +1085,12 @@ struct PersonalRoot: View {
             comparingPhotoID=nil
             refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerDestination=nil;dynamicStickerSources=[];dynamicStickerOpen=false;livePhotoImportOpen=false
             editorSession.reset()
-            directLayoutGroupSelection=nil;templateGroupSelected=false
+            directLayoutGroupSelection=nil;directLayoutScrollByGroup.removeAll();templateGroupSelected=false
             discardArrangementDraft()
             revealReplay=nil
             inlineText = nil
+            inlineInputToken=UUID()
+            boardScroll.clearTextViewport()
             inlineFocused = false
             if case .paper(let day) = next {
                 if previous == .targets {
@@ -1104,7 +1159,15 @@ struct PersonalRoot: View {
                 targetListScroll.stopHeldPan()
                 boardScroll.stopHeldPan()
                 if capture.held != nil || capture.isTracking { capture.cancel() }
-                if case .paper(let day) = capture.route { _ = flushDirectParameter(day);_ = finishInline(day) }
+                if case .paper(let day) = capture.route {
+                    _ = flushDirectParameter(day)
+                    if editorSession.inspectorDay==day,editorSession.inspectorProposal?.isText == true,
+                       !editorSession.inspectorFailed {
+                        if editorSession.editorInspector == .textErase {editorSession.discardProposal()}
+                        else {_ = commitEditorProposal(day)}
+                    }
+                    _ = finishInline(day)
+                }
                 clearDirectGroupInteraction()
                 cancelArrangementGesture()
                 cancelPaperPair()
@@ -1293,11 +1356,13 @@ struct PersonalRoot: View {
         }
     }
 
-    private var photoPresentation: some View {
-        captureSurface
-        .allowsHitTesting(batchTask == nil && batchSelection == nil && dailyDraft == nil && !loadingPhoto)
-        .accessibilityHidden(batchTask != nil || batchSelection != nil || dailyDraft != nil || loadingPhoto)
-        .confirmationDialog(MomentL10n.text("Keep this preview?"),isPresented:$confirmingDraftExit) {
+    // Isolate dialog hosts at concrete boundaries. The combined expression
+    // exceeded the native compiler's type-check budget after adding import recovery.
+    private var photoDialogHost:AnyView {
+        let gated=AnyView(captureSurface
+            .allowsHitTesting(batchTask == nil && batchSelection == nil && dailyDraft == nil && !loadingPhoto)
+            .accessibilityHidden(batchTask != nil || batchSelection != nil || dailyDraft != nil || loadingPhoto))
+        let draft=AnyView(gated.confirmationDialog(MomentL10n.text("Keep this preview?"),isPresented:$confirmingDraftExit) {
             Button(MomentL10n.text("Apply and continue")) {
                 let action=pendingDraftExit;pendingDraftExit=nil
                 guard case .paper(let day)=capture.route,commitEditorProposal(day,applyArrangement:true) else{return}
@@ -1309,19 +1374,11 @@ struct PersonalRoot: View {
                 action?()
             }
             Button(MomentL10n.text("Keep editing"),role:.cancel) {pendingDraftExit=nil}
-        }
-        .confirmationDialog(MomentL10n.text("Could not open these photos."),isPresented:$orderedImportChoice,titleVisibility:.visible) {
-            if let pending=pendingOrderedImport {
-                Button(MomentL10n.text("Retry")) {pendingOrderedImport=nil;pending.retry()}
-                if let useLoaded=pending.useLoaded {
-                    Button(studioText("使用已加载素材","Use loaded items")) {pendingOrderedImport=nil;useLoaded()}
-                }
-            }
-            Button(MomentL10n.text("Cancel"),role:.cancel) {pendingOrderedImport=nil}
-        } message:{
-            if let pending=pendingOrderedImport {Text("\(pending.loaded) / \(pending.total)")}
-        }
-        .confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
+        })
+        let result=AnyView(draft.confirmationDialog(studioText("导入结果","Import results"),isPresented:$orderedImportChoice,titleVisibility:.visible) {
+            orderedImportActions
+        } message:{Text(orderedImportSummary)})
+        let studio=AnyView(result.confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
             if let day=studioFillDay {
                 Button(MomentL10n.text("Photo library")) {beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
                 Button(MomentL10n.text("Live Photos")) {beginLivePhotoImport(layoutDraftOnly:true)}
@@ -1333,13 +1390,45 @@ struct PersonalRoot: View {
             Button(MomentL10n.text("Cancel"),role:.cancel) {clearStudioFill()}
         } message:{
             Text(MomentL10n.format("Fill %lld template slots",Int64(studioFillRemaining ?? 0)))
-        }
-        .confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
+        })
+        return AnyView(studio.confirmationDialog("Add a photo", isPresented: $confirmingSource, titleVisibility: .visible) {
             Button("Photo library") { gallery = true }
             Button("Take photo") { takePhoto() }
             Button("Keep writing") { confirmingSource = false }
-        }
+        })
+    }
 
+    @ViewBuilder private var orderedImportActions:some View {
+        if let pending=pendingOrderedImport {
+            if pending.retryAvailable {
+                Button(MomentL10n.text("Retry")) {pendingOrderedImport=nil;pending.retry()}
+            }
+            if let useLoaded=pending.useLoaded {
+                Button(studioText("使用已加载素材","Use loaded items")) {pendingOrderedImport=nil;useLoaded()}
+            }
+            if let manual=pending.manual {
+                Button(studioText("手动选择主体","Choose subject manually")) {pendingOrderedImport=nil;manual()}
+            }
+            if let fallback=pending.fallback {
+                Button(studioText("失败项改为原图","Use originals for failed items")) {pendingOrderedImport=nil;fallback()}
+            }
+            if let newLayout=pending.newLayout {
+                Button(studioText("改为新建排版","Create a new layout")) {pendingOrderedImport=nil;newLayout()}
+            }
+        }
+        Button(MomentL10n.text("Cancel"),role:.cancel) {pendingOrderedImport=nil}
+    }
+
+    private var orderedImportSummary:String {
+        guard let pending=pendingOrderedImport else{return ""}
+        let loaded=studioText("成功","Loaded")+" "+String(pending.loaded)
+        let failed=studioText("失败","Failed")+" "+String(max(0,pending.total-pending.loaded))
+        let summary=loaded+" · "+failed
+        return pending.reason.map{summary+"\n"+$0} ?? summary
+    }
+
+    private var photoPresentation: some View {
+        photoDialogHost
         .overlay { StartupDeferredView { photoImportOverlay } }
         .momentsTypeBoundary()
         .onPreferenceChange(DailyPhotoFrames.self) {dailySourceFrames=$0}
@@ -1561,6 +1650,15 @@ struct PersonalRoot: View {
                 }
             }
         }
+        .startupBoundSheet(item:$paperLayoutManual,onDismiss:{
+            let resume=paperLayoutManualResume;paperLayoutManualResume=nil;resume?()
+        }) { request in
+            if request.source.movie != nil {
+                DynamicStickerEditor(initialSource:request.source,allowSourceChange:false) {try request.save(.motion($0))}
+            } else {
+                JournalLayoutStaticSubjectPicker(source:request.source) {try request.save(.still(original:request.source.still,cutout:$0))}
+            }
+        }
         .startupBoundSheet(isPresented:$livePhotoImportOpen,onDismiss:finishExistingMediaImport) {
             existingMediaImportView
         }
@@ -1618,13 +1716,13 @@ struct PersonalRoot: View {
          .startupBoundSheet(isPresented: $subjectMenu) { subjects }
         .startupBoundSheet(isPresented: $objectStyle, onDismiss: { stylePreview = nil }) {
             if case .paper(let day) = capture.route {
-                if let layer = store.displayPage(day).items.first(where: { $0.id == selection }) {
+                if let layer = store.displayPage(day).items.first(where: { $0.id == selection }), !layer.isText {
                     PaperObjectEditor(layer: layer, image: layer.isPhoto ? store.image(layer.sticker) : nil, creating: false) { revised in
                         guard changeSticker(revised, previous: layer, day: day) else { return false }
                         stylePreview = nil
                         objectStyle = false
                         return true
-                    } cancel: { stylePreview = nil; objectStyle = false } preview: { stylePreview = layer.isText ? layer.anchoredLayout($0) : $0 }
+                    } cancel: { stylePreview = nil; objectStyle = false } preview: { stylePreview = $0 }
                     .presentationDetents([.large, .medium], selection: $objectStyleDetent)
                     .presentationDragIndicator(.visible)
                 }
@@ -1746,7 +1844,12 @@ struct PersonalRoot: View {
         })
         return AnyView(tabContent
             .opacity(enteredHome || reduceMotion ? 1:0.72)
-            .offset(y:enteredHome || reduceMotion ? 0:12))
+            .offset(y:enteredHome || reduceMotion ? 0:12)
+            .onAppear {
+                if store.consumeTextMaskRecoveryNotice() {
+                    show(studioText("部分擦除笔迹已损坏，文字和其他内容已保留。", "Some eraser strokes were damaged. Your text and other content were kept."))
+                }
+            })
     }
 
     private var browseHeader: AnyView {
@@ -3646,7 +3749,8 @@ struct PersonalRoot: View {
         if let proposal = editorSession.cropDraft, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
-        if let proposal = editorSession.inspectorProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
+        if editorSession.inspectorDay == day, let proposal = editorSession.inspectorProposal,
+           let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
         if let proposal = widthProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
@@ -3679,6 +3783,10 @@ struct PersonalRoot: View {
                     paperWorkspaceSize=workspace.size
                 }
             }
+            .onChange(of: inlineText != nil || (textInspectorOpen && page.items.contains(where:{$0.id==selection && $0.isText}))) { _, active in
+                if active {boardScroll.beginTextViewport()}
+                else {boardScroll.endTextViewport()}
+            }
             .onChange(of:workspace.size) { _, next in
                 // Never freeze a transient zero-sized GeometryReader layout.
                 guard next.width>100,next.height>240 else{return}
@@ -3687,12 +3795,9 @@ struct PersonalRoot: View {
                 }
             }
         }
-        .background {
-            // Fixed paper is a separate sheet, not the editor chrome.
-            if page.paperRatio != nil { browseTile }
-            else if let color=page.paperColor {color.color}
-            else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
-        }
+        // Fixed and legacy free paper use the same workbench. The sheet
+        // itself still owns its color, texture, geometry and export data.
+        .background(paperWorkspaceChrome.ignoresSafeArea())
         .onChange(of:directGroupGestureActive) {was,active in
             if was && !active {
                 let token=directGroupGesture?.token
@@ -3700,6 +3805,12 @@ struct PersonalRoot: View {
                     await Task.yield()
                     if !directGroupGestureActive,directGroupGesture?.token==token,token != nil {clearDirectGroupInteraction()}
                 }
+            }
+        }
+        .onChange(of:editorSession.editorInspector) { previous,next in
+            if previous == .pageLayout,next != .pageLayout,editorSession.editorInspector==next,directLayoutGroupSelection != nil {
+                clearDirectGroupInteraction();directLayoutGroupSelection=nil
+                invalidateArrangementImports()
             }
         }
         .onChange(of: selection) { previous, next in
@@ -3722,10 +3833,12 @@ struct PersonalRoot: View {
                 if !commitEditorProposal(day) {selection=previous;return}
             }
             let fillingNewFrame=editorSession.editorInspector == .shape && page.items.contains{$0.id==next && $0.isEmptyPhotoFrame}
-            let keepText=next != nil && textInspectorOpen && page.items.contains{$0.id==next && $0.isText}
+            let keepText=next != nil && textInspectorOpen && store.displayPage(day).items.contains{$0.id==next && $0.isText}
             if previous != next {
                 if keepText,let target=store.displayPage(day).items.first(where:{$0.id==next}) {
-                    textEditCheckpoint=store.textSessionCheckpoint(target.id,day:day)
+                    if textEditCheckpoint?.id != target.id || textEditCheckpoint?.day != day {
+                        textEditCheckpoint=store.textSessionCheckpoint(target.id,day:day)
+                    }
                     if editorSession.editorInspector == .textErase {editorSession.editorInspector = .style}
                 } else if inlineText == nil {textEditCheckpoint=nil}
             }
@@ -3816,7 +3929,7 @@ struct PersonalRoot: View {
             .frame(maxWidth:.infinity,alignment:.top)
             .padding(.top,16)
             .frame(width:viewport.width,height:viewport.height,alignment:.top)
-            .background { if page.paperRatio != nil {browseTile} else if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)} }
+            .background(paperWorkspaceChrome)
             .clipped()
     }
 
@@ -3908,13 +4021,11 @@ struct PersonalRoot: View {
                 }
                 tool("arrow.uturn.backward","Undo edit") {
                     guard commitEditorProposal(day),finishInline(day) else {return}
-                    let target=textInspectorOpen ? selection:nil
-                    perform {try store.undoEdit(); selection=target.flatMap{id in store.displayPage(day).items.contains(where:{$0.id==id}) ? id:nil}; show(MomentL10n.text("Undone."))}
+                    updatePaperHistory(day,redo:false)
                 }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || (!store.canUndoEdit && inlineText == nil))
                 tool("arrow.uturn.forward","Redo edit") {
                     guard commitEditorProposal(day),finishInline(day) else {return}
-                    let target=textInspectorOpen ? selection:nil
-                    perform {try store.redoEdit(); selection=target.flatMap{id in store.displayPage(day).items.contains(where:{$0.id==id}) ? id:nil}; show(MomentL10n.text("Redone."))}
+                    updatePaperHistory(day,redo:true)
                 }.disabled(editorSession.cropOriginal != nil || editorSession.inspectorProposal != nil || !store.canRedoEdit || inlineText != nil)
                 Menu {
                     if menuSelect {
@@ -4042,7 +4153,17 @@ struct PersonalRoot: View {
                     .frame(width: geometry.size.width,height:geometry.size.height)
                     .clipped()
                         .onAppear { boardViewport = geometry.size }
-                        .onChange(of: geometry.size) { _, value in boardViewport = value }
+                        .onChange(of: geometry.size) { _, value in
+                            boardViewport=value
+                            if inlineText != nil || (textInspectorOpen && page.items.contains(where:{$0.id==selection && $0.isText})) {
+                                editorSession.inspectorReveal=UUID()
+                            }
+                            Task { @MainActor in
+                                await Task.yield()
+                                guard capture.route == .paper(day) else{return}
+                                boardScroll.restoreTextViewportIfReady()
+                            }
+                        }
                         .onChange(of: fitRequest) { _, _ in
                             boardScroll.cancelRebase()
                             scroll.scrollTo("board-top", anchor: .topLeading)
@@ -4071,9 +4192,9 @@ struct PersonalRoot: View {
                                       let id = selection ?? (typing ? page.items.first(where: \.isPrimary)?.id : nil),
                                       let layer = inlineText.flatMap({ $0.id == id ? $0 : nil }) ?? store.displayPage(day).items.first(where: { $0.id == id }),
                                       let paper = capture.frames[.paper(day)], let viewport = capture.frames[.viewport] else { return }
-                                let center = board.local(layer.at)
+                                let center = inlineText?.id == id ? textInputCenter(layer,board:board) : board.local(layer.at)
                                 let bounds = layer.rotatedSize(layer.logicalSize())
-                                let revealSize = CGSize(width:bounds.width*board.unit,height:bounds.height*board.unit)
+                                let revealSize = inlineText?.id == id ? textInputSize(board:board) : CGSize(width:bounds.width*board.unit,height:bounds.height*board.unit)
                                 let rect = CGRect(x: paper.minX + center.x - revealSize.width/2,
                                     y: paper.minY + center.y - revealSize.height/2,
                                     width: revealSize.width, height: revealSize.height)
@@ -4146,13 +4267,15 @@ struct PersonalRoot: View {
         templateSelectionID=id;selectingLibrary=true;palette=true
     }
 
-    private func finishOrdinaryImport(_ added:[PersonalLayer],day:String) {
+    private func finishOrdinaryImport(_ added:[PersonalLayer],day:String,preserveCurrentTool:Bool=false) {
         let page=store.displayPage(day)
         let ids=Set(added.map(\.id))
         let onPaper=page.items.filter{ids.contains($0.id)}
         if !onPaper.isEmpty,let group=onPaper.first?.directLayoutGroup {
-            directLayoutGroupSelection=group;directLayoutTool = .layout
-            directLayoutFilter="all";directLayoutScrollID=nil
+            if !preserveCurrentTool || directLayoutGroupSelection != group {
+                directLayoutTool = .layout;directLayoutFilter="all";directLayoutScrollID=nil
+            }
+            directLayoutGroupSelection=group
             selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
             calendarLayoutDay=nil
             editorSession.editorInspector = .pageLayout
@@ -4180,29 +4303,6 @@ struct PersonalRoot: View {
             if lockedMember {
                 Text(studioText("锁定素材不参与移动；解锁后可重新排版。","Locked items stay in place. Unlock them to reflow."))
                     .font(.caption2).foregroundStyle(.secondary)
-            }
-            if explicit==nil && groups.count>1 {
-                ScrollView(.horizontal,showsIndicators:false) {
-                    HStack {
-                        ForEach(Array(groups.enumerated()),id:\.element) { index,id in
-                            Button {
-                                guard flushDirectParameter(day) else{return}
-                                clearDirectGroupInteraction();directLayoutGroupSelection=id;directLayoutTool = .layout
-                                directLayoutFilter="all";directLayoutScrollID=nil;directImportGroup=nil
-                            } label:{
-                                HStack(spacing:5) {
-                                    if let first=eligible.first(where:{$0.directLayoutGroup==id}) {
-                                        JournalThumbnail(store:store,key:first.sticker,tier:.small,showProgress:false) {image in
-                                            Image(uiImage:image).resizable().scaledToFill()
-                                        }.frame(width:26,height:30).clipShape(RoundedRectangle(cornerRadius:4))
-                                    }
-                                    Text(studioText("排版","Layout")+" "+String(index+1))
-                                        .font(.caption.weight(group==id ? .semibold:.regular))
-                                }
-                            }.buttonStyle(.bordered)
-                        }
-                    }
-                }
             }
             if explicit==nil && group==nil {
                 Button(studioText("选择本页素材","Select page media")) {
@@ -4395,8 +4495,12 @@ struct PersonalRoot: View {
         let canDelete=group.map { id in
             !store.displayPage(day).items.contains{$0.directLayoutGroup==id && $0.locked == true}
         } ?? false
+        let groups=store.displayPage(day).items.compactMap{item in item.locked == true ? nil:item.directLayoutGroup}.reduce(into:[UUID]()){list,id in
+            if !list.contains(id) {list.append(id)}
+        }
         return AnyView(DirectGroupDockSurface(
-            tool:directLayoutTool,ink:theme.ink,canDelete:canDelete,
+            tool:directLayoutTool,ink:theme.ink,canDelete:canDelete,groups:groups,selectedGroup:group,
+            selectGroup:{selectLayoutGroup($0,day:day)},
             deleteConfirm:$directGroupDeleteConfirm,
             choose:{ tool in
                 guard flushDirectParameter(day) else{return}
@@ -4423,6 +4527,9 @@ struct PersonalRoot: View {
         let tool:DirectGroupTool
         let ink:Color
         let canDelete:Bool
+        let groups:[UUID]
+        let selectedGroup:UUID?
+        let selectGroup:(UUID)->Void
         @Binding var deleteConfirm:Bool
         let choose:(DirectGroupTool)->Void
         let deselect:()->Void
@@ -4430,7 +4537,7 @@ struct PersonalRoot: View {
 
         var body:some View {
             HStack(spacing:2) {
-                ForEach(DirectGroupTool.allCases.filter{$0 != .shape},id:\.self) { item in
+                ForEach(DirectGroupTool.allCases.filter{[.layout,.gap,.corner].contains($0)},id:\.self) { item in
                     Button {choose(item)} label:{
                         EditorV3DockGlyph(icon:item.icon,title:item.title,active:tool==item,ink:ink)
                             .frame(width:58,height:48)
@@ -4453,6 +4560,15 @@ struct PersonalRoot: View {
 
         private var more:some View {
             Menu {
+                if groups.count>1 {
+                    Menu(studioText("选择排版组","Choose layout group")) {
+                        ForEach(Array(groups.enumerated()),id:\.element) {index,id in
+                            Button {selectGroup(id)} label:{
+                                Label(studioText("排版","Layout")+" "+String(index+1),systemImage:selectedGroup==id ? "checkmark.circle":"circle")
+                            }
+                        }
+                    }
+                }
                 Button {choose(.shape)} label:{
                     Label(studioText("形状","Shape"),systemImage:"square.on.circle")
                 }
@@ -4609,8 +4725,7 @@ struct PersonalRoot: View {
                     guard editing,!paperTouches.blocked,!paperPinching,capture.held==nil,
                           inlineText==nil,!typing,editorSession.cropOriginal==nil,
                           commitEditorProposal(day) else{return}
-                    clearDirectGroupInteraction();templateGroupSelected=false;paperMultiSelection=nil;paperMultiPrevious=nil
-                    paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil
+                    clearPaperTapSelection()
                 }
             }
             .id("board-top")
@@ -4627,7 +4742,8 @@ struct PersonalRoot: View {
         .scrollBounceBehavior(.always)
         .background {
             InteractionTouchProbe(gate:paperTouches,
-                enabled:!framingPaper && capture.route == .paper(day) && capture.held == nil && editorSession.cropOriginal == nil,
+                enabled:scenePhase == .active && !framingPaper && !typing && inlineText == nil && capture.route == .paper(day) && capture.held == nil && editorSession.cropOriginal == nil && pendingDirectSave == nil,
+                pairStartsInBounds:true,
                 first:{
                     selectionBeforeTouch=selection
                     selectionModeBeforeTouch=directSelection
@@ -4660,9 +4776,8 @@ struct PersonalRoot: View {
         let pendingMove=objectMoveSession
         let pendingTranslation=move
         let pendingCorner=widthProposal
-        // Revoke uncommitted single-finger previews. The saved page is the
-        // sole transform baseline; neither late drag end nor a third finger
-        // can change the owner of this physical pair.
+        // Use the saved page for the eventual write. Continue any visible
+        // first-finger translation only when the pair owns that same object.
         cancelArrangementGesture();clearDirectGroupInteraction();resetTransform()
         guard pendingDirectSave==nil,!typing,inlineText==nil,editorSession.inspectorProposal==nil,
               let viewport=capture.frames[.viewport],let paper=capture.frames[.paper(day)],
@@ -4697,12 +4812,22 @@ struct PersonalRoot: View {
         let owner:PaperPairGeometry.Owner
         if canEdit,case .layout(let layoutID)=mode,browsingDirectSlots {
             let ids=Set(JournalDirectLayout.members(source,group:layoutID).map(\.id))
-            let a=directSlotHit(first,page:source,ids:ids),b=directSlotHit(second,page:source,ids:ids)
-            if let a,a==b,source.items.contains(where:{$0.id==a && $0.directLayoutGroup==layoutID && $0.isPhoto && $0.explicitPhotoFrame && $0.locked != true}) {
+            let a=directGroupHit(first,page:visible),b=directGroupHit(second,page:visible)
+            if let a,a==b,ids.contains(a),source.items.contains(where:{$0.id==a && $0.directLayoutGroup==layoutID && $0.isPhoto && $0.explicitPhotoFrame && $0.locked != true}) {
                 slotCropID=a;owner = .object(a)
             } else {owner = .viewport}
+        } else if canEdit {
+            let firstHit=paperPairHit(first,page:visible,board:board)
+            let secondHit=paperPairHit(second,page:visible,board:board)
+            var selectedText:PaperPairGeometry.TextTarget?=nil
+            if case .single(let id)=mode,let item=visible.items.first(where:{$0.id==id && $0.isText && $0.locked != true}) {
+                selectedText = .init(id:id,firstInReach:paperPairTextReach(first,item:item,board:board),
+                                     secondInReach:paperPairTextReach(second,item:item,board:board))
+            }
+            owner=PaperPairGeometry.owner(first:firstHit,second:secondHit,editable:editable,group:group,
+                                         insideGroup:inside,selectedText:selectedText)
         } else {
-            owner=canEdit ? PaperPairGeometry.owner(first:directGroupHit(first,page:visible),second:directGroupHit(second,page:visible),editable:editable,group:group,insideGroup:inside):.viewport
+            owner = .viewport
         }
         // Restore the selection existing before the tentative first drag.
         if case .single(let id)=mode {selection=id}
@@ -4755,7 +4880,8 @@ struct PersonalRoot: View {
             paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
         } else if let page=try? PaperPairGeometry.transformed(session.baseline,ids:session.ids,anchor:session.anchor,
                     factor:Double(scale),rotation:{if case .object=session.owner{return rotation};return 0}(),
-                    translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit)) {
+                    translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit),
+                    allowIndependentClipping:{if case .object=session.owner{return true};return false}()) {
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             if paperPairPreview != page {withTransaction(transaction){paperPairPreview=page}}
         }
@@ -4763,7 +4889,7 @@ struct PersonalRoot: View {
 
     private func endPaperPair(_ day:String,scale:CGFloat,translation:CGSize,rotation:Double,cancelled:Bool) {
         guard let session=paperPairSession,session.day==day else{return}
-        if session.slotCropID != nil,!cancelled {updatePaperPair(day,scale:scale,translation:translation,rotation:rotation)}
+        if !cancelled {updatePaperPair(day,scale:scale,translation:translation,rotation:rotation)}
         let proposed=paperPairPreview
         var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
         withTransaction(transaction) {
@@ -4845,7 +4971,7 @@ struct PersonalRoot: View {
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) { templateGroupSelected=false;clearDirectGroupInteraction();templateGroupSelected=false;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll();selection=nil;editorSession.editorInspector=nil }
+                        else if editing && !paperPinching && inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) {clearPaperTapSelection()}
                     }
                     .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
                         .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
@@ -4861,7 +4987,7 @@ struct PersonalRoot: View {
                             // Native text controls must never be inside a colorEffect subtree.
                             EmptyView()
                         } else {
-                            canvasArtworkLayer(layer,day:day,size:size,board:board,index:index,graded:graded)
+                            canvasArtworkLayer(layer,day:day,size:size,board:board,index:index,graded:graded || page.fixedBounds != nil)
                                 .zIndex(Double(index))
                         }
                     }
@@ -4870,8 +4996,8 @@ struct PersonalRoot: View {
                     // Keep the TextField at a stable structural identity when
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
-                    if !typing && page.items.contains(where: \.isPrimary) {
-                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded)
+                    if !typing && inlineText?.id != primary.id && page.items.contains(where: \.isPrimary) {
+                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded || page.fixedBounds != nil)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
                 }
@@ -4895,6 +5021,7 @@ struct PersonalRoot: View {
                 }
               }
               .journalGrade(page.pageGrade)
+              .modifier(JournalFixedArtworkClip(fixed:page.fixedBounds != nil))
               if graded && editing {
                 if let layer=page.items.first(where:{$0.id==editorSession.cropOriginal?.id}) {
                     JournalPaperMedia(store:store,key:layer.sticker,tier:.detail){image in
@@ -4905,7 +5032,7 @@ struct PersonalRoot: View {
                 }
               }
               if editing && pageStyleDraft?.hasChanges != true && pageStyleSaveTask == nil && editorSession.cropOriginal == nil {
-                  detachedSelectionChrome(page:page,day:day,size:size,board:board,mediaOnly:!graded).zIndex(9_993)
+                  detachedSelectionChrome(page:page,day:day,size:size,board:board,mediaOnly:!graded && page.fixedBounds == nil).zIndex(9_993)
               }
                 if editing && editorSession.editorInspector == .textErase,
                    let target=store.displayPage(day).items.first(where:{$0.id==selection && $0.isText && $0.locked != true}) {
@@ -4921,7 +5048,7 @@ struct PersonalRoot: View {
                 if editing,let layer=page.items.first(where:{$0.id==inlineText?.id}) {
                     inlineField(layer,day:day,size:size,board:board,grade:page.pageGrade).zIndex(9_994)
                 }
-                if editing,capture.held==nil,
+                if editing,capture.held==nil,inlineText == nil,
                    page.items.isEmpty || (typing && page.items.contains(where:\.isPrimary)) {
                     primaryField(page.items.first(where:\.isPrimary) ?? emptyNote(),day:day,size:size,board:board,grade:page.pageGrade).zIndex(9_994)
                 }
@@ -4957,7 +5084,7 @@ struct PersonalRoot: View {
         }
         .frame(width: board.size.width, height: board.size.height)
         .background {
-            if page.pageGrade?.nonNeutral == nil && page.paperRatio != nil && page.compositionPaper == nil {
+            if page.pageGrade?.nonNeutral == nil && page.compositionPaper == nil {
                 if let color = page.paperColor { color.color }
                 else { PersonalPaper(theme:theme,finish:paperPreview ?? page.finish) }
             }
@@ -4980,9 +5107,9 @@ struct PersonalRoot: View {
 
     private func blankPrimaryNote() -> PersonalLayer {
         var note = PersonalLayer(id: PersonalPage.stableID("primary"), sticker: "", at: LayerPoint(x: 0.5, y: 38.0 / 340))
-        note.kind = .text; note.primaryNote = true; note.content = ""; note.autoTextWidth = true
+        note.kind = .text; note.primaryNote = true; note.content = ""; note.autoTextWidth = true;note.explicitTextLines=true
         let size = note.logicalSize()
-        note.at = LayerPoint(x: (30 + size.width/2)/340, y: (18 + size.height/2)/340)
+        note.at = LayerPoint(x:0.5,y:(18+size.height/2)/340)
         return note
     }
 
@@ -4997,7 +5124,8 @@ struct PersonalRoot: View {
                 perform {
                     let empty = value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     if empty && !(layer.content ?? "").isEmpty { editorSession.primaryStyleTemplate = layer.reflowingText("") }
-                    try store.draft(value, day: day, template: editorSession.primaryStyleTemplate)
+                    let existing=store.displayPage(day).items.contains(where:\.isPrimary)
+                    try store.draft(value, day: day, template: editorSession.primaryStyleTemplate ?? (existing ? nil:layer))
                     if !empty { editorSession.primaryStyleTemplate = nil }
                 }
             }
@@ -5005,7 +5133,8 @@ struct PersonalRoot: View {
         .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:typing, ink:theme.ink, showArtwork:showArtwork,grade:grade))
         .textFieldStyle(.plain)
         .focused($typing)
-        .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
+        .frame(width:layer.explicitTextLines == true ? min(board.size.width*0.90,max(100,logical.width*unit)):logical.width*unit,
+               height:layer.explicitTextLines == true ? min(150,max(44,logical.height*unit)):logical.height*unit,alignment:.top)
         .overlay { if typing { inputTextChrome(layer,day:day,board:board) } }
         .overlay(alignment:.top) {
             if showArtwork {
@@ -5030,12 +5159,16 @@ struct PersonalRoot: View {
     private func addTextOnPaper(_ day: String) {
         guard capture.route == .paper(day), capture.held == nil, commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
+        boardScroll.beginTextViewport()
+        clearDirectGroupInteraction();templateGroupSelected=false;directLayoutGroupSelection=nil
+        paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
         typing = false
         editorSession.editorInspector=nil
         textEditCheckpoint=nil
         // A new title starts on the readable Text tab. Reopening an existing
         // title still uses the last chosen style tab.
         UserDefaults.standard.set(0,forKey:"moments.editor.text-style-tab.v2")
+        lastTextSection = .style;inlineReturnSection = .style
         resetTransform()
         store.closeDraftGroup()
         var note = PersonalLayer(sticker: "", at: .center, kind: .text)
@@ -5045,14 +5178,14 @@ struct PersonalRoot: View {
         note.explicitTextLines = true
         if let board=page.fixedBounds {
             let center=LayerPoint(x:0.5,y:Double(board.midY)/340)
-            guard let point=page.clampedFixedPosition(for:note,near:center) else{return}
-            note.at=point
+            note.at=page.fixedFreePosition(for:note,near:center) ?? center
         } else {
             note.at = page.nextPosition(size: note.logicalSize(), topIfEmpty: true)
             note.at.x = (30 + note.logicalSize().width/2)/340
         }
         inlineIndex = page.items.count
         inlineWasNew = true
+        inlineInputToken=UUID()
         inlineDraft = ""
         inlineText = note
         textEditCheckpoint=store.textSessionCheckpoint(note.id,day:day)
@@ -5061,7 +5194,9 @@ struct PersonalRoot: View {
     }
 
     private func beginInline(_ layer: PersonalLayer, day: String) {
-        guard layer.isText, !layer.isPrimary, layer.locked != true, commitEditorProposal(day), finishInline(day) else { return }
+        guard layer.isText, layer.locked != true, commitEditorProposal(day), finishInline(day) else { return }
+        boardScroll.beginTextViewport()
+        inlineReturnSection = textInspectorOpen ? (editorSession.editorInspector == .textErase ? .style : editorSession.editorInspector ?? .style) : lastTextSection
         typing = false
         editorSession.editorInspector=nil
         resetTransform()
@@ -5074,22 +5209,17 @@ struct PersonalRoot: View {
         }
         inlineIndex = store.displayPage(day).items.firstIndex(where: { $0.id == layer.id }) ?? 0
         inlineWasNew = false
+        inlineInputToken=UUID()
         inlineDraft = layer.content ?? ""
         inlineText = layer
+        editorSession.inspectorReveal=UUID()
     }
 
     private func inlineTextPreview(_ original:PersonalLayer,text:String,day:String)->PersonalLayer {
-        var draft=original.reflowingText(text)
-        guard original.explicitTextLines == true else{return draft}
-        let page=store.displayPage(day)
-        // Only the first placement may fit the object to paper. Editing an
-        // existing title must not silently change its scale.
-        if !page.items.contains(where:{$0.id==original.id}),let paper=page.fixedBounds {
-            let size=draft.rotatedSize(draft.logicalSize())
-            let fit=min(1,min((paper.width*0.88)/max(1,size.width),(paper.height*0.88)/max(1,size.height)))
-            draft.scale=max(0.25,original.displayScale*Double(fit))
-            if let position=page.clampedFixedPosition(for:draft,near:original.at){draft.at=position}
-        }
+        // Existing artwork retains its layout mode and exact transform.
+        // Changing content is not consent to reformat a legacy title.
+        var draft=original
+        draft.content=text
         return draft
     }
 
@@ -5097,26 +5227,14 @@ struct PersonalRoot: View {
     private func finishInline(_ day: String) -> Bool {
         guard let original = inlineText else { return true }
         do {
-            let empty=inlineDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
-            let existing=store.displayPage(day).items.first(where:{$0.id==original.id})
-            // Reject a delayed edit if the persisted object disappeared or
-            // changed since the keyboard opened. Never resurrect or overwrite
-            // a different version of an existing title.
-            guard (inlineWasNew && existing == nil) || existing == original else {
-                throw PersonalStorageError.invalid
-            }
-            if empty {
-                // A blank provisional title adds nothing. Clearing an existing
-                // title in the keyboard is not a destructive delete command.
-                if existing == nil {selection=nil}
-                else {show(studioText("已保留原文字","Original text kept"))}
-            } else {
-                let updated=inlineTextPreview(original,text:inlineDraft,day:day)
-                try store.editIndependentText(updated, day: day, index: inlineIndex)
-                if empty {selection=nil}
+            let result=try store.commitTextInput(original,text:inlineDraft,creating:inlineWasNew,day:day)
+            if result==nil {selection=nil;textEditCheckpoint=nil}
+            else if inlineDraft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                show(studioText("已保留原文字","Original text kept"))
             }
             store.closeDraftGroup()
             inlineFocused = false
+            inlineInputToken=UUID()
             inlineText = nil
             return true
         } catch {
@@ -5125,72 +5243,53 @@ struct PersonalRoot: View {
         }
     }
 
+    private func textInputSize(board:PaperBoardGeometry)->CGSize {
+        // Input is a readable, upright text surface, not a transformed
+        // artwork. It must remain usable at small artwork scales and angles.
+        let width=max(44,min(300,min(board.size.width*0.88,max(44,boardViewport.width-24))))
+        let height=max(44,min(120,boardViewport.height*0.56))
+        return CGSize(width:width,height:height)
+    }
+
+    private func textInputCenter(_ layer:PersonalLayer,board:PaperBoardGeometry)->CGPoint {
+        let center=board.local(layer.at),size=textInputSize(board:board)
+        return CGPoint(x:min(max(size.width/2,board.size.width-size.width/2),max(size.width/2,center.x)),
+                       y:min(max(size.height/2,board.size.height-size.height/2),max(size.height/2,center.y)))
+    }
+
     private func inlineField(_ layer: PersonalLayer, day: String, size: CGSize, board: PaperBoardGeometry,grade:ArtStudioColorGrade?=nil) -> some View {
-        let unit = board.unit
-        let logical = layer.logicalSize()
+        let token=inlineInputToken
+        let inputSize=textInputSize(board:board)
         return TextField("Text", text: Binding(
             get: { inlineDraft },
             set: { value in
-                // Ignore a delayed callback from a field that has been
-                // removed/replaced; keep the committed value authoritative.
-                guard capture.route == .paper(day),inlineText?.id==layer.id else {return}
-                // Both explicit and legacy titles use an in-memory input
-                // draft. Preserve old layout semantics via inlineTextPreview;
-                // Cancel must not persist a partial IME composition.
+                guard capture.route == .paper(day),inlineText?.id==layer.id,inlineInputToken==token else{return}
                 inlineDraft=value
             }
         ), axis: .vertical)
-            .modifier(EditorV3TextInputStyle(layer:layer, unit:unit, active:true, ink:theme.ink,grade:grade))
+            .font(.body)
+            .foregroundStyle(theme.ink)
+            .tint(theme.ink)
             .textFieldStyle(.plain)
+            .lineLimit(1...5)
             .focused($inlineFocused)
-            .frame(width:layer.explicitTextLines == true ? min(board.size.width*0.90,max(100,logical.width*unit)):logical.width*unit,
-                   height:layer.explicitTextLines == true ? min(150,max(44,logical.height*unit)):logical.height*unit,alignment:.top)
-            .overlay { inputTextChrome(layer,day:day,board:board) }
-            .rotationEffect(.degrees(layer.angle))
-            .position(x:board.local(layer.at).x + (transformOwner == layer.id ? move.width : 0),y:board.local(layer.at).y + (transformOwner == layer.id ? move.height : 0))
+            .padding(10)
+            .frame(width:inputSize.width,height:inputSize.height,alignment:.topLeading)
+            .background(ivory,in:RoundedRectangle(cornerRadius:10))
+            .overlay {RoundedRectangle(cornerRadius:10).strokeBorder(theme.ink.opacity(0.18),lineWidth:1).allowsHitTesting(false)}
+            .position(textInputCenter(layer,board:board))
             .accessibilityIdentifier("inline-object-text")
-            .onAppear { inlineFocused = true }
+            .id(token)
+            .onAppear {
+                inlineFocused = true
+                editorSession.inspectorReveal=UUID()
+            }
     }
 
     private func inputTextChrome(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry) -> some View {
-        GeometryReader { geo in
-            RoundedRectangle(cornerRadius:2)
-                .strokeBorder(theme.ink.opacity(0.72),style:StrokeStyle(lineWidth:0.85,dash:[4,3]))
-                .allowsHitTesting(false)
-            if layer.explicitTextLines != true && !(layer.content ?? "").isEmpty && layer.locked != true {
-                ForEach([0,1],id:\.self) { side in
-                    Rectangle().fill(.clear).contentShape(Rectangle())
-                        .frame(width:16,height:geo.size.height)
-                        .position(x:side == 0 ? -8 : geo.size.width+8,y:geo.size.height/2)
-                        .highPriorityGesture(DragGesture(minimumDistance:5,coordinateSpace:.named("personalCapture"))
-                            .updating($objectGestureActive) { _,state,transaction in state=true; transaction.animation=nil }
-                            .onChanged { value in
-                                guard !paperTouches.blocked,!paperPinching,capture.held == nil, editorSession.cropOriginal == nil,
-                                      editorSession.inspectorProposal == nil,
-                                      transformOwner == nil || transformOwner == layer.id else { return }
-                                transformOwner=layer.id; move=value.translation
-                            }
-                            .onEnded { _ in
-                                guard !paperTouches.blocked,!paperPinching,transformOwner == layer.id else { return }
-                                let translation=move
-                                resetTransform()
-                                guard commitEditorProposal(day),finishInline(day) else { return }
-                                perform {
-                                    try store.finish(day)
-                                    guard var latest=store.displayPage(day).items.first(where:{$0.id == layer.id}) else { return }
-                                    let old=latest, center=board.local(latest.at)
-                                    latest.at=board.logical(CGPoint(x:center.x+translation.width,y:center.y+translation.height))
-                                    if changeSticker(latest,previous:old,day:day) { typing=false; selection=layer.id }
-                                }
-                            })
-                        .accessibilityHidden(true)
-                }
-            }
-        }.onChange(of:objectGestureActive) { before,active in
-            if before && !active && transformOwner == layer.id {
-                Task { @MainActor in await Task.yield(); if !objectGestureActive && transformOwner == layer.id { resetTransform() } }
-            }
-        }
+        RoundedRectangle(cornerRadius:2)
+            .strokeBorder(theme.ink.opacity(0.72),style:StrokeStyle(lineWidth:0.85,dash:[4,3]))
+            .allowsHitTesting(false)
     }
 
     private func pageRevealControls(_ day:String,page:PersonalPage)->some View {
@@ -5330,7 +5429,7 @@ struct PersonalRoot: View {
                       widthProposal==nil,inlineText==nil,editorSession.cropOriginal==nil,
                       editorSession.inspectorProposal==nil else { return }
                 guard transformOwner==nil || transformOwner==layer.id else { return }
-                guard editing, capture.route == .paper(day), paperMultiSelection == nil, !objectHandleActive,
+                guard editing, capture.route == .paper(day), paperMultiSelection == nil, activeDirectGroup == nil, !objectHandleActive,
                       board.unit.isFinite, board.unit > 0,
                       value.translation.width.isFinite, value.translation.height.isFinite else { return }
                 if transformOwner==nil {
@@ -5358,7 +5457,11 @@ struct PersonalRoot: View {
                 let result=PaperAlignment.resolve(rect:rect,paper:CGRect(origin:.zero,size:session.paperSize),peers:session.peers,previous:activeAlignment)
                 if result.entersGuide(from:activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
                 if activeAlignment != result { activeAlignment=result }
-                let next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
+                var next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
+                if session.original.permitsIndependentPaperClipping,store.displayPage(day).fixedBounds != nil {
+                    next.width=min(session.paperSize.width-session.center.x,max(-session.center.x,next.width))
+                    next.height=min(session.paperSize.height-session.center.y,max(-session.center.y,next.height))
+                }
                 if move != next { move=next }
             }
             .onEnded { value in
@@ -5384,7 +5487,9 @@ struct PersonalRoot: View {
                     revised.at=session.board.logical(CGPoint(x:session.center.x+translation.width,y:session.center.y+translation.height))
                     guard revised.at.x.isFinite,revised.at.y.isFinite else { return }
                     let page=store.displayPage(day)
-                    if let paper=page.fixedBounds {
+                    if revised.permitsIndependentPaperClipping,let point=page.independentFixedPosition(for:revised,near:revised.at) {
+                        revised.at=point
+                    } else if let paper=page.fixedBounds {
                         let box=PaperBoardGeometry.occupied([revised])
                         revised.at.x += Double(max(0,paper.minX-box.minX)+min(0,paper.maxX-box.maxX))/340
                         revised.at.y += Double(max(0,paper.minY-box.minY)+min(0,paper.maxY-box.maxY))/340
@@ -5433,8 +5538,7 @@ struct PersonalRoot: View {
         let tapped = AnyView(positioned.gesture(TapGesture(count:2).onEnded {
                 guard !paperTouches.blocked,!paperPinching else { return }
                 if layer.isText {
-                    if editing && layer.isPrimary && layer.locked != true && commitEditorProposal(day) && finishInline(day) { selection = layer.id; typing = true }
-                    else if editing { beginInline(layer, day: day) }
+                    if editing {beginInline(layer,day:day)}
                 }
                 else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
                 else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
@@ -5447,12 +5551,13 @@ struct PersonalRoot: View {
                     if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
                 }
             }
-            .onLongPressGesture(minimumDuration: 0.4) {
-                guard !paperTouches.blocked,!paperPinching else { return }
-                if editing && !(layer.content ?? "").isEmpty && layer.isPrimary {
-                    typing = false; selection = layer.id
-                }
-            })
+            .onLongPressGesture(minimumDuration:0.4) {
+                guard editing,layer.isPrimary,selection != layer.id,!(layer.content ?? "").isEmpty,
+                      inlineText==nil,!typing,!paperTouches.blocked,!paperPinching,!objectGestureActive,
+                      !objectHandleActive,editorSession.editorInspector != .textErase else{return}
+                selectDirectObject(layer.id,day:day)
+            }
+            )
         let observed = AnyView(tapped.onChange(of: objectGestureActive) { wasActive, active in
                 guard wasActive, !active, transformOwner == layer.id else { return }
                 // onEnded commits synchronously; interruption has no commit.
@@ -5479,8 +5584,7 @@ struct PersonalRoot: View {
             }
             .accessibilityAction(named: Text("Edit text on paper")) {
                 if editing && layer.isText && layer.locked != true {
-                    if layer.isPrimary && commitEditorProposal(day) && finishInline(day) { selection = layer.id; typing = true }
-                    else if !layer.isPrimary { beginInline(layer, day: day) }
+                    beginInline(layer,day:day)
                 }
             }
     }
@@ -5612,13 +5716,11 @@ struct PersonalRoot: View {
                     let xPad=max(0,(54-handleSize.width)/2)
                     let yPad=max(0,(54-handleSize.height)/2)
                     textActionHandle("xmark",label:"Delete") {
-                        guard commitEditorProposal(day),finishInline(day) else{return}
-                        perform {try store.remove(layer.id,day:day);selection=nil;editorSession.editorInspector=nil}
-                    }.position(x:handleSize.width+xPad,y:-yPad)
+                        deleteSelectedText(layer.id,day:day)
+                    }.accessibilityIdentifier("text-delete-handle").position(x:handleSize.width+xPad,y:-yPad)
                     textActionHandle("plus.square.on.square",label:"Duplicate") {
-                        guard commitEditorProposal(day),finishInline(day) else{return}
-                        perform {selection=try store.duplicateLayer(layer,day:day).id}
-                    }.position(x:-xPad,y:handleSize.height+yPad)
+                        duplicateSelectedText(layer.id,day:day)
+                    }.accessibilityIdentifier("text-duplicate-handle").position(x:-xPad,y:handleSize.height+yPad)
                     textTransformHandle(layer,day:day,anchor:anchor)
                         .position(x:handleSize.width+xPad,y:handleSize.height+yPad)
                 }
@@ -5645,6 +5747,45 @@ struct PersonalRoot: View {
         }.buttonStyle(.plain).accessibilityLabel(label)
     }
 
+    private func deleteSelectedText(_ id:UUID,day:String) {
+        guard selection==id,commitEditorProposal(day),finishInline(day) else{return}
+        let source=store.displayPage(day)
+        guard source.items.contains(where:{$0.id==id && $0.isText && $0.locked != true}) else{return}
+        commitDirectSave(day,source:source,action:{try store.remove(id,day:day)},success:{
+            selection=nil;editorSession.editorInspector=nil;textEditCheckpoint=nil
+        })
+    }
+
+    private func duplicateSelectedText(_ id:UUID,day:String) {
+        guard selection==id,commitEditorProposal(day),finishInline(day) else{return}
+        let source=store.displayPage(day)
+        guard let current=source.items.first(where:{$0.id==id && $0.isText && $0.locked != true}) else{return}
+        commitDirectSave(day,source:source,action:{
+            let copy=try store.duplicateLayer(current,day:day)
+            if let checkpoint=textEditCheckpoint,checkpoint.id==id,checkpoint.day==day {
+                textEditCheckpoint=checkpoint.followingDuplicate(copy.id)
+            }
+            selection=copy.id
+        })
+    }
+
+    private func updatePaperHistory(_ day:String,redo:Bool) {
+        let current=selection
+        let keepText=current.map { id in store.displayPage(day).items.contains{$0.id==id && $0.isText} } ?? false
+        perform {
+            if redo {try store.redoEdit()} else {try store.undoEdit()}
+            let page=store.displayPage(day)
+            if textInspectorOpen,let checkpoint=textEditCheckpoint,checkpoint.day==day,
+               let active=checkpoint.withPresentTarget(in:page) {
+                textEditCheckpoint=active
+                selection=active.id
+            } else {
+                selection=keepText ? current.flatMap { id in page.items.contains{$0.id==id} ? id:nil } : nil
+            }
+            show(MomentL10n.text(redo ? "Redone.":"Undone."))
+        }
+    }
+
     private func textTransformHandle(_ layer:PersonalLayer,day:String,anchor:CGPoint)->some View {
         Image(systemName:"rotate.right").font(.system(size:10,weight:.semibold))
             .foregroundStyle(theme.ink).frame(width:22,height:22)
@@ -5652,22 +5793,18 @@ struct PersonalRoot: View {
             .highPriorityGesture(DragGesture(minimumDistance:3,coordinateSpace:.named("personalCapture"))
                 .updating($objectHandleActive){_,active,transaction in active=true;transaction.animation=nil}
                 .onChanged {value in
-                    guard !paperTouches.blocked,!paperPinching,selection==layer.id,capture.route == .paper(day),
-                          layer.locked != true,transformOwner==nil,editorSession.inspectorProposal==nil else{return}
-                    if widthOriginal==nil {widthOriginal=store.displayPage(day).items.first{$0.id==layer.id}}
-                    guard let original=widthOriginal,original.id==layer.id else{return}
-                    guard let transformed=JournalTextTransform.resolve(start:value.startLocation,current:value.location,center:anchor,
-                        scale:original.displayScale,angle:original.angle,previousAngle:widthProposal?.angle) else{return}
-                    var next=original
-                    next.scale=transformed.scale
-                    next.angle=transformed.angle
-                    if let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
-                    widthProposal=next
-                }.onEnded {_ in
-                    guard !paperTouches.blocked,!paperPinching,let old=widthOriginal,let next=widthProposal,
-                          old.id==layer.id,capture.route == .paper(day),
-                          store.displayPage(day).items.first(where:{$0.id==old.id})==old else{resetTransform();return}
-                    resetTransform();_ = changeSticker(next,previous:old,day:day)
+                    if widthOriginal==nil,
+                       canTransformText(layer.id,day:day) {
+                        widthOriginal=store.displayPage(day).items.first{$0.id==layer.id && $0.locked != true}
+                    }
+                    previewTextHandle(value,layerID:layer.id,day:day,anchor:anchor)
+                }.onEnded {value in
+                    guard canTransformText(layer.id,day:day),let old=widthOriginal,old.id==layer.id,
+                          store.displayPage(day).items.contains(old) else{resetTransform();return}
+                    previewTextHandle(value,layerID:layer.id,day:day,anchor:anchor)
+                    let next=widthProposal
+                    resetTransform()
+                    if let next {_ = changeSticker(next,previous:old,day:day)}
                 })
             .onChange(of:objectHandleActive) { was,active in
                 if was && !active && widthOriginal?.id==layer.id {
@@ -5679,6 +5816,30 @@ struct PersonalRoot: View {
             }
             .accessibilityLabel(studioText("缩放与旋转文字","Scale and rotate text"))
             .accessibilityIdentifier("text-transform-handle")
+    }
+
+    private func canTransformText(_ id:UUID,day:String)->Bool {
+        editing && capture.route == .paper(day) && selection==id && textInspectorOpen &&
+        editorSession.editorInspector != .textErase && inlineText==nil && !paperTouches.blocked &&
+        !paperPinching && transformOwner==nil && editorSession.inspectorProposal==nil && pendingDirectSave==nil
+    }
+
+    private func previewTextHandle(_ value:DragGesture.Value,layerID:UUID,day:String,anchor:CGPoint) {
+        guard canTransformText(layerID,day:day),let original=widthOriginal,original.id==layerID,
+              let resolved=JournalTextTransform.resolve(start:value.startLocation,current:value.location,center:anchor,
+                scale:original.displayScale,angle:original.angle,previousAngle:widthProposal?.angle) else{return}
+        var next=original
+        next.scale=resolved.scale;next.angle=resolved.angle
+        if !next.permitsTextPaperClipping,let paper=store.displayPage(day).fixedBounds {
+            let center=CGPoint(x:original.at.x*340,y:original.at.y*340)
+            guard let scale=JournalTextTransform.containedScale(next.displayScale,
+                rotatedSize:next.rotatedSize(next.logicalSize()),center:center,paper:paper) else{return}
+            next.scale=scale
+        }
+        if resolved.snapped && widthProposal?.angle != resolved.angle && original.angle != resolved.angle {
+            UISelectionFeedbackGenerator().selectionChanged()
+        }
+        widthProposal=next
     }
 
     private func objectRotationHandle(_ layer:PersonalLayer,day:String,anchor:CGPoint)->some View {
@@ -5698,7 +5859,7 @@ struct PersonalRoot: View {
                     let snap=(raw/45).rounded()*45
                     var next=original
                     next.angle=abs(raw-snap)<3 ? snap:raw
-                    if let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
+                    if !next.permitsIndependentPaperClipping,let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
                     if next.angle==snap,widthProposal?.angle != snap {UISelectionFeedbackGenerator().selectionChanged()}
                     widthProposal=next
                 }.onEnded {_ in
@@ -5800,42 +5961,17 @@ struct PersonalRoot: View {
             let scale = CGFloat(original.displayScale)
             let result = EditorV3Geometry.anchoredCornerScale(center:originalCenter,size:before,
                 angle:original.angle,corner:corner,translation:delta,
-                minScale:0.25/scale,maxScale:2.5/scale,bounds:fixedBounds)
+                minScale:0.25/scale,maxScale:2.5/scale,bounds:original.permitsIndependentPaperClipping ? nil:fixedBounds)
             var next = original
             next.scale = min(2.5,max(0.25,original.displayScale*Double(result.scale)))
             next.at = LayerPoint(x:result.center.x/340,y:result.center.y/340)
             guard PaperBoardGeometry.limit.contains(next.at.x),PaperBoardGeometry.limit.contains(next.at.y) else { return }
+            if original.permitsIndependentPaperClipping,let paper=fixedBounds {
+                // Preserve the fixed opposite anchor; do not snap the proposal.
+                guard paper.insetBy(dx:-0.01,dy:-0.01).contains(result.center) else{return}
+            }
             widthProposal = next
         }
-    }
-
-    private func textWidthHandle(_ layer: PersonalLayer, day: String, handleSize: CGSize,
-                                 board: PaperBoardGeometry) -> some View {
-        let gesture = DragGesture(minimumDistance: 2, coordinateSpace: .named("personalCapture"))
-            .updating($objectHandleActive) { _, state, transaction in
-                state = true; transaction.animation = nil
-            }
-            .onChanged { value in
-                guard !paperTouches.blocked,!paperPinching else { return }
-                if widthOriginal == nil { widthOriginal = layer }
-                guard let original = widthOriginal, original.id == layer.id, transformOwner == nil else { return }
-                let angle: Double = original.angle * Double.pi / 180
-                let tx = Double(value.translation.width)
-                let ty = Double(value.translation.height)
-                let local: Double = tx * cos(angle) + ty * sin(angle)
-                let unit: Double = Double(board.unit) * original.displayScale
-                widthProposal = original.reflowingWidth(original.noteWidth + local / max(0.01, unit))
-            }
-            .onEnded { _ in
-                guard !paperTouches.blocked,!paperPinching,let original = widthOriginal, let revised = widthProposal else { resetTransform(); return }
-                resetTransform()
-                changeSticker(revised, previous: original, day: day)
-            }
-        let artwork = AnyView(Capsule().fill(theme.tint)
-            .overlay(Capsule().strokeBorder(theme.ink, lineWidth: 1))
-            .frame(width: 5, height: 15).frame(width: 32, height: 30)
-            .contentShape(Rectangle()).position(x: handleSize.width, y: handleSize.height / 2))
-        return artwork.highPriorityGesture(gesture).accessibilityHidden(true)
     }
 
     @discardableResult
@@ -5884,7 +6020,7 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("place-sticker-center")
                     .accessibilityLabel(MomentL10n.text("Place in center"))
             }.padding(.horizontal,16).padding(.vertical,6)
-                .background(ivory)
+                .background(paperWorkspaceChrome)
         } else if capture.held != nil {
             StartupDeferredView {AnyView(legacyPaperToolbar(day, page: page))}
         } else if let selected=paperMultiSelection {
@@ -5914,10 +6050,10 @@ struct PersonalRoot: View {
                         if inlineText != nil {
                             editorDockButton("xmark",studioText("取消","Cancel"),"Cancel text input") {
                                 let existing=store.displayPage(day).items.first(where:{$0.id==layer.id})
-                                inlineFocused=false;inlineText=nil;inlineDraft="";typing=false
+                                inlineFocused=false;inlineInputToken=UUID();inlineText=nil;inlineDraft="";typing=false
                                 selection=existing?.id
                                 if existing == nil {textEditCheckpoint=nil}
-                                editorSession.editorInspector=existing == nil ? nil:.style
+                                editorSession.editorInspector=existing == nil ? nil:inlineReturnSection
                             }
                         }
                         editorDockButton("checkmark", "Done", "Done editing text") {
@@ -5927,11 +6063,11 @@ struct PersonalRoot: View {
                                 if let current=store.displayPage(day).items.first(where:{$0.id==selection}), textEditCheckpoint?.id != current.id {
                                     textEditCheckpoint=store.textSessionCheckpoint(current.id,day:day)
                                 }
-                                editorSession.editorInspector=selection == nil ? nil:.style
+                                editorSession.editorInspector=selection == nil ? nil:inlineReturnSection
                             }
                         }
                     }
-            if !capture.selectingPlacement && inlineText == nil && !(selected?.isText == true && textInspectorOpen) {
+            if !capture.selectingPlacement && inlineText == nil && selected?.isText != true {
                 if let source = capture.source {
                     Button { capture.reopenPhoto() } label: {
                         Image(uiImage: source.thumbnail).resizable().scaledToFill()
@@ -5966,7 +6102,8 @@ struct PersonalRoot: View {
                 }
                 .frame(height: 58)
                 .padding(.horizontal, 3)
-                .background { if selected != nil {surface.chrome(corner:24)} }
+                // The primary dock belongs to the workbench, not a second floating panel.
+                .background(Color.clear)
                 .foregroundStyle(theme.ink)
                 .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
                 if let section = editorSession.editorInspector, selected == nil || section == .decorLibrary {
@@ -5996,6 +6133,9 @@ struct PersonalRoot: View {
         if activeStudioTool == tool {closeEditorInspector(day);return}
         guard !promptBeforeDraftExit(day,{chooseStudioTool(tool,day:day)}),
               commitEditorProposal(day),finishInline(day) else {return}
+        if editorSession.editorInspector == .pageLayout {
+            invalidateArrangementImports();leaveLayoutGroup()
+        }
         clearStudioFill()
         clearDirectGroupInteraction();templateGroupSelected=false
         typing=false
@@ -6140,7 +6280,7 @@ struct PersonalRoot: View {
     }
 
     private var textInspectorOpen:Bool {
-        editorSession.editorInspector.map{[EditorV3Section.style,.font,.textPreset,.textErase,.layout,.color].contains($0)} == true
+        editorSession.editorInspector.map{[EditorV3Section.style,.font,.textPreset,.textErase].contains($0)} == true
     }
 
     @ViewBuilder private func textDock(_ layer:PersonalLayer,day:String,isTyping:Bool)->some View {
@@ -6152,8 +6292,7 @@ struct PersonalRoot: View {
                 // Keep the inspector and failed preview visible until its save
                 // succeeds; entering input must never silently lose a style.
                 guard commitEditorProposal(day),finishInline(day) else{return}
-                if layer.isPrimary {editorSession.editorInspector=nil;selection=layer.id;typing=true}
-                else if let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) {beginInline(current,day:day)}
+                if let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) {beginInline(current,day:day)}
             }
             editorSectionButton(.textPreset,icon:"square.grid.2x2",label:studioText("预设","Presets"),day:day)
             if editorSession.editorInspector == .textErase {
@@ -6168,14 +6307,77 @@ struct PersonalRoot: View {
                 if let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) {
                     textEditCheckpoint=store.textSessionCheckpoint(current.id,day:day)
                 }
-                editorSession.editorInspector = .style;editorSession.inspectorReveal=UUID()
+                boardScroll.beginTextViewport()
+                editorSession.editorInspector = lastTextSection;editorSession.inspectorReveal=UUID()
             }.accessibilityIdentifier("editor-text-open")
         }
     }
 
+    @ViewBuilder private func textExclusiveDock(_ layer:PersonalLayer,day:String,page:PersonalPage,isTyping:Bool)->some View {
+        HStack(spacing:2) {
+            if isTyping {
+                textDock(layer,day:day,isTyping:true)
+            } else if layer.locked == true {
+                editorDockButton("lock.open","Unlock","Unlock") {
+                    var next=layer;next.locked=false;_ = commitEditorStyle(next,day:day)
+                }
+                textMoreMenu(layer,day:day,page:page)
+            } else {
+                textDock(layer,day:day,isTyping:false)
+                if textInspectorOpen {
+                    textMoreMenu(layer,day:day,page:page)
+                } else {
+                    if page.editableTemplateMemberIDs.contains(layer.id) && page.editableTemplateMemberIDs.count>=2 {
+                        editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中模板整体","Select template group")) {selectTemplateGroup(day)}
+                    }
+                    editorSectionButton(.layers,icon:"square.3.layers.3d",label:"Arrange",day:day)
+                    textMoreMenu(layer,day:day,page:page)
+                }
+            }
+        }
+    }
+
+    private func textMoreMenu(_ layer:PersonalLayer,day:String,page:PersonalPage)->some View {
+        Menu {
+            if textInspectorOpen {
+                if layer.supportsExplicitTextEditing && layer.explicitTextLines != true {
+                    Button {
+                        guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
+                        var next=current;next.explicitTextLines=true;next.autoTextWidth=true;next.textWidth=nil
+                        _ = commitEditorStyle(next,day:day,expected:current)
+                    } label:{Label(studioText("改为手动换行","Use manual line breaks"),systemImage:"return")}
+                }
+                Button {
+                    guard commitEditorProposal(day),finishInline(day) else{return}
+                    textEditCheckpoint=nil;editorSession.editorInspector = .layers
+                } label:{Label(MomentL10n.text("Arrange"),systemImage:"square.3.layers.3d")}
+            }
+            if layer.locked != true {
+                if !textInspectorOpen {
+                    Button {duplicateSelectedText(layer.id,day:day)} label:{Label(MomentL10n.text("Duplicate"),systemImage:"plus.square.on.square")}
+                }
+                Button {
+                    guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
+                    var next=current;next.locked=true
+                    if commitEditorStyle(next,day:day,expected:current) {textEditCheckpoint=nil;editorSession.editorInspector=nil}
+                } label:{Label(MomentL10n.text("Lock"),systemImage:"lock")}
+            }
+            Button {guard commitEditorProposal(day),finishInline(day) else{return};transferMoving=true;transferDate = .now;transferBookPage=nil;transferOpen=true} label:{Label(MomentL10n.text("Move to another page"),systemImage:"arrow.right")}
+            Button {guard commitEditorProposal(day),finishInline(day) else{return};transferMoving=false;transferDate = .now;transferBookPage=nil;transferOpen=true} label:{Label(MomentL10n.text("Copy to another page"),systemImage:"calendar.badge.plus")}
+            Button {guard commitEditorProposal(day),finishInline(day) else{return};selection=nil;editorSession.editorInspector=nil} label:{Label(MomentL10n.text("Deselect"),systemImage:"xmark.circle")}
+            if !textInspectorOpen {
+                Button(role:.destructive) {
+                    deleteSelectedText(layer.id,day:day)
+                } label:{Label(MomentL10n.text("Delete"),systemImage:"trash")}
+            }
+        } label:{
+            EditorV3DockGlyph(icon:"ellipsis",title:studioText("更多","More"),active:false,ink:theme.ink).frame(width:58,height:48).contentShape(Rectangle())
+        }.accessibilityLabel(studioText("更多文字操作","More text actions")).accessibilityIdentifier("editor-text-more")
+    }
+
     @MainActor private func textColorPaper(_ day:String)throws->UIImage {
         guard capture.route == .paper(day),commitEditorProposal(day),finishInline(day) else{throw PersonalStorageError.invalid}
-        var page=store.displayPage(day)
+        let page=store.displayPage(day)
         let extent=page.boardExtent()
         let unit=min(520/max(1,extent.width),1024/max(1,extent.height))
         let board=PaperBoardGeometry(extent:extent,unit:unit)
@@ -6191,21 +6393,15 @@ struct PersonalRoot: View {
         for layer in page.items where layer.isSticker && layer.templateStickerTrim != nil {
             trimmed[layer.id]=try store.exportTrimmedSticker(layer,maximum:maximum)
         }
-        // Match the export pipeline: apply per-photo grades to a bounded
-        // raster first, then apply the whole-page grade to the composite.
-        for index in page.items.indices {
-            let item=page.items[index]
-            guard item.isPhoto,!item.isEmptyPhotoFrame,
-                  item.photoGrade?.nonNeutral != nil || item.photoFilter?.grade.nonNeutral != nil else{continue}
-            guard let source=images[item.sticker] else{throw PersonalStorageError.invalid}
-            let filtered=try JournalGradeRaster.apply(source,grade:item.photoFilter?.grade)
-            let graded=try JournalGradeRaster.apply(filtered,grade:item.photoGrade)
-            let key="paper-color-"+item.id.uuidString
-            images[key]=graded;page.items[index].sticker=key
-            page.items[index].photoGrade=nil;page.items[index].photoFilter=nil
-        }
-        let content=JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmed,rasterGrade:true)
-            .background {if let color=page.paperColor {color.color}else{PersonalPaper(theme:theme,finish:page.finish)}}
+        let (renderedPage, renderedImages) = try JournalExport.rasterInputs(page: page, images: images)
+        let content = JournalStaticCanvas(page: renderedPage, board: board, visibleHeight: board.size.height,
+                                          images: renderedImages, trimmedImages: trimmed, rasterGrade: true)
+            .background {
+                if page.compositionPaper == nil {
+                    if let color = page.paperColor { color.color }
+                    else { PersonalPaper(theme: theme, finish: page.finish) }
+                }
+            }
         let renderer=ImageRenderer(content:content)
         renderer.scale=1
         guard let image=renderer.uiImage else{throw PersonalStorageError.invalid}
@@ -6215,10 +6411,17 @@ struct PersonalRoot: View {
     private func textEraseOverlay(_ target:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {
         JournalTextEraseSurface(target:target,center:board.local(target.at),unit:board.unit,
             diameter:textBrushDiameter,hardness:textBrushHardness,restore:textBrushRestore,
-            canDraw:{capture.route == .paper(day) && selection==target.id && editorSession.editorInspector == .textErase && !paperTouches.blocked && !paperPinching && !editorSession.inspectorFailed},
-            preview:{value in stageEditorStyle(value,day:day,expected:target)},
-            finish:{_ = commitEditorProposal(day)},
-            cancel:{if editorSession.inspectorProposal?.id==target.id && !editorSession.inspectorFailed {editorSession.discardProposal()}},
+            ownsBrushInput: !paperTouches.blocked && !paperPinching,
+            canDraw:{canEditTextInspector(target.id,day:day,section:.textErase) && !paperTouches.blocked && !paperPinching},
+            preview:{value in
+                guard canEditTextInspector(target.id,day:day,section:.textErase) else{return}
+                stageEditorStyle(value,day:day,expected:target)
+            },
+            finish:{if canEditTextInspector(target.id,day:day,section:.textErase) {_ = commitEditorProposal(day)}},
+            cancel:{
+                if canEditTextInspector(target.id,day:day,section:.textErase),
+                   editorSession.inspectorProposal?.id==target.id {editorSession.discardProposal()}
+            },
             limit:{show(studioText("笔迹已达上限，可撤销或恢复全部后继续","Brush limit reached. Undo or restore all to continue."))})
             .id(target.id)
     }
@@ -6350,13 +6553,24 @@ struct PersonalRoot: View {
                     editorLayerStrip(day,page:page,selected:layer)
                 }
             } else if let layer = selected, layer.locked != true {
-                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && section == .style,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
+                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && [.style,.font,.textPreset].contains(section),fixedTextTabs:layer.isText && section == .style,textWorkspaceHeight:layer.isText ? paperWorkspaceSize.height:nil,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
                     if layer.isText && editorSession.inspectorFailed {textSaveRecovery(day)}
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
-                        change: { commitEditorStyle($0, day: day,expected:layer) },
-                        preview: { stageEditorStyle($0, day: day,expected:layer) },
-                        finish: { commitEditorProposal(day) },
-                        discard: { editorSession.discardProposal() },comparePhoto:{active in
+                        change: {
+                            guard !layer.isText || canEditTextInspector(layer.id,day:day,section:section) else{return false}
+                            return commitEditorStyle($0,day:day,expected:layer)
+                        },
+                        preview: {
+                            guard !layer.isText || canEditTextInspector(layer.id,day:day,section:section) else{return}
+                            stageEditorStyle($0,day:day,expected:layer)
+                        },
+                        finish: {
+                            guard !layer.isText || canEditTextInspector(layer.id,day:day,section:section) else{return false}
+                            return commitEditorProposal(day)
+                        },
+                        discard: {
+                            discardEditorInspectorPreview(layer, day: day, section: section)
+                        },comparePhoto:{active in
                             comparingPhotoID=active ? layer.id:nil
                         },componentText:Binding(get:{
                             store.displayPage(day).items.first(where:{$0.id==layer.id})?.decoration?.kitText ?? ""
@@ -6375,6 +6589,7 @@ struct PersonalRoot: View {
                             editorSession.editorInspector = .textErase
                             editorSession.inspectorReveal=UUID()
                         },colorPaper:layer.isText ? {try textColorPaper(day)}:nil)
+                    .id(layer.id)
                     .disabled(layer.isText && editorSession.inspectorFailed)
                     if !layer.isText && editorSession.inspectorFailed {
                         HStack {
@@ -6399,6 +6614,10 @@ struct PersonalRoot: View {
         if activeDirectGroup != nil {
             return AnyView(StartupDeferredView {directGroupDock(day)}.padding(.horizontal,4))
         }
+        // Text has one exclusive dock. Never append the old object/Precision actions.
+        if let layer=selected,layer.isText {
+            return AnyView(StartupDeferredView {AnyView(textExclusiveDock(layer,day:day,page:page,isTyping:isTyping))}.padding(.horizontal,4))
+        }
         return AnyView(
         HStack(spacing: 2) {
             if let layer = selected {
@@ -6413,8 +6632,6 @@ struct PersonalRoot: View {
                     editorDockButton("lock.open", "Unlock", "Unlock") {
                         var next = layer; next.locked = false; commitEditorStyle(next, day: day)
                     }
-                } else if layer.isText {
-                    StartupDeferredView {AnyView(textDock(layer,day:day,isTyping:isTyping))}
                 } else if layer.isDecoration {
                     editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
                     if layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {
@@ -6511,7 +6728,7 @@ struct PersonalRoot: View {
         let paper=source.fixedBounds ?? source.boardExtent()
         let delta=center ? CGSize(width:paper.midX-box.midX,height:paper.midY-box.midY):.zero
         do {
-            let next=try PaperPairGeometry.transformed(source,ids:ids,anchor:pivot,factor:factor,rotation:0,translation:delta)
+            let next=try PaperPairGeometry.transformed(source,ids:ids,anchor:pivot,factor:factor,rotation:0,translation:delta,allowIndependentClipping:false)
             commitDirectSave(day,source:source,preview:next,action:{try store.applySelectionTransform(next,source:source,ids:ids,day:day)})
         } catch {show(error.localizedDescription)}
     }
@@ -7166,7 +7383,9 @@ struct PersonalRoot: View {
         let day=livePhotoImportDay,session=livePhotoImportSession
         let replacement=livePhotoReplacement,mixed=mixedForegroundImport
         let photosOnly=livePhotoImportPhotosOnly,extract=livePhotoImportExtract
-        let limit=replacement == nil ? max(1,min(extract ? 30:12,explicitFillRemaining ?? (extract ? 30:12))):1
+        let handoff=paperLayoutImportHandoff(day:day,session:session)
+        let remaining=directImportGroup.map{group in day.map{12-JournalDirectLayout.members(store.displayPage($0),group:group).count} ?? 12} ?? 12
+        let limit=replacement == nil ? max(1,min(extract ? 30:12,explicitFillRemaining ?? (extract ? 30:12),handoff == nil ? 30:remaining)):1
         return JournalNewPageImportFlow(store:store,request:JournalImportRequest(day:day ?? PersonalDay.today,preferred:nil),
             commit:{_,_,media in
                 guard let day,let session,livePhotoImportSession==session,
@@ -7195,7 +7414,192 @@ struct PersonalRoot: View {
                 }
                 livePhotoImportSession=nil
             },close:{if livePhotoImportSession==session || livePhotoImportSession==nil {livePhotoImportOpen=false}},
-            requiresNotebook:false,mixed:mixed,limit:limit,photosOnly:photosOnly).tint(theme.ink)
+            requiresNotebook:false,mixed:mixed,limit:limit,photosOnly:photosOnly,onLayoutSelection:handoff).tint(theme.ink)
+    }
+
+    private struct PaperLayoutImport {
+        let day:String
+        let group:UUID?
+        let epoch:UUID
+        let baseline:PersonalPage
+        let providers:[JournalImportSelection]
+        let shots:[PickedPaperBackground]
+        let mode:JournalLayoutImportMode
+        var count:Int {providers.count+shots.count}
+    }
+    private typealias PaperLayoutPrepared=JournalLayoutPreparedMedia
+    private func paperLayoutImportHandoff(day:String?,session:UUID?)->(([JournalImportSelection],[PickedPaperBackground],JournalLayoutImportMode)->Bool)? {
+        guard let day,let session,mixedForegroundImport,!livePhotoImportPhotosOnly,!livePhotoImportExtract,
+              livePhotoReplacement==nil,studioFillDay==nil,studioDraft==nil,calendarDraft==nil,
+              calendarLayoutDay==nil,layoutDraft==nil,stagedLayoutMedia==nil else{return nil}
+        return {providers,shots,mode in
+            guard livePhotoImportSession==session,let baseline=livePhotoImportBaseline,
+                  capture.route == .paper(day),editing,scenePhase == .active,(!privacyEnabled || unlocked),
+                  arrangementEpoch==livePhotoImportStartEpoch,store.displayPage(day)==baseline,
+                  batchTask==nil else{return false}
+            let request=PaperLayoutImport(day:day,group:directImportGroup,epoch:arrangementEpoch,baseline:baseline,
+                                          providers:providers,shots:shots,mode:mode)
+            let existing=request.group.map{JournalDirectLayout.members(baseline,group:$0).count} ?? 0
+            guard request.count>0,request.count+existing<=12 else{
+                show(studioText("每组最多12项素材，请减少选择","A layout holds up to 12 items."));return false
+            }
+            deferredExistingImport={startPaperLayoutImport(request,indices:Array(0..<request.count))}
+            livePhotoImportSession=nil
+            return true
+        }
+    }
+    private func paperLayoutImportIsCurrent(_ request:PaperLayoutImport)->Bool {
+        guard capture.route == .paper(request.day),editing,scenePhase == .active,
+              (!privacyEnabled || unlocked),arrangementEpoch==request.epoch,
+              store.displayPage(request.day)==request.baseline else{return false}
+        if let group=request.group {
+            return !JournalDirectLayout.members(request.baseline,group:group).isEmpty
+        }
+        return true
+    }
+    private func startPaperLayoutImport(_ request:PaperLayoutImport,indices:[Int],prior:[Int:PaperLayoutPrepared]=[:]) {
+        guard batchTask==nil,!indices.isEmpty,paperLayoutImportIsCurrent(request) else{return}
+        let token=UUID()
+        paperLayoutImportToken=token
+        batchImportMessage=nil;batchTotal=request.count;batchCompleted=prior.count
+        batchProgress=studioText("正在导入素材","Importing media")
+        batchTask=Task { @MainActor in
+            defer {
+                if paperLayoutImportToken==token {paperLayoutImportToken=nil;batchTask=nil}
+            }
+            var prepared=prior
+            var failed:[Int]=[]
+            var failedSources:[Int:PickedPaperBackground]=[:]
+            var retainedFailureBytes=0
+            var reasons:[String]=[]
+            func note(_ reason:String) {if !reasons.contains(reason) {reasons.append(reason)}}
+            var byteCount=prior.values.reduce(0){$0+$1.byteCount}
+            for index in indices {
+                guard !Task.isCancelled,paperLayoutImportToken==token,paperLayoutImportIsCurrent(request) else{return}
+                var loadedSource:PickedPaperBackground?
+                do {
+                    batchProgress=studioText("正在读取素材","Reading media")
+                    let picked:PickedPaperBackground
+                    if request.providers.indices.contains(index) {
+                        picked=try await PaperBackgroundLoader.loadForeground(request.providers[index].provider,mixed:true)
+                    } else {
+                        guard request.shots.indices.contains(index-request.providers.count) else{throw PersonalStorageError.invalid}
+                        picked=request.shots[index-request.providers.count]
+                    }
+                    loadedSource=picked
+                    try Task.checkCancellation()
+                    let result:PaperLayoutPrepared
+                    switch request.mode {
+                    case .photo:
+                        batchProgress=studioText("正在准备照片","Preparing photos")
+                        result = .photo(try await Task.detached(priority:.userInitiated){try picked.preparingImportGeometry()}.value)
+                    case .sticker:
+                        batchProgress=picked.movie == nil ? studioText("正在提取主体","Extracting subjects"):studioText("正在跟踪动态主体","Tracking moving subjects")
+                        result = .sticker(try await JournalLayoutPreparedSticker.extract(picked))
+                    }
+                    try Task.checkCancellation()
+                    guard paperLayoutImportIsCurrent(request) else{return}
+                    if result.byteCount>128_000_000-byteCount-retainedFailureBytes {
+                        failed.append(index)
+                        note(studioText("本批素材超出处理容量，请使用已处理素材或减少数量。","This batch exceeds the processing limit. Use loaded items or choose fewer."))
+                        batchCompleted+=1
+                        continue
+                    }
+                    prepared[index]=result;byteCount+=result.byteCount
+                } catch {
+                    if Task.isCancelled || !paperLayoutImportIsCurrent(request) {return}
+                    failed.append(index)
+                    if case .sticker=request.mode,let picked=loadedSource {
+                        note(studioText("未能识别或跟踪主体，可重试失败项。","A subject could not be detected or tracked. Retry the failed items."))
+                        let bytes=picked.still.count+(picked.movie?.count ?? 0)
+                        if bytes<=128_000_000-byteCount-retainedFailureBytes {
+                            failedSources[index]=picked;retainedFailureBytes+=bytes
+                        }
+                    } else {note(studioText("素材读取失败，请重试。","Media could not be read. Try again."))}
+                }
+                batchCompleted+=1
+            }
+            guard !Task.isCancelled,paperLayoutImportToken==token,paperLayoutImportIsCurrent(request) else{return}
+            if failed.isEmpty {
+                commitPaperLayoutImport(request,prepared:prepared)
+            } else {
+                presentPaperLayoutFailure(request,prepared:prepared,failed:failed,failedSources:failedSources,reason:reasons.isEmpty ? nil:reasons.joined(separator:"\n"))
+            }
+        }
+    }
+    private func presentPaperLayoutFailure(_ request:PaperLayoutImport,prepared:[Int:PaperLayoutPrepared],
+                                          failed:[Int],failedSources:[Int:PickedPaperBackground],reason:String?) {
+        guard paperLayoutImportIsCurrent(request) else{return}
+        let useLoaded:(()->Void)? = prepared.isEmpty ? nil:{commitPaperLayoutImport(request,prepared:prepared)}
+        var pending=PendingOrderedImport(retry:{startPaperLayoutImport(request,indices:failed,prior:prepared)},
+            useLoaded:useLoaded,loaded:prepared.count,total:request.count,reason:reason)
+        if let index=failed.sorted().first(where:{failedSources[$0] != nil}),let source=failedSources[index] {
+            pending.manual={
+                guard paperLayoutImportIsCurrent(request) else{return}
+                paperLayoutManualResume={presentPaperLayoutFailure(request,prepared:prepared,failed:failed,failedSources:failedSources,reason:reason)}
+                paperLayoutManual=PaperLayoutManualRequest(source:source,save:{item in
+                    guard paperLayoutImportIsCurrent(request) else{throw PersonalStorageError.invalid}
+                    guard item.byteCount<=128_000_000-prepared.values.reduce(0,{$0+$1.byteCount}) else{throw PersonalStorageError.invalid}
+                    var recovered=prepared;recovered[index] = .sticker(item)
+                    let remaining=failed.filter{$0 != index}
+                    var sources=failedSources;sources[index]=nil
+                    paperLayoutManualResume={
+                        if remaining.isEmpty {commitPaperLayoutImport(request,prepared:recovered)}
+                        else {presentPaperLayoutFailure(request,prepared:recovered,failed:remaining,failedSources:sources,reason:reason)}
+                    }
+                })
+            }
+            pending.fallback={
+                guard paperLayoutImportIsCurrent(request) else{return}
+                var recovered=prepared
+                var budget=128_000_000-prepared.values.reduce(0,{$0+$1.byteCount})
+                var remaining:[Int]=[]
+                for index in failed.sorted() {
+                    guard let source=failedSources[index] else{remaining.append(index);continue}
+                    let item=PaperLayoutPrepared.photo(source)
+                    guard item.byteCount<=budget else{remaining.append(index);continue}
+                    recovered[index]=item;budget-=item.byteCount
+                }
+                if remaining.isEmpty {commitPaperLayoutImport(request,prepared:recovered)}
+                else if recovered.count>prepared.count {
+                    presentPaperLayoutFailure(request,prepared:recovered,failed:remaining,failedSources:failedSources.filter{remaining.contains($0.key)},reason:reason)
+                } else {show(studioText("素材超出导入容量，请减少数量","Import capacity exceeded. Use fewer items."))}
+            }
+        }
+        pendingOrderedImport=pending;orderedImportChoice=true
+    }
+    private func commitPaperLayoutImport(_ request:PaperLayoutImport,prepared:[Int:PaperLayoutPrepared]) {
+        guard !prepared.isEmpty,paperLayoutImportIsCurrent(request) else{return}
+        do {
+            let ordered=prepared.sorted{$0.key<$1.key}.map(\.value)
+            let added:[PersonalLayer]
+            switch request.mode {
+            case .photo:
+                let media=ordered.compactMap{item -> PickedPaperBackground? in if case .photo(let value)=item{return value};return nil}
+                guard media.count==ordered.count else{throw PersonalStorageError.invalid}
+                let staged=try store.stageLayoutPhotos(media,day:request.day)
+                added=try store.commitStagedDirectBatch(staged,day:request.day,group:request.group)
+            case .sticker:
+                added=try store.commitImportedLayoutMedia(ordered,day:request.day,group:request.group,expected:request.baseline)
+            }
+            directImportGroup=nil
+            finishOrdinaryImport(added,day:request.day,preserveCurrentTool:request.group != nil)
+            let ids=Set(added.map(\.id))
+            if !added.isEmpty,store.displayPage(request.day).items.filter({ids.contains($0.id)}).count==added.count {
+                show(studioText("已导入","Imported")+" "+String(added.count)+studioText(" 项素材"," items"))
+            }
+        } catch PersonalStorageError.paperOverflow where request.group != nil {
+            let fresh=PaperLayoutImport(day:request.day,group:nil,epoch:request.epoch,baseline:request.baseline,
+                                        providers:request.providers,shots:request.shots,mode:request.mode)
+            var pending=PendingOrderedImport(retry:{commitPaperLayoutImport(request,prepared:prepared)},
+                useLoaded:nil,loaded:prepared.count,total:request.count,
+                reason:studioText("当前排版空间不足，已保留处理好的素材。可新建排版，不必重新选材。","This layout has no room. Prepared items are retained; create a new layout without selecting again."))
+            pending.retryAvailable=false
+            pending.newLayout={commitPaperLayoutImport(fresh,prepared:prepared)}
+            pendingOrderedImport=pending;orderedImportChoice=true
+        } catch {
+            show(error.localizedDescription,retry:{commitPaperLayoutImport(request,prepared:prepared)})
+        }
     }
 
     private func finishExistingMediaImport() {
@@ -7357,12 +7761,12 @@ struct PersonalRoot: View {
         canvasArtRequest=CanvasStickerArtRequest(day:day,source:page,initial: selected.map{Set([$0])} ?? Set(eligible))
     }
 
-    private func editorPrecisionButton(_ layer:PersonalLayer)->some View {
-        editorDockButton("slider.horizontal.3","Precision","Precise transform and advanced style") {
+    @ViewBuilder private func editorPrecisionButton(_ layer:PersonalLayer)->some View {
+        if !layer.isText { editorDockButton("slider.horizontal.3","Precision","Precise transform and advanced style") {
             editorSession.editorInspector=nil
             if layer.isSticker {stickerStyle=true}
             else {objectStyleDetent = .large;objectStyle=true}
-        }
+        } }
     }
 
     private func editorDockButton(_ icon: String, _ title: String, _ label: String, action: @escaping () -> Void) -> some View {
@@ -7371,10 +7775,16 @@ struct PersonalRoot: View {
     }
     private func editorSectionButton(_ section: EditorV3Section, icon: String, label: String, day: String) -> some View {
         Button {
-            if editorSession.editorInspector == section { closeEditorInspector(day) }
+            if editorSession.editorInspector == section {
+                // A tab is not an exit action in the dedicated text editor.
+                if !([EditorV3Section.style,.font,.textPreset,.textErase].contains(section) && store.displayPage(day).items.contains(where:{$0.id==selection && $0.isText})) {closeEditorInspector(day)}
+            }
             else {
                 guard commitEditorProposal(day) else { return }
                 let opening = editorSession.editorInspector == nil
+                if [.style,.font,.textPreset].contains(section),store.displayPage(day).items.contains(where:{$0.id==selection && $0.isText}) {
+                    lastTextSection=section
+                }
                 editorSession.editorInspector = section
                 if opening { editorSession.inspectorReveal = UUID() }
             }
@@ -7402,7 +7812,7 @@ struct PersonalRoot: View {
             editorDockButton("lock", "Lock", "Lock") {
                 var next = layer; next.locked = true; _ = commitEditorStyle(next, day: day)
             }
-            if !layer.isDecoration && !layer.isSticker { editorPrecisionButton(layer) }
+            if !layer.isDecoration && !layer.isSticker && !layer.isText { editorPrecisionButton(layer) }
             if layer.isSticker {
                 editorDockButton("paintbrush", "Copy style", "Copy style") { copiedStickerStyle = layer }
                 if let style = copiedStickerStyle {
@@ -7490,9 +7900,34 @@ struct PersonalRoot: View {
             let dx=point.x-cx,dy=point.y-cy
             let local=CGPoint(x:dx*CGFloat(cos(a))-dy*CGFloat(sin(a))+size.width/2,
                               y:dx*CGFloat(sin(a))+dy*CGFloat(cos(a))+size.height/2)
-            if JournalObjectHitShape(layer:layer,chosen:false).path(in:CGRect(origin:.zero,size:size)).contains(local) {return layer.id}
+            guard JournalObjectHitShape(layer:layer,chosen:false).path(in:CGRect(origin:.zero,size:size)).contains(local),layer.displayOpacity>0.04 else{continue}
+            if layer.isSticker,layer.backing==nil,size.width>0,size.height>0,
+               let image=store.cachedThumbnail(layer.sticker,tier:.medium) ?? store.cachedPaperImage(layer.sticker),
+               let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
+                let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:layer.sticker+String(describing:layer.templateStickerTrim))
+                if let pixels=visible.cgImage {
+                    let x=local.x/size.width,y=local.y/size.height
+                    let point=CGPoint(x:layer.flippedX == true ? 1-x:x,y:layer.flippedY == true ? 1-y:y)
+                    if !JournalLayoutHitTest.opaquePixel(pixels,at:point) {continue}
+                }
+            }
+            return layer.id
         }
         return nil
+    }
+
+    private func paperPairHit(_ point:CGPoint,page:PersonalPage,board:PaperBoardGeometry)->UUID? {
+        guard board.extent.contains(point) else{return nil}
+        return directGroupHit(point,page:page)
+    }
+
+    private func paperPairTextReach(_ point:CGPoint,item:PersonalLayer,board:PaperBoardGeometry)->Bool {
+        guard board.extent.contains(point) else{return false}
+        let delta=CGPoint(x:point.x-item.at.x*340,y:point.y-item.at.y*340)
+        let local=EditorV3Geometry.rotatedVector(delta,angle:-item.angle)
+        let size=item.logicalSize()
+        let minimum=22/board.unit
+        return abs(local.x)<=max(size.width/2,minimum) && abs(local.y)<=max(size.height/2,minimum)
     }
 
     private func directSlotBounds(_ layer:PersonalLayer)->CGRect {
@@ -7510,26 +7945,25 @@ struct PersonalRoot: View {
     }
 
     @ViewBuilder private func directGroupCanvas(_ day:String,source:PersonalPage,ids:Set<UUID>,board:PaperBoardGeometry)->some View {
-        let actual=JournalDirectLayout.groupBounds(directParameterPreview ?? multiTransformPreview ?? source,ids:ids)
-        let slotBox=source.items.filter{ids.contains($0.id)}.reduce(CGRect.null){$0.union(directSlotBounds($1))}
-        let baseBox=browsingDirectSlots ? slotBox:JournalDirectLayout.groupBounds(source,ids:ids)
-        let hitBox=directGroupGesture?.box ?? baseBox
+        let preview=directParameterPreview ?? multiTransformPreview ?? source
+        let sourceMembers=source.items.filter{ids.contains($0.id)}
+        let previewMembers=preview.items.filter{ids.contains($0.id)}
+        let choice=JournalDirectLayout.choice(sourceMembers.first?.directLayoutChoice)
+        let actual=browsingDirectSlots ? JournalDirectLayout.outerBounds(previewMembers,choice:choice):JournalDirectLayout.groupBounds(preview,ids:ids)
+        let baseBox=browsingDirectSlots ? JournalDirectLayout.outerBounds(sourceMembers,choice:choice):JournalDirectLayout.groupBounds(source,ids:ids)
+        let hitBox=directGroupGesture.flatMap{$0.slotBrowsing ? nil:$0.box} ?? baseBox
         if !actual.isNull,!hitBox.isNull {
             let origin=board.local(LayerPoint(x:Double(hitBox.minX/340),y:Double(hitBox.minY/340)))
             let visibleOrigin=board.local(LayerPoint(x:Double(actual.minX/340),y:Double(actual.minY/340)))
             let w=hitBox.width*board.unit,h=hitBox.height*board.unit
             let vw=actual.width*board.unit,vh=actual.height*board.unit
-            Rectangle().fill(.clear).contentShape(Rectangle())
-                .frame(width:w,height:h)
-                .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:hitBox,unit:board.unit,corner:nil,body:true))
-                .position(x:origin.x+w/2,y:origin.y+h/2)
+            directGroupBody(day,source:source,ids:ids,box:hitBox,board:board)
                 .accessibilityLabel(studioText("整体排版","Layout group"))
                 .accessibilityIdentifier("direct-layout-body")
                 .accessibilityAction(named: Text(studioText("居中","Center"))) {
                     if !activeTemplateIDs.isEmpty {adjustTemplateGroup(day,factor:1,center:true)}
                     else {applyDirectPosition(day,ids:ids,x:0.5,y:0.5)}
                 }
-            if !browsingDirectSlots {
             RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.8),lineWidth:1.2)
                 .frame(width:vw,height:vh).position(x:visibleOrigin.x+vw/2,y:visibleOrigin.y+vh/2)
                 .allowsHitTesting(false).accessibilityHidden(true)
@@ -7553,11 +7987,33 @@ struct PersonalRoot: View {
                 .position(x:origin.x+w/2,y:origin.y)
                 .accessibilityLabel(studioText("移动整体","Move group"))
                 .accessibilityIdentifier("direct-group-move")
-            }
             if let id=calendarSlotDragID,let item=source.items.first(where:{$0.id==id}) {
                 directSwapFeedback(item,source:source,board:board)
             }
         }
+    }
+
+    // A single body hit surface owns all layout groups. The shape covers
+    // their artwork bounds plus the active authored whitespace, not the
+    // entire scrollable viewport. The four handles remain separate.
+    private func directGroupBody(_ day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,board:PaperBoardGeometry)->AnyView {
+        let bodyBox=browsingDirectSlots ? board.extent:box
+        let origin=board.local(LayerPoint(x:bodyBox.minX/340,y:bodyBox.minY/340))
+        let width=bodyBox.width*board.unit,height=bodyBox.height*board.unit
+        func local(_ bounds:CGRect)->CGRect {
+            CGRect(x:(bounds.minX-bodyBox.minX)*board.unit,y:(bounds.minY-bodyBox.minY)*board.unit,
+                   width:bounds.width*board.unit,height:bounds.height*board.unit)
+        }
+        var hit=Path();hit.addRect(local(box))
+        if browsingDirectSlots {
+            for layer in source.items where layer.directLayoutGroup != nil && !ids.contains(layer.id) {
+                hit.addRect(local(PaperBoardGeometry.occupied([layer])))
+            }
+        }
+        return AnyView(Rectangle().fill(.clear).frame(width:width,height:height)
+            .contentShape(hit)
+            .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:bodyBox,unit:board.unit,corner:nil,body:true))
+            .position(x:origin.x+width/2,y:origin.y+height/2))
     }
 
     @ViewBuilder private func directSwapFeedback(_ item:PersonalLayer,source:PersonalPage,board:PaperBoardGeometry)->some View {
@@ -7596,8 +8052,10 @@ struct PersonalRoot: View {
               unit>0,(activeDirectGroup != nil || !activeTemplateIDs.isEmpty),directParameterSource==nil else{return}
         if directGroupGesture==nil {
             let point=CGPoint(x:box.minX+value.startLocation.x/unit,y:box.minY+value.startLocation.y/unit)
+            let topHit=directGroupHit(point,page:source)
+            let slotHit=topHit.flatMap{ids.contains($0) ? $0:nil}.flatMap{directSlotHit(point,page:source,ids:Set([$0]))}
             let seed=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
-                started:value.time,hit:body ? (browsingDirectSlots ? directSlotHit(point,page:source,ids:ids):directGroupHit(point,page:source)):nil,corner:corner,
+                started:value.time,hit:body ? (browsingDirectSlots ? slotHit:topHit):nil,corner:corner,
                 slotBrowsing:body && browsingDirectSlots)
             directGroupGesture=seed
             if seed.slotBrowsing,let hit=seed.hit,seed.ids.contains(hit) {
@@ -7636,9 +8094,9 @@ struct PersonalRoot: View {
                 let vx=seed.box.width*sx,vy=seed.box.height*sy
                 let factor=Double(1+(dx*vx+dy*vy)/max(1,vx*vx+vy*vy))
                 let anchor=CGPoint(x:sx>0 ? seed.box.minX:seed.box.maxX,y:sy>0 ? seed.box.minY:seed.box.maxY)
-                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:anchor,factor:max(0.01,factor),rotation:0,translation:.zero)
+                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:anchor,factor:max(0.01,factor),rotation:0,translation:.zero,allowIndependentClipping:false)
             } else {
-                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:CGPoint(x:seed.box.midX,y:seed.box.midY),factor:1,rotation:0,translation:CGSize(width:dx,height:dy))
+                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:CGPoint(x:seed.box.midX,y:seed.box.midY),factor:1,rotation:0,translation:CGSize(width:dx,height:dy),allowIndependentClipping:false)
             }
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             withTransaction(transaction){multiTransformPreview=proposed}
@@ -7678,6 +8136,14 @@ struct PersonalRoot: View {
                 withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applyDirectSlotCrop(proposed,source:seed.source,id:hit,day:day)})}
             } else if !seed.slotBrowsing {
                 withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day)})}
+            }
+        } else if body && seed.slotBrowsing && !seed.moving {
+            let point=CGPoint(x:seed.box.minX+value.location.x/seed.unit,y:seed.box.minY+value.location.y/seed.unit)
+            if let hit=directGroupHit(point,page:seed.source),
+               let group=seed.source.items.first(where:{$0.id==hit && $0.locked != true})?.directLayoutGroup {
+                selectLayoutGroup(group,day:day)
+            } else if !JournalDirectLayout.outerBounds(seed.source.items.filter{seed.ids.contains($0.id)},choice:JournalDirectLayout.choice(seed.source.items.first(where:{seed.ids.contains($0.id)})?.directLayoutChoice)).contains(point),directGroupHit(point,page:seed.source)==nil {
+                clearPaperTapSelection()
             }
         } else if body && !seed.slotBrowsing {
             if let hit=seed.hit {selectDirectObject(hit,day:day)}
@@ -7936,14 +8402,12 @@ struct PersonalRoot: View {
         var commands:[PaperMenuCommand]=[] 
         if let group,store.displayPage(day).items.filter({$0.directLayoutGroup==group}).count<12 {
             commands += [
-                .init(id:"layout-add-group-photos",title:studioText("添加照片／视频到当前组","Add photos / videos to this layout"),action:{directImportGroup=group;calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
+                .init(id:"layout-add-group-photos",title:studioText("添加到当前排版","Add to this layout"),action:{directImportGroup=group;calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
                 .init(id:"layout-add-group-stickers",title:studioText("添加贴纸到当前组","Add stickers to this layout"),action:{directImportGroup=group;calendarSlotImportTarget=nil;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true})
             ]
         }
         commands += [
-             .init(id:"layout-source-photos",title:group == nil ? MomentL10n.text("Photo library"):studioText("新建排版（照片／视频）","New layout (photos / videos)"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
-            .init(id:"layout-source-live",title:MomentL10n.text("Live Photos"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginLivePhotoImport(layoutDraftOnly:true)}),
-            .init(id:"layout-source-camera",title:MomentL10n.text("Take photo"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}),
+             .init(id:"layout-source-photos",title:group == nil ? MomentL10n.text("Photo library"):studioText("新建排版","New layout"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}),
             .init(id:"layout-source-stickers",title:group == nil ? MomentL10n.text("Choose from stickers"):studioText("新建排版（贴纸）","New layout (stickers)"),action:{directImportGroup=nil;calendarSlotImportTarget=nil;layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true})
         ]
         return AnyView(PaperCommandMenu(commands:commands,trigger:Label(group == nil ? MomentL10n.text("Choose media"):studioText("添加素材","Add media"),systemImage:"photo.on.rectangle").font(.caption).frame(minHeight:44))
@@ -8264,6 +8728,21 @@ struct PersonalRoot: View {
         editorSession.inspectorProposal = value.isText ? previous.anchoredLayout(value) : value
         editorSession.inspectorFailed = false
     }
+
+    private func discardEditorInspectorPreview(_ layer: PersonalLayer, day: String, section: EditorV3Section) {
+        if layer.isText {
+            // Cancel belongs to the same draft even after a failed write.
+            // Guard the exact page, layer, and tool against delayed dismissal.
+            guard capture.route == .paper(day), selection == layer.id, editorSession.editorInspector == section,
+                  editorSession.inspectorDay == day, editorSession.inspectorProposal?.id == layer.id else { return }
+        }
+        editorSession.discardProposal()
+    }
+
+    private func canEditTextInspector(_ id:UUID,day:String,section:EditorV3Section)->Bool {
+        scenePhase == .active && editing && capture.route == .paper(day) && selection==id && editorSession.editorInspector==section &&
+        inlineText==nil && pendingDirectSave==nil && !editorSession.inspectorFailed
+    }
     @discardableResult
     private func commitEditorProposal(_ day: String,applyArrangement:Bool=false) -> Bool {
         guard flushDirectParameter(day),pendingDirectSave==nil else{return false}
@@ -8351,7 +8830,7 @@ struct PersonalRoot: View {
                 inlineText = next
                 inlineWasNew = false
             } else if previous != nil {
-                try store.update(next, day: day)
+                try store.update(next,day:day,expected:previous)
             } else { throw PersonalStorageError.invalid }
             store.closeDraftGroup()
             editorSession.discardProposal()
@@ -8386,11 +8865,14 @@ struct PersonalRoot: View {
                     changeSticker(revised, previous: layer, day: day)
                 }
                 } else {
-                    tool("slider.horizontal.3", layer.isPhoto ? "Photo style" : "Text style") {
-                        objectStyleDetent = layer.isText ? .medium : .large; objectStyle = true
-                    }
-                    if layer.isText && !layer.isPrimary {
-                        tool("text.cursor", "Edit text on paper") { beginInline(layer, day: day) }
+                    if layer.isText {
+                        if layer.locked != true {tool("textformat", "Edit text") {
+                            guard commitEditorProposal(day),finishInline(day) else{return}
+                            textEditCheckpoint=store.textSessionCheckpoint(layer.id,day:day)
+                            editorSession.editorInspector = .style;editorSession.inspectorReveal=UUID()
+                        }}
+                    } else {
+                        tool("slider.horizontal.3", "Photo style") {objectStyleDetent = .large; objectStyle = true}
                     }
                     if layer.isPhoto {
                         tool("photo.on.rectangle", "Replace photo") {
@@ -8509,7 +8991,7 @@ struct PersonalRoot: View {
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(ivory)
+        .background(paperWorkspaceChrome)
         .overlay(alignment: .top) { Rectangle().fill(theme.ink.opacity(0.12)).frame(height: 0.5) }
         .padding(.bottom, 7)
     }
@@ -8621,9 +9103,10 @@ struct PersonalRoot: View {
 
     private var batchImportProgress: some View {
         ZStack {
-            ivory.opacity(0.6).ignoresSafeArea()
+            ivory.opacity(paperLayoutImportToken == nil ? 0.6:0.14).ignoresSafeArea()
             VStack(spacing: 14) {
                 Text(batchProgress).font(.callout.weight(.semibold))
+                if paperLayoutImportToken != nil {Text("\(batchCompleted) / \(batchTotal)").font(.caption.monospacedDigit())}
                 ProgressView(value: Double(batchCompleted), total: Double(max(1, batchTotal)))
                     .tint(theme.ink)
                 Button("Cancel") { batchTask?.cancel() }

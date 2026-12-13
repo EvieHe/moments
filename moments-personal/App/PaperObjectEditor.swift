@@ -82,7 +82,7 @@ struct PaperObjectArt: View {
         case .text:
             Group {
                 if layer.compositionTextCurve != nil || layer.templateCompactText==true {
-                    JournalSpecialStyledText(layer:layer,unit:unit).opacity(layer.calendarLabelDate != nil ? layer.displayOpacity:1)
+                    JournalSpecialStyledText(layer:layer,unit:unit)
                 } else if layer.explicitTextLines == true {
                     JournalExplicitTextArt(layer:layer,unit:unit)
                 } else {
@@ -91,6 +91,7 @@ struct PaperObjectArt: View {
             }
             .frame(width:layer.logicalSize().width*unit,height:layer.logicalSize().height*unit,alignment:.top)
             .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
+            .opacity(layer.calendarLabelDate != nil || layer.permitsTextPaperClipping ? layer.displayOpacity : 1)
         }
     }
 }
@@ -234,30 +235,7 @@ struct PaperObjectEditor: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if layer.isText {
-                        TextEditor(text: Binding(get: { layer.content ?? "" }, set: { layer.content = $0 }))
-                            .font(layer.noteFont(size: layer.noteSize)).foregroundStyle(layer.noteColor)
-                            .multilineTextAlignment(layer.noteTextAlignment)
-                            .scrollContentBackground(.hidden)
-                            .frame(minHeight: 110)
-                            .frame(maxWidth: layer.noteWidth * layer.displayScale, alignment: .leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("object-text")
-                        Picker("Typeface", selection: Binding(get: { layer.typeface ?? .system }, set: { layer.typeface = $0; layer.fontPostScriptName = nil })) {
-                            ForEach(NoteTypeface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.pickerStyle(.segmented)
-                        Picker("Ink", selection: Binding(get: { layer.ink ?? .black }, set: { layer.ink = $0; layer.customInk = nil })) {
-                            ForEach(NoteInk.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }
-                        Picker("Alignment", selection: Binding(get: { layer.alignment ?? .leading }, set: { layer.alignment = $0 })) {
-                            ForEach(NoteAlignment.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.pickerStyle(.segmented)
-                        Toggle("Bold", isOn: Binding(get: { layer.bold ?? false }, set: { layer.bold = $0 }))
-                        Text("Font size · \(Int(layer.noteSize))")
-                        Slider(value: Binding(get: { layer.noteSize }, set: { layer.fontSize = $0 }), in: 11...36, step: 1)
-                        Text("Text width · \(Int(layer.noteWidth))")
-                        Slider(value: Binding(get: { layer.noteWidth }, set: { layer.textWidth = $0; layer.autoTextWidth = false }), in: 36...320)
-                    } else if let image {
+                    if let image {
                         JournalObjectStylePreview(layer: layer, image: image)
                         PhotoCropHandles(image: image, crop: Binding(get: { layer.normalizedCrop }, set: { layer.crop = $0 }))
                             .frame(height: 200)
@@ -293,7 +271,7 @@ struct PaperObjectEditor: View {
                 }.padding(20)
             }
             .journalStylePanel()
-            .navigationTitle(layer.isText ? (creating ? "Add text" : "Text style") : "Photo style")
+            .navigationTitle("Photo style")
             .onChange(of: layer) { _, value in preview(value) }
             .alert("Could not save style", isPresented: $saveFailed) {
                 Button("OK", role: .cancel) {}

@@ -9,6 +9,7 @@ import CoreText
 struct JournalCompactTextArt:View {
     let layer:PersonalLayer
     let unit:CGFloat
+    var rendersBackground=true
     struct InkLine {
         let line:CTLine
         let bounds:CGRect
@@ -57,10 +58,15 @@ struct JournalCompactTextArt:View {
                     cg.textMatrix = .identity
                     cg.textPosition=CGPoint(x:-ink.bounds.minX,y:-ink.bounds.minY)
                     CTLineDraw(ink.line,cg)
+                    if layer.struckThrough == true {
+                        let thickness=max(0.7,ink.bounds.height*0.055)
+                        cg.setFillColor(UIColor(layer.noteColor).cgColor)
+                        cg.fill(CGRect(x:0,y:(ink.bounds.height-thickness)/2,width:ink.bounds.width,height:thickness))
+                    }
                 }
             }
         }
-        .background(layer.textBackground?.color ?? .clear)
+        .background(rendersBackground ? layer.textBackground?.color ?? .clear : .clear)
         .clipped()
         .accessibilityLabel(layer.content ?? "")
     }

@@ -4,6 +4,24 @@ import UIKit
 
 @MainActor
 final class JournalMediaTests: XCTestCase {
+    func testLayoutHitUsesVisibleAlphaNotTransparentBoundingBox() throws {
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:80,height:60),format:format).image {ctx in
+            UIColor.red.setFill()
+            ctx.cgContext.fill(CGRect(x:10,y:8,width:22,height:18))
+            UIColor.blue.setFill()
+            ctx.cgContext.fill(CGRect(x:56,y:42,width:16,height:12))
+        }
+        let pixels=try XCTUnwrap(image.cgImage)
+        XCTAssertTrue(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:0.25,y:0.25)))
+        XCTAssertTrue(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:0.8,y:0.8)))
+        XCTAssertFalse(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:0.8,y:0.25)))
+        XCTAssertFalse(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:0.5,y:0.5)))
+        XCTAssertFalse(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:-0.1,y:0.5)))
+        XCTAssertFalse(JournalLayoutHitTest.opaquePixel(pixels,at:CGPoint(x:1,y:0.5)))
+    }
+
     func testLiveRasterUsesSameQuarterTurnAndMirrorAsVideoTrack() {
         let raw = CGRect(x:0,y:0,width:120,height:80)
         let marker = CGPoint(x:12,y:25)
@@ -53,6 +71,35 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertNotEqual(try XCTUnwrap(start.pngData()),try XCTUnwrap(end.pngData()))
         let withoutCache=try StudioMovie.renderFrame(page:page,theme:.coffee,images:[a:red],trim:[:],samples:[:],time:0.5,frameData:{samples[$0]})
         XCTAssertEqual(end.pngData(),withoutCache.pngData())
+    }
+
+    func testMovieBackgroundSampleDoesNotReplaceAStaticPhotoWithTheSamePoster() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        func fill(_ color: UIColor) -> UIImage {
+            UIGraphicsImageRenderer(size: CGSize(width: 80, height: 80), format: format).image {
+                color.setFill()
+                $0.cgContext.fill(CGRect(x: 0, y: 0, width: 80, height: 80))
+            }
+        }
+        let poster = fill(.red)
+        let frame = fill(.blue)
+        let key = PersonalStore.digest(try XCTUnwrap(poster.pngData()))
+        let movie = String(repeating: "b", count: 64)
+        var page = PersonalPage()
+        page.paperRatio = .portrait
+        page.paperBackground = PaperBackgroundAsset(still: key, movie: movie)
+        var photo = PersonalLayer(sticker: key, at: .center, kind: .photo)
+        photo.photoAspect = 1
+        page.items = [photo]
+        let actual = try StudioMovie.renderFrame(page: page, theme: .coffee, images: [key: poster], trim: [:],
+                                                samples: [movie: frame], time: 0, frameData: { _ in nil })
+        let frameKey = PersonalStore.digest(try XCTUnwrap(frame.pngData()))
+        page.paperBackground = PaperBackgroundAsset(still: frameKey, movie: nil)
+        let expected = try JournalExport.render(day: "", page: page, theme: .coffee,
+                                                images: [key: poster, frameKey: frame], sampleTime: 0)
+        XCTAssertEqual(actual.pngData(), expected.pngData())
     }
 
     func testDynamicPlaybackUsesVisibleResolutionAndElapsedTime() {

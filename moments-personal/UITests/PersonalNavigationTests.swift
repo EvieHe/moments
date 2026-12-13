@@ -734,6 +734,11 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     private func tapEditorTool(_ app: XCUIApplication, _ label: String) {
+        if label=="Write text",app.buttons["editor-add-text"].exists {
+            let entry=app.buttons["editor-add-text"]
+            XCTAssertTrue(entry.isHittable,"Text must be accessible on the first toolbar screen")
+            entry.tap();return
+        }
         let content=app.buttons["editor-content-drawer"]
         if ["Write text","Add photo","Take photo","Decor","Choose from stickers"].contains(label),content.exists {
             XCTAssertTrue(content.isHittable);content.tap()
@@ -1789,7 +1794,7 @@ final class PersonalNavigationTests: XCTestCase {
         r4OpenLayout(app)
         XCTAssertTrue(app.buttons["direct-group-more"].waitForExistence(timeout:8))
         XCTAssertEqual(app.state,.runningForeground)
-        for key in ["size","margin","gap","corner"] {
+        for key in ["gap","corner"] {
             let tool=app.buttons["direct-group-tool-"+key]
             XCTAssertTrue(tool.waitForExistence(timeout:5))
             tapScrollableEditorDockButton(app, identifier: "direct-group-tool-"+key)
@@ -1860,6 +1865,146 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
     }
 
+    /// Three separate groups on one fixed sheet. Fixture positions are
+    /// authored explicitly so this tests paper taps, not an accessibility
+    /// shortcut or a group picker. Each group has a distinct saved gap.
+    @MainActor
+    func testPaperTapSwitchesThreeGroupsWithoutChangingToolOrHistory() throws {
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(root["notebook"] as? [String:Any])
+        var pages=try XCTUnwrap(notebook["pages"] as? [String:[String:Any]])
+        var page=try XCTUnwrap(pages[fixture.day])
+        var items=try XCTUnwrap(page["items"] as? [[String:Any]])
+        XCTAssertEqual(items.count,5)
+        let groups=(0..<3).map{_ in UUID().uuidString}
+        let coords:[(Double,Double)]=[(0.24,0.29),(0.72,0.29),(0.28,0.60),(0.72,0.60)]
+        let ranks=[0,0,1,2]
+        for i in 0..<4 {
+            let index=i+1,g=ranks[i]
+            items[index]["at"]=["x":coords[i].0,"y":coords[i].1]
+            items[index]["angle"]=0
+            items[index]["scale"]=0.65
+            items[index]["directLayoutGroup"]=groups[g]
+            items[index]["directLayoutChoice"]=g==0 ? "balanced:7500":"L01-01:7500"
+            items[index]["directLayoutOrder"]=g==0 ? i:0
+            items[index]["directLayoutGap"]=[3,9,15][g]
+        }
+        page["items"]=items;page["paperRatio"]="3:4";pages[fixture.day]=page
+        notebook["pages"]=pages;root["notebook"]=notebook
+        let data=try JSONSerialization.data(withJSONObject:root)
+        let run=UUID().uuidString,app=app(run:run,backup:data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout:8))
+        let before=r4MediaIDs(app,label:"Placed photo").union(r4MediaIDs(app))
+        XCTAssertEqual(before.count,4)
+        r4OpenLayout(app)
+        let gap=app.buttons["direct-group-tool-gap"]
+        XCTAssertTrue(gap.waitForExistence(timeout:5));gap.tap()
+        let slider=app.sliders["direct-parameter-gap"]
+        XCTAssertTrue(slider.waitForExistence(timeout:5))
+        let undo=app.buttons["Undo edit"],wasUndoEnabled=undo.isEnabled
+        func tapMedia(_ index:Int) throws {
+            let id=try XCTUnwrap(items[index]["id"] as? String)
+            let object=app.descendants(matching:.any)["paper-object-"+id.uppercased()].firstMatch
+            XCTAssertTrue(object.waitForExistence(timeout:5))
+            // Physical coordinate, even when the active group overlay owns it.
+            object.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+            XCTAssertTrue(slider.exists,"Switching groups must retain Gap")
+        }
+        try tapMedia(3)
+        let b=try XCTUnwrap(slider.value as? String)
+        try tapMedia(4)
+        let c=try XCTUnwrap(slider.value as? String)
+        XCTAssertNotEqual(b,c)
+        try tapMedia(1)
+        let first=try XCTUnwrap(slider.value as? String)
+        XCTAssertNotEqual(first,b);XCTAssertNotEqual(first,c)
+        try tapMedia(3);XCTAssertEqual(slider.value as? String,b)
+        XCTAssertEqual(undo.isEnabled,wasUndoEnabled,"Selecting groups must not create history")
+        XCTAssertEqual(before,r4MediaIDs(app,label:"Placed photo").union(r4MediaIDs(app)))
+        captureScreenshot(app,name:"Three-layout-groups-gap-retained")
+        app.buttons["Close Layout"].tap()
+        try tapIndependentPhoto(items[3],app:app)
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
+        app.buttons["journal-done"].tap()
+        XCTAssertTrue(app.buttons["Edit journal"].waitForExistence(timeout:5))
+        app.terminate()
+        let reopened=self.app(run:run)
+        reopened.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(reopened)
+        XCTAssertEqual(before,r4MediaIDs(reopened,label:"Placed photo").union(r4MediaIDs(reopened)))
+    }
+
+    @MainActor
+    private func tapIndependentPhoto(_ item:[String:Any],app:XCUIApplication) throws {
+        let id=try XCTUnwrap(item["id"] as? String)
+        let object=app.descendants(matching:.any)["paper-object-"+id.uppercased()].firstMatch
+        XCTAssertTrue(object.waitForExistence(timeout:5))
+        object.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+    }
+
+    @MainActor
+    func testReaderEditorWorkspaceKeepsSamePaperAndNoChromeSeam() throws {
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        r4FitLegacyPaperIfNeeded(app)
+        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout:5))
+        app.buttons["journal-done"].tap()
+        let edit=app.buttons["Edit journal"]
+        XCTAssertTrue(edit.waitForExistence(timeout:5))
+        let readerFrame=paper.frame
+        captureScreenshot(app,name:"Workspace-01-reader")
+        edit.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))
+        let editorFrame=paper.frame
+        XCTAssertEqual(editorFrame.width,readerFrame.width,accuracy:2)
+        XCTAssertEqual(editorFrame.height,readerFrame.height,accuracy:2)
+        XCTAssertEqual(editorFrame.midX,readerFrame.midX,accuracy:2)
+        captureScreenshot(app,name:"Workspace-02-editor")
+        assertWorkspaceMarginContinuity()
+        r4OpenLayout(app)
+        XCTAssertEqual(paper.frame.width,editorFrame.width,accuracy:2)
+        captureScreenshot(app,name:"Workspace-03-layout-drawer")
+        app.buttons["Close Layout"].tap()
+        XCTAssertEqual(paper.frame.width,editorFrame.width,accuracy:2)
+        let photo=try XCTUnwrap(r4MediaIDs(app,label:"Placed photo").sorted().first)
+        app.descendants(matching:.any)[photo].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
+        captureScreenshot(app,name:"Workspace-04-object-selected")
+        assertWorkspaceMarginContinuity()
+        app.buttons["journal-done"].tap()
+        XCTAssertTrue(edit.waitForExistence(timeout:5))
+        XCTAssertEqual(paper.frame.width,readerFrame.width,accuracy:2)
+        captureScreenshot(app,name:"Workspace-05-reader-return")
+    }
+
+    // Sample the unobstructed side margin in the system-bar / workbench /
+    // dock regions. The full screenshots above are retained for human review.
+    @MainActor
+    private func assertWorkspaceMarginContinuity(file:StaticString=#filePath,line:UInt=#line) {
+        guard let image=XCUIScreen.main.screenshot().image.cgImage else{
+            XCTFail("Cannot read screen pixels",file:file,line:line);return
+        }
+        func rgb(_ x:Double,_ y:Double)->[UInt8]? {
+            guard let pixel=image.cropping(to:CGRect(x:CGFloat(Int(x*Double(image.width))),y:CGFloat(Int(y*Double(image.height))),width:1,height:1)) else{return nil}
+            var rgba=[UInt8](repeating:0,count:4)
+            return rgba.withUnsafeMutableBytes {buffer -> [UInt8]? in
+                guard let context=CGContext(data:buffer.baseAddress,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else{return nil}
+                context.draw(pixel,in:CGRect(x:0,y:0,width:1,height:1))
+                return [buffer[0],buffer[1],buffer[2]]
+            }
+        }
+        guard let reference=rgb(0.018,0.48) else{XCTFail("Missing workbench sample",file:file,line:line);return}
+        for y in [0.065,0.91,0.95] {
+            guard let sample=rgb(0.018,y) else{XCTFail("Missing margin sample",file:file,line:line);continue}
+            XCTAssertTrue(zip(reference,sample).allSatisfy{abs(Int($0.0)-Int($0.1))<=12},
+                          "Hard background seam at normalized row \(y): \(reference) vs \(sample)",file:file,line:line)
+        }
+    }
+
     @MainActor
     func testGridLayoutShowsIndependentSpacingControls() throws {
         let fixture=try mixedJournalBackup(twoPhotos:true)
@@ -1867,19 +2012,44 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
         r4FitLegacyPaperIfNeeded(app)
         r4OpenLayout(app);openDirectLayoutCandidates(app)
+        let paper=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(paper.waitForExistence(timeout:5))
+        let width=paper.frame.width
+        let expand=app.buttons["layout-gallery-expand"]
+        XCTAssertTrue(expand.waitForExistence(timeout:5))
+        expand.tap()
+        XCTAssertEqual(paper.frame.width,width,accuracy:2,"Expanding the catalog must not refit the sheet")
+        captureScreenshot(app,name:"Layout-expanded-catalog")
+        expand.tap()
+        XCTAssertEqual(paper.frame.width,width,accuracy:2)
         directLayoutCandidates(app).firstMatch.tap()
-        let gap=app.buttons["direct-group-tool-gap"],margin=app.buttons["direct-group-tool-margin"]
+        let gap=app.buttons["direct-group-tool-gap"],corner=app.buttons["direct-group-tool-corner"]
         XCTAssertTrue(gap.waitForExistence(timeout:5));gap.tap()
         XCTAssertTrue(app.sliders["direct-parameter-gap"].waitForExistence(timeout:5))
-        margin.tap()
-        XCTAssertTrue(app.sliders["direct-parameter-margin"].waitForExistence(timeout:5))
+        corner.tap()
+        XCTAssertTrue(app.sliders["direct-parameter-corner"].waitForExistence(timeout:5))
         XCTAssertFalse(app.sliders["direct-parameter-gap"].exists)
-        let size=app.buttons["direct-group-tool-size"]
-        size.tap();XCTAssertTrue(app.sliders["direct-parameter-size"].waitForExistence(timeout:5))
-        app.sliders["direct-parameter-size"].adjust(toNormalizedSliderPosition:0.5)
-        let position=app.buttons["direct-group-tool-position"];position.tap()
-        XCTAssertTrue(app.buttons["direct-position-0-0"].waitForExistence(timeout:5))
-        app.buttons["direct-position-0-0"].tap()
+        for removed in ["margin","size","position"] {
+            XCTAssertFalse(app.buttons["direct-group-tool-"+removed].exists)
+        }
+        let handle=app.descendants(matching:.any)["direct-group-corner-3"].firstMatch
+        let move=app.descendants(matching:.any)["direct-group-move"].firstMatch
+        XCTAssertTrue(handle.waitForExistence(timeout:5));XCTAssertTrue(handle.isHittable)
+        XCTAssertTrue(move.waitForExistence(timeout:5))
+        let ids=r4MediaIDs(app,label:"Placed photo")
+        let before=handle.frame
+        let origin=handle.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        origin.press(forDuration:0.1,thenDragTo:origin.withOffset(CGVector(dx:-20,dy:-20)))
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),ids)
+        let changed=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            handle.exists && (abs(handle.frame.midX-before.midX)>2 || abs(handle.frame.midY-before.midY)>2)
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:5),.completed,"A direct handle must really resize the group")
+        XCTAssertTrue(app.sliders["direct-parameter-corner"].exists,"Resizing must not switch tools")
+        let moveOrigin=move.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        moveOrigin.press(forDuration:0.1,thenDragTo:moveOrigin.withOffset(CGVector(dx:8,dy:8)))
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),ids)
+        captureScreenshot(app,name:"Layout-direct-handles")
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         XCTAssertFalse(app.buttons["layout-apply"].exists)
     }
@@ -1931,6 +2101,79 @@ final class PersonalNavigationTests: XCTestCase {
             returned.exists && abs(returned.frame.midX - app.frame.midX) <= 2
         }, object: returned)
         XCTAssertEqual(XCTWaiter.wait(for: [aligned], timeout: 5), .completed)
+    }
+
+    @MainActor
+    func testPaperImportShowsBothModesWithoutSecondPickerAndCancelIsZeroWrite() throws {
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        let originalPhotos=r4MediaIDs(app,label:"Placed photo"),originalStickers=r4MediaIDs(app)
+        app.buttons["editor-content-drawer"].tap()
+        app.buttons["tray-add-photo"].tap()
+        let photo=app.buttons["layout-import-photos"],sticker=app.buttons["layout-import-stickers"]
+        XCTAssertTrue(photo.waitForExistence(timeout:10))
+        XCTAssertTrue(sticker.exists)
+        XCTAssertTrue(app.buttons["import-camera"].exists,"Camera is available in the shared picker without a separate source route")
+        XCTAssertGreaterThanOrEqual(photo.frame.height,44);XCTAssertGreaterThanOrEqual(sticker.frame.height,44)
+        XCTAssertFalse(photo.isEnabled);XCTAssertFalse(sticker.isEnabled)
+        XCTAssertFalse(app.buttons["import-next"].exists)
+        captureScreenshot(app,name:"Paper-picker-explicit-import-modes")
+        app.buttons["import-cancel"].tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),originalPhotos)
+        XCTAssertEqual(r4MediaIDs(app),originalStickers)
+    }
+
+    @MainActor
+    func testPaperPickerPhotoModeCommitsOnceAndRestoresIndependentEditing() throws {
+        let run=UUID().uuidString,app=app(run:run)
+        tapWriteToday(app)
+        let before=r4MediaIDs(app,label:"Placed photo")
+        XCTAssertTrue(before.isEmpty)
+        app.buttons["editor-content-drawer"].tap()
+        app.buttons["tray-add-photo"].tap()
+        let photoMode=app.buttons["layout-import-photos"]
+        let stickerMode=app.buttons["layout-import-stickers"]
+        XCTAssertTrue(photoMode.waitForExistence(timeout:10))
+        let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        let tile=grid.images.matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@","Photo,","Image,")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout:10))
+        let frame=tile.frame,center=CGPoint(x:frame.midX,y:frame.midY)
+        guard !frame.isEmpty,!frame.isInfinite,grid.frame.intersection(app.frame).contains(center) else {
+            XCTFail("Seeded photo is not visible");return
+        }
+        if tile.isHittable {tile.tap()}
+        else {app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()}
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            photoMode.exists && photoMode.isEnabled && stickerMode.exists && stickerMode.isEnabled
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
+        captureScreenshot(app,name:"Paper-import-selected-two-actions")
+        photoMode.tap()
+        let imported=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            !photoMode.exists && self.r4MediaIDs(app,label:"Placed photo").count==1
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[imported],timeout:25),.completed,"Original photo import should return directly to paper")
+        XCTAssertFalse(app.buttons["import-next"].exists)
+        XCTAssertTrue(r4MediaIDs(app).isEmpty)
+        let ids=r4MediaIDs(app,label:"Placed photo")
+        let close=app.buttons["Close Layout"]
+        if close.exists {close.tap()}
+        let undo=app.buttons["Undo edit"];XCTAssertTrue(undo.isEnabled);undo.tap()
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),before)
+        app.buttons["Redo edit"].tap()
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),ids)
+        let id=try XCTUnwrap(ids.first)
+        app.descendants(matching:.any)[id].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5))
+        captureScreenshot(app,name:"Paper-import-original-independent")
+        app.buttons["journal-done"].tap()
+        app.terminate()
+        let reopened=self.app(run:run)
+        tapWriteToday(reopened)
+        XCTAssertEqual(r4MediaIDs(reopened,label:"Placed photo"),ids)
     }
 
     @MainActor
@@ -2782,6 +3025,13 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Done editing text"].tap()
         let handle=app.descendants(matching:.any)["text-transform-handle"].firstMatch
         XCTAssertTrue(handle.waitForExistence(timeout:5))
+        let dock=app.scrollViews["editor-scroll-dock"].firstMatch
+        XCTAssertFalse(dock.buttons["Precise transform and advanced style"].exists)
+        XCTAssertFalse(dock.buttons["Precision"].exists)
+        XCTAssertFalse(dock.buttons["Duplicate"].exists,"Specialist duplication belongs to the paper handle")
+        XCTAssertFalse(dock.buttons["Remove placement"].exists)
+        app.buttons["editor-tool-Style"].tap()
+        XCTAssertTrue(handle.exists,"Re-selecting the active tab must not exit text editing")
         let tabs=app.scrollViews["editor-text-style-tabs"].firstMatch
         let eraser=app.buttons["text-style-tab-Eraser"].firstMatch
         XCTAssertTrue(tabs.waitForExistence(timeout:5))
@@ -2806,13 +3056,169 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Done Text eraser"].tap()
         XCTAssertFalse(handle.exists)
         let open=app.buttons["editor-text-open"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        XCTAssertTrue(open.waitForExistence(timeout:5))
+        XCTAssertFalse(dock.buttons["Precise transform and advanced style"].exists)
+        XCTAssertFalse(dock.buttons["Precision"].exists)
+        XCTAssertTrue(dock.buttons["editor-text-more"].exists)
+        open.tap()
         XCTAssertTrue(handle.waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["Edit text on paper"].exists)
     }
 
     @MainActor
-    func testTextPaperColorSamplingDoesNotShiftCanvas() {
+    func testTextStyleHistoryAndSpecialistCopyDeleteKeepNormalSelection() {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        let primary=app.descendants(matching:.any)["journal-text"].firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        primary.tap();primary.typeText("Memory")
+        app.buttons["journal-done"].tap()
+        app.buttons["Edit journal"].tap()
+        tapEditorTool(app,"Write text")
+        let input=app.descendants(matching:.any)["inline-object-text"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:5))
+        input.tap();input.typeText("Weekend notes")
+        app.buttons["Done editing text"].tap()
+        let target=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@ AND label == %@","paper-object-","Weekend notes"))
+        let original=target.firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout:5))
+        let copy=app.buttons["text-duplicate-handle"]
+        let delete=app.buttons["text-delete-handle"]
+        let transform=app.descendants(matching:.any)["text-transform-handle"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout:5))
+        XCTAssertTrue(delete.exists)
+        XCTAssertTrue(transform.exists)
+
+        let bold=app.buttons["Bold"]
+        let italic=app.buttons["Italic"]
+        let underline=app.buttons["Underline"]
+        let strike=app.buttons["Strike"]
+        for chip in [bold,italic,underline,strike] {
+            XCTAssertTrue(chip.waitForExistence(timeout:5))
+            chip.tap()
+            XCTAssertTrue(chip.isSelected)
+        }
+        let opacity=app.sliders["Opacity"]
+        let styleControls=app.scrollViews["editor-text-style-controls"].firstMatch
+        for _ in 0..<2 where !opacity.isHittable {styleControls.swipeUp()}
+        XCTAssertTrue(opacity.isHittable)
+        let before=opacity.value as? String
+        opacity.adjust(toNormalizedSliderPosition:0.45)
+        let after=opacity.value as? String
+        XCTAssertNotEqual(before,after)
+        app.buttons["Undo edit"].tap()
+        XCTAssertEqual(opacity.value as? String,before)
+        app.buttons["Redo edit"].tap()
+        XCTAssertEqual(opacity.value as? String,after)
+        let background=app.buttons["text-style-tab-Background"]
+        let tabs=app.scrollViews["editor-text-style-tabs"].firstMatch
+        for _ in 0..<3 where !background.isHittable {tabs.swipeLeft()}
+        background.tap()
+        let textTab=app.buttons["text-style-tab-Text"]
+        for _ in 0..<3 where !textTab.isHittable {tabs.swipeRight()}
+        textTab.tap()
+        for _ in 0..<2 where !opacity.isHittable {styleControls.swipeUp()}
+        XCTAssertEqual(opacity.value as? String,after)
+
+        copy.tap()
+        XCTAssertEqual(target.count,2)
+        app.buttons["Undo edit"].tap()
+        XCTAssertEqual(target.count,1)
+        XCTAssertTrue(copy.exists)
+        app.buttons["Redo edit"].tap()
+        XCTAssertEqual(target.count,2)
+        delete.tap()
+        XCTAssertEqual(target.count,1)
+        XCTAssertFalse(transform.exists)
+        app.buttons["Undo edit"].tap()
+        XCTAssertEqual(target.count,2)
+        XCTAssertFalse(copy.exists)
+        original.tap()
+        let open=app.buttons["editor-text-open"]
+        XCTAssertTrue(open.waitForExistence(timeout:5))
+        XCTAssertFalse(transform.exists)
+        original.tap()
+        XCTAssertFalse(open.exists)
+    }
+
+    @MainActor
+    func testPrimaryTextSpecialistUsesSameCancelableInput() {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        let primary=app.descendants(matching:.any)["journal-text"].firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        primary.tap();primary.typeText("Original")
+        app.buttons["journal-done"].tap()
+        app.buttons["Edit journal"].tap()
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        primary.doubleTap()
+        let input=app.descendants(matching:.any)["inline-object-text"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:5))
+        input.tap();input.typeText(" added")
+        let cancel=app.buttons["Cancel text input"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout:5))
+        cancel.tap()
+        XCTAssertFalse(input.exists)
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        XCTAssertTrue(primary.label=="Original" || (primary.value as? String)=="Original",primary.debugDescription)
+        XCTAssertFalse(app.buttons["Precise transform and advanced style"].exists)
+    }
+
+    @MainActor
+    func testTextMenusRememberSelectionAndKeyboardDoesNotResizePaper() {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        let primary=app.descendants(matching:.any)["journal-text"].firstMatch
+        XCTAssertTrue(primary.waitForExistence(timeout:5))
+        primary.tap();primary.typeText("Memory")
+        app.buttons["journal-done"].tap()
+        app.buttons["Edit journal"].tap()
+        let canvas=app.descendants(matching:.any)["fixed-paper-canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout:5))
+        let width=canvas.frame.width
+        let entry=app.buttons["editor-add-text"]
+        XCTAssertTrue(entry.isHittable);entry.tap()
+        let input=app.descendants(matching:.any)["inline-object-text"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout:5));XCTAssertTrue(input.isHittable)
+        XCTAssertEqual(canvas.frame.width,width,accuracy:2)
+        input.typeText("Little moments\nSunday")
+        XCTAssertEqual(input.value as? String,"Little moments\nSunday")
+        app.buttons["Done editing text"].tap()
+        let tabs=app.scrollViews["editor-text-style-tabs"].firstMatch
+        XCTAssertTrue(tabs.waitForExistence(timeout:5))
+        for name in ["Text","Outline","Shadow","Glow","Background","Align"] {
+            let button=app.buttons["text-style-tab-"+name].firstMatch
+            for _ in 0..<4 where !button.isHittable {tabs.swipeLeft()}
+            XCTAssertTrue(button.isHittable,name);button.tap()
+            XCTAssertEqual(canvas.frame.width,width,accuracy:2,name)
+        }
+        let font=app.buttons["editor-tool-Font"]
+        XCTAssertTrue(font.isHittable);font.tap()
+        XCTAssertTrue(app.buttons["editor-device-fonts"].waitForExistence(timeout:5))
+        XCTAssertEqual(canvas.frame.width,width,accuracy:2)
+        let edit=app.buttons["Edit text on paper"]
+        XCTAssertTrue(edit.isHittable);edit.tap()
+        XCTAssertTrue(input.waitForExistence(timeout:5))
+        XCTAssertEqual(input.value as? String,"Little moments\nSunday")
+        app.buttons["Cancel text input"].tap()
+        XCTAssertTrue(app.buttons["editor-device-fonts"].waitForExistence(timeout:5),"Return to last valid menu")
+        let preset=app.buttons["editor-tool-Text presets"]
+        XCTAssertTrue(preset.isHittable);preset.tap()
+        XCTAssertTrue(app.buttons["Plain"].waitForExistence(timeout:5))
+        XCTAssertEqual(canvas.frame.width,width,accuracy:2)
+        app.buttons["Done Text presets"].tap()
+        XCTAssertEqual(canvas.frame.width,width,accuracy:2)
+        let open=app.buttons["editor-text-open"]
+        XCTAssertTrue(open.waitForExistence(timeout:5));open.tap()
+        XCTAssertTrue(app.buttons["Plain"].waitForExistence(timeout:5))
+        captureScreenshot(app,name:"A02-A03-text-menu-restoration")
+    }
+
+    @MainActor
+    func testTextPaperColorSamplingDoesNotShiftCanvas() throws {
         continueAfterFailure=false
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
@@ -2847,6 +3253,34 @@ final class PersonalNavigationTests: XCTestCase {
         captureScreenshot(app,name:"Text-paper-color-sampling-stable")
         apply.tap()
         XCTAssertTrue(app.buttons["Edit text on paper"].waitForExistence(timeout:5))
+
+        let custom = palette.buttons["Custom color"].firstMatch
+        let hex = app.textFields["editor-custom-color-hex"].firstMatch
+        func openCustomColor() {
+            if !custom.isHittable { palette.swipeRight() }
+            XCTAssertTrue(custom.isHittable)
+            custom.tap()
+            XCTAssertTrue(hex.waitForExistence(timeout: 5))
+        }
+        func enterHex(_ value: String) throws {
+            let old = try XCTUnwrap(hex.value as? String)
+            hex.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            hex.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + value)
+            XCTAssertEqual(hex.value as? String, value)
+        }
+        openCustomColor()
+        try enterHex("#12AB34")
+        app.buttons["Apply"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Edit text on paper"].waitForExistence(timeout: 5))
+        openCustomColor()
+        XCTAssertEqual(hex.value as? String, "#12AB34")
+        try enterHex("#654321")
+        app.buttons["Set"].firstMatch.tap()
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Edit text on paper"].waitForExistence(timeout: 5))
+        openCustomColor()
+        XCTAssertEqual(hex.value as? String, "#12AB34")
+        app.buttons["Cancel"].firstMatch.tap()
     }
 
     @MainActor

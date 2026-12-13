@@ -5,6 +5,154 @@ import UIKit
 @MainActor
 final class PersonalStoreTests: XCTestCase {
 
+    func testErasedTextSurvivesStyleTransformUndoColdOpenAndBackup() throws {
+        let root = directory(), restoredRoot = directory(), day = PersonalDay.today
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: restoredRoot)
+        }
+        let store = PersonalStore(root: root)
+        var draft = PersonalLayer(sticker: "", at: .center, kind: .text)
+        draft.explicitTextLines = true
+        let title = try XCTUnwrap(store.commitTextInput(draft, text: "Title", creating: true, day: day))
+        store.beginHistory()
+        let erase = JournalTextMaskStroke(points: [.init(x: 0, y: 0)], radius: 400, hardness: 1, restore: false)
+        var masked = title
+        masked.textMask = [erase]
+        try store.update(masked, day: day, expected: title)
+        let erasedPage = store.displayPage(day)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items.first { $0.id == title.id }?.textMask, nil)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day), erasedPage)
+
+        let previous = try XCTUnwrap(erasedPage.items.first { $0.id == title.id })
+        var styled = JournalTextPreset.paperLabel.apply(to: previous)
+        styled.at = .init(x: 0.55, y: 0.6)
+        styled.angle = 25
+        styled.scale = 1.3
+        styled.alignment = .trailing
+        try store.update(styled, day: day, expected: previous)
+        let savedStyle = try XCTUnwrap(store.displayPage(day).items.first { $0.id == title.id })
+        let updated = try XCTUnwrap(store.commitTextInput(savedStyle, text: "A new title\n第二行", creating: false, day: day))
+        XCTAssertEqual(updated.textMask, [erase])
+        let saved = store.displayPage(day)
+        let cold = PersonalStore(root: root)
+        XCTAssertEqual(cold.displayPage(day), saved)
+        let restored = PersonalStore(root: restoredRoot)
+        try restored.restore(cold.backup())
+        XCTAssertEqual(restored.displayPage(day), saved)
+
+        var reinstated = updated
+        var restore = erase
+        restore.restore = true
+        reinstated.textMask = [erase, restore]
+        try restored.update(reinstated, day: day, expected: updated)
+        let recovered = restored.displayPage(day)
+        XCTAssertEqual(recovered.items.first { $0.id == title.id }?.textMask, [erase, restore])
+        let erased = try JournalExport.render(day: day, page: saved, theme: .coffee, images: [:])
+        let visible = try JournalExport.render(day: day, page: recovered, theme: .coffee, images: [:])
+        XCTAssertNotEqual(try XCTUnwrap(erased.pngData()), try XCTUnwrap(visible.pngData()))
+    }
+
+    func testLocalDamagedMaskRecoversTextAndPreservesOriginalManifest() throws {
+        let root = directory()
+        let day = PersonalDay.today
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PersonalStore(root: root)
+        var draft = PersonalLayer(sticker: "", at: .center, kind: .text)
+        draft.explicitTextLines = true
+        let title = try XCTUnwrap(store.commitTextInput(draft, text: "Restore this title", creating: true, day: day))
+        let manifest = root.appendingPathComponent("Notebook.json")
+        let data = try Data(contentsOf: manifest)
+        var notebook = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var pages = try XCTUnwrap(notebook["pages"] as? [String: [String: Any]])
+        var page = try XCTUnwrap(pages[day])
+        var objects = try XCTUnwrap(page["items"] as? [[String: Any]])
+        let index = try XCTUnwrap(objects.firstIndex { $0["kind"] as? String == "text" })
+        objects[index]["textMask"] = [["radius": "damaged"]]
+        page["items"] = objects
+        pages[day] = page
+        notebook["pages"] = pages
+        let damaged = try JSONSerialization.data(withJSONObject: notebook)
+        try damaged.write(to: manifest, options: .atomic)
+
+        let reopened = PersonalStore(root: root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(day).items.first { $0.id == title.id }, title)
+        XCTAssertTrue(reopened.consumeTextMaskRecoveryNotice())
+        XCTAssertFalse(reopened.consumeTextMaskRecoveryNotice())
+        XCTAssertEqual(try Data(contentsOf: manifest), damaged)
+        let preserved = root.appendingPathComponent("Notebook-mask-recovery-" + PersonalStore.digest(damaged) + ".json")
+        XCTAssertEqual(try Data(contentsOf: preserved), damaged)
+    }
+
+    func testFourPhotoLayoutThenTextInputPreservesMediaAndPage() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let images=try [UIColor.red,.blue,.green,.yellow].map{try png($0)}
+        let photos=try store.keepPhotos(images,day:day)
+        XCTAssertEqual(photos.count,4)
+        let source=store.displayPage(day)
+        let layout=try JournalFixedLayout.generate(source,ratio:.portrait)
+        try store.applyAutoLayout(layout,source:source,day:day,markLayout:true)
+        let before=store.displayPage(day)
+        var draft=PersonalLayer(sticker:"",at:.center,kind:.text)
+        draft.content="";draft.explicitTextLines=true;draft.primaryNote=false
+        let title=try XCTUnwrap(store.commitTextInput(draft,text:"今天\nLittle moments",creating:true,day:day))
+        XCTAssertEqual(store.displayPage(day).items.filter(\.isPhoto),before.items.filter(\.isPhoto))
+        XCTAssertEqual(store.displayPage(day).paperRatio,before.paperRatio)
+        XCTAssertEqual(store.displayPage(day).items.last?.id,title.id)
+        let edited=try XCTUnwrap(store.commitTextInput(title,text:"今天的生活\nLittle moments",creating:false,day:day))
+        XCTAssertEqual(edited.at,title.at)
+        XCTAssertEqual(store.displayPage(day).items.filter(\.isPhoto),before.items.filter(\.isPhoto))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
+    }
+
+    func testKeyboardCommitRetainsEntireTextObjectAndRejectsStaleOrBlankEdits() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var draft=PersonalLayer(sticker:"",at:.center,kind:.text)
+        draft.content="";draft.explicitTextLines=true;draft.primaryNote=false
+        let empty=store.notebook
+        XCTAssertNil(try store.commitTextInput(draft,text:" \n ",creating:true,day:day))
+        XCTAssertEqual(store.notebook,empty)
+        var original=try XCTUnwrap(store.commitTextInput(draft,text:"Original",creating:true,day:day))
+        let baseline=original
+        original.angle=23;original.scale=0.8;original.bold=true
+        original.textBackground=JournalRGB(r:0.4,g:0.5,b:0.6)
+        original.textMask=[JournalTextMaskStroke(points:[LayerPoint(x:1,y:2)],radius:3,hardness:0.5,restore:false)]
+        try store.update(original,day:day,expected:baseline)
+        original=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==original.id}))
+        store.beginHistory()
+        let checkpoint=store.textSessionCheckpoint(original.id,day:day)
+        let text="今天 é 👩‍👩‍👧‍👦\nLittle moments\n"
+        let edited=try XCTUnwrap(store.commitTextInput(original,text:text,creating:false,day:day))
+        var expected=original;expected.content=text
+        XCTAssertEqual(edited,expected)
+        XCTAssertEqual(try store.commitTextInput(edited,text:" ",creating:false,day:day),edited)
+        XCTAssertThrowsError(try store.commitTextInput(original,text:"Stale",creating:false,day:day))
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==edited.id}),edited)
+        try store.discardTextSession(checkpoint,expected:edited)
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==original.id}),original)
+    }
+
+    func testFirstTextPlacementPrefersClearGapWithoutChangingMedia() throws {
+        var page=PersonalPage();page.paperRatio = .portrait
+        let paper=try XCTUnwrap(page.fixedBounds)
+        var occupied=PersonalLayer(sticker:"fixture",at:LayerPoint(x:0.5,y:Double(paper.midY)/340),kind:.sticker)
+        occupied.scale=1
+        page.items=[occupied]
+        var title=PersonalLayer(sticker:"",at:.center,kind:.text)
+        title.content="Hi";title.explicitTextLines=true
+        let placed=page.initialTextPlacement(title)
+        XCTAssertFalse(PaperBoardGeometry.occupied([occupied]).intersects(PaperBoardGeometry.occupied([placed])))
+        XCTAssertTrue(paper.contains(PaperBoardGeometry.occupied([placed])))
+        XCTAssertEqual(page.items,[occupied])
+    }
+
     func testDiscardTextSessionRestoresPriorHistoryAndLeavesOtherObjects() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}
@@ -35,6 +183,160 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==text.id}),original)
         XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==other.id}),otherBefore)
         XCTAssertTrue(store.canUndoEdit)
+    }
+
+    func testDiscardCopiedTextSessionRemovesCopiesAndRestoresOriginalWithoutTouchingOtherText() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var original=PersonalLayer(sticker:"",at:.center,kind:.text)
+        original.content="Original";original.explicitTextLines=true;original.primaryNote=false
+        try store.editIndependentText(original,day:day,index:0)
+        original=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==original.id}))
+        store.beginHistory()
+        var session=store.textSessionCheckpoint(original.id,day:day)
+        var edited=original
+        edited.bold=true;edited.content="Edited"
+        try store.update(edited,day:day,expected:original)
+        let first=try store.duplicateLayer(edited,day:day)
+        session=session.followingDuplicate(first.id)
+        let second=try store.duplicateLayer(first,day:day)
+        session=session.followingDuplicate(second.id)
+        var other=PersonalLayer(sticker:"",at:LayerPoint(x:0.4,y:0.8),kind:.text)
+        other.content="Unrelated";other.explicitTextLines=true;other.primaryNote=false
+        try store.editIndependentText(other,day:day,index:3)
+        let otherBefore=store.displayPage(day).items.first(where:{$0.id==other.id})
+        let current=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==second.id}))
+        try store.discardTextSession(session,expected:current)
+        let page=store.displayPage(day)
+        XCTAssertEqual(page.items.first(where:{$0.id==original.id}),original)
+        XCTAssertNil(page.items.first(where:{$0.id==first.id}))
+        XCTAssertNil(page.items.first(where:{$0.id==second.id}))
+        XCTAssertEqual(page.items.first(where:{$0.id==other.id}),otherBefore)
+        XCTAssertTrue(store.canUndoEdit)
+    }
+
+    func testTextStyleWriteFailurePreservesHistoryAndCanRetryExactlyOnce() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var original=PersonalLayer(sticker:"",at:.center,kind:.text)
+        original.content="Title";original.explicitTextLines=true
+        try store.editIndependentText(original,day:day,index:0)
+        original=try XCTUnwrap(store.displayPage(day).items.first)
+        store.beginHistory()
+        var styled=original
+        styled.bold=true;styled.italic=true;styled.underlined=true;styled.struckThrough=true
+        styled.fontSize=32;styled.customInk=JournalRGB(r:0.1,g:0.3,b:0.6)
+        styled.changeTextEffects{$0.glyphOpacity=0.4;$0.opacity=0.2}
+        let manifest=root.appendingPathComponent("Notebook.json")
+        let saved=root.appendingPathComponent("Notebook.saved")
+        let fm=FileManager.default
+        try fm.moveItem(at:manifest,to:saved)
+        try fm.createDirectory(at:manifest,withIntermediateDirectories:false)
+        try Data([1]).write(to:manifest.appendingPathComponent("block-write"))
+        let revision=store.manifestRevision
+        XCTAssertThrowsError(try store.update(styled,day:day,expected:original))
+        XCTAssertEqual(store.manifestRevision,revision)
+        XCTAssertEqual(store.displayPage(day).items,[original])
+        XCTAssertFalse(store.canUndoEdit)
+        try fm.removeItem(at:manifest)
+        try fm.moveItem(at:saved,to:manifest)
+        try store.update(styled,day:day,expected:original)
+        var persisted=styled
+        persisted.localStyleProperties=(original.localStyleProperties ?? []).union([.textColor])
+        XCTAssertEqual(store.displayPage(day).items,[persisted])
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items,[original])
+        XCTAssertFalse(store.canUndoEdit)
+        try store.redoEdit()
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day).items,[persisted])
+    }
+
+    func testTextCopyUndoRedoAndDeletePreserveDistinctMasksAndSessionTarget() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let stroke=JournalTextMaskStroke(points:[.center],radius:5,hardness:1,restore:false)
+        var original=PersonalLayer(sticker:"",at:.center,kind:.text)
+        original.content="Text";original.explicitTextLines=true;original.textMask=[stroke]
+        try store.editIndependentText(original,day:day,index:0)
+        original=try XCTUnwrap(store.displayPage(day).items.first)
+        store.beginHistory()
+        let checkpoint=store.textSessionCheckpoint(original.id,day:day)
+        let copy=try store.duplicateLayer(original,day:day)
+        let copySession=checkpoint.followingDuplicate(copy.id)
+        XCTAssertNotEqual(copy.id,original.id)
+        XCTAssertEqual(copy.textMask,original.textMask)
+        try store.undoEdit()
+        XCTAssertEqual(copySession.withPresentTarget(in:store.displayPage(day))?.id,original.id)
+        try store.redoEdit()
+        XCTAssertEqual(copySession.withPresentTarget(in:store.displayPage(day))?.id,copy.id)
+        var edited=copy;edited.textMask=nil
+        try store.update(edited,day:day,expected:copy)
+        try store.remove(copy.id,day:day)
+        XCTAssertEqual(store.displayPage(day).items,[original])
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items,[original,edited])
+    }
+
+    func testIndependentMediaClipsAtPaperEdgeWithoutLosingTransformOrResources() throws {
+        let root=directory(),restoredRoot=directory(),day=PersonalDay.today
+        defer {for url in [root,restoredRoot] {try? FileManager.default.removeItem(at:url)}}
+        let store=PersonalStore(root:root)
+        let photos=try store.keepPhotos([png(.blue)],day:day)
+        let photo=try XCTUnwrap(photos.first)
+        let sticker=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        let baseline=store.displayPage(day)
+        let bounds=try XCTUnwrap(baseline.fixedBounds)
+        let photoOriginal=try XCTUnwrap(baseline.items.first(where:{$0.id==photo.id}))
+        let stickerOriginal=try XCTUnwrap(baseline.items.first(where:{$0.id==sticker.id}))
+        store.beginHistory()
+        var p=photoOriginal;p.at=LayerPoint(x:0.98,y:0.90);p.angle=37
+        try store.update(p,day:day,expected:photoOriginal)
+        var t=stickerOriginal;t.at=LayerPoint(x:0.04,y:0.06);t.angle=43
+        try store.update(t,day:day,expected:stickerOriginal)
+        let clipped=store.displayPage(day)
+        XCTAssertTrue(clipped.fitsPaper)
+        XCTAssertGreaterThan(PaperBoardGeometry.occupied([p]).maxX,bounds.maxX)
+        XCTAssertLessThan(PaperBoardGeometry.occupied([t]).minX,bounds.minX)
+        XCTAssertEqual(clipped.items.first(where:{$0.id==p.id})?.at,p.at)
+        XCTAssertEqual(clipped.items.first(where:{$0.id==t.id})?.angle,t.angle)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),clipped)
+        let restored=PersonalStore(root:restoredRoot)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.displayPage(day),clipped)
+        XCTAssertEqual(restored.bytes(p.sticker),store.bytes(p.sticker))
+        XCTAssertEqual(restored.bytes(t.sticker),store.bytes(t.sticker))
+        var lost=t;lost.at.x = -0.6
+        XCTAssertThrowsError(try store.update(lost,day:day,expected:t))
+        XCTAssertEqual(store.displayPage(day),clipped)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==t.id}),stickerOriginal)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),baseline)
+    }
+
+    func testExplicitTitlePartiallyOutsidePaperPersistsAndUndoRestoresPosition() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var item=PersonalLayer(sticker:"",at:.center,kind:.text)
+        item.content="Little moments";item.explicitTextLines=true;item.primaryNote=false
+        try store.editIndependentText(item,day:day,index:0)
+        let original=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==item.id}))
+        store.beginHistory()
+        var clipped=original
+        clipped.at.x=0.98;clipped.angle=35;clipped.scale=1.6
+        try store.update(clipped,day:day,expected:original)
+        let page=store.displayPage(day),bounds=try XCTUnwrap(page.fixedBounds)
+        XCTAssertTrue(page.fitsPaper)
+        XCTAssertGreaterThan(PaperBoardGeometry.occupied([clipped]).maxX,bounds.maxX)
+        XCTAssertEqual(page.items.first(where:{$0.id==item.id})?.at,clipped.at)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.displayPage(day).items.first(where:{$0.id==item.id})?.at,clipped.at)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items.first(where:{$0.id==item.id}),original)
     }
 
     func testDiscardNewTextSessionLeavesNoProvisionalObject() throws {
@@ -1124,6 +1426,71 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertNil(reopened.openingError)
         XCTAssertEqual(reopened.displayPage(day),store.displayPage(day))
         XCTAssertEqual(reopened.dailyRecords(day).map{$0.id},store.dailyRecords(day).map{$0.id})
+    }
+
+    func testMixedExtractedLayoutKeepsSourceOrderMotionAndRejectsStaleCommit() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let baseline=store.displayPage(day)
+        let movie=Data([0,0,0,8,102,116,121,112,0,0,0,8,109,111,111,118,0,0,0,9,109,100,97,116,1])
+        let a=try png(.red),b=try png(.blue),c=try png(.green)
+        let sourceA=try png(.brown),sourceB=try png(.yellow),sourceC=try png(.purple)
+        let prepared:[JournalLayoutPreparedSticker]=[
+            .still(original:sourceA,cutout:a),
+            .motion(.init(frames:[b,try png(.cyan)],still:sourceB,movie:movie,fps:2)),
+            .still(original:sourceC,cutout:c)
+        ]
+        store.beginHistory()
+        let added=try store.commitImportedLayoutStickers(prepared,day:day,group:nil,expected:baseline)
+        XCTAssertEqual(added.count,3)
+        let page=store.displayPage(day)
+        let group=try XCTUnwrap(added.first?.directLayoutGroup)
+        let members=JournalDirectLayout.members(page,group:group)
+        XCTAssertEqual(members.sorted{($0.directLayoutOrder ?? 0)<($1.directLayoutOrder ?? 0)}.map(\.sticker),
+                       [a,b,c].map(PersonalStore.digest))
+        XCTAssertEqual(members.filter{$0.dynamicSticker != nil}.count,1)
+        let animated=try XCTUnwrap(members.first(where:{$0.dynamicSticker != nil}))
+        XCTAssertEqual(animated.dynamicSticker?.sourceMovie,PersonalStore.digest(movie))
+        XCTAssertEqual(store.bytes(PersonalStore.digest(movie)),movie)
+        XCTAssertEqual(store.bytes(PersonalStore.digest(sourceB)),sourceB)
+        XCTAssertThrowsError(try store.commitImportedLayoutStickers(prepared,day:day,group:group,expected:baseline))
+        XCTAssertEqual(store.displayPage(day),page)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(day),page)
+        XCTAssertEqual(reopened.bytes(PersonalStore.digest(movie)),movie)
+    }
+
+    func testExplicitOriginalFallbackAndExtractedStickerCommitTogetherWithUndo() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),baseline=store.displayPage(day)
+        let red=try png(.red),blue=try png(.blue),green=try png(.green)
+        store.beginHistory()
+        let added=try store.commitImportedLayoutMedia([.sticker(.still(original:green,cutout:red)),
+            .photo(.init(still:blue,movie:nil))],day:day,group:nil,expected:baseline)
+        let committed=store.displayPage(day)
+        XCTAssertEqual(added.count,2)
+        XCTAssertEqual(added.map(\.sticker),[red,blue].map(PersonalStore.digest))
+        XCTAssertEqual(added.map(\.isPhoto),[false,true])
+        XCTAssertEqual(Set(added.compactMap(\.directLayoutGroup)).count,1)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items,baseline.items)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(day),committed)
+    }
+
+    func testInvalidExtractedBatchDoesNotWritePartialPage() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),baseline=store.displayPage(day)
+        let source=try png(.red),cutout=try png(.blue)
+        let input:[JournalLayoutPreparedSticker]=[.still(original:source,cutout:cutout),.still(original:source,cutout:Data([0,1,2]))]
+        XCTAssertThrowsError(try store.commitImportedLayoutStickers(input,day:day,group:nil,expected:baseline))
+        XCTAssertEqual(store.displayPage(day),baseline)
+        XCTAssertNil(store.bytes(PersonalStore.digest(cutout)))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),baseline)
     }
 
     func testDynamicStickerProbeMatchesSubjectNotInstanceNumber() {
@@ -3643,13 +4010,20 @@ final class PersonalStoreTests: XCTestCase {
     }
 
     func testPageStyleTextPresetPreservesHierarchyAndLockedText() throws {
+        try assertPageStyleTextPresetPreservesHierarchyAndLockedText(explicit: false)
+        try assertPageStyleTextPresetPreservesHierarchyAndLockedText(explicit: true)
+    }
+
+    private func assertPageStyleTextPresetPreservesHierarchyAndLockedText(explicit: Bool) throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root),day=PersonalDay.today
         var first=try store.addText("Heading",day:day)
-        first.fontSize=22;first.bold=true;try store.update(first,day:day)
+        first.fontSize=22;first.bold=true;first.explicitTextLines=explicit ? true:nil
+        try store.update(first,day:day)
         var second=try store.addText("Body",day:day)
-        second.fontSize=14;second.italic=true;try store.update(second,day:day)
+        second.fontSize=14;second.italic=true;second.explicitTextLines=explicit ? true:nil
+        try store.update(second,day:day)
         var locked=try store.addText("Locked",day:day)
         locked.locked=true;try store.update(locked,day:day)
         let source=store.displayPage(day)
@@ -3661,13 +4035,19 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(a.noteSize-b.noteSize,first.noteSize-second.noteSize)
         XCTAssertEqual(a.bold,true);XCTAssertEqual(b.italic,true)
         XCTAssertEqual(draft.page.items.first(where:{$0.id==locked.id}),locked)
-        // The approved r6 resize contract anchors the top-left edge,
-        // rather than the center, when text geometry changes.
+        // Legacy boxes reflow from the top-left. Explicit-line text keeps its
+        // authored center and transform when styles/font metrics change (T04/A14).
         for after in [a,b] {
             let before=try XCTUnwrap(source.items.first(where:{$0.id==after.id}))
-            let old=before.logicalSize(),new=after.logicalSize()
-            XCTAssertEqual(after.at.x*340-new.width/2,before.at.x*340-old.width/2,accuracy:0.001)
-            XCTAssertEqual(after.at.y*340-new.height/2,before.at.y*340-old.height/2,accuracy:0.001)
+            XCTAssertEqual(after.angle,before.angle)
+            XCTAssertEqual(after.scale,before.scale)
+            if explicit {
+                XCTAssertEqual(after.at,before.at)
+            } else {
+                let old=before.logicalSize(),new=after.logicalSize()
+                XCTAssertEqual(after.at.x*340-new.width/2,before.at.x*340-old.width/2,accuracy:0.001)
+                XCTAssertEqual(after.at.y*340-new.height/2,before.at.y*340-old.height/2,accuracy:0.001)
+            }
         }
         XCTAssertEqual(draft.page.items.first(where:{$0.id==locked.id})?.at,locked.at)
     }

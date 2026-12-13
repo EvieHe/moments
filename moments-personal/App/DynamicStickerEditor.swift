@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import ImageIO
 import UIKit
 
 struct JournalDynamicSticker:Codable,Equatable {
@@ -37,6 +38,9 @@ struct DynamicStickerResult {
     @Published var working=false
     @Published var error:String?
     @Published var result:DynamicStickerResult?
+    // Layout import accepts bounded ordinary video files as well as Live Photos.
+    // The generated sticker is still capped to three seconds and 36 frames.
+    var acceptsLongVideo=false
     private var picked:PickedPaperBackground?
     private var directory:URL?
     private var candidateDirectory:URL?
@@ -85,7 +89,7 @@ struct DynamicStickerResult {
         let asset=AVURLAsset(url:url)
         let loadedDuration=try await asset.load(.duration).seconds
         try Task.checkCancellation()
-        guard loadedDuration.isFinite,loadedDuration>0,loadedDuration<=10 else{throw JournalLiftError.invalidPhoto}
+        guard loadedDuration.isFinite,loadedDuration>0,(acceptsLongVideo || loadedDuration<=10) else{throw JournalLiftError.invalidPhoto}
         duration=loadedDuration
         try await sampleSelection(time:0)
     }
@@ -205,6 +209,171 @@ struct DynamicStickerResult {
         }
     }
 }
+/// Prepared media is value-only until the layout import transaction commits.
+/// No collection or page is written while subject detection is running.
+enum JournalLayoutPreparedSticker {
+    case still(original:Data,cutout:Data)
+    case motion(DynamicStickerResult)
+    var byteCount:Int {
+        switch self {
+        case .still(let original,let cutout):return original.count+cutout.count
+        case .motion(let result):return result.still.count+result.movie.count+result.frames.reduce(0){$0+$1.count}
+        }
+    }
+    @MainActor static func extract(_ picked:PickedPaperBackground) async throws -> Self {
+        try Task.checkCancellation()
+        if picked.movie != nil {
+            let session=DynamicStickerSession()
+            session.acceptsLongVideo=true
+            defer {session.cancel()}
+            session.load(picked)
+            while session.working {
+                try Task.checkCancellation()
+                try await Task.sleep(for:.milliseconds(30))
+            }
+            try Task.checkCancellation()
+            if session.candidates.isEmpty && session.duration>0.4 {
+                session.seek(session.duration*0.25)
+                while session.working {
+                    try Task.checkCancellation()
+                    try await Task.sleep(for:.milliseconds(30))
+                }
+            }
+            let ranked=session.candidates.sorted {
+                let lhs=$0.bounds.width*$0.bounds.height,rhs=$1.bounds.width*$1.bounds.height
+                return lhs==rhs ? $0.id<$1.id:lhs>rhs
+            }
+            guard let subject=ranked.first else{throw JournalLiftError.noSubjects}
+            if ranked.count>1 {
+                let runner=ranked[1].bounds.width*ranked[1].bounds.height
+                guard subject.bounds.width*subject.bounds.height>=runner*1.2 else{throw JournalLiftError.noSubjects}
+            }
+            session.selected=subject.id
+            session.generate(length:3)
+            while session.working {
+                try Task.checkCancellation()
+                try await Task.sleep(for:.milliseconds(30))
+            }
+            try Task.checkCancellation()
+            guard let result=session.result else{throw JournalLiftError.noSubjects}
+            return .motion(result)
+        }
+        // Do not silently flatten a multi-frame image into a static sticker.
+        // The current motion model requires a real source video.
+        if let image=CGImageSourceCreateWithData(picked.still as CFData,nil),CGImageSourceGetCount(image)>1 {
+            throw JournalLiftError.invalidPhoto
+        }
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent("LayoutLift-"+UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:directory)}
+        guard let batch=try await JournalSubjectLiftService.extractAll(picked.still,into:directory,filterFragments:true),
+              batch.sourceBounds.count==batch.cutouts.count else{throw JournalLiftError.noSubjects}
+        try Task.checkCancellation()
+        let ranked=batch.sourceBounds.indices.sorted {
+            let lhs=batch.sourceBounds[$0],rhs=batch.sourceBounds[$1]
+            return lhs.width*lhs.height>rhs.width*rhs.height
+        }
+        guard let best=ranked.first else{throw JournalLiftError.noSubjects}
+        if ranked.count>1 {
+            let first=batch.sourceBounds[best],second=batch.sourceBounds[ranked[1]]
+            guard first.width*first.height>=second.width*second.height*1.2 else{throw JournalLiftError.noSubjects}
+        }
+        let url=batch.cutouts[best]
+        let cutout=try await Task.detached(priority:.userInitiated){try Data(contentsOf:url)}.value
+        try Task.checkCancellation()
+        return .still(original:picked.still,cutout:cutout)
+    }
+}
+
+enum JournalLayoutPreparedMedia {
+    case photo(PickedPaperBackground)
+    case sticker(JournalLayoutPreparedSticker)
+    var byteCount:Int {
+        switch self {
+        case .photo(let item):return item.still.count+(item.movie?.count ?? 0)
+        case .sticker(let item):return item.byteCount
+        }
+    }
+}
+
+/// An exceptional recovery path, not a second picker. The original item
+/// stays fixed and choosing a subject returns bytes to the pending import.
+struct JournalLayoutStaticSubjectPicker:View {
+    let source:PickedPaperBackground
+    let save:(Data)throws->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var options:[Option]=[]
+    @State private var selected:Int?
+    @State private var busy=true
+    @State private var message:String?
+    private struct Option:Identifiable {
+        let id:Int
+        let image:UIImage
+        let data:Data
+    }
+    // Concrete leaf views keep the manual recovery screen within both the
+    // Debug and iPhoneOS Release compiler's type-check budget.
+    private func subjectTile(_ option:Option)->some View {
+        let chosen=selected==option.id
+        let tint:Color=chosen ? Color.accentColor.opacity(0.15):Color.secondary.opacity(0.08)
+        return Button {selected=option.id} label:{
+            Image(uiImage:option.image).resizable().scaledToFit()
+                .frame(height:92).frame(maxWidth:.infinity)
+                .padding(8).background(tint,in:RoundedRectangle(cornerRadius:12))
+        }.buttonStyle(.plain)
+            .accessibilityLabel(studioText("主体","Subject")+" "+String(option.id+1))
+            .accessibilityAddTraits(chosen ? .isSelected:[])
+    }
+    private var subjectGrid:some View {
+        LazyVGrid(columns:[GridItem(.adaptive(minimum:100),spacing:12)],spacing:12) {
+            ForEach(options) {option in subjectTile(option)}
+        }
+    }
+    var body:some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing:16) {
+                    if let preview=JournalImportPreview.thumbnail(source.still,maxPixel:512) {
+                        Image(uiImage:UIImage(cgImage:preview)).resizable().scaledToFit().frame(maxHeight:200)
+                    }
+                    if busy {ProgressView();Text(studioText("正在寻找主体","Finding subjects")).font(.caption)}
+                    if !options.isEmpty {
+                        subjectGrid
+                        Button {
+                            guard let option=options.first(where:{$0.id==selected}) else{return}
+                            do {try save(option.data);dismiss()} catch {message=error.localizedDescription}
+                        } label:{Text(studioText("使用选中主体","Use selected subject")).frame(maxWidth:.infinity,minHeight:44)}
+                            .buttonStyle(.borderedProminent).disabled(selected==nil)
+                    }
+                    if let message {Text(message).font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)}
+                }.padding(20)
+            }.navigationTitle(studioText("选择主体","Choose subject"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {ToolbarItem(placement:.cancellationAction){Button(MomentL10n.text("Cancel")){dismiss()}}}
+        }.task {
+            let dir=FileManager.default.temporaryDirectory.appendingPathComponent("LayoutManual-"+UUID().uuidString,isDirectory:true)
+            defer {try? FileManager.default.removeItem(at:dir)}
+            do {
+                guard let result=try await JournalSubjectLiftService.extractAll(source.still,into:dir,filterFragments:false),
+                      !result.cutouts.isEmpty else{throw JournalLiftError.noSubjects}
+                try Task.checkCancellation()
+                var next:[Option]=[]
+                var bytes=0
+                for (index,url) in result.cutouts.enumerated() {
+                    try Task.checkCancellation()
+                    let data=try await Task.detached(priority:.userInitiated){try Data(contentsOf:url)}.value
+                    guard data.count<=40_000_000-bytes,let cg=JournalImportPreview.thumbnail(data,maxPixel:200) else{continue}
+                    bytes+=data.count;next.append(Option(id:index,image:UIImage(cgImage:cg),data:data))
+                }
+                guard !next.isEmpty else{throw JournalLiftError.noSubjects}
+                options=next;selected=next.count==1 ? next.first?.id:nil;busy=false
+            } catch {
+                guard !Task.isCancelled else{return}
+                busy=false;message=studioText("未找到可分离主体。返回后可以改为原图导入。","No separable subject. Go back to import the original instead.")
+            }
+        }
+    }
+}
+
 /// Production multi-selection path. The same tracking session used by the
 /// manual editor processes one source at a time and rejects ambiguous tracks.
 struct DynamicStickerBatchEditor:View {
@@ -359,6 +528,7 @@ struct DynamicStickerBatchEditor:View {
 
 struct DynamicStickerEditor:View {
     var initialSource:PickedPaperBackground?=nil
+    var allowSourceChange=true
     let save:(DynamicStickerResult)throws->Void
     @Environment(\.dismiss) private var dismiss
     @StateObject private var session=DynamicStickerSession()
@@ -412,7 +582,7 @@ struct DynamicStickerEditor:View {
                     }
                     if session.working {ProgressView(value:session.progress);Text("Processing locally").font(.caption)}
                     if let error=session.error ?? saveError {Text(error).font(.footnote).foregroundStyle(.red)}
-                    Button("Choose Live Photo"){picker=true}.disabled(session.working)
+                    if allowSourceChange {Button("Choose Live Photo"){picker=true}.disabled(session.working)}
                 }.padding()
             }.navigationTitle("Dynamic Sticker").navigationBarTitleDisplayMode(.inline)
                 .toolbar{ToolbarItem(placement:.cancellationAction){Button("Cancel"){session.cancel();dismiss()}}}
@@ -422,7 +592,7 @@ struct DynamicStickerEditor:View {
          }}
             .onAppear {
                 guard !didLoadInitialSource,let initialSource else{return}
-                didLoadInitialSource=true;session.load(initialSource)
+                didLoadInitialSource=true;session.acceptsLongVideo = !allowSourceChange;session.load(initialSource)
             }
             .onChange(of:scenePhase){_,phase in
                 if phase == .background && session.working {

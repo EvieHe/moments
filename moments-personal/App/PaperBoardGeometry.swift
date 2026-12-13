@@ -83,6 +83,8 @@ final class PaperBoardScroll: NSObject, ObservableObject {
     private var pendingDelta = CGPoint.zero
     private var flushScheduled = false
     private var scrollGeneration = 0
+    private var textViewportSnapshot:(offset:CGPoint,size:CGSize)?
+    private var textViewportRestorePending=false
     private var heldVelocity = CGPoint.zero
     private var heldPanTask: Task<Void, Never>?
     var onHeldGrow: ((CGFloat, CGFloat) -> Void)?
@@ -141,6 +143,7 @@ final class PaperBoardScroll: NSObject, ObservableObject {
         scroll?.panGestureRecognizer.removeTarget(self, action: #selector(pan(_:)))
         stopHeldPan()
         scroll = view
+        textViewportSnapshot=nil;textViewportRestorePending=false
         scrollGeneration += 1
         pendingDelta = .zero
         flushScheduled = false
@@ -162,19 +165,57 @@ final class PaperBoardScroll: NSObject, ObservableObject {
         lastGrowth = now
         onGrow?(dx, dy)
     }
+    /// Text input/inspectors temporarily reveal the edited object without
+    /// changing the user's saved canvas zoom or permanent scroll origin.
+    func beginTextViewport() {
+        guard let scroll,textViewportSnapshot==nil else{return}
+        textViewportSnapshot=(scroll.contentOffset,scroll.bounds.size)
+        textViewportRestorePending=false
+    }
+    func endTextViewport() {
+        guard textViewportSnapshot != nil else{return}
+        textViewportRestorePending=true
+        restoreTextViewportIfReady()
+    }
+    func restoreTextViewportIfReady() {
+        guard textViewportRestorePending,let snapshot=textViewportSnapshot,let scroll else{return}
+        guard abs(scroll.bounds.width-snapshot.size.width)<2 else {
+            clearTextViewport();return
+        }
+        guard scroll.bounds.height>=snapshot.size.height-2 else{return}
+        let inset=scroll.adjustedContentInset
+        let lowX = -inset.left,lowY = -inset.top
+        let highX=max(lowX,scroll.contentSize.width-scroll.bounds.width+inset.right)
+        let highY=max(lowY,scroll.contentSize.height-scroll.bounds.height+inset.bottom)
+        clearTextViewport()
+        scroll.setContentOffset(CGPoint(x:min(highX,max(lowX,snapshot.offset.x)),
+                                        y:min(highY,max(lowY,snapshot.offset.y))),animated:false)
+    }
+    func clearTextViewport() {
+        textViewportSnapshot=nil;textViewportRestorePending=false
+    }
+
     /// Reveal only the obscured part of the selected object; no layout edits.
     func reveal(rect: CGRect, within viewport: CGRect, animated: Bool = true) {
         guard let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating,
               !rect.isEmpty, !viewport.isEmpty else { return }
         let visible = viewport.insetBy(dx: 12, dy: 12)
-        guard visible.height > 0 else { return }
-        let dy: CGFloat = rect.height > visible.height ? rect.minY-visible.minY :
-            (rect.maxY > visible.maxY ? rect.maxY-visible.maxY : rect.minY < visible.minY ? rect.minY-visible.minY : 0)
-        guard abs(dy) > 1 else { return }
-        let inset = scroll.adjustedContentInset
-        let low = -inset.top
-        let high = max(low, scroll.contentSize.height-scroll.bounds.height+inset.bottom)
-        scroll.setContentOffset(CGPoint(x:scroll.contentOffset.x,y:min(high,max(low,scroll.contentOffset.y+dy))),animated:animated)
+        guard visible.height > 0,visible.width>0 else { return }
+        func delta(_ lo:CGFloat,_ hi:CGFloat,_ visibleLo:CGFloat,_ visibleHi:CGFloat)->CGFloat {
+            if hi-lo>visibleHi-visibleLo {return lo-visibleLo}
+            if hi>visibleHi {return hi-visibleHi}
+            if lo<visibleLo {return lo-visibleLo}
+            return 0
+        }
+        let dx=delta(rect.minX,rect.maxX,visible.minX,visible.maxX)
+        let dy=delta(rect.minY,rect.maxY,visible.minY,visible.maxY)
+        guard abs(dx)>1 || abs(dy)>1 else{return}
+        let inset=scroll.adjustedContentInset
+        let lowX = -inset.left,lowY = -inset.top
+        let highX=max(lowX,scroll.contentSize.width-scroll.bounds.width+inset.right)
+        let highY=max(lowY,scroll.contentSize.height-scroll.bounds.height+inset.bottom)
+        scroll.setContentOffset(CGPoint(x:min(highX,max(lowX,scroll.contentOffset.x+dx)),
+                                        y:min(highY,max(lowY,scroll.contentOffset.y+dy))),animated:animated)
     }
     func cancelRebase() {
         pendingDelta = .zero
@@ -209,9 +250,19 @@ final class PaperBoardScroll: NSObject, ObservableObject {
 // MARK: - One physical pair, one immutable paper-space transform.
 enum PaperPairGeometry {
     enum Owner:Equatable {case viewport,object(UUID),group(Set<UUID>)}
-    static func owner(first:UUID?,second:UUID?,editable:Set<UUID>,group:Set<UUID>?,insideGroup:Bool)->Owner {
+    struct TextTarget {
+        let id:UUID
+        let firstInReach:Bool
+        let secondInReach:Bool
+    }
+    static func owner(first:UUID?,second:UUID?,editable:Set<UUID>,group:Set<UUID>?,insideGroup:Bool,
+                      selectedText:TextTarget?=nil)->Owner {
         if let group {return insideGroup && !group.isEmpty ? .group(group):.viewport}
         if let first,first==second,editable.contains(first) {return .object(first)}
+        // Thin selected text needs room for two fingers. At least one touch
+        // must hit the actual text and the other cannot hit a different layer.
+        if let text=selectedText,editable.contains(text.id),text.firstInReach,text.secondInReach,
+           (first==text.id && second==nil) || (second==text.id && first==nil) {return .object(text.id)}
         return .viewport
     }
     static func center(_ center:CGPoint,anchor:CGPoint,factor:Double,radians:Double,translation:CGSize)->CGPoint {
@@ -241,13 +292,14 @@ enum PaperPairGeometry {
         return 2.5/item.displayScale
     }
 
-    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize)throws->PersonalPage {
+    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize,allowIndependentClipping:Bool=true)throws->PersonalPage {
         guard !ids.isEmpty,factor.isFinite,factor>0,radians.isFinite,
               [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite) else{throw PersonalStorageError.invalid}
         let moving=source.items.filter{ids.contains($0.id) && $0.locked != true}
         guard moving.count==ids.count else{throw PersonalStorageError.invalid}
         let lower=moving.map{minimumScaleFactor($0)}.max() ?? 1
         var upper=moving.map{maximumScaleFactor($0)}.min() ?? 1
+        let clipIndependent=allowIndependentClipping && ids.count==1 && moving.first?.permitsIndependentPaperClipping == true
         let angle=ids.count==1 ? rotation(radians):0
         if abs(factor-1)<0.000001,angle==0,abs(translation.width)<0.000001,abs(translation.height)<0.000001 {return source}
         // Rotation may change the bounding box. Determine legal scale at the
@@ -259,7 +311,7 @@ enum PaperPairGeometry {
             next.at=LayerPoint(x:c.x/340,y:c.y/340)
             return next
         }
-        if let paper=source.fixedBounds {
+        if let paper=source.fixedBounds,!clipIndependent {
             let b=PaperBoardGeometry.occupied(rotated)
             upper=min(upper,Double(paper.width/max(0.001,b.width)),Double(paper.height/max(0.001,b.height)))
         }
@@ -284,7 +336,12 @@ enum PaperPairGeometry {
             }
             next.items[i].angle=(item.angle+angle*180/Double.pi).truncatingRemainder(dividingBy:360)
         }
-        if let paper=source.fixedBounds {
+        if let paper=source.fixedBounds,clipIndependent {
+            for i in next.items.indices where ids.contains(next.items[i].id) {
+                let p=next.items[i].at
+                next.items[i].at=LayerPoint(x:min(paper.maxX,max(paper.minX,p.x*340))/340,y:min(paper.maxY,max(paper.minY,p.y*340))/340)
+            }
+        } else if let paper=source.fixedBounds {
             let b=PaperBoardGeometry.occupied(next.items.filter{ids.contains($0.id)})
             let dx=min(paper.maxX-b.maxX,max(paper.minX-b.minX,0))
             let dy=min(paper.maxY-b.maxY,max(paper.minY-b.minY,0))
@@ -295,5 +352,14 @@ enum PaperPairGeometry {
         JournalDirectLayout.updateOuterBounds(source:source,proposed:&next,ids:ids)
         guard next.fitsPaper,next.items.allSatisfy({PaperBoardGeometry.limit.contains($0.at.x) && PaperBoardGeometry.limit.contains($0.at.y)}) else{throw PersonalStorageError.paperOverflow}
         return next
+    }
+}
+
+/// Clip the paper artwork, not the overlay controls. A rotated object may
+/// cross the fixed paper edge, but its selection handles remain accessible.
+struct JournalFixedArtworkClip:ViewModifier {
+    let fixed:Bool
+    @ViewBuilder func body(content:Content)->some View {
+        if fixed {content.clipped()} else {content}
     }
 }

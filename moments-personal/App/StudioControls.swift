@@ -25,7 +25,7 @@ struct StudioBookmarks: View {
     @Namespace private var marker
     var body: some View {
         HStack(spacing:0) {
-            ForEach(decor == nil ? StudioTool.allCases:[.media,.layout,.template,.background,.text,.style,.motion],id:\.self) { tool in
+            ForEach(decor == nil ? StudioTool.allCases:[.media,.layout,.text,.template,.background,.style,.motion],id:\.self) { tool in
                 let selected = active == tool
                 Button {
                     if active != tool {UISelectionFeedbackGenerator().selectionChanged()}

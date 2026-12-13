@@ -210,6 +210,22 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var isSticker: Bool { objectKind == .sticker }
     var isPrimary: Bool { objectKind == .text && primaryNote == true }
     var isText: Bool { objectKind == .text }
+    /// Authored, explicit-line titles may cross the fixed paper edge.
+    /// Generated calendar/recipe labels retain their layout containment.
+    var permitsTextPaperClipping:Bool {
+        isText && explicitTextLines == true && templateCompactText != true &&
+        compositionTextCurve == nil && compositionGenerated != true &&
+        calendarLabelDate == nil && calendarHeaderRole == nil && studioInstanceMember == nil
+    }
+    /// Existing media remain independent objects even when assigned a layout slot.
+    /// Empty structural frames and generated labels still require containment.
+    var permitsIndependentPaperClipping:Bool {
+        permitsTextPaperClipping || ((isPhoto || isSticker) && hasMedia && !isEmptyPhotoFrame)
+    }
+    var supportsExplicitTextEditing:Bool {
+        isText && templateCompactText != true && compositionTextCurve == nil &&
+        compositionGenerated != true && calendarLabelDate == nil && calendarHeaderRole == nil
+    }
     var isPhoto: Bool { objectKind == .photo }
     var isDecoration: Bool { objectKind == .decoration }
     var supportsDecorationRatio:Bool {
@@ -473,8 +489,14 @@ struct PersonalPage: Codable, Equatable {
     }
     var fitsPaper: Bool {
         guard let bounds=fixedBounds else {return true}
-        let occupied=PaperBoardGeometry.occupied(items)
-        return occupied.isNull || bounds.insetBy(dx:-0.01,dy:-0.01).contains(occupied)
+        let tolerance=bounds.insetBy(dx:-0.01,dy:-0.01)
+        // Persist the complete transform, not the intersection with paper.
+        // Keep a recoverable center for independently placed media and text.
+        // Layout construction checks its own slot bounds before committing.
+        let clipped=items.filter(\.permitsIndependentPaperClipping)
+        guard clipped.allSatisfy({tolerance.contains(CGPoint(x:$0.at.x*340,y:$0.at.y*340))}) else{return false}
+        let occupied=PaperBoardGeometry.occupied(items.filter{!$0.permitsIndependentPaperClipping})
+        return occupied.isNull || tolerance.contains(occupied)
     }
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
@@ -715,8 +737,18 @@ struct PersonalPage: Codable, Equatable {
         return fitted
     }
 
+    func independentFixedPosition(for layer:PersonalLayer,near:LayerPoint)->LayerPoint? {
+        guard let board=fixedBounds,layer.permitsIndependentPaperClipping else{return clampedFixedPosition(for:layer,near:near)}
+        guard near.x.isFinite,near.y.isFinite else{return nil}
+        return LayerPoint(x:min(board.maxX,max(board.minX,near.x*340))/340,y:min(board.maxY,max(board.minY,near.y*340))/340)
+    }
+
     func clampedFixedPosition(for layer:PersonalLayer,near:LayerPoint)->LayerPoint? {
         guard let board=fixedBounds else {return near}
+        if layer.permitsTextPaperClipping {
+            guard near.x.isFinite,near.y.isFinite else{return nil}
+            return LayerPoint(x:min(board.maxX,max(board.minX,near.x*340))/340,y:min(board.maxY,max(board.minY,near.y*340))/340)
+        }
         let size=layer.rotatedSize(layer.logicalSize())
         guard size.width.isFinite,size.height.isFinite,size.width<=board.width,size.height<=board.height else {return nil}
         let x=min(board.maxX-size.width/2,max(board.minX+size.width/2,near.x*340))
@@ -763,6 +795,20 @@ struct PersonalPage: Codable, Equatable {
             }
         }
         return best
+    }
+
+    /// Only a new authored title gets a placement decision. Existing text
+    /// edits never call this method. Prefer a clear center, then the closest
+    /// fully visible free gap, and finally a deliberate centered overlay.
+    func initialTextPlacement(_ layer:PersonalLayer)->PersonalLayer {
+        guard layer.isText,layer.explicitTextLines == true,let paper=fixedBounds else{return layer}
+        var next=layer
+        let center=LayerPoint(x:Double(paper.midX)/340,y:Double(paper.midY)/340)
+        let size=next.rotatedSize(next.logicalSize())
+        let fit=min(1,min(paper.width*0.88/max(1,size.width),paper.height*0.88/max(1,size.height)))
+        next.scale=max(0.25,next.displayScale*Double(fit))
+        next.at=fixedFreePosition(for:next,near:center) ?? clampedFixedPosition(for:next,near:center) ?? center
+        return next
     }
 
     func freePosition(for layer: PersonalLayer, near: LayerPoint = .center) -> LayerPoint {
@@ -1124,6 +1170,7 @@ final class PersonalStore: ObservableObject {
     @Published private(set) var notebook = PersonalNotebook()
     private(set) var manifestRevision:UInt64=0
     @Published private(set) var openingError: String?
+    private var hasTextMaskRecoveryNotice = false
     @Published private(set) var canUndoEdit = false
     @Published private(set) var canRedoEdit = false
     private(set) var historyActive = false
@@ -1160,29 +1207,41 @@ final class PersonalStore: ObservableObject {
     struct TextSessionCheckpoint {
         let day:String
         let id:UUID
+        fileprivate let affectedIDs:Set<UUID>
         fileprivate let before:PersonalNotebook
         fileprivate let undo:[PersonalNotebook]
         fileprivate let redo:[PersonalNotebook]
+
+        /// Copy inside the specialist stays in the same cancellable session.
+        /// The new object becomes the active target, but the original
+        /// baseline and all created identities remain part of the transaction.
+        func followingDuplicate(_ copy:UUID)->Self {
+            Self(day:day,id:copy,affectedIDs:affectedIDs.union([copy]),before:before,undo:undo,redo:redo)
+        }
+
+        func withPresentTarget(in page:PersonalPage)->Self? {
+            guard let active=page.items.last(where:{affectedIDs.contains($0.id) && $0.isText && $0.locked != true}) else{return nil}
+            return Self(day:day,id:active.id,affectedIDs:affectedIDs,before:before,undo:undo,redo:redo)
+        }
     }
 
     func textSessionCheckpoint(_ id:UUID,day:String)->TextSessionCheckpoint {
-        TextSessionCheckpoint(day:day,id:id,before:notebook,undo:undoHistory,redo:redoHistory)
+        TextSessionCheckpoint(day:day,id:id,affectedIDs:[id],before:notebook,undo:undoHistory,redo:redoHistory)
     }
 
     func discardTextSession(_ checkpoint:TextSessionCheckpoint,expected:PersonalLayer)throws {
-        let day=checkpoint.day,id=checkpoint.id
-        guard expected.id==id,expected.isText,expected.locked != true,
+        let day=checkpoint.day,id=checkpoint.id,affected=checkpoint.affectedIDs
+        guard expected.id==id,expected.isText,expected.locked != true,affected.contains(id),
               displayPage(day).items.first(where:{$0.id==id})==expected else{throw PersonalStorageError.invalid}
-        let original=Self.openPage(day,in:checkpoint.before).items.first(where:{$0.id==id})
-        var beforePage=Self.openPage(day,in:checkpoint.before)
+        let initial=Self.openPage(day,in:checkpoint.before)
+        var beforePage=initial
         var currentPage=Self.openPage(day,in:notebook)
-        beforePage.items.removeAll{$0.id==id}
-        currentPage.items.removeAll{$0.id==id}
+        beforePage.items.removeAll{affected.contains($0.id)}
+        currentPage.items.removeAll{affected.contains($0.id)}
 
-        // Roll back the whole history suffix only when we can prove no other
-        // object, page or durable notebook metadata has changed. In the
-        // exceptional mixed-edit case restore just this text via the normal
-        // atomic write rather than overwriting an unrelated change.
+        // Restore the original history only if nothing outside the session
+        // changed. Otherwise restore just the participating text objects in
+        // one atomic command, preserving unrelated media, edits and history.
         var normalized=notebook
         normalized.pages[day]=checkpoint.before.pages[day]
         normalized.drafts[day]=checkpoint.before.drafts[day]
@@ -1200,10 +1259,17 @@ final class PersonalStore: ObservableObject {
                 redoHistory=checkpoint.redo
             }
             lastDraftDay=nil;manifestRevision &+= 1;publishHistory()
-        } else if let original {
-            try update(original,day:day,expected:expected)
         } else {
-            try remove(id,day:day)
+            try write {value in
+                var page=Self.openPage(day,in:value)
+                guard page.items.first(where:{$0.id==id})==expected,
+                      page.items.filter({affected.contains($0.id)}).allSatisfy(\.isText) else{throw PersonalStorageError.invalid}
+                page.items.removeAll{affected.contains($0.id)}
+                for (index,original) in initial.items.enumerated() where affected.contains(original.id) {
+                    page.items.insert(original,at:min(index,page.items.count))
+                }
+                try Self.save(page,day:day,in:&value)
+            }
         }
     }
 
@@ -1271,12 +1337,8 @@ final class PersonalStore: ObservableObject {
         do {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: manifest.path) {
-                let decoded = try JSONDecoder().decode(PersonalNotebook.self, from: Data(contentsOf: manifest))
-                if decoded.requiresEditorReader || decoded.requiresArtReader || decoded.requiresCompositionReader || decoded.requiresCaptureReader || decoded.dailyStickers != nil ||
-                    decoded.dailyRepresentatives != nil || decoded.retainedDailyStickers != nil ||
-                    decoded.books != nil || (Array(decoded.pages.values)+Array((decoded.deletedPages ?? [:]).values)).contains(where: { $0.items.contains { $0.decoration?.isKitArtwork == true } }) {
-                    try Self.validateNotebook(decoded)
-                }
+                let data = try Data(contentsOf: manifest)
+                let decoded = try openLocalNotebook(data)
                 notebook = hydrateLegacyPhotoGeometry(decoded)
             }
             manifestRevision &+= 1
@@ -1288,6 +1350,68 @@ final class PersonalStore: ObservableObject {
         } catch {
             openingError = "The notebook could not be opened."
         }
+    }
+
+    private func openLocalNotebook(_ data: Data) throws -> PersonalNotebook {
+        let decoder = JSONDecoder()
+        do {
+            let value = try decoder.decode(PersonalNotebook.self, from: data)
+            if value.requiresEditorReader || value.requiresArtReader || value.requiresCompositionReader ||
+                value.requiresCaptureReader || value.dailyStickers != nil || value.dailyRepresentatives != nil ||
+                value.retainedDailyStickers != nil || value.books != nil ||
+                (Array(value.pages.values) + Array((value.deletedPages ?? [:]).values))
+                    .contains(where: { $0.items.contains { $0.decoration?.isKitArtwork == true } }) {
+                try Self.validateNotebook(value)
+            }
+            return value
+        } catch {
+            // Recover only invalid text mask fields from our local manifest.
+            // Imports and backups continue to use the strict validator.
+            guard let recovered = try Self.recoverLocalTextMasks(data, decoder: decoder) else { throw error }
+            let original = root.appendingPathComponent("Notebook-mask-recovery-" + Self.digest(data) + ".json")
+            if !FileManager.default.fileExists(atPath: original.path) {
+                try data.write(to: original, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            }
+            hasTextMaskRecoveryNotice = true
+            return recovered
+        }
+    }
+
+    private static func recoverLocalTextMasks(_ data: Data, decoder: JSONDecoder) throws -> PersonalNotebook? {
+        guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        var recovered = false
+        for key in ["pages", "deletedPages"] {
+            guard var pages = root[key] as? [String: [String: Any]] else { continue }
+            for day in Array(pages.keys) {
+                guard var page = pages[day] else { continue }
+                for collection in ["items", "layers"] {
+                    guard var items = page[collection] as? [[String: Any]] else { continue }
+                    for index in items.indices {
+                        guard items[index]["kind"] as? String == PaperObjectKind.text.rawValue,
+                              let rawMask = items[index]["textMask"], !(rawMask is NSNull) else { continue }
+                        if let array = rawMask as? [Any],
+                           let encoded = try? JSONSerialization.data(withJSONObject: array),
+                           let strokes = try? decoder.decode([JournalTextMaskStroke].self, from: encoded),
+                           JournalTextMaskStroke.validHistory(strokes) { continue }
+                        items[index].removeValue(forKey: "textMask")
+                        recovered = true
+                    }
+                    page[collection] = items
+                }
+                pages[day] = page
+            }
+            root[key] = pages
+        }
+        guard recovered else { return nil }
+        let value = try decoder.decode(PersonalNotebook.self, from: JSONSerialization.data(withJSONObject: root))
+        try validateNotebook(value)
+        return value
+    }
+
+    func consumeTextMaskRecoveryNotice() -> Bool {
+        let needsNotice = hasTextMaskRecoveryNotice
+        hasTextMaskRecoveryNotice = false
+        return needsNotice
     }
 
     // MARK: Notebook identities (one existing manifest / renderer / editor)
@@ -2153,6 +2277,95 @@ final class PersonalStore: ObservableObject {
         return added
     }
 
+    /// One ordered mixed static/dynamic sticker import, one page transaction.
+    /// Nothing is persisted before the original page and target group are checked.
+    func commitImportedLayoutStickers(_ prepared:[JournalLayoutPreparedSticker],day:String,group:UUID?,expected:PersonalPage)throws->[PersonalLayer] {
+        try commitImportedLayoutMedia(prepared.map{.sticker($0)},day:day,group:group,expected:expected)
+    }
+    func commitImportedLayoutMedia(_ prepared:[JournalLayoutPreparedMedia],day:String,group:UUID?,expected:PersonalPage)throws->[PersonalLayer] {
+        guard (1...12).contains(prepared.count),displayPage(day)==expected,canOpen(day),
+              !stagingPlacement,pendingPlacement==nil,
+              prepared.reduce(0,{$0+$1.byteCount})<=128_000_000 else{throw PersonalStorageError.invalid}
+        var stills:[String:Data]=[:],movies:[String:Data]=[:]
+        var incoming:[PersonalLayer]=[]
+        var records:[(String,String,JournalDynamicSticker?)]=[]
+        for item in prepared {
+            let sticker:JournalLayoutPreparedSticker
+            switch item {
+            case .photo(let asset):
+                guard asset.still.count<=40_000_000,let display=Self.previewImage(asset.still),display.size.height>0 else{throw PersonalStorageError.invalid}
+                let key=Self.digest(asset.still)
+                var layer=PersonalLayer(sticker:key,at:.center,kind:.photo)
+                layer.photoAspect=Double(display.size.width/display.size.height);stills[key]=asset.still
+                if let movie=asset.movie {
+                    guard PaperBackgroundAsset.validMovie(movie) else{throw PersonalStorageError.invalid}
+                    let movieKey=Self.digest(movie);movies[movieKey]=movie;layer.photoMovie=movieKey
+                    if let cameraAspect=asset.cameraAspect,let window=cameraAspect.window(source:layer.photoAspect ?? 1) {
+                        layer.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+                    }
+                }
+                incoming.append(layer);continue
+            case .sticker(let extracted):sticker=extracted
+            }
+            let original:Data,firstFrame:Data,sequence:JournalDynamicSticker?
+            switch sticker {
+            case .still(let source,let cutout):
+                original=source;firstFrame=cutout;sequence=nil
+            case .motion(let result):
+                guard (2...36).contains(result.frames.count),let first=result.frames.first,
+                      result.frames.reduce(0,{$0+$1.count})<=24_000_000,
+                      PaperBackgroundAsset.validMovie(result.movie) else{throw PersonalStorageError.invalid}
+                let keys=result.frames.map{data in
+                    let key=Self.digest(data);stills[key]=data;return key
+                }
+                let movieKey=Self.digest(result.movie);movies[movieKey]=result.movie
+                let motion=JournalDynamicSticker(frames:keys,fps:result.fps,sourceMovie:movieKey)
+                guard motion.valid else{throw PersonalStorageError.invalid}
+                original=result.still;firstFrame=first;sequence=motion
+            }
+            guard let image=Self.previewImage(firstFrame),image.size.height>0,
+                  Self.previewImage(original) != nil else{throw PersonalStorageError.invalid}
+            let key=Self.digest(firstFrame),source=Self.digest(original)
+            stills[key]=firstFrame;stills[source]=original
+            var layer=PersonalLayer(sticker:key,at:.center,sourcePhoto:source)
+            layer.stickerAspect=Double(image.size.width/image.size.height);layer.dynamicSticker=sequence
+            incoming.append(layer);records.append((key,source,sequence))
+        }
+        var added:[PersonalLayer]=[]
+        var collected:[String:PersonalSticker]=[:]
+        try withDurableMediaFiles(stills:stills,movies:movies) {
+            try write {value in
+                var page=Self.openPage(day,in:value)
+                guard page==expected else{throw PersonalStorageError.invalid}
+                if let group {
+                    page=try JournalDirectLayout.expanded(page,group:group,incoming:incoming)
+                    let ids=Set(incoming.map(\.id));added=page.items.filter{ids.contains($0.id)}
+                } else {added=try insertOrdinaryBatch(incoming,page:&page,stickers:true,automatic:true)}
+                for (key,source,sequence) in records {
+                    if let existing=value.stickers[key] {
+                        guard existing.dynamicSticker==sequence,
+                              sequence==nil || existing.sourcePhoto==source else{throw PersonalStorageError.invalid}
+                        value.stickers[key]?.lastUsed = .now
+                    } else {
+                        guard value.retainedDailyStickers?[key]==nil else{throw PersonalStorageError.invalid}
+                        var record=PersonalSticker(id:key,sourcePhoto:source,day:day,created:.now)
+                        record.dynamicSticker=sequence;value.stickers[key]=record;collected[key]=record
+                    }
+                }
+                try Self.save(page,day:day,in:&value)
+                try Self.validateNotebook(value)
+            }
+        }
+        // As with ordinary extracted stickers, undoing placement need not
+        // remove the reusable collected asset.
+        for index in undoHistory.indices {
+            for (key,record) in collected where undoHistory[index].stickers[key]==nil {
+                undoHistory[index].stickers[key]=record
+            }
+        }
+        return added
+    }
+
     func swapDirectLayoutSlots(_ first:UUID,_ second:UUID,day:String,expected:PersonalPage)throws {
         try write {value in
             let current=Self.openPage(day,in:value)
@@ -2433,6 +2646,43 @@ final class PersonalStore: ObservableObject {
                 $0.stickers[placement.layer.sticker] = nil
             }
         }
+    }
+
+    /// The keyboard commits exactly one text transaction, with identity and
+    /// revision checked inside the store's atomic write. Blank input is not
+    /// an implicit delete. Only newly authored text chooses a paper position.
+    @discardableResult
+    func commitTextInput(_ original:PersonalLayer,text:String,creating:Bool,day:String)throws->PersonalLayer? {
+        guard original.isText,original.locked != true else{throw PersonalStorageError.invalid}
+        var result:PersonalLayer?
+        try write { value in
+            var page=Self.openPage(day,in:value)
+            let index=page.items.firstIndex(where:{$0.id==original.id})
+            if creating {
+                guard index==nil,!original.isPrimary else{throw PersonalStorageError.invalid}
+            } else {
+                guard let index,page.items[index]==original else{throw PersonalStorageError.invalid}
+            }
+            if text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+                result=creating ? nil:original
+                return
+            }
+            var next=original
+            next.content=text
+            if creating {
+                next=page.initialTextPlacement(next)
+            }
+            guard next.editorPropertiesValid else{throw PersonalStorageError.invalid}
+            if let index {
+                guard next != page.items[index] else{result=next;return}
+                page.items[index]=next
+            } else {
+                page.items.append(next)
+            }
+            try Self.save(page,day:day,in:&value)
+            result=next
+        }
+        return result
     }
 
     func editIndependentText(_ layer: PersonalLayer, day: String, index: Int) throws {
