@@ -266,9 +266,13 @@ enum JournalTextTransform {
         let initial=hypot(x0,y0),distance=hypot(x,y)
         guard initial>2,distance>2,scale.isFinite,angle.isFinite else{return nil}
         let delta=atan2(sin(atan2(y,x)-atan2(y0,x0)),cos(atan2(y,x)-atan2(y0,x0)))*180/Double.pi
-        let raw=angle+Double(delta)
+        let principal=angle+Double(delta)
+        // Unwrap against the last preview. Crossing ±180° must not jump
+        // by 360° or lose an entire turn in the same drag.
+        let reference=previousAngle.flatMap{$0.isFinite ? $0:nil} ?? angle
+        let raw=principal+((reference-principal)/360).rounded()*360
         var rotation=raw
-        if abs(delta)>0.5 {
+        if abs(raw-angle)>0.5 {
             let snap=(raw/90).rounded()*90
             let wasSnapped=previousAngle.map{abs($0-snap)<0.001} ?? false
             if abs(raw-snap)<(wasSnapped ? 3.5:2) {rotation=snap}
