@@ -86,3 +86,13 @@ G03 动态重选、G04/G05 四角/取景位置、G06 黄红图标；B01/B02 背�
 Run 49120303661 的 Linux、Native build (once)（TEST BUILD SUCCEEDED）、Device SDK build (unsigned arm64) 三个 job 均 success。原生 UI/单测运行及 Release cold-start smoke 被 CI job 条件跳过，不能把 build-for-testing 算作测试通过。该结果仅对应 07c5857，不覆盖第三轮新提交。需要独立候选显式触发完整测试 job（处理上游 skipped 对隐式 success() 的影响）；只在独立分支临时修改 workflow，保留集成分支最新优先机制，触发后恢复，不发布、不合并。
 
 剩余验收项：上述新源码原生编译、XCTest/XCUITest 真实结果、旋转像素对比、黄色禁止占位/Live 背景设备复现、真机5/10/30项动态 trace、取贴/控点/翻页录屏及完整需求体验核对。原40条矩阵的其他 Agent 项仍需其对应验收。本分支不能替代最终集成候选测试。
+
+
+## 第四轮：真实渲染与过渡细节修复
+产品源码冻结 846482a339955b646a42e7d16222c0f546378df7。
+- G02/M03：StudioSample 在非 Coastal 动画和 Coastal 落定后不再保留无意义的矩形 mask；静态画布在 reveal 前明确媒体局部 frame，最终纸面 clip 仍独立。JournalMediaTests 扩展 0/37/90/143°、普通/Coastal、静态/已落定动态输出的像素比较。该修复有实际代码路径依据，但用户报告的真实编辑器误裁仍需设备复现证明。
+- M02：JournalRevealEpoch 仅新到达或不同重播 UUID 启动新入场；同一 replay 期间 rank/recipe 重算、临时 immediate 不重新播；单测覆盖重入及连续重播。
+- H04：取贴落到网格实际 artwork inset，而非整个 tile；飞行到达后 140ms 与原生列表样式交接，epoch 保护取消；保留无真实目标的降级路径。新增 artworkFrame 回归。
+- I06：详情和收藏的风格样片在选中配方渲染、保存期间暂停，避免低优先级渲染与主任务竞争；保留第三轮 watchdog 和任务取消。
+- 原生门禁：上一轮 07c5857 Mac iPhoneOS 和模拟器测试包编译成功；XCTest/启动冒烟未执行。独立候选临时显式排除上游 skipped 的隐式 success gate，并触发 [49122914447](https://github.com/EvieHe/moments/actions/runs/49122914447)（2bb226bab81e7975881b7fea2fbb7f8eacb1bab2）。截至查询 pending；尚无本轮编译/单测/UI结果。已在 0cadc68 恢复共享 workflow，产品源码不变。不得以该 run 的创建替代实际测试通过。
+- 尚未闭环：直接样式改变媒体几何与批量样式在纸边的统一 marker 契约需进一步核对；原始黄色/Live 背景和旋转缺陷、取贴衔接和动态帧率仍需实际设备证据；并行 Agent 所属需求需在集成版核对，不在本分支宣称通过。
