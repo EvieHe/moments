@@ -664,6 +664,7 @@ enum JournalDirectLayout {
         return try zip(incoming,frames).enumerated().map { index,pair in
             var item=try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:initial)
             if initial {item.directLayoutGap=Double(gap(for:rect,count:incoming.count));item.directLayoutMargin=13.6}
+            item.directLayoutOuterBounds=rect
             return item
         }
     }
@@ -749,6 +750,8 @@ enum JournalDirectLayout {
         next.items[b]=try placed(rhs,in:slot(lhs),group:group,choiceID:choice,index:lhs.directLayoutOrder ?? a,initial:false)
         next.items[a].angle=rhs.angle
         next.items[b].angle=lhs.angle
+        next.items[a].directLayoutOuterBounds=rhs.directLayoutOuterBounds
+        next.items[b].directLayoutOuterBounds=lhs.directLayoutOuterBounds
         guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
         return next
     }
@@ -817,6 +820,7 @@ enum JournalDirectLayout {
         let changed=try zip(members,slots).enumerated().map { index,pair in
             var item=try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:false)
             item.directLayoutGap=actualGap;item.directLayoutMargin=margin
+            item.directLayoutOuterBounds=target
             return item
         }
         let byID=Dictionary(uniqueKeysWithValues:changed.map{($0.id,$0)})
@@ -961,11 +965,40 @@ extension JournalDirectLayout {
     // Independently edited/contained items can make this an estimate; no media is moved here.
     static func outerBounds(_ layers:[PersonalLayer],choice:Choice?)->CGRect {
         let actual=PaperBoardGeometry.occupied(layers)
+        if let first=layers.first,let bounds=first.directLayoutOuterBounds,
+           bounds.width>0,bounds.height>0,[bounds.minX,bounds.minY,bounds.width,bounds.height].allSatisfy(\.isFinite),
+           layers.allSatisfy({$0.directLayoutGroup==first.directLayoutGroup && $0.directLayoutOuterBounds==bounds}) {
+            return bounds
+        }
         guard let recipe=choice?.recipe,recipe.isWhitespace,actual.width>0,actual.height>0 else{return actual}
         let unit=recipe.slots.reduce(CGRect.null){$0.union($1)}
         guard unit.width>0,unit.height>0 else{return actual}
         let w=actual.width/unit.width,h=actual.height/unit.height
         return CGRect(x:actual.minX-unit.minX*w,y:actual.minY-unit.minY*h,width:w,height:h)
+    }
+    /// Move the authored recipe frame only for a complete group transform.
+    /// Independent member edits leave it unchanged, so reflow restores the
+    /// authored layout rather than fitting a visible/rotated media union.
+    static func updateOuterBounds(source:PersonalPage,proposed:inout PersonalPage,ids:Set<UUID>) {
+        let grouped=Dictionary(grouping:source.items.filter{$0.directLayoutGroup != nil},by:{$0.directLayoutGroup})
+        let byID=Dictionary(uniqueKeysWithValues:proposed.items.map{($0.id,$0)})
+        for members in grouped.values {
+            guard let old=members.first,let bounds=old.directLayoutOuterBounds,
+                  Set(members.map(\.id)).isSubset(of:ids),
+                  let new=byID[old.id],old.angle==new.angle,
+                  members.allSatisfy({$0.directLayoutOuterBounds==bounds && byID[$0.id]?.angle==$0.angle}) else{continue}
+            let oldSize=old.logicalSize(),newSize=new.logicalSize()
+            guard oldSize.width>0,newSize.width>0 else{continue}
+            let factor=newSize.width/oldSize.width
+            guard factor.isFinite,factor>0 else{continue}
+            let x=new.at.x*340+(bounds.minX-old.at.x*340)*factor
+            let y=new.at.y*340+(bounds.minY-old.at.y*340)*factor
+            let transformed=CGRect(x:x,y:y,width:bounds.width*factor,height:bounds.height*factor)
+            let memberIDs=Set(members.map(\.id))
+            for i in proposed.items.indices where memberIDs.contains(proposed.items[i].id) {
+                proposed.items[i].directLayoutOuterBounds=transformed
+            }
+        }
     }
     static func usablePaper(_ page:PersonalPage)->CGRect {page.fixedBounds ?? page.boardExtent()}
     static func sizeFraction(_ page:PersonalPage,ids:Set<UUID>)->Double {
@@ -997,7 +1030,9 @@ extension JournalDirectLayout {
                           width:box.width*CGFloat(factor),height:box.height*CGFloat(factor))
         let bounded=CGSize(width:min(paper.maxX-scaled.maxX,max(paper.minX-scaled.minX,shift.width)),
                            height:min(paper.maxY-scaled.maxY,max(paper.minY-scaled.minY,shift.height)))
-        return try JournalFixedLayout.transformDraft(page,ids:ids,translation:bounded,rotation:0,scale:factor)
+        var next=try JournalFixedLayout.transformDraft(page,ids:ids,translation:bounded,rotation:0,scale:factor)
+        updateOuterBounds(source:page,proposed:&next,ids:ids)
+        return next
     }
     static func positioned(_ page:PersonalPage,ids:Set<UUID>,x:Double?,y:Double?)throws->PersonalPage {
         let bounds=groupBounds(page,ids:ids),paper=usablePaper(page)
@@ -1075,6 +1110,7 @@ extension JournalDirectLayout {
         for (index,pair) in zip(ordered,frames).enumerated() {
             var item=try placed(pair.0,in:pair.1,group:group,choiceID:choice.id,index:index,initial:false)
             item.directLayoutGap=gapValue;item.directLayoutMargin=margin
+            item.directLayoutOuterBounds=rect
             changes[item.id]=item
         }
         next.items=page.items.map{changes[$0.id] ?? $0}
