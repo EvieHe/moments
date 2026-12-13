@@ -3,7 +3,7 @@ import UIKit
 
 enum EditorV3Section: String, Hashable {
     case font = "Font", color = "Color", style = "Style", layout = "Layout"
-    case textErase = "Text eraser"
+    case textErase = "Text eraser", textPreset = "Text presets"
     case studio = "Presets"
     case pageStyle = "Page style", pageLayout = "Page layout", pageMotion = "Page motion"
     case outline = "Outline", effect = "Effect", flip = "Flip"
@@ -171,6 +171,7 @@ struct EditorV3Inspector: View {
     let discard: () -> Void
     var comparePhoto:(Bool)->Void={_ in}
     var componentText:Binding<String>?=nil
+    var openTextErase:()->Void={}
     @GestureState private var comparingPhoto=false
     @AppStorage("moments.photo.filter-recent.v1") private var recentFilters=""
     @State private var showRecentFilters=false
@@ -179,6 +180,7 @@ struct EditorV3Inspector: View {
     @AppStorage("moments.photo.filter-favorites.v1") private var favoriteFilters = ""
     @State private var showFavoriteFilters=false
     @State private var fontSearch = ""
+    @State private var textFontShelf="Curated"
     @State private var fontFilter = "Curated"
     @State private var fontShelf:JournalDeviceFonts.Shelf = .everyday
     @State private var showDeviceFonts = false
@@ -301,11 +303,22 @@ struct EditorV3Inspector: View {
         VStack(spacing: 3) {
             switch section {
             case .textErase: EmptyView()
+            case .textPreset: textPresetStrip
             case .font:
+                ScrollView(.horizontal) {
+                    HStack(spacing:4) {
+                        ForEach(["Curated","Chinese","English","Favorites","Recent"],id:\.self) { name in
+                            Button { textFontShelf=name } label: {
+                                Text(MomentL10n.text(name)).font(.caption).padding(.horizontal,10).frame(minHeight:36)
+                                    .background(textFontShelf == name ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:8))
+                            }.buttonStyle(.plain).accessibilityAddTraits(textFontShelf == name ? .isSelected:[])
+                        }
+                    }
+                }.scrollIndicators(.hidden)
                 HStack(spacing:4) {
                     ScrollView(.horizontal) {
                         HStack(spacing:4) {
-                            ForEach(Array(NSOrderedSet(array:favoriteFonts+recentFonts+JournalDeviceFonts.curated(fontShelf)+JournalDeviceFonts.preferredChinese).array.compactMap{$0 as? String}).prefix(24).map{$0},id:\.self) { name in
+                            ForEach(Array(textShelfFonts.prefix(24)),id:\.self) { name in
                                 Button { chooseDeviceFont(name) } label: {
                                     VStack(spacing:1) {
                                         Text(fontSample).font(fontPreview(name,size:22)).lineLimit(1).minimumScaleFactor(0.45)
@@ -313,6 +326,7 @@ struct EditorV3Inspector: View {
                                     }.frame(width:64).frame(minHeight:44)
                                         .background(layer.fontPostScriptName == name ? ink.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:9))
                                 }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(layer.fontPostScriptName == name ? .isSelected : [])
+                                .contextMenu {Button(favoriteFonts.contains(name) ? "Unfavorite":"Favorite") {toggleFavoriteFont(name)}}
                             }
                             ForEach(NoteTypeface.allCases,id:\.self) { face in
                                 Button { set { $0.typeface=face; $0.fontPostScriptName=nil } } label: {
@@ -333,26 +347,6 @@ struct EditorV3Inspector: View {
                         }.frame(width:54).frame(minHeight:44)
                     }.buttonStyle(.plain).accessibilityIdentifier("editor-device-fonts")
                 }
-                HStack {
-                    Button { set { $0.fontSize = max(11,layer.noteSize-1) } } label: { Image(systemName:"minus").frame(width:44,height:44) }
-                    Spacer()
-                    Text("\(Int(layer.noteSize)) pt").font(.caption.monospacedDigit())
-                    Spacer()
-                    Button { set { $0.fontSize = min(36,layer.noteSize+1) } } label: { Image(systemName:"plus").frame(width:44,height:44) }
-                    chip("B",selected:layer.bold == true) { set { $0.bold = !($0.bold ?? false) } }
-                }.buttonStyle(.plain)
-                ScrollView(.horizontal) {
-                    HStack(spacing:5) {
-                        ForEach(PageTextPreset.allCases,id:\.self){preset in
-                            Button {set{$0.typeface=preset.typeface;$0.fontPostScriptName=nil;$0.fontSize=preset.size;$0.bold=preset == .title;$0.italic=false}} label:{
-                                VStack(spacing:2){
-                                    Text("Aa").font(Font(JournalTextMetrics.font(size:CGFloat(preset.size),typeface:preset.typeface,bold:preset == .title)))
-                                    Text(MomentL10n.text(preset.rawValue)).font(.caption2)
-                                }.frame(width:76,height:54).background(ink.opacity(0.05),in:RoundedRectangle(cornerRadius:8))
-                            }.buttonStyle(.plain).accessibilityIdentifier("editor-text-preset-"+preset.rawValue)
-                        }
-                    }
-                }.scrollIndicators(.hidden)
             case .color:
                 if let decor=layer.decoration, decor.kitComponentSpec?.family == .palette, let colors=decor.kitColors {
                     HStack {
@@ -394,8 +388,8 @@ struct EditorV3Inspector: View {
             case .style:
                 ScrollView(.horizontal) {
                     HStack(spacing:4) {
-                        ForEach(Array(["Text","Outline","Shadow","Glow","Background"].enumerated()),id:\.offset) { index,title in
-                            Button { if finish() { subtab=index } } label: {
+                        ForEach(Array(["Text","Outline","Shadow","Glow","Background","Align","Eraser"].enumerated()),id:\.offset) { index,title in
+                            Button { if finish() { if index == 6 {openTextErase()} else {subtab=index} } } label: {
                                 Text(MomentL10n.text(title)).font(.caption.weight(subtab == index ? .semibold:.regular))
                                     .padding(.horizontal,12).frame(minHeight:44)
                                     .background(subtab == index ? ink.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:9))
@@ -444,6 +438,7 @@ struct EditorV3Inspector: View {
                         knob("Corners",value:layer.textEffects.corner,range:0...24,step:1){v,x in v.changeTextEffects{$0.corner=x}}
                         knob("Padding",value:layer.textEffects.padding,range:0...16,step:1){v,x in v.changeTextEffects{$0.padding=x}}
                     } else { Text("Choose a color").font(.caption).foregroundStyle(.secondary) }
+                case 5: textAlignmentControls
                 default:
                     swatches(selected:layer.customInk ?? JournalRGB(color:layer.noteColor)) { v,c in v.customInk=c }
                     HStack {
@@ -453,19 +448,9 @@ struct EditorV3Inspector: View {
                         chip("Strike",selected:layer.struckThrough == true) { set { $0.struckThrough = !($0.struckThrough ?? false) } }
                     }
                     knob("Opacity",value:layer.textEffects.glyphOpacity ?? 1,range:0...1,step:0.05){v,x in v.changeTextEffects{$0.glyphOpacity=x}}
-                    knob("Size",value:layer.noteSize,range:11...36,step:1){v,x in v.fontSize=x}
+                    knob("Size",value:layer.noteSize,range:layer.noteSizeRange,step:1){v,x in v.fontSize=x}
                 }
-            case .layout:
-                HStack {
-                    ForEach(NoteAlignment.allCases,id: \.self) { align in
-                        chip(align.rawValue,selected:(layer.alignment ?? .leading) == align) { set { $0.alignment = align } }
-                    }
-                }
-                if layer.explicitTextLines != true {
-                    chip("Fit text",selected:layer.autoTextWidth == true) { set { $0.autoTextWidth=true } }
-                }
-                knob("Letters",value:layer.letterSpacing ?? 0,range:-5...5,step:0.25) { $0.letterSpacing = $1 }
-                knob("Lines",value:layer.lineSpacing ?? 0,range:-36...36,step:1) { $0.lineSpacing = $1 }
+            case .layout: textAlignmentControls
             case .outline:
                 ScrollView(.horizontal) {
                     HStack(spacing:4) {
@@ -749,6 +734,83 @@ struct EditorV3Inspector: View {
             Button("Cancel",role:.cancel) { pendingShape=nil }
         } message: { Text("This frame needs a rectangular photo.") }
     }
+    private var textShelfFonts:[String] {
+        switch textFontShelf {
+        case "Chinese":return JournalDeviceFonts.preferredChinese
+        case "English":return Array(NSOrderedSet(array:JournalDeviceFonts.Shelf.allCases.flatMap{JournalDeviceFonts.curated($0)}.filter{JournalDeviceFonts.covers("Little moments",font:$0)}).array.compactMap{$0 as? String})
+        case "Favorites":return favoriteFonts
+        case "Recent":return recentFonts
+        default:return Array(NSOrderedSet(array:JournalDeviceFonts.Shelf.allCases.flatMap{JournalDeviceFonts.curated($0)}+JournalDeviceFonts.preferredChinese).array.compactMap{$0 as? String})
+        }
+    }
+
+    private var textPresetStrip:some View {
+        ScrollView(.horizontal) {
+            HStack(spacing:6) {
+                ForEach(0..<6,id:\.self) { index in
+                    let faces:[NoteTypeface]=[.system,.serif,.mono,.handwritten,.serif,.system]
+                    let titles=["Plain","Editorial","Date","Handwritten","Paper label","Photo title"]
+                    let dark=JournalRGB(r:0.18,g:0.17,b:0.16)
+                    let warm=JournalRGB(r:0.92,g:0.87,b:0.76)
+                    let white=JournalRGB(r:1,g:0.98,b:0.94)
+                    let preview=faces[index]
+                    Button {
+                        set { v in
+                            v.typeface=preview;v.fontPostScriptName=nil
+                            v.customInk=index == 5 ? white:dark
+                            v.bold=index==1;v.italic=index==3
+                            v.underlined=false;v.struckThrough=false
+                            v.textBackground=index==4 ? warm:nil
+                            v.highlight=nil
+                            v.textAppearance=nil
+                            if index==4 {v.changeTextEffects{$0.backgroundEnabled=true;$0.padding=5;$0.corner=6}}
+                            if index==5 {v.changeTextEffects{$0.shadowEnabled=true;$0.shadow=3;$0.shadowOpacity=0.4}}
+                        }
+                    } label: {
+                        VStack(spacing:3) {
+                            Text(fontSample).font(Font(JournalTextMetrics.font(size:17,typeface:preview,bold:index==1)))
+                                .lineLimit(1).minimumScaleFactor(0.45)
+                                .foregroundStyle(index==5 ? white.color:dark.color)
+                                .padding(5).background(index==4 ? warm.color:index==5 ? Color.gray:.clear,in:RoundedRectangle(cornerRadius:5))
+                            Text(MomentL10n.text(titles[index])).font(.caption2)
+                        }.frame(width:92,height:60).background(ink.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
+                    }.buttonStyle(.plain)
+                }
+            }
+        }.scrollIndicators(.hidden)
+    }
+
+    private var textAlignmentControls:some View {
+        VStack(spacing:4) {
+            knob("Letters",value:layer.letterSpacing ?? 0,range:-5...5,step:0.25) { $0.letterSpacing = $1 }
+            knob("Lines",value:layer.lineSpacing ?? 0,range:-36...36,step:1) { $0.lineSpacing = $1 }
+            HStack(spacing:2) {
+                ForEach(NoteAlignment.allCases,id:\.self) { align in
+                    chip(align.rawValue,selected:layer.verticalText != true && (layer.alignment ?? .leading)==align) {
+                        set {$0.alignment=align;$0.verticalText=false}
+                    }
+                }
+                if layer.compositionTextCurve == nil && layer.templateCompactText != true {
+                    ForEach(NoteAlignment.allCases,id:\.self) { align in
+                        chip(align == .leading ? "Top":align == .center ? "Middle":"Bottom",
+                             selected:layer.verticalText == true && (layer.alignment ?? .leading)==align) {
+                            set {$0.explicitTextLines=true;$0.verticalText=true;$0.alignment=align}
+                        }
+                    }
+                }
+            }
+            if layer.verticalText == true {
+                HStack {
+                    chip("Right to left",selected:layer.reverseTextColumns != true){set{$0.reverseTextColumns=false}}
+                    chip("Left to right",selected:layer.reverseTextColumns == true){set{$0.reverseTextColumns=true}}
+                }
+            } else if layer.explicitTextLines != true {
+                chip("Fit text",selected:layer.autoTextWidth == true) {set{$0.autoTextWidth=true}}
+                    .accessibilityIdentifier("editor-fit-text")
+            }
+        }
+    }
+
     private func fontPreview(_ name:String,size:CGFloat)->Font {
         Font(JournalTextMetrics.font(size:size,typeface:JournalFontCatalog.fallbackTypeface(for:name) ?? .system,
             bold:false,postScriptName:name))
