@@ -94,12 +94,11 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(create.waitForExistence(timeout:5))
         for _ in 0..<2 {
             create.tap()
-            // Hosted simulator has no camera; it must immediately use the
-            // actual PhotosPicker. A physical camera uses the same gallery.
-            let gallery=app.buttons["global-camera-gallery"]
-            if gallery.exists { gallery.tap() }
-            let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
-            XCTAssertTrue(cancel.waitForExistence(timeout:10),"Global + must present capture or the system photo picker")
+            let cancel=app.buttons["import-cancel"]
+            XCTAssertTrue(cancel.waitForExistence(timeout:10),"Global + must present the embedded system photo picker")
+            XCTAssertTrue(app.buttons["import-camera"].exists)
+            XCTAssertFalse(app.buttons["import-next"].isEnabled)
+            XCTAssertFalse(app.buttons["global-camera-gallery"].exists)
             XCTAssertFalse(app.buttons["create-journal"].exists)
             XCTAssertFalse(app.buttons["create-stickers"].exists)
             cancel.tap()
@@ -234,10 +233,9 @@ final class PersonalNavigationTests: XCTestCase {
         let plus=app.buttons["write-today"]
         XCTAssertTrue(plus.waitForExistence(timeout:5))
         plus.tap()
-        let gallery=app.buttons["global-camera-gallery"]
-        if gallery.waitForExistence(timeout:2) { gallery.tap() }
-        let cancel=app.buttons.matching(NSPredicate(format:"label IN %@",["Cancel","Close"])).firstMatch
+        let cancel=app.buttons["import-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["import-camera"].exists)
         // iOS 26 exposes remote photo tiles as Image nodes with valid frames
         // but no AX activation point. Select the actual visible tile by its
         // frame, never the aggregate grid label or an arbitrary screen point.
@@ -260,15 +258,24 @@ final class PersonalNavigationTests: XCTestCase {
         } else {
             app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()
         }
-        let add=app.navigationBars["Photos"].buttons.matching(NSPredicate(format:"label == %@ OR label BEGINSWITH %@ OR label == %@","Add","Add (","Done")).firstMatch
+        let add=app.buttons["import-next"]
         let selected=NSPredicate { _,_ in add.exists && add.isEnabled }
         XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:selected,object:nil)],timeout:8),.completed,"Confirm actual picker selection: "+app.debugDescription)
         add.tap()
-        XCTAssertTrue(app.buttons["daily-capture-cancel"].waitForExistence(timeout:12),"Single selected photo must open the daily source preview")
-        XCTAssertTrue(app.buttons["daily-capture-add"].waitForExistence(timeout:5))
+        let diary=app.buttons["import-book-diary"]
+        XCTAssertTrue(diary.waitForExistence(timeout:8),"Selecting media must ask for a notebook before any page is written")
         XCTAssertFalse(app.buttons["journal-done"].exists)
-        app.buttons["daily-capture-cancel"].tap()
-        XCTAssertTrue(plus.waitForExistence(timeout:5))
+        app.buttons["import-back"].tap()
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        XCTAssertTrue(add.isEnabled,"Returning from notebook selection must retain the selection")
+        add.tap()
+        XCTAssertTrue(diary.waitForExistence(timeout:5));diary.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:20),"Diary selection must create and open a new independent paper")
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,1)
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,0)
+        // The old test name is retained for the CI inventory; the approved
+        // behavior now creates a separate page and preserves today's legacy journal.
+        app.buttons["journal-done"].tap()
         app.terminate()
         let restored=self.app(run:run)
         restored.buttons["day-\(fixture.day)"].tap()
@@ -3244,6 +3251,12 @@ final class PersonalNavigationTests: XCTestCase {
         let add = app.buttons["notebook-new-page"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
+        XCTAssertTrue(app.buttons["import-next"].waitForExistence(timeout:8))
+        app.buttons["import-cancel"].tap()
+        let options=app.buttons["Notebook options"]
+        XCTAssertTrue(options.waitForExistence(timeout:5));options.tap()
+        let blank=app.buttons["New blank page"]
+        XCTAssertTrue(blank.waitForExistence(timeout:5));blank.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching:.any)["paper-missing-media"].exists,
                        "A newly created blank page must not render a missing-media placeholder")
