@@ -3968,6 +3968,10 @@ struct PersonalRoot: View {
                             legacyPaperPrompt=day
                         }.accessibilityIdentifier("studio-fit-legacy-paper")
                     }
+                    if page.items.contains(where:{$0.permitsAuthoredMediaOverflow && $0.locked != true}) {
+                        Button(studioText("纸外素材","Artwork outside paper")) { openClippedArtwork(day) }
+                            .accessibilityIdentifier("paper-clipped-artwork")
+                    }
                     Button(page.paperBackground == nil ? studioText("导出为模板","Export as template") : studioText("导出模板（包含背景）","Export with background")) {exportStudio(day)}
                         .accessibilityIdentifier("studio-export")
                     if store.hasVisibleContent(day) || PageRef.isCustom(day) {
@@ -6962,6 +6966,22 @@ struct PersonalRoot: View {
         editorSession.cropDisplayWindow = result.window
     }
 
+    @inline(never)
+    private func openClippedArtwork(_ day:String) {
+        guard commitEditorProposal(day),finishInline(day),capture.route == .paper(day),
+              let item=store.displayPage(day).items.reversed().first(where:{$0.permitsAuthoredMediaOverflow && $0.locked != true}) else{return}
+        leaveLayoutGroup();typing=false;selection=item.id;editorSession.editorInspector = .layers
+    }
+
+    private func recoverClippedArtwork(_ day:String,id:UUID) {
+        guard commitEditorProposal(day),capture.route == .paper(day),
+              let item=store.displayPage(day).items.first(where:{$0.id==id && $0.permitsAuthoredMediaOverflow && $0.locked != true}),
+              let bounds=store.displayPage(day).fixedBounds else{return}
+        var next=item
+        next.at=LayerPoint(x:bounds.midX/340,y:bounds.midY/340)
+        _=changeSticker(next,previous:item,day:day)
+    }
+
     private func editorLayerStrip(_ day: String, page: PersonalPage, selected: PersonalLayer) -> some View {
         let index = page.items.firstIndex(where: { $0.id == selected.id }) ?? 0
         return VStack(spacing:3) {
@@ -7009,6 +7029,12 @@ struct PersonalRoot: View {
                 }.scrollIndicators(.hidden)
                     .onAppear { proxy.scrollTo(selected.id,anchor:.center) }
                     .onChange(of:selected.id) { _, id in proxy.scrollTo(id,anchor:.center) }
+            }
+            if selected.permitsAuthoredMediaOverflow && selected.locked != true {
+                Button {recoverClippedArtwork(day,id:selected.id)} label:{
+                    Label(studioText("移回纸面","Return to paper"),systemImage:"viewfinder")
+                        .font(.caption).frame(maxWidth:.infinity,minHeight:44)
+                }.buttonStyle(.plain).accessibilityIdentifier("paper-return-clipped-artwork")
             }
             HStack {
                 ForEach([("Front",page.items.count),("Forward",1),("Backward",-1),("Back",-page.items.count)],id:\.0) { action in
