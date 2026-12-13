@@ -23,6 +23,26 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertNil(JournalTextTransform.resolve(start:start,current:center,center:center,scale:1,angle:0))
     }
 
+    func testAuthoredTextPairTransformAllowsVisibleEdgeCropWithoutMovingCenterBack() throws {
+        var page=PersonalPage()
+        page.paperRatio = .portrait
+        var item=note("A wide handwritten title")
+        item.at=LayerPoint(x:0.95,y:0.5)
+        page.items=[item]
+        let paper=try XCTUnwrap(page.fixedBounds)
+        let transformed=try PaperPairGeometry.transformed(page,ids:[item.id],
+            anchor:CGPoint(x:item.at.x*340,y:item.at.y*340),factor:1.4,rotation:Double.pi/6,translation:.zero)
+        let result=try XCTUnwrap(transformed.items.first)
+        XCTAssertEqual(result.at.x,item.at.x,accuracy:0.0001)
+        XCTAssertEqual(result.at.y,item.at.y,accuracy:0.0001)
+        XCTAssertEqual(result.displayScale,item.displayScale*1.4,accuracy:0.0001)
+        XCTAssertTrue(transformed.fitsPaper)
+        XCTAssertGreaterThan(PaperBoardGeometry.occupied([result]).maxX,paper.maxX)
+        var generated=transformed
+        generated.items[0].compositionGenerated=true
+        XCTAssertFalse(generated.fitsPaper,"Generated template geometry must not silently relax its containment")
+    }
+
     func testSignedSpacingPreservesRatioAsFontChanges() {
         var item=note("a\nb")
         item.fontSize=16;item.letterSpacing = -4;item.lineSpacing=10
@@ -221,6 +241,34 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertEqual(try alphaSum(item),0)
     }
 
+    @MainActor func testTextShadowSurvivesZeroGlyphOpacityAndDisablesIndependently() throws {
+        var item=note("Aa")
+        item.fontSize=32
+        item.changeTextEffects {
+            $0.glyphOpacity=0
+            $0.shadowEnabled=true
+            $0.shadowColor=JournalRGB(r:0.2,g:0.2,b:0.2)
+            $0.shadowOpacity=1
+            $0.shadow=4
+            $0.shadowDistance=8
+        }
+        func alphaSum(_ value:PersonalLayer)throws->Int {
+            let renderer=ImageRenderer(content:JournalExplicitTextArt(layer:value,unit:1))
+            renderer.scale=1
+            let image=try XCTUnwrap(renderer.uiImage?.cgImage)
+            let width=image.width,height=image.height
+            var bytes=[UInt8](repeating:0,count:width*height*4)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context=try XCTUnwrap(CGContext(data:buffer.baseAddress,width:width,height:height,bitsPerComponent:8,bytesPerRow:width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(image,in:CGRect(x:0,y:0,width:width,height:height))
+            }
+            return stride(from:3,to:bytes.count,by:4).reduce(0){$0+Int(bytes[$1])}
+        }
+        XCTAssertGreaterThan(try alphaSum(item),1000)
+        item.changeTextEffects{$0.shadowOpacity=0}
+        XCTAssertEqual(try alphaSum(item),0)
+    }
+
     @MainActor func testCachedMaskHistoryMatchesVectorAndInvalidatesOnEdit() throws {
         // Asymmetric positions catch vertical flips; a mixed prefix exercises
         // destinationOut, restoration and the soft-ring transparency group.
@@ -263,6 +311,11 @@ final class JournalTextEditorTests:XCTestCase {
         commands[2]=stroke(9,-18,11,0.3,false)
         try compare(commands)
         commands[8]=stroke(-25,0,3,1,true)
+        try compare(commands)
+        // Each newly committed stroke extends the previous exact cached prefix.
+        commands.append(stroke(5,22,7,0.2,false))
+        try compare(commands)
+        commands.append(stroke(5,22,2,0.8,true))
         try compare(commands)
         XCTAssertNil(JournalTextMaskPrefixCache.image(strokes:commands,size:CGSize(width:4096,height:4096),factor:1,displayScale:3))
     }
