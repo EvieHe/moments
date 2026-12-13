@@ -786,6 +786,20 @@ struct PersonalPage: Codable, Equatable {
         return best
     }
 
+    /// Only a new authored title gets a placement decision. Existing text
+    /// edits never call this method. Prefer a clear center, then the closest
+    /// fully visible free gap, and finally a deliberate centered overlay.
+    func initialTextPlacement(_ layer:PersonalLayer)->PersonalLayer {
+        guard layer.isText,layer.explicitTextLines == true,let paper=fixedBounds else{return layer}
+        var next=layer
+        let center=LayerPoint(x:Double(paper.midX)/340,y:Double(paper.midY)/340)
+        let size=next.rotatedSize(next.logicalSize())
+        let fit=min(1,min(paper.width*0.88/max(1,size.width),paper.height*0.88/max(1,size.height)))
+        next.scale=max(0.25,next.displayScale*Double(fit))
+        next.at=fixedFreePosition(for:next,near:center) ?? clampedFixedPosition(for:next,near:center) ?? center
+        return next
+    }
+
     func freePosition(for layer: PersonalLayer, near: LayerPoint = .center) -> LayerPoint {
         if fixedBounds != nil {
             return fixedFreePosition(for:layer,near:near) ?? clampedFixedPosition(for:layer,near:near) ?? near
