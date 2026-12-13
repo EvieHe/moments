@@ -92,6 +92,37 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertEqual(reversed.size,vertical.size)
     }
 
+    func testBackgroundBoundsIgnoreTrailingWhitespaceInBothDirections() throws {
+        var item=note("Hello   \n   \n  World")
+        for vertical in [false,true] {
+            item.verticalText=vertical
+            for alignment in [NoteAlignment.leading,.center,.trailing] {
+                item.alignment=alignment
+                let layout=JournalTextMetrics.explicitLayout(item)
+                let first=try XCTUnwrap(layout.lines[0].backgroundRect)
+                let last=try XCTUnwrap(layout.lines[2].backgroundRect)
+                XCTAssertNil(layout.lines[1].backgroundRect)
+                XCTAssertEqual(first.origin,layout.lines[0].rect.origin)
+                XCTAssertEqual(last.origin,layout.lines[2].rect.origin)
+                if vertical {
+                    XCTAssertLessThan(first.height,layout.lines[0].rect.height)
+                } else {
+                    XCTAssertLessThan(first.width,layout.lines[0].rect.width)
+                }
+            }
+        }
+    }
+
+    func testBrushSkipsRepeatedPreviewSamplesButKeepsEndpoint() {
+        var stroke=JournalTextMaskStroke(points:[],radius:10,hardness:0.5,restore:false)
+        XCTAssertTrue(stroke.append(LayerPoint(x:0,y:0)))
+        XCTAssertFalse(stroke.append(LayerPoint(x:0,y:0),force:true))
+        XCTAssertFalse(stroke.append(LayerPoint(x:0.1,y:0.1)))
+        XCTAssertTrue(stroke.append(LayerPoint(x:0.1,y:0.1),force:true))
+        XCTAssertEqual(stroke.points.count,2)
+        XCTAssertTrue(stroke.valid)
+    }
+
     func testBackgroundUnionRetainsSteppedOutlineAndSeparateRows() {
         let path=JournalTextBackgroundGeometry.path(rectangles:[
             CGRect(x:0,y:0,width:100,height:30),
