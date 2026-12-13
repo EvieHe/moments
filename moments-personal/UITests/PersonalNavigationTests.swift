@@ -1673,7 +1673,8 @@ final class PersonalNavigationTests: XCTestCase {
     func testKitPhotoLayoutSeparateFromStickerTemplates() throws {
 
         let fixture = try mixedJournalBackup(twoPhotos: true)
-        let app = app(run: UUID().uuidString, backup: fixture.data)
+        let run = UUID().uuidString
+        let app = app(run: run, backup: fixture.data)
         app.buttons["day-\(fixture.day)"].tap(); openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 8))
         r4FitLegacyPaperIfNeeded(app)
@@ -1718,6 +1719,19 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Undo edit"].tap()
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
         XCTAssertEqual(r4MediaIDs(app, label: "Placed photo"), photos)
+        app.buttons["Redo edit"].tap()
+        app.terminate()
+        let reopened = self.app(run: run)
+        reopened.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(reopened)
+        XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout:8))
+        XCTAssertEqual(r4MediaIDs(reopened, label:"Placed photo"),photos)
+        for _ in 0..<3 {
+            r4OpenLayout(reopened)
+            XCTAssertTrue(reopened.buttons["direct-group-more"].waitForExistence(timeout:8))
+            XCTAssertEqual(reopened.state,.runningForeground)
+            reopened.buttons["Close Layout"].tap()
+        }
     }
 
     @MainActor
