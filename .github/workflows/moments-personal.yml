@@ -42,7 +42,7 @@ concurrency:
 jobs:
   latest-source:
     name: Supersede obsolete CI and prioritize TestFlight
-    if: github.ref == 'refs/heads/integration/ios-v1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: (github.ref == 'refs/heads/integration/ios-v1' || github.ref == 'refs/heads/release/ios-testflight') && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -54,7 +54,7 @@ jobs:
         with:
           script: |
             const repo = context.repo;
-            const branch = 'integration/ios-v1';
+            const branch = context.ref.replace(/^refs\/heads\//, '');
             const active = new Set(['queued', 'in_progress', 'pending', 'waiting', 'requested']);
             const {data: current} = await github.rest.actions.getWorkflowRun({...repo, run_id: context.runId});
             // Include runs from the retired per-mode concurrency groups.
@@ -557,8 +557,9 @@ jobs:
 
   release-startup:
     name: Release cold-start smoke
-    needs: build
-    if: needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'repair')
+    # This job builds its own optimized binary; do not wait for the Debug build.
+    needs: latest-source
+    if: ${{ !cancelled() && needs.latest-source.result == 'success' && github.ref == 'refs/heads/release/ios-testflight' && ((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'full' || inputs.mode == 'repair'))) }}
     runs-on: macos-15
     # Cold caches must leave time for the three real launch assertions after Swift optimization.
     timeout-minutes: 40
