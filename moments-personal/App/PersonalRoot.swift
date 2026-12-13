@@ -237,6 +237,7 @@ struct PersonalRoot: View {
     }
     private func selectDirectObject(_ id:UUID,day:String) {
         guard commitEditorProposal(day),finishInline(day) else{return}
+        if selection==id,textInspectorOpen,store.displayPage(day).items.contains(where:{$0.id==id && $0.isText}) {return}
         let next=directSelection.tapping(id)
         clearDirectGroupInteraction()
         paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
@@ -4863,7 +4864,7 @@ struct PersonalRoot: View {
                             // Native text controls must never be inside a colorEffect subtree.
                             EmptyView()
                         } else {
-                            canvasArtworkLayer(layer,day:day,size:size,board:board,index:index,graded:graded)
+                            canvasArtworkLayer(layer,day:day,size:size,board:board,index:index,graded:graded || page.fixedBounds != nil)
                                 .zIndex(Double(index))
                         }
                     }
@@ -4873,7 +4874,7 @@ struct PersonalRoot: View {
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
                     if !typing && inlineText?.id != primary.id && page.items.contains(where: \.isPrimary) {
-                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded)
+                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded || page.fixedBounds != nil)
                             .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
                     }
                 }
@@ -4897,6 +4898,7 @@ struct PersonalRoot: View {
                 }
               }
               .journalGrade(page.pageGrade)
+              .modifier(JournalFixedArtworkClip(fixed:page.fixedBounds != nil))
               if graded && editing {
                 if let layer=page.items.first(where:{$0.id==editorSession.cropOriginal?.id}) {
                     JournalPaperMedia(store:store,key:layer.sticker,tier:.detail){image in
@@ -4907,7 +4909,7 @@ struct PersonalRoot: View {
                 }
               }
               if editing && pageStyleDraft?.hasChanges != true && pageStyleSaveTask == nil && editorSession.cropOriginal == nil {
-                  detachedSelectionChrome(page:page,day:day,size:size,board:board,mediaOnly:!graded).zIndex(9_993)
+                  detachedSelectionChrome(page:page,day:day,size:size,board:board,mediaOnly:!graded && page.fixedBounds == nil).zIndex(9_993)
               }
                 if editing && editorSession.editorInspector == .textErase,
                    let target=store.displayPage(day).items.first(where:{$0.id==selection && $0.isText && $0.locked != true}) {
@@ -5081,8 +5083,14 @@ struct PersonalRoot: View {
     }
 
     private func inlineTextPreview(_ original:PersonalLayer,text:String,day:String)->PersonalLayer {
-        var draft=original.reflowingText(text)
-        guard original.explicitTextLines == true else{return draft}
+        var base=original
+        // Merely viewing/transforming legacy titles preserves their old art.
+        // An explicit content edit adopts the new manual-newline contract.
+        if original.supportsExplicitTextEditing,original.explicitTextLines != true,text != (original.content ?? "") {
+            base.explicitTextLines=true;base.autoTextWidth=true;base.textWidth=nil
+        }
+        var draft=base.reflowingText(text)
+        guard draft.explicitTextLines == true else{return draft}
         let page=store.displayPage(day)
         // Only the first placement may fit the object to paper. Editing an
         // existing title must not silently change its scale.
@@ -5332,7 +5340,11 @@ struct PersonalRoot: View {
                 let result=PaperAlignment.resolve(rect:rect,paper:CGRect(origin:.zero,size:session.paperSize),peers:session.peers,previous:activeAlignment)
                 if result.entersGuide(from:activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
                 if activeAlignment != result { activeAlignment=result }
-                let next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
+                var next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
+                if session.original.permitsTextPaperClipping,store.displayPage(day).fixedBounds != nil {
+                    next.width=min(session.paperSize.width-session.center.x,max(-session.center.x,next.width))
+                    next.height=min(session.paperSize.height-session.center.y,max(-session.center.y,next.height))
+                }
                 if move != next { move=next }
             }
             .onEnded { value in
@@ -5358,7 +5370,9 @@ struct PersonalRoot: View {
                     revised.at=session.board.logical(CGPoint(x:session.center.x+translation.width,y:session.center.y+translation.height))
                     guard revised.at.x.isFinite,revised.at.y.isFinite else { return }
                     let page=store.displayPage(day)
-                    if let paper=page.fixedBounds {
+                    if revised.permitsTextPaperClipping,let point=page.clampedFixedPosition(for:revised,near:revised.at) {
+                        revised.at=point
+                    } else if let paper=page.fixedBounds {
                         let box=PaperBoardGeometry.occupied([revised])
                         revised.at.x += Double(max(0,paper.minX-box.minX)+min(0,paper.maxX-box.maxX))/340
                         revised.at.y += Double(max(0,paper.minY-box.minY)+min(0,paper.maxY-box.maxY))/340
@@ -5640,7 +5654,7 @@ struct PersonalRoot: View {
                     var next=original
                     next.scale=transformed.scale
                     next.angle=transformed.angle
-                    if let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
+                    if !next.permitsTextPaperClipping,let paper=store.displayPage(day).fixedBounds,!JournalRecipeGeometry.contains(paper,PaperBoardGeometry.occupied([next])) {return}
                     widthProposal=next
                 }.onEnded {_ in
                     guard !paperTouches.blocked,!paperPinching,let old=widthOriginal,let next=widthProposal,
