@@ -6251,18 +6251,35 @@ struct PersonalRoot: View {
         }.tint(theme.ink)
     }
 
+    // Recovery sits above scrolling controls so a failed text edit never
+    // appears to be saved or forces the user to hunt for Retry.
+    private func textSaveRecovery(_ day:String)->some View {
+        VStack(alignment:.leading,spacing:4) {
+            Label(studioText("修改尚未保存","Changes not saved"),systemImage:"exclamationmark.circle")
+                .font(.caption.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(studioText("预览已保留，可以重试或放弃此次未保存的修改。","Preview kept. Retry or discard the unsaved change."))
+                .font(.caption2).foregroundStyle(.secondary)
+                .fixedSize(horizontal:false,vertical:true)
+            HStack(spacing:12) {
+                Button(studioText("重试","Retry")) {_ = commitEditorProposal(day)}
+                    .font(.subheadline.weight(.semibold)).frame(minHeight:44)
+                Spacer(minLength:0)
+                Button(studioText("放弃未保存修改","Discard unsaved change")) {editorSession.discardProposal()}
+                    .font(.caption).frame(minHeight:44)
+            }.buttonStyle(.plain)
+        }.padding(8)
+            .background(theme.ink.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
+            .accessibilityIdentifier("text-save-recovery")
+    }
+
     private func paperInspectorContent(_ section:EditorV3Section,day:String,page:PersonalPage,selected:PersonalLayer?,surface:EditorV3Surface)->AnyView {
         AnyView(Group {
             if section == .textErase,let layer=selected,layer.isText {
                 EditorV3Panel(title:"Text eraser",surface:surface,close:{closeEditorInspector(day)},confirmClose:true,cancel:textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
+                    if editorSession.inspectorFailed {textSaveRecovery(day)}
                     textEraseControls(layer,day:day)
-                    if editorSession.inspectorFailed {
-                        HStack {
-                            Button("Retry"){_ = commitEditorProposal(day)}
-                            Spacer()
-                            Button("Discard"){editorSession.discardProposal()}
-                        }.font(.caption).frame(minHeight:44)
-                    }
+                        .disabled(editorSession.inspectorFailed)
                 }
             } else if section == .studio {
                 StartupDeferredView {AnyView(studioPanel(day,surface:surface))}
@@ -6334,6 +6351,7 @@ struct PersonalRoot: View {
                 }
             } else if let layer = selected, layer.locked != true {
                 EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && section == .style,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
+                    if layer.isText && editorSession.inspectorFailed {textSaveRecovery(day)}
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
                         change: { commitEditorStyle($0, day: day,expected:layer) },
                         preview: { stageEditorStyle($0, day: day,expected:layer) },
@@ -6357,7 +6375,8 @@ struct PersonalRoot: View {
                             editorSession.editorInspector = .textErase
                             editorSession.inspectorReveal=UUID()
                         },colorPaper:layer.isText ? {try textColorPaper(day)}:nil)
-                    if editorSession.inspectorFailed {
+                    .disabled(layer.isText && editorSession.inspectorFailed)
+                    if !layer.isText && editorSession.inspectorFailed {
                         HStack {
                             Button("Retry") { commitEditorProposal(day) }
                             Spacer()
