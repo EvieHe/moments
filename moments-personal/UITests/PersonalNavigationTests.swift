@@ -3089,6 +3089,8 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertTrue(chip.isSelected)
         }
         let opacity=app.sliders["Opacity"]
+        let styleControls=app.scrollViews["editor-text-style-controls"].firstMatch
+        for _ in 0..<2 where !opacity.isHittable {styleControls.swipeUp()}
         XCTAssertTrue(opacity.isHittable)
         let before=opacity.value as? String
         opacity.adjust(toNormalizedSliderPosition:0.45)
@@ -3097,6 +3099,15 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Undo edit"].tap()
         XCTAssertEqual(opacity.value as? String,before)
         app.buttons["Redo edit"].tap()
+        XCTAssertEqual(opacity.value as? String,after)
+        let background=app.buttons["text-style-tab-Background"]
+        let tabs=app.scrollViews["editor-text-style-tabs"].firstMatch
+        for _ in 0..<3 where !background.isHittable {tabs.swipeLeft()}
+        background.tap()
+        let textTab=app.buttons["text-style-tab-Text"]
+        for _ in 0..<3 where !textTab.isHittable {tabs.swipeRight()}
+        textTab.tap()
+        for _ in 0..<2 where !opacity.isHittable {styleControls.swipeUp()}
         XCTAssertEqual(opacity.value as? String,after)
 
         copy.tap()

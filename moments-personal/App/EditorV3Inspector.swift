@@ -226,7 +226,8 @@ struct EditorV3Inspector: View {
     @State private var showDeviceFonts = false
     @AppStorage("moments.editor.recent-fonts") private var recentFontData = Data()
     @AppStorage("moments.editor.favorite-fonts") private var favoriteFontData = Data()
-    @State private var sliderTracking = false
+    @State private var activeSlider: String?
+    @State private var sliderTouches: Set<String> = []
     @State private var pendingShape: JournalPhotoShape?
     @State private var customContourOpen=false
     @State private var contourCommitted=false
@@ -248,14 +249,26 @@ struct EditorV3Inspector: View {
     }
     private func knob(_ title: String, value: Double, range: ClosedRange<Double>, step: Double = 0.01,
                       setValue: @escaping (inout PersonalLayer, Double) -> Void) -> some View {
-        HStack(spacing: 8) {
+        let category=section == .style && layer.isText ? textStyleTab : subtab
+        let key="\(category)/\(title)"
+        return HStack(spacing: 8) {
             Text(MomentL10n.text(title)).font(.caption).frame(minWidth: 55, alignment: .leading)
             Slider(value: Binding(get: { value }, set: { v in
+                guard !sliderTouches.contains(key) || activeSlider==key else{return}
+                guard activeSlider==nil || activeSlider==key else{return}
                 var next = layer; setValue(&next, v)
-                if sliderTracking { preview(next) } else { _ = change(next) }
+                if activeSlider==key { preview(next) } else { _ = change(next) }
             }), in: range, step: step, onEditingChanged: { active in
-                sliderTracking = active
-                if !active { _ = finish() }
+                if active {
+                    sliderTouches.insert(key)
+                    if activeSlider==nil {activeSlider=key}
+                } else {
+                    sliderTouches.remove(key)
+                    if activeSlider==key {
+                        activeSlider=nil
+                        _ = finish()
+                    }
+                }
             })
             .tint(ink).accessibilityLabel(MomentL10n.text(title))
             if layer.isText {
@@ -264,6 +277,10 @@ struct EditorV3Inspector: View {
                     .foregroundStyle(.secondary)
             }
         }.frame(minHeight: 38)
+            .onDisappear {
+                sliderTouches.remove(key)
+                if activeSlider==key {activeSlider=nil}
+            }
     }
     private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -544,7 +561,7 @@ struct EditorV3Inspector: View {
                     knob("Size",value:layer.noteSize,range:layer.noteSizeRange,step:1){v,x in v.resizeTextFont(x)}
                   }
                   }.frame(maxWidth:.infinity,alignment:.topLeading)
-                }.scrollIndicators(.visible).id(textStyleTab)
+                }.scrollIndicators(.visible).accessibilityIdentifier("editor-text-style-controls").id(textStyleTab)
             case .layout: textAlignmentControls
             case .outline:
                 ScrollView(.horizontal) {

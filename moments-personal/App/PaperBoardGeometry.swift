@@ -250,9 +250,19 @@ final class PaperBoardScroll: NSObject, ObservableObject {
 // MARK: - One physical pair, one immutable paper-space transform.
 enum PaperPairGeometry {
     enum Owner:Equatable {case viewport,object(UUID),group(Set<UUID>)}
-    static func owner(first:UUID?,second:UUID?,editable:Set<UUID>,group:Set<UUID>?,insideGroup:Bool)->Owner {
+    struct TextTarget {
+        let id:UUID
+        let firstInReach:Bool
+        let secondInReach:Bool
+    }
+    static func owner(first:UUID?,second:UUID?,editable:Set<UUID>,group:Set<UUID>?,insideGroup:Bool,
+                      selectedText:TextTarget?=nil)->Owner {
         if let group {return insideGroup && !group.isEmpty ? .group(group):.viewport}
         if let first,first==second,editable.contains(first) {return .object(first)}
+        // Thin selected text needs room for two fingers. At least one touch
+        // must hit the actual text and the other cannot hit a different layer.
+        if let text=selectedText,editable.contains(text.id),text.firstInReach,text.secondInReach,
+           (first==text.id && second==nil) || (second==text.id && first==nil) {return .object(text.id)}
         return .viewport
     }
     static func center(_ center:CGPoint,anchor:CGPoint,factor:Double,radians:Double,translation:CGSize)->CGPoint {

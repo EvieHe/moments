@@ -52,6 +52,12 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertEqual(PaperPairGeometry.owner(first:locked,second:locked,editable:editable,group:nil,insideGroup:false),.viewport)
         XCTAssertEqual(PaperPairGeometry.owner(first:text,second:nil,editable:editable,group:nil,insideGroup:false),.viewport)
         XCTAssertEqual(PaperPairGeometry.owner(first:nil,second:nil,editable:editable,group:nil,insideGroup:false),.viewport)
+        let selected=PaperPairGeometry.TextTarget(id:text,firstInReach:true,secondInReach:true)
+        XCTAssertEqual(PaperPairGeometry.owner(first:text,second:nil,editable:editable,group:nil,insideGroup:false,selectedText:selected),.object(text))
+        XCTAssertEqual(PaperPairGeometry.owner(first:text,second:photo,editable:editable,group:nil,insideGroup:false,selectedText:selected),.viewport)
+        XCTAssertEqual(PaperPairGeometry.owner(first:nil,second:nil,editable:editable,group:nil,insideGroup:false,selectedText:selected),.viewport)
+        let outOfReach=PaperPairGeometry.TextTarget(id:text,firstInReach:true,secondInReach:false)
+        XCTAssertEqual(PaperPairGeometry.owner(first:text,second:nil,editable:editable,group:nil,insideGroup:false,selectedText:outOfReach),.viewport)
     }
 
     func testAuthoredTextPairTransformAllowsVisibleEdgeCropWithoutMovingCenterBack() throws {

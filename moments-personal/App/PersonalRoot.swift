@@ -1157,7 +1157,15 @@ struct PersonalRoot: View {
                 targetListScroll.stopHeldPan()
                 boardScroll.stopHeldPan()
                 if capture.held != nil || capture.isTracking { capture.cancel() }
-                if case .paper(let day) = capture.route { _ = flushDirectParameter(day);_ = finishInline(day) }
+                if case .paper(let day) = capture.route {
+                    _ = flushDirectParameter(day)
+                    if editorSession.inspectorDay==day,editorSession.inspectorProposal?.isText == true,
+                       !editorSession.inspectorFailed {
+                        if editorSession.editorInspector == .textErase {editorSession.discardProposal()}
+                        else {_ = commitEditorProposal(day)}
+                    }
+                    _ = finishInline(day)
+                }
                 clearDirectGroupInteraction()
                 cancelArrangementGesture()
                 cancelPaperPair()
@@ -4722,7 +4730,7 @@ struct PersonalRoot: View {
         .scrollBounceBehavior(.always)
         .background {
             InteractionTouchProbe(gate:paperTouches,
-                enabled:!framingPaper && !typing && inlineText == nil && capture.route == .paper(day) && capture.held == nil && editorSession.cropOriginal == nil && pendingDirectSave == nil,
+                enabled:scenePhase == .active && !framingPaper && !typing && inlineText == nil && capture.route == .paper(day) && capture.held == nil && editorSession.cropOriginal == nil && pendingDirectSave == nil,
                 pairStartsInBounds:true,
                 first:{
                     selectionBeforeTouch=selection
@@ -4796,8 +4804,18 @@ struct PersonalRoot: View {
             if let a,a==b,ids.contains(a),source.items.contains(where:{$0.id==a && $0.directLayoutGroup==layoutID && $0.isPhoto && $0.explicitPhotoFrame && $0.locked != true}) {
                 slotCropID=a;owner = .object(a)
             } else {owner = .viewport}
+        } else if canEdit {
+            let firstHit=paperPairHit(first,page:visible,board:board)
+            let secondHit=paperPairHit(second,page:visible,board:board)
+            var selectedText:PaperPairGeometry.TextTarget?=nil
+            if case .single(let id)=mode,let item=visible.items.first(where:{$0.id==id && $0.isText && $0.locked != true}) {
+                selectedText = .init(id:id,firstInReach:paperPairTextReach(first,item:item,board:board),
+                                     secondInReach:paperPairTextReach(second,item:item,board:board))
+            }
+            owner=PaperPairGeometry.owner(first:firstHit,second:secondHit,editable:editable,group:group,
+                                         insideGroup:inside,selectedText:selectedText)
         } else {
-            owner=canEdit ? PaperPairGeometry.owner(first:directGroupHit(first,page:visible),second:directGroupHit(second,page:visible),editable:editable,group:group,insideGroup:inside):.viewport
+            owner = .viewport
         }
         // Restore the selection existing before the tentative first drag.
         if case .single(let id)=mode {selection=id}
@@ -5519,6 +5537,12 @@ struct PersonalRoot: View {
                     selectDirectObject(layer.id,day:day)
                     if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
                 }
+            }
+            .onLongPressGesture(minimumDuration:0.4) {
+                guard editing,layer.isPrimary,selection != layer.id,!(layer.content ?? "").isEmpty,
+                      inlineText==nil,!typing,!paperTouches.blocked,!paperPinching,!objectGestureActive,
+                      !objectHandleActive,editorSession.editorInspector != .textErase else{return}
+                selectDirectObject(layer.id,day:day)
             }
             )
         let observed = AnyView(tapped.onChange(of: objectGestureActive) { wasActive, active in
@@ -7862,6 +7886,20 @@ struct PersonalRoot: View {
         return nil
     }
 
+    private func paperPairHit(_ point:CGPoint,page:PersonalPage,board:PaperBoardGeometry)->UUID? {
+        guard board.extent.contains(point) else{return nil}
+        return directGroupHit(point,page:page)
+    }
+
+    private func paperPairTextReach(_ point:CGPoint,item:PersonalLayer,board:PaperBoardGeometry)->Bool {
+        guard board.extent.contains(point) else{return false}
+        let delta=CGPoint(x:point.x-item.at.x*340,y:point.y-item.at.y*340)
+        let local=EditorV3Geometry.rotatedVector(delta,angle:-item.angle)
+        let size=item.logicalSize()
+        let minimum=22/board.unit
+        return abs(local.x)<=max(size.width/2,minimum) && abs(local.y)<=max(size.height/2,minimum)
+    }
+
     private func directSlotBounds(_ layer:PersonalLayer)->CGRect {
         let size=layer.logicalSize(),fit=layer.directLayoutSlotFit ?? CGSize(width:1,height:1)
         let w=size.width*fit.width,h=size.height*fit.height
@@ -8664,7 +8702,7 @@ struct PersonalRoot: View {
     }
 
     private func canEditTextInspector(_ id:UUID,day:String,section:EditorV3Section)->Bool {
-        editing && capture.route == .paper(day) && selection==id && editorSession.editorInspector==section &&
+        scenePhase == .active && editing && capture.route == .paper(day) && selection==id && editorSession.editorInspector==section &&
         inlineText==nil && pendingDirectSave==nil && !editorSession.inspectorFailed
     }
     @discardableResult
