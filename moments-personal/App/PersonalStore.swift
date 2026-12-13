@@ -189,6 +189,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var directLayoutGroup:UUID?
     var directLayoutChoice:String?
     var directLayoutOrder:Int?
+    var directLayoutGap:Double?
+    var directLayoutMargin:Double?
 
     var objectKind: PaperObjectKind { kind ?? .sticker }
     var isSticker: Bool { objectKind == .sticker }
@@ -1345,6 +1347,7 @@ final class PersonalStore: ObservableObject {
             if source == nil { page.paperRatio = book.fixedPaperRatio }
             if source != nil {
                 var ids:[UUID:UUID]=[:]
+                page.remapDirectLayoutGroups()
                 for i in page.items.indices {
                     let old=page.items[i].id,new=UUID()
                     ids[old]=new;page.items[i].id=new
@@ -1551,6 +1554,7 @@ final class PersonalStore: ObservableObject {
 
     private static func save(_ incoming: PersonalPage, day: String, in notebook: inout PersonalNotebook) throws {
         var page=incoming
+        page.normalizeDirectLayoutGroups()
         page.resolveStyleBeforeSave(previous:notebook.pages[day])
         guard Self.canEdit(day,in:notebook),page.paperColor?.valid ?? true,
               page.compositionPaper?.valid ?? true,
@@ -1975,6 +1979,21 @@ final class PersonalStore: ObservableObject {
             try Self.save(next,day:day,in:&value)
             try Self.validateNotebook(value)
         }
+    }
+
+    func applyDirectLayoutParameter(_ parameter:JournalDirectLayout.Parameter,value:Double,ids:Set<UUID>,day:String,expected:PersonalPage)throws {
+        try write {valueStore in
+            let current=Self.openPage(day,in:valueStore)
+            guard current==expected else{throw PersonalStorageError.invalid}
+            let next=try JournalDirectLayout.styled(current,ids:ids,parameter:parameter,value:value)
+            try Self.save(next,day:day,in:&valueStore)
+            try Self.validateNotebook(valueStore)
+        }
+    }
+
+    func applyDirectLayoutPosition(x:Double?,y:Double?,ids:Set<UUID>,day:String,expected:PersonalPage)throws {
+        let next=try JournalDirectLayout.positioned(expected,ids:ids,x:x,y:y)
+        try applySelectionTransform(next,source:expected,ids:ids,day:day)
     }
 
     func applyDirectLayout(_ choice:JournalDirectLayout.Choice,ids:Set<UUID>,day:String,expected:PersonalPage)throws {
@@ -4047,7 +4066,7 @@ final class PersonalStore: ObservableObject {
         copy.primaryNote = false
         copy.compositionGenerated=nil
         copy.calendarSlotDate=nil;copy.calendarLabelDate=nil;copy.calendarHeaderRole=nil
-        copy.directLayoutGroup=nil;copy.directLayoutChoice=nil;copy.directLayoutOrder=nil
+        copy.clearDirectLayoutGroup()
         copy.at = LayerPoint(x: PaperBoardGeometry.clamp(layer.at.x + 0.04), y: PaperBoardGeometry.clamp(layer.at.y + 0.04))
         try write {
             var page = Self.openPage(day, in: $0)
@@ -4115,6 +4134,7 @@ final class PersonalStore: ObservableObject {
                 layer.id = UUID()
             }
             layer.compositionGenerated=nil
+            layer.clearDirectLayoutGroup()
             target.items.append(layer)
             try Self.save(source, day: from, in: &$0)
             try Self.save(target, day: to, in: &$0)
@@ -4850,4 +4870,36 @@ final class PersonalStore: ObservableObject {
         try commitArchive(backup.notebook)
     }
 
+}
+
+
+extension PersonalLayer {
+    mutating func clearDirectLayoutGroup() {
+        directLayoutGroup=nil;directLayoutChoice=nil;directLayoutOrder=nil
+        directLayoutGap=nil;directLayoutMargin=nil
+    }
+}
+
+extension PersonalPage {
+    /// A layout is page-local metadata, not a second owner of the media.
+    mutating func normalizeDirectLayoutGroups() {
+        let groups=Dictionary(grouping:items.filter{$0.hasMedia && $0.directLayoutGroup != nil},by:{ $0.directLayoutGroup! })
+        for index in items.indices {
+            guard let id=items[index].directLayoutGroup else{continue}
+            if (groups[id]?.count ?? 0)<2 || !items[index].hasMedia {
+                items[index].clearDirectLayoutGroup()
+            }
+        }
+        // The tray keeps media, not stale selection/group ownership.
+        for index in offPaperMedia.indices {offPaperMedia[index].clearDirectLayoutGroup()}
+    }
+    mutating func remapDirectLayoutGroups() {
+        var mapping:[UUID:UUID]=[:]
+        for i in items.indices {
+            guard let old=items[i].directLayoutGroup else{continue}
+            let new=mapping[old] ?? UUID()
+            mapping[old]=new;items[i].directLayoutGroup=new
+        }
+        normalizeDirectLayoutGroups()
+    }
 }
