@@ -2,6 +2,42 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 49155561939,
+      "attempt": 1,
+      "source": "861522a2a9364df5be9b12f5be871f5828d260f1",
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 151215554853,
+          "name": "Test (ui-3)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 151215554865,
+          "name": "Release cold-start smoke",
+          "conclusion": "failure"
+        },
+        {
+          "id": 151215554896,
+          "name": "Test (ui-0)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 151215554926,
+          "name": "Test (ui-1)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 151215554955,
+          "name": "Test (ui-2)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-13T20:36:57Z"
+    },
+    {
       "run": 49149913918,
       "attempt": 1,
       "source": "4134b3dc44d841b892353681dafc11dd0819bade",
@@ -447,16 +483,6 @@
       "full_gate": false,
       "failed_jobs": [],
       "completed_at": "2026-12-13T10:05:11Z"
-    },
-    {
-      "run": 49096135198,
-      "attempt": 1,
-      "source": "5d051a88d288ae999488964cc4ccbd439194c54b",
-      "branch": "integration/ios-v1",
-      "conclusion": "cancelled",
-      "full_gate": false,
-      "failed_jobs": [],
-      "completed_at": "2026-12-13T10:04:34Z"
     }
   ]
 }
