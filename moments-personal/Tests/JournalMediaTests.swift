@@ -359,6 +359,33 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertTrue(JournalSubjectLiftService.isSeparatedSubject(pixelCount:6_000,totalPixels:10_000))
     }
 
+    func testSubjectExtractionDoesNotPassThroughTransparentSource() async throws {
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=1;format.opaque=false
+        let image=UIGraphicsImageRenderer(size:CGSize(width:128,height:128),format:format).image { context in
+            UIColor.gray.setFill()
+            context.cgContext.fill(CGRect(x:2,y:2,width:124,height:124))
+        }
+        let source=try XCTUnwrap(image.pngData())
+        let item=PickedPaperBackground(still:source,movie:nil)
+
+        let imported=try await JournalNewPageImportFlow.prepareSubject(item,importTransparentSticker:true)
+        guard case .still(let original,let importedSticker)=imported else {
+            return XCTFail("Explicit transparent import should produce a static sticker")
+        }
+        XCTAssertEqual(original,source)
+        XCTAssertEqual(importedSticker,source)
+
+        // Vision may find no subject in this uniform image. If it returns one,
+        // extraction must use that result instead of passing through the input.
+        if let extracted=try? await JournalNewPageImportFlow.prepareSubject(item,importTransparentSticker:false) {
+            guard case .still(_,let cutout)=extracted else {
+                return XCTFail("A static source cannot produce a motion sticker")
+            }
+            XCTAssertNotEqual(cutout,source)
+        }
+    }
+
     func testManualContourPreservesOriginalAndProducesTransparentCutout() async throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:folder)}

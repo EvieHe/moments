@@ -862,18 +862,7 @@ struct JournalNewPageImportFlow:View {
             for index in indices {
                 guard !Task.isCancelled,token==epoch,let item=source[index] else{return}
                 do {
-                    let prepared:JournalLayoutPreparedSticker
-                    if asIs {
-                        let bytes=item.still
-                        guard item.movie==nil else{throw JournalLiftError.invalidPhoto}
-                        let transparent=await Task.detached(priority:.userInitiated) {
-                            Self.nativeTransparentSticker(bytes)
-                        }.value
-                        guard transparent else{throw JournalLiftError.invalidPhoto}
-                        prepared = .still(original:bytes,cutout:bytes)
-                    } else {
-                        prepared=try await JournalLayoutPreparedSticker.extract(item)
-                    }
+                    let prepared=try await Self.prepareSubject(item,importTransparentSticker:asIs)
                     guard !Task.isCancelled,token==epoch else{return}
                     let media=JournalLayoutPreparedMedia.sticker(prepared)
                     guard JournalImportBudget.fits(adding:media.byteCount,occupied:preparedSubjects.values.map(\.byteCount)) else {
@@ -889,6 +878,17 @@ struct JournalNewPageImportFlow:View {
                 progress+=1
             }
         }
+    }
+
+    static func prepareSubject(_ item:PickedPaperBackground,importTransparentSticker:Bool) async throws -> JournalLayoutPreparedSticker {
+        guard importTransparentSticker else{return try await JournalLayoutPreparedSticker.extract(item)}
+        guard item.movie==nil else{throw JournalLiftError.invalidPhoto}
+        let bytes=item.still
+        let transparent=await Task.detached(priority:.userInitiated) {
+            Self.nativeTransparentSticker(bytes)
+        }.value
+        guard transparent else{throw JournalLiftError.invalidPhoto}
+        return .still(original:bytes,cutout:bytes)
     }
 
     nonisolated private static func nativeTransparentSticker(_ bytes:Data)->Bool {
