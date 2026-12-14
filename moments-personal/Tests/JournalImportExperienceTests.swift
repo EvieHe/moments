@@ -466,6 +466,7 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(store.displayPage(result.key),before)
     }
 
+    @MainActor
     func testFreeStickerGeometryMetadataSurvivesPngDownsampling() throws {
         let source=creationPhoto(CGSize(width:240,height:240))
         let sampled=try XCTUnwrap(UIImage(data:creationPhoto(CGSize(width:60,height:60)))?.cgImage)
