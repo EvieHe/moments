@@ -44,6 +44,8 @@ struct JournalCreationSubmission {
     var template: MomentTemplate?
     var alsoCollect = false
     var dailyMetadata:[DailyPhotoMetadata?]=[]
+    // A permutation of original media followed by selected collection stickers.
+    var mediaOrder:[Int]?=nil
 }
 
 @MainActor
