@@ -27,7 +27,7 @@ enum DailyHomeRibbonSwipe {
     }
     static func previewOffset(distance:CGFloat,viewport:CGFloat)->CGFloat {
         guard viewport>0,distance.isFinite else{return 0}
-        let limit=viewport*0.38
+        let limit=viewport*0.92
         return min(limit,limit*(1-exp(-max(0,distance-8)/max(1,limit))))
     }
 }
@@ -63,6 +63,21 @@ enum DailyRibbonGeometry {
         let distance=min(center,viewport-center)
         let t=smooth((zone-distance)/max(1,zone))
         return Depth(scale:1-0.56*t,opacity:Double(1-0.85*t),y:7*t)
+    }
+    struct StackDepth:Equatable {
+        let edgeDistance:CGFloat
+        let scale:CGFloat
+        let opacity:Double
+        let y:CGFloat
+    }
+    // Neighbor/overflow posters enter and leave at zero opacity. Stable
+    // record identities and continuous fractional distance avoid index jumps.
+    static func stackDepth(outward:CGFloat,stride:CGFloat)->StackDepth? {
+        guard outward.isFinite,stride.isFinite,stride>0 else{return nil}
+        let d=outward/stride
+        guard d>0,d<3 else{return nil}
+        let opacity=0.24*smooth(d/0.4)*(1-smooth((d-0.65)/2.35))
+        return StackDepth(edgeDistance:14-4*d,scale:0.44-0.06*d,opacity:Double(opacity),y:7+3*d)
     }
     static func rowHeight(viewport:CGFloat,density:Double,spacing:CGFloat,inset:CGFloat)->CGFloat {
         let cell=cellWidth(viewport:max(1,viewport-2*inset),density:density,spacing:spacing)
@@ -154,7 +169,7 @@ private final class DailyRibbonPinchAnchor {
             scroll.setContentOffset(CGPoint(x:target,y:scroll.contentOffset.y),animated:false)
         }
     }
-    func clear() {fraction=nil;requested=nil;lastTranslation=0}
+    func clear() {fraction=nil;requested=nil;lastTranslation=0;touchStartEdge=nil}
 }
 
 private struct DailyRibbonSnap: ScrollTargetBehavior {
@@ -232,34 +247,62 @@ struct DailyHomeRibbon: View {
     private func neighbor(_ direction:Int)->String? {
         DailyRibbonGeometry.nearestDay(day,direction:direction,available:availableDays,today:PersonalDay.today)
     }
-    private func stackRecords(_ direction:Int,width:CGFloat,cellWidth:CGFloat)->[DailyStickerRecord] {
+    private struct EdgePoster:Identifiable {
+        let record:DailyStickerRecord
+        let depth:DailyRibbonGeometry.StackDepth
+        var id:UUID {record.id}
+    }
+    private func stackRecords(_ direction:Int,width:CGFloat,cellWidth:CGFloat)->[EdgePoster] {
         let stride=max(1,cellWidth+gap)
-        let first=max(0,min(records.count,Int(floor((-contentLeading-inset)/stride))))
-        let end=max(0,min(records.count,Int(ceil((width-contentLeading-inset)/stride))))
-        let hidden=direction<0 ? Array(records.prefix(first).suffix(3).reversed()):Array(records.dropFirst(end).prefix(3))
-        if !hidden.isEmpty{return hidden}
-        guard let key=neighbor(direction) else{return []}
-        let values=store.dailyRecords(key)
-        return direction<0 ? Array(values.suffix(3).reversed()):Array(values.prefix(3))
+        let base=contentLeading+inset+cellWidth/2+edgeShift
+        let boundary:CGFloat=direction<0 ? 0:width
+        var candidates:[(DailyStickerRecord,CGFloat)]=[]
+        // Only a bounded index range near this edge, even with 1000 records.
+        guard base.isFinite,width.isFinite,stride.isFinite else{return []}
+        let logical=(boundary-base)/stride
+        let bounded=min(CGFloat(records.count+4),max(-4,logical))
+        let pivot=Int(direction<0 ? floor(bounded):ceil(bounded))
+        for delta in 0..<3 {
+            let i=pivot+direction*delta
+            if records.indices.contains(i) {candidates.append((records[i],base+CGFloat(i)*stride))}
+        }
+        if let key=neighbor(direction) {
+            let values=store.dailyRecords(key)
+            let adjacent=direction<0 ? Array(values.suffix(3).reversed()):Array(values.prefix(3))
+            let rightBase=max(base+CGFloat(records.count)*stride,width+stride/2+contentLeading+edgeShift)
+            for (i,record) in adjacent.enumerated() {
+                let center=direction<0 ? base-CGFloat(i+1)*stride:rightBase+CGFloat(i)*stride
+                candidates.append((record,center))
+            }
+        }
+        let posters=candidates.compactMap {record,center -> EdgePoster? in
+            DailyRibbonGeometry.stackDepth(outward:CGFloat(direction)*(center-boundary),stride:stride).map{EdgePoster(record:record,depth:$0)}
+        }.sorted{$0.depth.edgeDistance>$1.depth.edgeDistance}
+        return Array(posters.prefix(3).reversed())
     }
     private func edgeStack(_ direction:Int,width:CGFloat,cellWidth:CGFloat)->some View {
         let values=stackRecords(direction,width:width,cellWidth:cellWidth)
         let progress=min(1,abs(edgeShift)/max(1,width))
         let visibility=edgeDirection==direction ? 1-DailyRibbonGeometry.smooth(progress*3):1
         return ZStack {
-            ForEach(Array(values.enumerated().reversed()),id:\.element.id) {index,record in
-                let size=min(38,max(20,cellWidth*0.44))-CGFloat(index)*3
-                DailyStickerTile(store:store,record:record,showTime:false,showPlace:false,height:size,surfaceBackdrop:false)
-                    .frame(width:size,height:size)
-                    .opacity((0.24-Double(index)*0.055)*Double(visibility))
-                    .position(x:direction<0 ? 3+CGFloat(index)*4:width-3-CGFloat(index)*4,y:rowHeight*0.55+CGFloat(index)*2)
+            ForEach(values) {poster in
+                let size=min(42,max(12,cellWidth*poster.depth.scale))
+                CollectionStickerArtwork(store:store,id:poster.record.asset,tier:.small,surfaceBackdrop:false)
+                    .padding(2).frame(width:size,height:size)
+                    .opacity(poster.depth.opacity*Double(visibility))
+                    .position(x:direction<0 ? poster.depth.edgeDistance:width-poster.depth.edgeDistance,
+                              y:rowHeight/2+poster.depth.y)
             }
         }.frame(width:width,height:rowHeight).allowsHitTesting(false).accessibilityHidden(true)
     }
     private func clearEdge() {edgeEpoch=UUID();edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgeSettling=false;edgePreviewRecords=[]}
     private func previewEdge(_ direction:Int?,_ distance:CGFloat,_ nativeOffset:CGFloat,width:CGFloat) {
         guard !edgeSettling,!touches.blocked,!pinching else{return}
-        guard let direction,let key=neighbor(direction) else{edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgePreviewRecords=[];return}
+        guard let direction,let key=neighbor(direction) else {
+            edgeShift=0;lastEdgeOffset=0
+            // Keep the same poster identities until the gesture is released.
+            return
+        }
         if edgeDirection != direction {edgePreviewRecords=store.dailyRecords(key)}
         edgeDirection=direction
         edgeShift=reduceMotion ? 0 : -CGFloat(direction)*DailyHomeRibbonSwipe.previewOffset(distance:distance,viewport:width)
@@ -367,7 +410,7 @@ struct DailyHomeRibbon: View {
                 } else {
                     LazyHStack(spacing: gap) {
                         ForEach(records) { record in
-                            tile(record, width: cellWidth, viewport: width, focused: scrollable)
+                            tile(record, width: cellWidth, viewport: width, focused: true)
                             .id(record.id)
                         }
                     }
@@ -394,7 +437,6 @@ struct DailyHomeRibbon: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.always, axes: .horizontal)
         .coordinateSpace(name: "dailyRibbonViewport")
-        .personalRegion(.dailyRibbonViewport)
         .scrollPosition(id: scrollAnchor, anchor: .center)
         .scrollTargetBehavior(DailyRibbonSnap(cellWidth: cellWidth, spacing: gap, inset: inset,
             enabled: scrollable && !pinching))
@@ -452,6 +494,7 @@ struct DailyHomeRibbon: View {
         content
             // current and neighbor share one clipped presentation viewport
             .clipped()
+            .personalRegion(.dailyRibbonViewport)
             .onChange(of:geometry.frame(in:.global),initial:true) {_,frame in railViewport=frame;updateMotion(motionGeometry.frames,viewport:frame)}
             .onChange(of:hostViewport) {_,_ in updateMotion(motionGeometry.frames,viewport:railViewport)}
             .environment(\.journalMotionLoad,max(1,activeMotion.count))
@@ -613,7 +656,14 @@ private struct DailyHomePanObserver: UIViewRepresentable {
                 settleTask?.cancel();settleTask=nil
                 let minimum = -scroll.adjustedContentInset.left
                 let maximum = max(minimum, scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right)
-                start = initialEdge() ?? DailyHomeRibbonSwipe.Edge(offset: scroll.contentOffset.x, minimum: minimum, maximum: maximum)
+                start = initialEdge()
+                if start == nil {
+                    // The first touch may land in the same run loop as the
+                    // UIKit recognizer. Reconstruct the starting offset before
+                    // its translation; never classify the already reached edge.
+                    let original=scroll.contentOffset.x+pan.translation(in:scroll).x
+                    start=DailyHomeRibbonSwipe.Edge(offset:original,minimum:minimum,maximum:maximum)
+                }
                 tracking(true)
             case .changed:
                 let translation=pan.translation(in:scroll)

@@ -195,10 +195,13 @@ struct StickerListSettings: View {
         if !previewAssets.isEmpty {
             HStack(spacing:CGFloat(spacing)) {
                 ForEach(Array(previewAssets.prefix(3)),id:\.self) { key in
-                    CollectionStickerArtwork(store:store,id:key,tier:.small)
-                        .frame(height:68).frame(maxWidth:.infinity)
+                    let height=max(44,min(94,96-10*(density-2)))
+                    CollectionStickerArtwork(store:store,id:key,tier:.small,surfaceBackdrop:false)
+                        .frame(height:height).frame(maxWidth:.infinity)
                 }
-            }.padding(.vertical,8).accessibilityHidden(true)
+            }.padding(8)
+                .background((StickerListBackdrop(rawValue:backdrop) ?? .paper).color,in:RoundedRectangle(cornerRadius:10))
+                .accessibilityHidden(true)
         }
         DisclosureGroup(MomentL10n.text("Outline")) {
             Toggle(MomentL10n.text("Outline"),isOn:$outline).accessibilityIdentifier("sticker-list-outline-enabled")

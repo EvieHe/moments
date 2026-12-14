@@ -2355,7 +2355,7 @@ struct PersonalRoot: View {
             } else {
                 Button {
                     monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil
-                    monthDrag=CalendarSwipeState();month = .now;dailyRibbonAnchor=nil;dailyRibbonTailDay=nil;dailyDay=PersonalDay.today
+                    monthDrag=CalendarSwipeState();month = .now;dailyRibbonAnchor=store.dailyRecords(PersonalDay.today).first?.id;dailyRibbonTailDay=nil;dailyDay=PersonalDay.today
                 } label:{
                     Text(MomentL10n.text("Today")).font(.caption.weight(.medium))
                         .frame(minWidth:44,minHeight:44).contentShape(Rectangle())

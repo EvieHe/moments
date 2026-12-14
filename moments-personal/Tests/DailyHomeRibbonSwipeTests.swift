@@ -63,7 +63,7 @@ final class DailyHomeRibbonSwipeTests: XCTestCase {
             for distance in 0...400 {
                 let next=DailyHomeRibbonSwipe.previewOffset(distance:CGFloat(distance),viewport:viewport)
                 XCTAssertGreaterThanOrEqual(next,previous)
-                XCTAssertLessThanOrEqual(next,viewport*0.38)
+                XCTAssertLessThanOrEqual(next,viewport*0.92)
                 previous=next
             }
         }
@@ -88,6 +88,26 @@ final class DailyHomeRibbonSwipeTests: XCTestCase {
         XCTAssertEqual(chosen,[ids[0]],"Static and noneligible assets cannot start a playback task")
     }
 
+    func testEdgeStackIsBoundedAndContinuous() {
+        for step in [CGFloat(48),70,100,180] {
+            var last:Double=0
+            for i in 0...1200 {
+                let d=step*CGFloat(i)/400
+                let pose=DailyRibbonGeometry.stackDepth(outward:d,stride:step)
+                let alpha=pose?.opacity ?? 0
+                XCTAssertGreaterThanOrEqual(alpha,0);XCTAssertLessThanOrEqual(alpha,0.24)
+                XCTAssertLessThan(abs(alpha-last),0.01)
+                if let pose {XCTAssertGreaterThanOrEqual(pose.edgeDistance,2);XCTAssertLessThanOrEqual(pose.edgeDistance,14)}
+                last=alpha
+            }
+            XCTAssertEqual(last,0)
+            for i in 0...100 {
+                let p=CGFloat(i)/100
+                let visible=(0..<8).compactMap{DailyRibbonGeometry.stackDepth(outward:(CGFloat($0)-p)*step,stride:step)}
+                XCTAssertLessThanOrEqual(visible.count,3)
+            }
+        }
+    }
     func testSparseCollectionNavigationSkipsEmptyDaysAndNeverWraps() {
         let dates=["2025-12-28","2026-01-02","2026-01-09","2026-01-02","2026-01-11"]
         XCTAssertEqual(DailyRibbonGeometry.nearestDay("2026-01-02",direction:-1,available:dates,today:"2026-01-10"),"2025-12-28")

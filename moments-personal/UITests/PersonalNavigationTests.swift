@@ -459,8 +459,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(notebooks.exists)
         let stableY=notebooks.frame.minY
         let olderRibbon=app.scrollViews["daily-ribbon-"+priorKey].firstMatch
-        strip.swipeRight()
-        XCTAssertTrue(strip.exists,"Returning toward the first card cannot cross dates in the same gesture")
+        // If all five fit at this density, an outward swipe is already
+        // a legitimate cross-day gesture. The long-list case below verifies
+        // scrolling from an interior position never changes dates.
         for _ in 0..<8 where strip.exists && !olderRibbon.exists { strip.swipeRight() }
         XCTAssertTrue(olderRibbon.waitForExistence(timeout:5),"A separate outward swipe skips the two empty dates")
         XCTAssertEqual(notebooks.frame.minY,stableY,accuracy:1)
@@ -537,6 +538,14 @@ final class PersonalNavigationTests: XCTestCase {
             strip.coordinate(withNormalizedOffset:CGVector(dx:0.84,dy:0.5)).press(
                 forDuration:0.05,thenDragTo:strip.coordinate(withNormalizedOffset:CGVector(dx:0.24,dy:0.5)))
             XCTAssertTrue(strip.exists,"Inertial same-day browsing must not change dates before all records are reached")
+        }
+        for _ in 0..<30 where seen.count<ids.count {
+            strip.coordinate(withNormalizedOffset:CGVector(dx:0.35,dy:0.5)).press(
+                forDuration:0.15,thenDragTo:strip.coordinate(withNormalizedOffset:CGVector(dx:0.60,dy:0.5)))
+            for card in cards.allElementsBoundByIndex where card.isHittable {
+                if strip.frame.intersects(card.frame) {seen.insert(card.identifier)}
+            }
+            XCTAssertTrue(strip.exists,"No neighboring dates exist in this fixture")
         }
         XCTAssertEqual(seen,Set(ids.map{"daily-ribbon-record-"+$0}))
         captureScreenshot(app,name:"Daily-ribbon-thirty-records-tail")
