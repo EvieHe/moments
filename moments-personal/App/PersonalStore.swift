@@ -1733,8 +1733,14 @@ final class PersonalStore: ObservableObject {
             if source != nil {
                 var ids:[UUID:UUID]=[:]
                 page.remapDirectLayoutGroups()
+                // Generated foreground IDs are semantic, scoped to a page.
+                // Changing them on copy breaks period rebasing and tombstones.
+                let generatedIDs=Set(page.studio.flatMap { recipe in
+                    page.fixedBounds.map { recipe.generatedForeground(in:$0).map(\.id) }
+                } ?? [])
                 for i in page.items.indices {
-                    let old=page.items[i].id,new=UUID()
+                    let old=page.items[i].id
+                    let new=generatedIDs.contains(old) ? old:UUID()
                     ids[old]=new;page.items[i].id=new
                 }
                 for i in page.offPaperMedia.indices {
