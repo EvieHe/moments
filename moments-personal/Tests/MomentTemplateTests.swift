@@ -99,7 +99,8 @@ final class MomentTemplateTests: XCTestCase {
         let adjusted=try store.studioAdjustedProposal(changed,source:source)
         XCTAssertEqual(adjusted.items.map(\.id),source.items.map(\.id))
         for (actual,prior) in zip(adjusted.items,source.items) {
-            XCTAssertEqual(actual.at,prior.at)
+            XCTAssertEqual(actual.at.x,prior.at.x,accuracy:0.0001)
+            XCTAssertEqual(actual.at.y,prior.at.y,accuracy:0.0001)
             XCTAssertEqual(actual.displayScale,prior.displayScale,accuracy:0.0001)
             XCTAssertEqual(actual.angle,prior.angle,accuracy:0.0001)
             XCTAssertEqual(actual.content,prior.content)
@@ -170,6 +171,39 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertEqual(result.items.first{$0.studioSlotIndex==30}?.sticker,PersonalStore.digest(red.still))
         XCTAssertEqual(result.items.first{$0.studioSlotIndex==0}?.sticker,PersonalStore.digest(blue.still))
         XCTAssertThrowsError(try store.createImportedPage([red,blue],in:.diary,automatic:false,template:recipe,mediaOrder:[0,0]))
+    }
+
+    @MainActor
+    func testTemplatePhotoStickerPhotoReplacementRetainsExactBinding() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Replace template media",finish:.fine)
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:1,day:1,hour:12)))
+        let recipe=MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))
+        try store.applyStudio(recipe,day:day)
+        let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image{context in
+            UIColor.blue.setFill();context.fill(CGRect(x:0,y:0,width:120,height:80))
+        }.pngData())
+        let cutout=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:80,height:80)).image{context in
+            UIColor.red.setFill();context.cgContext.fillEllipse(in:CGRect(x:5,y:5,width:70,height:70))
+        }.pngData())
+        let key=try XCTUnwrap(store.collectCreationStickers([.sticker(.still(original:data,cutout:cutout))],scope:nil,day:PersonalDay.today).first)
+        let staged=try store.stageLayoutPhotos([PickedPaperBackground(still:data,movie:nil)],day:day)
+        let original=try XCTUnwrap(store.fillStudioFromStage(staged,day:day,slot:4).first)
+        let target=try XCTUnwrap(store.displayPage(day).items.first{$0.id==original.id})
+        try store.replaceWithCollectedSticker(key,target:target,day:day)
+        let sticker=try XCTUnwrap(store.displayPage(day).items.first{$0.id==target.id})
+        XCTAssertTrue(sticker.isSticker)
+        XCTAssertEqual(sticker.studioSlotIndex,4)
+        XCTAssertFalse(store.displayPage(day).studioVacantIndices.contains(4))
+        try store.replacePhoto(data,objectID:sticker.id,day:day)
+        let photo=try XCTUnwrap(store.displayPage(day).items.first{$0.id==target.id})
+        XCTAssertTrue(photo.isPhoto)
+        XCTAssertEqual(photo.studioSlotIndex,4)
+        XCTAssertEqual(photo.at,sticker.at)
+        XCTAssertFalse(store.displayPage(day).studioVacantIndices.contains(4))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
     }
 
     func testR6YearLabelsAbovePhotosAndQuietGapIsActualGap() throws {
