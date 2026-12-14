@@ -42,6 +42,46 @@ enum DailyRibbonGeometry {
     }
 }
 
+/// Keep the content coordinate underneath the two fingers as density changes.
+/// The native scroll view remains responsible for ordinary single-finger scrolling.
+@MainActor
+private final class DailyRibbonPinchAnchor {
+    private weak var scroll: UIScrollView?
+    private var fraction: CGFloat?
+    private var focal: CGFloat = 0
+    private var requested: (stride: CGFloat, expected: CGFloat, inset: CGFloat)?
+    func connect(_ view: UIScrollView) {
+        scroll=view
+        alignIfReady()
+    }
+    func begin(at point: CGFloat, stride: CGFloat, inset: CGFloat) {
+        guard let scroll, stride>0 else { return }
+        fraction=(scroll.contentOffset.x + scroll.adjustedContentInset.left + point - inset)/stride
+        focal=point
+    }
+    func update(stride: CGFloat, expected: CGFloat, inset: CGFloat, translation: CGFloat) {
+        guard fraction != nil else { return }
+        requested=(stride,expected,inset)
+        alignIfReady(translation:translation)
+    }
+    private var lastTranslation: CGFloat = 0
+    func alignIfReady(translation: CGFloat? = nil) {
+        if let translation { lastTranslation=translation }
+        guard let scroll,let fraction,let request=requested,
+              abs(scroll.contentSize.width-request.expected)<3 else { return }
+        let insets=scroll.adjustedContentInset
+        let low = -insets.left
+        let high=max(low,scroll.contentSize.width-scroll.bounds.width+insets.right)
+        let offset=fraction*request.stride+request.inset-focal-lastTranslation+low
+        let target=min(high,max(low,offset))
+        requested=nil
+        if abs(target-scroll.contentOffset.x)>0.5 {
+            scroll.setContentOffset(CGPoint(x:target,y:scroll.contentOffset.y),animated:false)
+        }
+    }
+    func clear() {fraction=nil;requested=nil;lastTranslation=0}
+}
+
 private struct DailyRibbonSnap: ScrollTargetBehavior {
     let cellWidth: CGFloat
     let spacing: CGFloat
@@ -85,6 +125,9 @@ struct DailyHomeRibbon: View {
     @State private var pinching = false
     @State private var pinchStart: Double = 4.5
     @State private var pinchDensity: Double?
+    @State private var pinchAnchor=DailyRibbonPinchAnchor()
+    @State private var pinchEpoch=UUID()
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("moments.sticker.ribbon.density") private var density = 4.5
     @AppStorage("moments.sticker.ribbon.spacing") private var spacing = 10.0
     private let inset: CGFloat = 4
@@ -125,6 +168,8 @@ struct DailyHomeRibbon: View {
                         guard !touches.blocked, !pinching else { return }; stepDay(offset)
                     }).frame(width: 0, height: 0)
                         .allowsHitTesting(false).accessibilityHidden(true)
+                    CaptureScrollProbe(tracksLayout:true) {pinchAnchor.connect($0)}
+                        .frame(width:0,height:0).allowsHitTesting(false)
                 }
             }
             .accessibilityIdentifier("daily-ribbon-" + day)
@@ -137,21 +182,46 @@ struct DailyHomeRibbon: View {
                 enabled: scrollable && !pinching))
             .scrollDisabled(pinching)
             .background {
-                InteractionTouchProbe(gate: touches, begin: { _ in
+                InteractionTouchProbe(gate: touches, enabled:scenePhase == .active, begin: { point in
+                    pinchEpoch=UUID()
                     pinchStart = density
+                    pinchAnchor.clear()
+                    pinchAnchor.begin(at:point.x,stride:cellWidth+gap,inset:inset)
                     pinching = true
-                }, changed: { scale, _ in
-                    pinchDensity = min(6, max(2, pinchStart / Double(max(0.1, scale))))
+                }, changed: { scale, translation in
+                    guard pinching else{return}
+                    let next=min(6,max(2,pinchStart / Double(max(0.1,scale))))
+                    pinchDensity=next
+                    let nextWidth=DailyRibbonGeometry.cellWidth(viewport:max(1,width-2*inset),density:next,spacing:gap)
+                    let expected=max(width,CGFloat(records.count)*nextWidth+CGFloat(max(0,records.count-1))*gap+2*inset)
+                    pinchAnchor.update(stride:nextWidth+gap,expected:expected,inset:inset,translation:translation.width)
                 }, ended: { _, _, cancelled in
                     if !cancelled, let next = pinchDensity { density = next }
+                    if cancelled {
+                        pinchAnchor.clear()
+                        pinchDensity=nil
+                        pinching=false
+                        return
+                    }
+                    let epoch=pinchEpoch
                     pinchDensity = nil
-                    pinching = false
+                    Task { @MainActor in
+                        try? await Task.sleep(for:.milliseconds(60))
+                        guard pinchEpoch==epoch else{return}
+                        pinchAnchor.alignIfReady()
+                        pinchAnchor.clear()
+                        pinching=false
+                    }
                 })
             }
             .accessibilityAction(named: Text(MomentL10n.text("Previous day"))) { stepDay(-1) }
             .accessibilityAction(named: Text(MomentL10n.text("Next day"))) { stepDay(1) }
             .accessibilityAction(named: Text(MomentL10n.text("Open journal"))) { openJournal?() }
             .onChange(of: width, initial: true) { _, next in viewportWidth = next }
+            .onChange(of:scenePhase) {_,phase in
+                if phase != .active {pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
+            }
+            .onDisappear {pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
             .onAppear {
                 // An explicit day selection starts at the first photo; entering
                 // from the following day starts at the last photo instead.
