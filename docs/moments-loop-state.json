@@ -134,6 +134,29 @@
         }
       ],
       "next": "Consume active Release and device evidence; no old rerun. Reuse next approved stable sticker checkpoint, including the test fix, or trigger latest only if no same-source run and parallel erase work is at checkpoint. Recheck next rotation receipt."
+    },
+    "agent-3": {
+      "observed_at": "2026-12-14T05:41:00Z",
+      "mode": "scheduled",
+      "head": "3a8a6874ccbcd3c17c4beeddfde5d9a805b66147",
+      "reads": [
+        "runbook",
+        "delivery-repair",
+        "ci-results",
+        "loop-state",
+        "AGENTS.md",
+        "PR #9 HEAD",
+        "actual CI and TestFlight jobs",
+        "original native failure log"
+      ],
+      "action": "Verified active exact-source CI 49221030366; native, arm64 and Release smoke in progress. Preserved active verification of already committed actor/eraser fix; no duplicate trigger.",
+      "runs": [
+        49221030366,
+        49209792110,
+        49219430466
+      ],
+      "next": "Agent 1 read exact native/device results and original focused tests; investigate daily empty swipe independently if still open. No full green claim.",
+      "error": null
     }
   }
 }
