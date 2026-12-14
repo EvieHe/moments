@@ -537,6 +537,9 @@ struct PersonalRoot: View {
     @State private var textBrushDiameter:Double=32
     @State private var textBrushHardness:Double=0.85
     @State private var textBrushRestore=false
+    @State private var textBrushSizing=false
+    @State private var comparingEraserID:UUID?
+    @EditorHeapState private var eraserCheckpoint:PersonalStore.TextSessionCheckpoint? = nil
     @EditorHeapState private var textEditCheckpoint:PersonalStore.TextSessionCheckpoint? = nil
     @State private var objectAnchor: CGPoint?
     @State private var objectDrag = CGSize.zero
@@ -3821,6 +3824,8 @@ struct PersonalRoot: View {
         if let proposal = widthProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
+        if editorSession.editorInspector?.isErase == true,let id=comparingEraserID,id==selection,
+           let index=page.items.firstIndex(where:{$0.id==id}) {page.items[index].eraserHistory=nil}
         let activePaper = capture.route == .paper(day)
         return AnyView(GeometryReader { workspace in
             // Keep one fit reference through drawer and keyboard height changes.
@@ -3883,6 +3888,9 @@ struct PersonalRoot: View {
         }
         .onChange(of:studioSlotEditing) {_,active in if !active {clearStudioSlotDrag()}}
         .onChange(of:editorSession.editorInspector) { previous,next in
+            if previous != next && previous?.isErase == true {
+                textBrushSizing=false;comparingEraserID=nil;eraserCheckpoint=nil
+            }
             if previous == .studio,next != .studio {studioSlotEditing=false;clearStudioSlotDrag()}
             if previous == .pageLayout,next != .pageLayout,editorSession.editorInspector==next,directLayoutGroupSelection != nil {
                 clearDirectGroupInteraction();directLayoutGroupSelection=nil
@@ -6741,17 +6749,15 @@ struct PersonalRoot: View {
         let section:EditorV3Section=target.isSticker ? .stickerErase:.textErase
         return JournalTextEraseSurface(target:target,center:board.local(target.at),unit:board.unit,
             diameter:textBrushDiameter,hardness:textBrushHardness,restore:textBrushRestore,
-            ownsBrushInput: !paperTouches.blocked && !paperPinching,
-            canDraw:{canEditTextInspector(target.id,day:day,section:section) && !paperTouches.blocked && !paperPinching},
+            ownsBrushInput: !paperTouches.blocked && !paperPinching && comparingEraserID == nil,
+            showsSizePreview:textBrushSizing,
+            canDraw:{canEditTextInspector(target.id,day:day,section:section) && !paperTouches.blocked && !paperPinching && comparingEraserID == nil},
             preview:{value in
                 guard canEditTextInspector(target.id,day:day,section:section) else{return}
                 stageEditorStyle(value,day:day,expected:target)
             },
             finish:{if canEditTextInspector(target.id,day:day,section:section) {_ = commitEditorProposal(day)}},
-            cancel:{
-                if canEditTextInspector(target.id,day:day,section:section),
-                   editorSession.inspectorProposal?.id==target.id {editorSession.discardProposal()}
-            },
+            cancel:{}, // A cancelled stroke has never staged a store proposal.
             limit:{show(studioText("笔迹已达上限，可撤销或恢复全部后继续","Brush limit reached. Undo or restore all to continue."))})
             .id(target.id)
     }
@@ -6768,10 +6774,18 @@ struct PersonalRoot: View {
                     let previous=current;current.eraserHistory=nil
                     _=commitEditorStyle(current,day:day,expected:previous)
                 }.font(.caption).frame(minHeight:44).disabled(layer.eraserHistory?.isEmpty != false)
+                Image(systemName:"square.split.2x1").font(.system(size:16)).frame(width:44,height:44)
+                    .contentShape(Rectangle())
+                    .onLongPressGesture(minimumDuration:0.12,pressing:{pressed in
+                        comparingEraserID=pressed && selection==layer.id ? layer.id:nil
+                    },perform:{})
+                    .accessibilityLabel(studioText("按住查看擦除前","Hold to compare before erasing"))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction {comparingEraserID=comparingEraserID==layer.id ? nil:layer.id}
             }
             HStack {
                 Text(studioText("尺寸","Size")).font(.caption).frame(minWidth:48,alignment:.leading)
-                Slider(value:$textBrushDiameter,in:6...100,step:1)
+                Slider(value:$textBrushDiameter,in:6...100,step:1,onEditingChanged:{textBrushSizing=$0})
                     .accessibilityLabel(studioText("笔刷尺寸","Brush size"))
                 Text("\(Int(textBrushDiameter))").font(.caption.monospacedDigit()).frame(width:40,alignment:.trailing)
             }.frame(minHeight:40)
@@ -6782,6 +6796,32 @@ struct PersonalRoot: View {
                 Text("\(Int(textBrushHardness*100))%").font(.caption.monospacedDigit()).frame(width:40,alignment:.trailing)
             }.frame(minHeight:40)
         }.tint(theme.ink)
+        .onAppear {
+            if eraserCheckpoint?.id != layer.id || eraserCheckpoint?.day != day {
+                eraserCheckpoint=store.textSessionCheckpoint(layer.id,day:day)
+                textBrushRestore=false
+            }
+        }
+        .onDisappear {textBrushSizing=false;comparingEraserID=nil}
+        .id(layer.id)
+    }
+
+    private func finishEraser(_ day:String) {
+        guard commitEditorProposal(day) else{return}
+        comparingEraserID=nil;textBrushSizing=false;eraserCheckpoint=nil
+        if editorSession.editorInspector == .textErase {editorSession.editorInspector = .style}
+        else {closeEditorInspector(day)}
+    }
+
+    private func discardEraser(_ day:String) {
+        guard let checkpoint=eraserCheckpoint,checkpoint.day==day,selection==checkpoint.id,
+              capture.route == .paper(day),pendingDirectSave==nil,
+              let current=store.displayPage(day).items.first(where:{$0.id==checkpoint.id}),current.locked != true else{return}
+        do {
+            try store.discardTextSession(checkpoint,expected:current,allowSticker:true)
+            editorSession.discardProposal();eraserCheckpoint=nil;comparingEraserID=nil;textBrushSizing=false
+            editorSession.editorInspector = current.isText ? .style:nil
+        } catch {show(error.localizedDescription)}
     }
 
     // Recovery sits above scrolling controls so a failed text edit never
@@ -6810,7 +6850,7 @@ struct PersonalRoot: View {
         AnyView(Group {
             if section.isErase,let layer=selected,layer.locked != true,
                (layer.isText && section == .textErase || layer.isSticker && section == .stickerErase) {
-                EditorV3Panel(title:layer.isSticker ? studioText("橡皮擦","Eraser"):"Text eraser",surface:surface,close:{closeEditorInspector(day)},confirmClose:true,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
+                EditorV3Panel(title:layer.isSticker ? studioText("橡皮擦","Eraser"):"Text eraser",surface:surface,close:{finishEraser(day)},confirmClose:true,cancel:{discardEraser(day)},cancelImmediately:true) {
                     if editorSession.inspectorFailed {textSaveRecovery(day)}
                     textEraseControls(layer,day:day)
                         .disabled(editorSession.inspectorFailed)
