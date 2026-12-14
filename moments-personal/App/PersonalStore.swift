@@ -2002,10 +2002,14 @@ final class PersonalStore: ObservableObject {
                 if let before=previous[page.items[i].id]?.first,before != page.items[i] {page.items[i].compositionGenerated=nil}
             }
         }
+        page.refreshStudioDateOpacity()
         if let old=notebook.pages[day],old.studio != nil {
             let before=Dictionary(grouping:old.items,by:\.id)
             for i in page.items.indices where page.items[i].studioOrnament==true {
-                if let prior=before[page.items[i].id]?.first,prior != page.items[i] {page.items[i].studioInstanceMember=true;page.items[i].studioOrnament=nil}
+                if let prior=before[page.items[i].id]?.first,prior != page.items[i] {
+                    page.items[i].studioInstanceMember=true
+                    if page.studio?.editableForeground != true {page.items[i].studioOrnament=nil}
+                }
             }
         }
         notebook.pages[day] = page.hasContent || page.elementStyleDefaults?.isEmpty == false || PageRef.isCustom(day) ? page : nil
@@ -3749,7 +3753,7 @@ final class PersonalStore: ObservableObject {
         // Includes explicitly stored none/zero; nil does not mean inherit
         // when this individual property is marked as overridden.
         let local=item.resolvedLocalStyle
-        let slot=recipe.slot(index)
+        let slot=recipe.slot(index,in:bounds)
         for property in PageElementStyleProperty.allCases where property.category.accepts(item) {
             if local.contains(property) {
                 property.write(property.value(item),to:&result)
@@ -3785,6 +3789,11 @@ final class PersonalStore: ObservableObject {
     func studioProposal(_ recipe:MomentTemplate, source:PersonalPage, keeping:Set<UUID>?=nil,
                         preserveLamplightGrid:Bool=false,participating:Set<UUID>?=nil) throws -> PersonalPage {
         guard recipe.valid else {throw PersonalStorageError.invalid}
+        if preserveLamplightGrid,keeping==nil,let old=source.studio,
+           old.kind==recipe.kind,old.calendarDefinition?.kind==recipe.calendarDefinition?.kind,
+           old.editableForeground == true,recipe.periodDriven {
+            return try studioPeriodProposal(recipe,old:old,source:source)
+        }
         if preserveLamplightGrid,keeping==nil,let old=source.studio,old.kind==recipe.kind {
             // The month arrows are period navigation, not template application.
             // Preserve all authored objects, background, deleted grid and shelf.
@@ -3821,6 +3830,8 @@ final class PersonalStore: ObservableObject {
         else if source.studio != nil {
             scope=Set(allCandidates.filter{$0.studioSlotIndex != nil || $0.studioInstanceMember == true}.map(\.id))
                 .union(keeping ?? [])
+        } else if source.calendarSheet != nil {
+            scope=Set(allCandidates.filter{$0.calendarSlotDate != nil}.map(\.id)).union(keeping ?? [])
         } else {scope=Set(allCandidates.map(\.id))}
         let candidates=allCandidates.filter{scope.contains($0.id)}
         let slots=studioAvailableSlots(recipe,source:source)
@@ -3837,11 +3848,19 @@ final class PersonalStore: ObservableObject {
         let candidateIDs=Set(candidates.map(\.id))
         let nonparticipants=base.items.filter{$0.studioMedia && !candidateIDs.contains($0.id)}
         base.items.removeAll(where:\.studioMedia)
+        if base.calendarSheet != nil {
+            // A legacy calendar can explicitly switch to the common template
+            // system. Preserve locked and unrelated authored layers.
+            base.items.removeAll{ $0.locked != true && ($0.isEmptyPhotoFrame && $0.calendarSlotDate != nil || $0.calendarLabelDate != nil || $0.calendarHeaderRole != nil) }
+            base.calendarSheet=nil
+        }
         var next=try recipe.apply(to:base,preserveLamplightGrid:preserveLamplightGrid)
         next.items.append(contentsOf:nonparticipants)
         let bounds=next.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
         let byID=Dictionary(uniqueKeysWithValues:try zip(slots,selected).map { index,item in
-            (item.id,try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:]))
+            var placed=try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:])
+            placed.calendarSlotDate=nil;placed.calendarGeometryEdited=nil
+            return (item.id,placed)
         })
         let unchanged=Dictionary(uniqueKeysWithValues:next.items.map{($0.id,$0)})
         let originalIDs=Set(source.items.map(\.id))
@@ -3854,7 +3873,71 @@ final class PersonalStore: ObservableObject {
         let allMedia=source.studioMediaCandidates
         next.studioMediaOrder=allMedia.isEmpty ? nil:allMedia.map(\.id)
         if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}
+        next.refreshStudioDateOpacity()
         guard next.fitsPaper,next.paperGeometryValid else {throw PersonalStorageError.paperOverflow}
+        return next
+    }
+
+    /// Rebase default geometry onto the new period while retaining local edits,
+    /// tombstones, the actual instance transform and unrelated page content.
+    private func studioPeriodProposal(_ recipe:MomentTemplate,old:MomentTemplate,source:PersonalPage)throws->PersonalPage {
+        guard let paper=source.fixedBounds,!source.studioHasLockedMembers else{throw PersonalStorageError.invalid}
+        let transform=source.studioInstanceTransform ?? StudioInstanceTransform()
+        var next=source
+        next.studio=recipe
+        let oldGenerated=Dictionary(uniqueKeysWithValues:try old.generatedForeground(in:paper).map{($0.id,try transform.applying(to:$0))})
+        let newGenerated=Dictionary(uniqueKeysWithValues:try recipe.generatedForeground(in:paper).map{($0.id,try transform.applying(to:$0))})
+        let existing=Set(source.items.map(\.id))
+        func rebase(_ item:PersonalLayer,from prior:PersonalLayer,to target:PersonalLayer)->PersonalLayer {
+            var value=item
+            value.at=LayerPoint(x:target.at.x+item.at.x-prior.at.x,y:target.at.y+item.at.y-prior.at.y)
+            value.angle=target.angle+item.angle-prior.angle
+            value.scale=min(2.5,max(0.25,target.displayScale*item.displayScale/prior.displayScale))
+            if item.content==prior.content {value.content=target.content}
+            value.calendarLabelDate=target.calendarLabelDate
+            if item.photoFrameWidth==prior.photoFrameWidth {value.photoFrameWidth=target.photoFrameWidth}
+            if item.photoFrameHeight==prior.photoFrameHeight {value.photoFrameHeight=target.photoFrameHeight}
+            if item.templateStickerBaseEdge==prior.templateStickerBaseEdge {value.templateStickerBaseEdge=target.templateStickerBaseEdge}
+            return value
+        }
+        var changed:[PersonalLayer]=[],overflow=next.offPaperMedia
+        for item in next.items {
+            if let prior=oldGenerated[item.id] {
+                if let target=newGenerated[item.id] {changed.append(rebase(item,from:prior,to:target))}
+                continue
+            }
+            if let index=item.studioSlotIndex,item.studioMedia {
+                if index>=recipe.capacity {overflow.append(item);continue}
+                if index<old.capacity {
+                    let prior=try transform.applying(to:studioArranged(old,item:item,index:index,bounds:paper,defaults:source.elementStyleDefaults ?? [:]))
+                    let target=try transform.applying(to:studioArranged(recipe,item:item,index:index,bounds:paper,defaults:source.elementStyleDefaults ?? [:]))
+                    changed.append(rebase(item,from:prior,to:target))
+                } else {changed.append(item)}
+                continue
+            }
+            if item.isLamplightGrid {
+                var grid=item
+                grid.decoration?.lamplightGridRows=recipe.rows
+                changed.append(grid)
+            } else {changed.append(item)}
+        }
+        // A role which was present in the old definition but is absent on
+        // paper is a tombstone, not permission to regenerate it.
+        for layer in recipe.generatedForeground(in:paper) where oldGenerated[layer.id]==nil && !existing.contains(layer.id) {
+            changed.append(try transform.applying(to:layer))
+        }
+        next.items=changed
+        var occupied=Set(changed.compactMap(\.studioSlotIndex))
+        var remaining:[PersonalLayer]=[]
+        for item in overflow {
+            guard let index=item.studioSlotIndex,index>=0,index<recipe.capacity,!occupied.contains(index),item.locked != true else{remaining.append(item);continue}
+            let placed=try transform.applying(to:studioArranged(recipe,item:item,index:index,bounds:paper,defaults:source.elementStyleDefaults ?? [:]))
+            next.items.append(placed);occupied.insert(index)
+        }
+        next.offPaperMedia=remaining
+        if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}
+        next.refreshStudioDateOpacity()
+        guard next.fitsPaper,next.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
         return next
     }
 
@@ -3877,7 +3960,7 @@ final class PersonalStore: ObservableObject {
             if let recipe {
                 guard recipe.valid else {throw PersonalStorageError.invalid}
                 if metadata,let previous=page.studio,previous.kind==recipe.kind {
-                    if previous.year != recipe.year || previous.month != recipe.month {
+                    if previous.year != recipe.year || previous.month != recipe.month || previous.calendarDefinition != recipe.calendarDefinition {
                         page=try studioProposal(recipe,source:page,preserveLamplightGrid:true)
                     } else {page.studio=recipe}
                     if recipe.kind == .lamp, let index=page.items.firstIndex(where: \.isLamplightGrid) {
@@ -6015,13 +6098,24 @@ extension PersonalPage {
 
 
 extension PersonalPage {
+    mutating func refreshStudioDateOpacity() {
+        guard let studio,studio.editableForeground == true,studio.periodDriven,let paper=fixedBounds else{return}
+        let filled=Set(items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
+        let labels=studio.generatedForeground(in:paper).filter{$0.calendarLabelDate != nil}
+        let indices=Dictionary(uniqueKeysWithValues:labels.enumerated().map{($0.element.id,$0.offset)})
+        for i in items.indices {
+            if let index=indices[items[i].id] {
+                items[i].objectOpacity=filled.contains(index) ? studio.calendarDefinition?.kind.filledOpacity ?? 0.4:0.9
+            }
+        }
+    }
     func studioAvailableIndices(for recipe:MomentTemplate,usingInstance:Bool)->[Int] {
         guard recipe.valid else{return []}
         let paper=paperRatio?.extent ?? JournalPaperRatio.portrait.extent
         let transform=usingInstance ? studioInstanceTransform ?? StudioInstanceTransform():StudioInstanceTransform()
         let locked=items.filter{$0.locked == true && $0.hasMedia}
         return (0..<recipe.capacity).filter { index in
-            let spec=recipe.slot(index)
+            let spec=recipe.slot(index,in:paper)
             let target=transform.slotBounds(spec,in:paper)
             return !locked.contains {
                 if usingInstance,$0.studioSlotIndex==index {return true}
@@ -6040,7 +6134,7 @@ extension PersonalPage {
         guard let recipe=studio,let paper=fixedBounds else{return .null}
         let actual=transform ?? studioInstanceTransform ?? StudioInstanceTransform()
         return (0..<recipe.capacity).reduce(CGRect.null){box,index in
-            box.union(actual.slotBounds(recipe.slot(index),in:paper))
+            box.union(actual.slotBounds(recipe.slot(index,in:paper),in:paper))
         }
     }
     var studioHasLockedMembers:Bool {
@@ -6091,7 +6185,7 @@ extension PersonalPage {
             allowed.studioInstanceTransform=proposed.studioInstanceTransform
             let next=proposed.studioInstanceTransform ?? StudioInstanceTransform()
             guard allowed==proposed,next.valid,(0..<recipe.capacity).allSatisfy({
-                JournalRecipeGeometry.contains(paper,next.slotBounds(recipe.slot($0),in:paper))
+                JournalRecipeGeometry.contains(paper,next.slotBounds(recipe.slot($0,in:paper),in:paper))
             }) else{throw PersonalStorageError.invalid}
             return next
         }
@@ -6108,7 +6202,7 @@ extension PersonalPage {
         }
         let next=(studioInstanceTransform ?? StudioInstanceTransform()).followed(by:delta)
         guard next.valid,(0..<recipe.capacity).allSatisfy({
-            JournalRecipeGeometry.contains(paper,next.slotBounds(recipe.slot($0),in:paper))
+            JournalRecipeGeometry.contains(paper,next.slotBounds(recipe.slot($0,in:paper),in:paper))
         }) else{throw PersonalStorageError.paperOverflow}
         return next
     }
