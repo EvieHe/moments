@@ -222,6 +222,30 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertEqual(restored.items.filter{$0.studioSlotIndex != nil}.count,2)
     }
 
+    @MainActor
+    func testCalendarShapeRoundTripDoesNotBakeDerivedCrop() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var source=page(1)
+        let crop=PhotoCrop(x:0.1,y:0.12,width:0.78,height:0.76)
+        source.items[0].crop=crop
+        let id=source.items[0].id
+        let square=JournalCalendarRecipe(kind:.blue,date:Date())
+        let year=JournalCalendarRecipe(kind:.year,date:Date())
+        let paper=try XCTUnwrap(source.fixedBounds)
+        let first=try XCTUnwrap(square.slots(in:paper)?.first)
+        let initial=try store.calendarProposal(square,source:source,autoFill:false,assignments:[first.key:id])
+        let placed=try XCTUnwrap(initial.items.first(where:{$0.id==id}))
+        XCTAssertEqual(placed.crop,crop)
+        let annual=try store.calendarProposal(year,source:initial,autoFill:false,rebuilding:true)
+        XCTAssertEqual(annual.items.first(where:{$0.id==id})?.crop,crop)
+        let returned=try store.calendarProposal(square,source:annual,autoFill:false,rebuilding:true)
+        let final=try XCTUnwrap(returned.items.first(where:{$0.id==id}))
+        XCTAssertEqual(final.crop,crop)
+        XCTAssertEqual(final.effectivePhotoCrop,placed.effectivePhotoCrop)
+    }
+
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
         let first = try page.studioBatch(self.page(1).items,fillTemplate:true)
