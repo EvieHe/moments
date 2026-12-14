@@ -683,6 +683,7 @@ jobs:
             const active=new Set(['queued','in_progress','pending','waiting','requested']);
             const releases=(await Promise.all([...active].map(status=>github.paginate(github.rest.actions.listWorkflowRuns,{
               ...repo,workflow_id:'moments-testflight.yml',branch,event:'push',status,per_page:100})))).flat();
+            let uploadMayHaveStarted=false;
             for(const release of releases){
               if(!active.has(release.status)||release.head_branch!==branch||
                 release.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase()||
@@ -698,12 +699,35 @@ jobs:
               const beta=rjobs.filter(j=>j.name==='Archive and upload TestFlight beta');
               if(beta.length>1)continue;
               const job=beta[0],exportStep=job?.steps?.find(s=>s.name==='Verify, export and upload exact audited archive');
-              if(job?.status==='completed'||(exportStep&&exportStep.status!=='queued'&&exportStep.status!=='pending'))continue;
+              const gate=job?.steps?.find(s=>s.name==='Wait for necessary exact-source safety evidence before upload');
+              if(job?.status==='completed')continue;
+              if(gate?.conclusion==='success'||(exportStep&&exportStep.status!=='queued'&&exportStep.status!=='pending')){
+                uploadMayHaveStarted=true;continue;
+              }
               const {data:fresh}=await github.rest.actions.getWorkflowRun({...repo,run_id:release.id});
               if(!active.has(fresh.status)||fresh.run_attempt!==release.run_attempt)continue;
               try{await github.rest.actions.cancelWorkflowRun({...repo,run_id:release.id});}
               catch(error){const {data:latest}=await github.rest.actions.getWorkflowRun({...repo,run_id:release.id});if(active.has(latest.status))throw error;}
               core.info('Cancelled invalid pre-upload beta '+release.id+' after exact Native failure '+ci.id);
+            }
+
+            // Only stop this failing CI's remaining jobs if an actual newer
+            // descendant is already queued/running. Do not abort the only
+            // available failure evidence or a beta whose upload may proceed.
+            if(uploadMayHaveStarted)return;
+            const candidates=(await Promise.all([...active].map(status=>github.paginate(github.rest.actions.listWorkflowRuns,{
+              ...repo,workflow_id:ci.workflow_id,branch,status,per_page:100})))).flat();
+            for(const next of candidates){
+              if(next.run_number<=ci.run_number||!active.has(next.status)||
+                next.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase()||
+                next.head_branch!==branch||!['push','workflow_dispatch'].includes(next.event)||next.head_sha===ci.head_sha)continue;
+              const {data:comparison}=await github.rest.repos.compareCommits({...repo,base:ci.head_sha,head:next.head_sha});
+              if(comparison.status!=='ahead'||comparison.merge_base_commit?.sha!==ci.head_sha)continue;
+              const {data:fresh}=await github.rest.actions.getWorkflowRun({...repo,run_id:next.id});
+              if(!active.has(fresh.status))continue;
+              core.info('Stop failed obsolete CI '+ci.id+'; successor '+next.id+' will execute its own full scope.');
+              await github.rest.actions.cancelWorkflowRun({...repo,run_id:ci.id});
+              return;
             }
 
   abort-invalid-release-beta:
@@ -727,6 +751,7 @@ jobs:
             const active=new Set(['queued','in_progress','pending','waiting','requested']);
             const releases=(await Promise.all([...active].map(status=>github.paginate(github.rest.actions.listWorkflowRuns,{
               ...repo,workflow_id:'moments-testflight.yml',branch,event:'push',status,per_page:100})))).flat();
+            let uploadMayHaveStarted=false;
             for(const release of releases){
               if(!active.has(release.status)||release.head_branch!==branch||
                 release.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase()||
@@ -742,12 +767,35 @@ jobs:
               const beta=rjobs.filter(j=>j.name==='Archive and upload TestFlight beta');
               if(beta.length>1)continue;
               const job=beta[0],exportStep=job?.steps?.find(s=>s.name==='Verify, export and upload exact audited archive');
-              if(job?.status==='completed'||(exportStep&&exportStep.status!=='queued'&&exportStep.status!=='pending'))continue;
+              const gate=job?.steps?.find(s=>s.name==='Wait for necessary exact-source safety evidence before upload');
+              if(job?.status==='completed')continue;
+              if(gate?.conclusion==='success'||(exportStep&&exportStep.status!=='queued'&&exportStep.status!=='pending')){
+                uploadMayHaveStarted=true;continue;
+              }
               const {data:fresh}=await github.rest.actions.getWorkflowRun({...repo,run_id:release.id});
               if(!active.has(fresh.status)||fresh.run_attempt!==release.run_attempt)continue;
               try{await github.rest.actions.cancelWorkflowRun({...repo,run_id:release.id});}
               catch(error){const {data:latest}=await github.rest.actions.getWorkflowRun({...repo,run_id:release.id});if(active.has(latest.status))throw error;}
               core.info('Cancelled invalid pre-upload beta '+release.id+' after exact Release safety failure '+ci.id);
+            }
+
+            // Only stop this failing CI's remaining jobs if an actual newer
+            // descendant is already queued/running. Do not abort the only
+            // available failure evidence or a beta whose upload may proceed.
+            if(uploadMayHaveStarted)return;
+            const candidates=(await Promise.all([...active].map(status=>github.paginate(github.rest.actions.listWorkflowRuns,{
+              ...repo,workflow_id:ci.workflow_id,branch,status,per_page:100})))).flat();
+            for(const next of candidates){
+              if(next.run_number<=ci.run_number||!active.has(next.status)||
+                next.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase()||
+                next.head_branch!==branch||!['push','workflow_dispatch'].includes(next.event)||next.head_sha===ci.head_sha)continue;
+              const {data:comparison}=await github.rest.repos.compareCommits({...repo,base:ci.head_sha,head:next.head_sha});
+              if(comparison.status!=='ahead'||comparison.merge_base_commit?.sha!==ci.head_sha)continue;
+              const {data:fresh}=await github.rest.actions.getWorkflowRun({...repo,run_id:next.id});
+              if(!active.has(fresh.status))continue;
+              core.info('Stop failed obsolete CI '+ci.id+'; successor '+next.id+' will execute its own full scope.');
+              await github.rest.actions.cancelWorkflowRun({...repo,run_id:ci.id});
+              return;
             }
 
   ui-admission:

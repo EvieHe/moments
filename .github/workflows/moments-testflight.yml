@@ -149,9 +149,10 @@ jobs:
             }
             // A successful exact upload is not rebuilt merely to relabel CI.
             const {data:tfWorkflow}=await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-testflight.yml'});
-            const previous=await github.paginate(github.rest.actions.listWorkflowRuns,{
-              ...repo,workflow_id:tfWorkflow.id,branch:'integration/ios-v1',event:'push',status:'completed',per_page:30
-            },(response,done)=>{done();return response.data.workflow_runs;});
+            const {data:priorPage}=await github.rest.actions.listWorkflowRuns({
+              ...repo,workflow_id:tfWorkflow.id,branch:'integration/ios-v1',event:'push',status:'completed',per_page:50
+            });
+            const previous=priorPage.workflow_runs;
             for(const prior of previous){
               if(prior.id===context.runId||prior.workflow_id!==tfWorkflow.id||prior.head_branch!=='integration/ios-v1'||
                 prior.head_repository?.full_name?.toLowerCase()!==sameRepo||prior.event!=='push'||
@@ -380,6 +381,9 @@ jobs:
           profile_uuid=""
           derived=""
           cleanup() {
+            if [[ -f "$work/archive.log" ]]; then
+              python3 scripts/ci-compile-profile.py "$work/archive.log" --label "Device Archive" || true
+            fi
             if [[ -n "$profile_uuid" ]]; then
               rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$profile_uuid.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$profile_uuid.mobileprovision"
             fi
@@ -528,12 +532,6 @@ jobs:
           ditto -c -k --keepParent "$work/Moments.xcarchive" "$payload/Moments.xcarchive.zip"
           (cd "$payload" && shasum -a 256 Moments.xcarchive.zip > SHA256SUMS)
           echo "build_number=$build" >> "$GITHUB_OUTPUT"
-      - name: Summarize Device Archive Swift compiler hotspots and CAS evidence
-        if: always() && !cancelled()
-        continue-on-error: true
-        working-directory: moments-personal
-        run: |
-          python3 scripts/ci-compile-profile.py "$RUNNER_TEMP/MomentsArchive-build.log" --label "Device Archive"
       - name: Bound optional compiler cache
         if: always()
         continue-on-error: true
