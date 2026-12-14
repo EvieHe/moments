@@ -519,4 +519,46 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertNil(capture.held)
         XCTAssertFalse(capture.selectingPlacement)
     }
+
+    func testHomeRibbonLiftUsesExistingTargetFlowAndCancelDoesNotWrite() throws {
+        let capture=try setup()
+        let image=try XCTUnwrap(capture.source?.thumbnail)
+        capture.reset()
+        let id=UUID()
+        capture.materialImage={_ in image}
+        capture.frames=[
+            .dailyRibbonViewport:CGRect(x:10,y:300,width:300,height:90),
+            .dailyMaterial(id,"daily-asset",origin):CGRect(x:20,y:310,width:75,height:75),
+            .dailyMaterial(UUID(),"offscreen",origin):CGRect(x:320,y:310,width:75,height:75)
+        ]
+        XCTAssertFalse(capture.canBegin(CGPoint(x:350,y:340)))
+        XCTAssertTrue(capture.canBegin(CGPoint(x:55,y:340)))
+        var count=0
+        capture.onDrop={_,_,_,_,_ in count+=1}
+        capture.touch(.began,at:CGPoint(x:55,y:340))
+        XCTAssertEqual(capture.route,.targets)
+        XCTAssertEqual(capture.held?.stickerKey,"daily-asset")
+        XCTAssertTrue(capture.isTracking)
+        capture.touch(.cancelled,at:CGPoint(x:55,y:340))
+        XCTAssertEqual(capture.route,.home)
+        XCTAssertNil(capture.held)
+        XCTAssertEqual(count,0)
+        capture.frames=[
+            .dailyRibbonViewport:CGRect(x:10,y:300,width:300,height:90),
+            .dailyMaterial(id,"daily-asset",origin):CGRect(x:20,y:310,width:75,height:75)
+        ]
+        capture.touch(.began,at:CGPoint(x:55,y:340))
+        capture.selectDate(previous)
+        let canvas=CGRect(x:20,y:150,width:300,height:340)
+        capture.frames=[.paper(previous):canvas,.viewport:canvas]
+        capture.onDrop={_,original,key,day,_ in
+            XCTAssertNil(original);XCTAssertEqual(key,"daily-asset")
+            XCTAssertEqual(day,self.previous);count+=1
+        }
+        capture.touch(.changed,at:CGPoint(x:175,y:280))
+        capture.touch(.ended,at:CGPoint(x:175,y:280))
+        capture.touch(.ended,at:CGPoint(x:175,y:280))
+        XCTAssertEqual(count,1)
+        XCTAssertNil(capture.held)
+    }
 }
