@@ -150,3 +150,48 @@ struct NotebookPagerCard<Content: View>: View {
             .zIndex(p.depth)
     }
 }
+
+struct HomeNotebookCoverFrames: PreferenceKey {
+    static let defaultValue: [String:CGRect] = [:]
+    static func reduce(value: inout [String:CGRect], nextValue: () -> [String:CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+/// One progress value, separate cover and actual inner artwork. No asset
+/// morphing: the front cover always keeps its measured physical proportion.
+@MainActor
+struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
+    let source: CGRect
+    let inner: CGRect
+    nonisolated var progress: CGFloat
+    let cover: Cover
+    let paper: Paper
+    init(source:CGRect,inner:CGRect,progress:CGFloat,@ViewBuilder cover:()->Cover,@ViewBuilder paper:()->Paper) {
+        self.source=source;self.inner=inner;self.progress=progress
+        self.cover=cover();self.paper=paper()
+    }
+    nonisolated var animatableData: CGFloat {
+        get {progress}
+        set {progress=newValue}
+    }
+    private func phase(_ low:CGFloat,_ high:CGFloat)->CGFloat {
+        min(1,max(0,(progress-low)/(high-low)))
+    }
+    var body: some View {
+        let ratio=max(0.01,source.width/max(1,source.height))
+        let w=min(max(inner.width,source.width),max(inner.height,source.height)*ratio)
+        let h=w/ratio
+        let target=CGRect(x:inner.midX-w/2,y:inner.midY-h/2,width:w,height:h)
+        let rect=JournalMotion.coverFrame(source:source,destination:target,progress:phase(0,0.58))
+        ZStack {
+            paper.frame(width:inner.width,height:inner.height)
+                .position(x:inner.midX,y:inner.midY)
+                .opacity(Double(phase(0.28,0.65)))
+            cover.frame(width:rect.width,height:rect.height)
+                .rotation3DEffect(.degrees(-104*Double(phase(0.27,0.91))),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.5)
+                .opacity(Double(1-phase(0.70,0.90)))
+                .position(x:rect.midX,y:rect.midY)
+        }
+    }
+}
