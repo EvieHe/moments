@@ -4269,7 +4269,7 @@ final class PersonalStore: ObservableObject {
             guard let recipe=page.studio,let paper=page.fixedBounds else {throw PersonalStorageError.invalid}
             let byID=Dictionary(uniqueKeysWithValues:page.offPaperMedia.map{($0.id,$0)})
             let selected=try ids.map { id in
-                guard let item=byID[id] else {throw PersonalStorageError.invalid}
+                guard let item=byID[id],item.studioMedia else {throw PersonalStorageError.invalid}
                 return item
             }
             let available=studioVacantSlots(in:page)
@@ -6356,9 +6356,13 @@ extension PersonalPage {
             }
         }
     }
+    var studioOccupiedIndices:Set<Int> {
+        guard let recipe=studio else{return []}
+        return Set(items.filter(\.hasMedia).compactMap(\.studioSlotIndex).filter{(0..<recipe.capacity).contains($0)})
+    }
     var studioVacantIndices:[Int] {
         guard let recipe=studio,fixedBounds != nil else{return []}
-        let occupied=Set(items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
+        let occupied=studioOccupiedIndices
         return studioAvailableIndices(for:recipe,usingInstance:true).filter{!occupied.contains($0)}
     }
     /// The structural bounds include unoccupied slots, so a template with
