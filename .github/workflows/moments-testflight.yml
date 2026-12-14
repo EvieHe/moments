@@ -46,6 +46,13 @@ jobs:
             if (!lines.length) throw new Error('Missing internal release request');
             const request = JSON.parse(lines.at(-1).slice(prefix.length));
             if (!/^[0-9a-f]{40}$/.test(request.source ?? '')) throw new Error('Invalid frozen source SHA');
+            // Verify the frozen tree on Linux too, including no-Mac reuse.
+            const git=require('node:child_process').execFileSync;
+            git('git',['merge-base','--is-ancestor',request.source,'HEAD'],{stdio:'pipe'});
+            git('git',['diff','--exit-code',request.source,'HEAD','--','moments-personal',
+              '.github/workflows/moments-personal.yml','.github/workflows/moments-testflight.yml',
+              ':(exclude)moments-personal/TestFlightRequest.txt',':(exclude)moments-personal/docs/**',
+              ':(exclude)moments-personal/ACCEPTANCE.md'],{stdio:'pipe'});
             core.setOutput('source', request.source);
             if (request.stage === 'repair-diagnostic' && ['pending', 'failed', 'not_run'].includes(request.ci_state)) {
               if (!Number.isSafeInteger(request.ci_run) || request.ci_run <= 0) throw new Error('Exact-source CI run required');

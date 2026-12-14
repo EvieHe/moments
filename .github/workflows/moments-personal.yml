@@ -720,7 +720,8 @@ jobs:
             for(const next of candidates){
               if(next.run_number<=ci.run_number||!active.has(next.status)||
                 next.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase()||
-                next.head_branch!==branch||!['push','workflow_dispatch'].includes(next.event)||next.head_sha===ci.head_sha)continue;
+                next.head_branch!==branch||next.event!=='push'||next.head_sha===ci.head_sha||
+                !/\[ci:(full|repair)\]/.test(next.head_commit?.message??''))continue;
               const {data:comparison}=await github.rest.repos.compareCommits({...repo,base:ci.head_sha,head:next.head_sha});
               if(comparison.status!=='ahead'||comparison.merge_base_commit?.sha!==ci.head_sha)continue;
               const {data:fresh}=await github.rest.actions.getWorkflowRun({...repo,run_id:next.id});
@@ -788,7 +789,8 @@ jobs:
             for(const next of candidates){
               if(next.run_number<=ci.run_number||!active.has(next.status)||
                 next.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase()||
-                next.head_branch!==branch||!['push','workflow_dispatch'].includes(next.event)||next.head_sha===ci.head_sha)continue;
+                next.head_branch!==branch||next.event!=='push'||next.head_sha===ci.head_sha||
+                !/\[ci:(full|repair)\]/.test(next.head_commit?.message??''))continue;
               const {data:comparison}=await github.rest.repos.compareCommits({...repo,base:ci.head_sha,head:next.head_sha});
               if(comparison.status!=='ahead'||comparison.merge_base_commit?.sha!==ci.head_sha)continue;
               const {data:fresh}=await github.rest.actions.getWorkflowRun({...repo,run_id:next.id});
