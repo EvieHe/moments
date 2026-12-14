@@ -229,8 +229,10 @@ struct JournalCoverFlight: View, Animatable {
         set { progress = newValue }
     }
     var body: some View {
-        let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: progress)
-        let radius: CGFloat = 5 * (1 - min(1, max(0, progress)))
+        let q=min(1,max(0,progress))
+        let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: q)
+            .offsetBy(dx:0,dy:-20*sin(q * .pi))
+        let radius: CGFloat = 5 * (1-q)
         JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true)
             .frame(width: rect.width, height: rect.height)
             .clipShape(RoundedRectangle(cornerRadius: radius))

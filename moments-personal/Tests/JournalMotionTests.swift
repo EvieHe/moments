@@ -29,6 +29,21 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertFalse(NotebookBrowseGeometry.readerReturn(translation:CGSize(width:100,height:-95),projected:CGSize(width:100,height:-180)))
         XCTAssertFalse(NotebookBrowseGeometry.readerReturn(translation:CGSize(width:4,height:-20),projected:CGSize(width:4,height:-300)))
     }
+    func testNotebookProjectionWindowAndFocus() {
+        XCTAssertEqual(NotebookBrowseGeometry.visibleIndices(position:0,count:0),0..<0)
+        XCTAssertEqual(NotebookBrowseGeometry.visibleIndices(position:0,count:100),0..<6)
+        XCTAssertEqual(NotebookBrowseGeometry.visibleIndices(position:99,count:100),94..<100)
+        XCTAssertLessThanOrEqual(NotebookBrowseGeometry.visibleIndices(position:50.5,count:1000).count,12)
+        let center=NotebookBrowseGeometry.projection(distance:0,width:390,reduced:false,focusWidth:350,pageWidth:350)
+        let side=NotebookBrowseGeometry.projection(distance:1,width:390,reduced:false,focusWidth:350,pageWidth:260)
+        let far=NotebookBrowseGeometry.projection(distance:4.7,width:390,reduced:false)
+        XCTAssertEqual(center.opacity,1)
+        XCTAssertEqual(center.offset,0)
+        XCTAssertEqual(center.degrees,0)
+        XCTAssertLessThan(side.opacity,center.opacity)
+        XCTAssertLessThan(side.depth,center.depth)
+        XCTAssertEqual(far.opacity,0,accuracy:0.001)
+    }
     func testNotebookStickerMotionKeepsPhotosAndTextFixed() {
         let photo = PersonalLayer(sticker:"photo",at:.center,kind:.photo)
         let sticker = PersonalLayer(sticker:"sticker",at:.center,kind:.sticker)

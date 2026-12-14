@@ -17,15 +17,25 @@ enum NotebookBrowseGeometry {
         let opacity: Double
         let depth: Double
     }
-    static func projection(distance d: CGFloat, width: CGFloat, reduced: Bool) -> Projection {
+    static func projection(distance d: CGFloat, width: CGFloat, reduced: Bool,
+                           focusWidth:CGFloat?=nil,pageWidth:CGFloat?=nil) -> Projection {
         let a = abs(d), sign: CGFloat = d < 0 ? -1 : 1
         let e = sin(min(a, 1) * .pi / 2)
-        let target = sign * (stride(width) * e + max(0, a - 1) * width * 0.126)
+        let targetStride=max(width*0.405,((focusWidth ?? width*0.9)+(pageWidth ?? width*0.9)*0.64)/2+6)
+        let target = sign * (targetStride * e + max(0, a - 1) * width * 0.126)
+        let edge=min(1,max(0,(4.7-a)/0.65))
+        let fade=max(0,1-0.10*e-0.11*max(0,a-1))*edge
         return Projection(offset: reduced ? 0 : target - d * stride(width),
                           degrees: reduced ? 0 : Double(-sign * 36 * e),
                           scale: reduced ? 1 : 1 - 0.09 * e,
-                          opacity: reduced ? 1 : Double(min(1, max(0, (4.7 - a) / 0.65))),
+                          opacity: reduced ? Double(edge) : Double(fade),
                           depth: -Double(a))
+    }
+    static func visibleIndices(position:CGFloat,count:Int)->Range<Int> {
+        guard count>0,position.isFinite else{return 0..<0}
+        let center=min(CGFloat(count-1),max(0,position))
+        let lo=max(0,Int(floor(center))-5),hi=min(count,Int(ceil(center))+6)
+        return lo..<hi
     }
     static func readerReturn(translation: CGSize, projected: CGSize) -> Bool {
         let up = -translation.height
@@ -126,28 +136,50 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         if next != sample { sample = next }
     }
 }
+/// The native rail supplies real page targets and scroll physics; artwork
+/// is a bounded overlay in the SAME scroll content. This avoids the lazy
+/// stack discarding outer pages whose projected rectangles are still visible.
+/// Hit testing stays on the transformed real buttons, not fake page slots.
 @MainActor
-struct NotebookPagerCard<Content: View>: View {
-    @ObservedObject var motion: NotebookPagerMotion
-    let index: Int
-    let width: CGFloat
-    let reduced: Bool
-    let content: Content
-    init(motion: NotebookPagerMotion, index: Int, width: CGFloat, reduced: Bool, @ViewBuilder content: () -> Content) {
-        self.motion = motion; self.index = index; self.width = width; self.reduced = reduced
-        self.content = content()
+struct NotebookPagerArtwork<Content:View>: View {
+    @ObservedObject var motion:NotebookPagerMotion
+    let keys:[String]
+    let viewport:CGSize
+    let reduced:Bool
+    let paperSize:(String)->CGSize
+    let content:(String,Int,CGSize)->Content
+    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,
+         paperSize:@escaping(String)->CGSize,@ViewBuilder content:@escaping(String,Int,CGSize)->Content) {
+        self.motion=motion;self.keys=keys;self.viewport=viewport;self.reduced=reduced
+        self.paperSize=paperSize;self.content=content
     }
-    var body: some View {
-        let d = CGFloat(index) - motion.sample.position
-        let p = NotebookBrowseGeometry.projection(distance: d, width: width, reduced: reduced)
-        content
-            .environment(\.notebookStickerMotion, NotebookStickerMotion(displacement: reduced ? 0 : motion.sample.displacement * max(0.18, 1 - abs(d) * 0.23)))
-            .scaleEffect(p.scale)
-            .rotation3DEffect(.degrees(p.degrees), axis: (x: 0, y: 1, z: 0), perspective: 0.55)
-            .opacity(p.opacity)
-            .offset(x: p.offset)
-            .frame(width: NotebookBrowseGeometry.stride(width))
-            .zIndex(p.depth)
+    private var focusWidth:CGFloat {
+        guard !keys.isEmpty else{return viewport.width*0.9}
+        let p=min(CGFloat(keys.count-1),max(0,motion.sample.position))
+        let lo=Int(floor(p)),hi=min(keys.count-1,lo+1)
+        let q=p-CGFloat(lo)
+        return paperSize(keys[lo]).width*(1-q)+paperSize(keys[hi]).width*q
+    }
+    var body:some View {
+        let stride=NotebookBrowseGeometry.stride(viewport.width)
+        let indices=NotebookBrowseGeometry.visibleIndices(position:motion.sample.position,count:keys.count)
+        let focus=focusWidth
+        ZStack(alignment:.topLeading) {
+            ForEach(Array(indices.map { (index:$0,key:keys[$0]) }),id:\.key) { item in
+                let size=paperSize(item.key)
+                let d=CGFloat(item.index)-motion.sample.position
+                let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width)
+                content(item.key,item.index,size)
+                    .environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-abs(d)*0.23)))
+                    .scaleEffect(p.scale)
+                    .rotation3DEffect(.degrees(p.degrees),axis:(x:0,y:1,z:0),perspective:0.55)
+                    .opacity(p.opacity)
+                    .position(x:(CGFloat(item.index)+0.5)*stride+p.offset,y:viewport.height/2)
+                    .zIndex(p.depth)
+                    .allowsHitTesting(p.opacity>0.03)
+                    .accessibilityHidden(p.opacity<=0.03)
+            }
+        }.frame(width:max(stride,CGFloat(keys.count)*stride),height:viewport.height,alignment:.topLeading)
     }
 }
 
