@@ -896,6 +896,10 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Placed sticker")).count, 2)
             XCTAssertTrue(app.buttons["Placed photo"].exists)
             app.buttons["journal-back"].tap()
+            let departed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),
+                                                    object:app.buttons["journal-done"])
+            XCTAssertEqual(XCTWaiter.wait(for:[departed],timeout:5),.completed,
+                           "One Back tap must return from the editor to the previous browse surface")
         }
         day.tap()
         openSelectedDailyJournal(app)
@@ -3848,8 +3852,11 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertNotEqual(crop.value as? String, "100%", "The proposed crop must actually change")
         captureScreenshot(app, name: "Photo-style")
         app.buttons["Cancel"].tap()
+        let dismissed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:crop)
+        XCTAssertEqual(XCTWaiter.wait(for:[dismissed],timeout:5),.completed,
+                       "Cancel must dismiss the proposed crop before reopening")
         tapEditorTool(app, "Precise transform and advanced style")
-        XCTAssertTrue(crop.waitForExistence(timeout: 5))
+        XCTAssertTrue(crop.waitForExistence(timeout: 5),"The style editor must reopen after Cancel")
         XCTAssertEqual(crop.value as? String, "100%", "Cancel must restore full crop width")
         app.buttons["Cancel"].tap()
         app.buttons["journal-done"].tap()
