@@ -1420,6 +1420,7 @@ struct PersonalRoot: View {
                     }
                 }
                 Button(MomentL10n.text("Photo library")) {beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
+                Button(studioText("从照片提取贴纸","Extract stickers from photos")) {beginPaperCapture(day,fromLibrary:true,intent:.extract,layoutDraftOnly:true)}
                 Button(MomentL10n.text("Live Photos")) {beginLivePhotoImport(layoutDraftOnly:true)}
                 Button(MomentL10n.text("Take photo")) {beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}
                 Button(MomentL10n.text("Choose from stickers")) {
@@ -1610,6 +1611,7 @@ struct PersonalRoot: View {
             Button("Photo"){beginPaperCapture(target.day,replacing:target.id,fromLibrary:true)}
             Button("Live Photo"){beginLivePhotoImport(replacing:target.id)}
             Button("Stickers"){stickerTarget=target}
+            Button(studioText("提取贴纸","Extract sticker")) {beginLivePhotoImport(replacing:target.id,mixed:true,extract:true)}
         }
         .startupBoundSheet(item: $sharedFile) { file in JournalShareSheet(url: file.url) }
         .startupBoundSheet(item: $journalExportPreview) { preview in JournalExportPreviewSheet(preview: preview, workStore:store) }
@@ -1695,14 +1697,14 @@ struct PersonalRoot: View {
                 switch destination {
                 case .paper(let day):
                     guard capture.route == .paper(day),editing else{throw PersonalStorageError.invalid}
-                    let added=try store.keepDynamicStickers(results,day:day,automatic:false)
+                    let added=try store.keepReviewedStickers(results,day:day)
                     finishOrdinaryImport(added,day:day)
                 case .daily(let day):
                     guard capture.route == .home,PersonalDay.date(day) != nil else{throw PersonalStorageError.invalid}
-                    _=try store.keepDynamicStickers(results,day:day,insertIntoPage:false,recordDaily:true)
+                    _=try store.keepReviewedStickers(results,day:day,insertIntoPage:false,recordDaily:true)
                 case .library(let collection,let assignDefault):
                     guard capture.route == .home,tab == .library else{throw PersonalStorageError.invalid}
-                    _=try store.keepDynamicStickers(results,day:PersonalDay.today,collection:collection,
+                    _=try store.keepReviewedStickers(results,day:PersonalDay.today,collection:collection,
                         insertIntoPage:false,recordDaily:false,assignDefault:assignDefault)
                 }
             }
@@ -7125,6 +7127,7 @@ struct PersonalRoot: View {
             rows.append(.init(id:"editor-tool-adjust",title:MomentL10n.text("Adjust"),icon:"sun.max",action:{section(.adjust)}))
             rows.append(.init(id:"photo-rotate",title:studioText("旋转","Rotate"),icon:"rotate.right",action:{rotateSelectedObject(layer,day:day)}))
             rows.append(.init(id:"photo-replace-sticker",title:studioText("替换贴纸","Replace with sticker"),icon:"seal",action:{stickerTarget=StickerTarget(day:day,item:layer)}))
+            rows.append(.init(id:"photo-replace-extracted-sticker",title:studioText("提取贴纸替换","Replace with extracted sticker"),icon:"scissors",action:{beginLivePhotoImport(replacing:layer.id,mixed:true,extract:true)}))
             if layer.directLayoutGroup==nil {
                 rows.append(.init(id:"editor-layout-selected",title:MomentL10n.text("Layout"),icon:"rectangle.3.group",action:{requestAutoLayout(day)}))
             }
@@ -7765,12 +7768,34 @@ struct PersonalRoot: View {
         let limit=replacement == nil ? max(1,min(extract ? 30:12,explicitFillRemaining ?? (extract ? 30:12),handoff == nil ? 30:remaining)):1
         let group=directImportGroup
         let fixed=layoutImportEpoch != nil || group != nil
-        let reviewLimit=max(1,min(12,remaining))
+        let studioFill=studioFillDay==day && studioFillDay != nil
+        let calendarFill=calendarDraft != nil && calendarLayoutDay==day
+        let expectedStage=stagedLayoutMedia?.source,expectedStudio=studioDraft?.proposed,expectedCalendar=calendarDraft?.draftID
+        let expectedSlot=studioFillSlot,expectedCalendarSlot=calendarSlotImportTarget
+        let reviewLimit=replacement != nil || expectedCalendarSlot != nil ? 1:max(1,min(12,remaining,explicitFillRemaining ?? 12))
         let subjectCommit:(([JournalLayoutPreparedMedia])throws->Void)? = (extract || handoff != nil) ? {media in
             guard let day,let session,livePhotoImportSession==session,let baseline=livePhotoImportBaseline,
                   capture.route == .paper(day),editing,scenePhase == .active,(!privacyEnabled || unlocked),
                   arrangementEpoch==livePhotoImportStartEpoch,store.displayPage(day)==baseline,
                   !media.isEmpty,media.count<=reviewLimit else{throw PersonalStorageError.invalid}
+            if let replacement {
+                guard media.count==1,let item=media.first else{throw PersonalStorageError.invalid}
+                try store.replaceWithReviewedSticker(item,target:replacement,day:day,expected:baseline)
+                selection=replacement.id;livePhotoImportSession=nil;return
+            }
+            if studioFill || calendarFill {
+                guard arrangementImportIsCurrent(layoutImportEpoch,day:day),
+                      stagedLayoutMedia?.source==expectedStage,studioDraft?.proposed==expectedStudio,
+                      calendarDraft?.draftID==expectedCalendar,studioFillSlot==expectedSlot,
+                      calendarSlotImportTarget==expectedCalendarSlot else{throw PersonalStorageError.invalid}
+                if studioFill {
+                    try finishStudioFill(store.stageReviewedLayoutMedia(media,day:day,appending:studioDraft != nil ? stagedLayoutMedia:nil),day:day)
+                } else {
+                    try updateStagedLayout(store.stageReviewedLayoutMedia(media,day:day,appending:stagedLayoutMedia),day:day)
+                    selection=nil;editorSession.editorInspector = .studio
+                }
+                livePhotoImportSession=nil;return
+            }
             let added:[PersonalLayer]
             if fixed {
                 added=try store.commitImportedLayoutMedia(media,day:day,group:group,expected:baseline)
@@ -8872,6 +8897,7 @@ struct PersonalRoot: View {
                         }
                     }
                     Button(MomentL10n.text("Photo library")) {calendarSlotImportTarget=slot;beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
+                    Button(studioText("从照片提取贴纸","Extract stickers from photos")) {calendarSlotImportTarget=slot;beginPaperCapture(day,fromLibrary:true,intent:.extract,layoutDraftOnly:true)}
                     Button(MomentL10n.text("Live Photos")) {calendarSlotImportTarget=slot;beginLivePhotoImport(layoutDraftOnly:true)}
                     Button(MomentL10n.text("Take photo")) {calendarSlotImportTarget=slot;beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}
                     Button(MomentL10n.text("Choose from stickers")) {

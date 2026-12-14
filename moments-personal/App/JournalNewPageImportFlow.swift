@@ -178,6 +178,7 @@ struct JournalSubjectReviewTile:Identifiable {
     let preview:CGImage?
     let motion:Bool
     let original:Bool
+    var failed=false
 }
 
 struct JournalSubjectReviewGrid:View {
@@ -203,15 +204,16 @@ struct JournalSubjectReviewGrid:View {
                                 .background(.background,in:Circle()).padding(4)
                         }
                         .overlay(alignment:.bottomLeading) {
-                            if tile.motion || tile.original {
-                                Image(systemName:tile.motion ? "livephoto":"photo")
+                            if tile.failed || tile.motion || tile.original {
+                                Image(systemName:tile.failed ? "exclamationmark.circle":(tile.motion ? "livephoto":"photo"))
+                                    .foregroundStyle(tile.failed ? Color.orange:Color.primary)
                                     .font(.caption2).padding(4).background(.regularMaterial,in:Circle()).padding(3)
                             }
                         }
                         .opacity(chosen ? 1:0.58)
                         .contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                    .accessibilityLabel(studioText("主体","Subject")+" "+String(tile.id.source+1)+"-"+String(tile.id.ordinal+1))
+                    .accessibilityLabel(studioText("主体","Subject")+" "+String(tile.id.source+1)+"-"+String(tile.id.ordinal+1)+(tile.failed ? " · "+studioText("跟踪失败","Tracking failed"):""))
                     .accessibilityAddTraits(chosen ? .isSelected:[])
                     .accessibilityIdentifier("subject-review-\(tile.id.source)-\(tile.id.ordinal)")
             }
@@ -452,7 +454,9 @@ struct JournalNewPageImportFlow:View {
     private var subjectTiles:[JournalSubjectReviewTile] {
         subjectSelection.available.sorted().compactMap {id in
             if dynamicSubjects[id.source] != nil {
-                return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:true,original:false)
+                let isMotion:Bool
+                if case .sticker(.still)=motionResults[id] {isMotion=false} else {isMotion=true}
+                return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:isMotion,original:false,failed:failedMotion.contains(id))
             }
             guard let items=preparedSubjects[id.source],items.indices.contains(id.ordinal) else{return nil}
             let item=items[id.ordinal]
@@ -1287,6 +1291,15 @@ struct JournalNewPageImportFlow:View {
         }
     }
 
+    private func useStaticSubject(_ id:JournalSubjectReviewID) {
+        guard !busy,scenePhase == .active,failedMotion.contains(id),let session=dynamicSubjects[id.source] else{return}
+        do {
+            let item=JournalLayoutPreparedMedia.sticker(try session.staticReviewCandidate(id.ordinal))
+            guard reviewFits([item]) else{throw PersonalStorageError.invalid}
+            motionResults[id]=item;failedMotion.remove(id)
+        } catch {errorMessage=error.localizedDescription}
+    }
+
     private func trackSelectedSubjects(_ ids:[JournalSubjectReviewID]) {
         let epoch=UUID()
         token=epoch;trackingSubjects=true;trackedCount=0;trackingTotal=ids.count
@@ -1346,9 +1359,16 @@ struct JournalNewPageImportFlow:View {
                                 .font(.caption).foregroundStyle(.secondary)
                         }.frame(maxWidth:.infinity,minHeight:44)
                     }
-                    if !failedMotion.isDisjoint(with:subjectSelection.selected) {
-                        Text(studioText("部分动态主体跟踪失败，可取消选择或再次确认重试。","Some moving subjects could not be tracked. Deselect them or confirm again to retry."))
-                            .font(.caption).foregroundStyle(.secondary)
+                    ForEach(failedMotion.intersection(subjectSelection.selected).sorted(),id:\.self) {id in
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(studioText("主体","Subject")+" "+String(id.source+1)+"-"+String(id.ordinal+1)+" · "+studioText("跟踪失败","Tracking failed"))
+                                .font(.caption).foregroundStyle(.secondary)
+                            HStack {
+                                Button(studioText("转为静态贴纸","Use still sticker")) {useStaticSubject(id)}
+                                Spacer(minLength:8)
+                                Button(studioText("重试","Retry")) {trackSelectedSubjects([id])}
+                            }.font(.subheadline).frame(minHeight:44).disabled(busy)
+                        }
                     }
                     if !busy && subjectTiles.isEmpty && subjectFailures.isEmpty && missing.isEmpty {
                         Text(studioText("未找到可分离主体","No separate subjects found")).font(.subheadline).foregroundStyle(.secondary)

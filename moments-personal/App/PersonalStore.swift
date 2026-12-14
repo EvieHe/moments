@@ -2938,6 +2938,67 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    func replaceWithReviewedSticker(_ prepared:JournalLayoutPreparedMedia,target:PersonalLayer,day:String,expected:PersonalPage)throws {
+        guard canOpen(day),displayPage(day)==expected,target.locked != true,
+              target.hasMedia || target.isEmptyPhotoFrame,case .sticker=prepared else{throw PersonalStorageError.invalid}
+        let staged=try prepareCreationMedia([prepared])
+        guard var next=staged.layers.first else{throw PersonalStorageError.invalid}
+        next.id=target.id;next.at=target.at;next.angle=target.angle
+        next.calendarSlotDate=target.calendarSlotDate
+        next.studioSlotIndex=target.studioSlotIndex;next.studioInstanceMember=target.studioInstanceMember
+        next.directLayoutGroup=target.directLayoutGroup
+        next.objectOpacity=target.objectOpacity
+        let box=target.logicalSize(),natural=next.logicalSize()
+        let scale=next.displayScale*Double(min(box.width/max(1,natural.width),box.height/max(1,natural.height)))
+        guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
+        if scale<0.25 {
+            guard target.studioSlotIndex != nil || target.calendarSlotDate != nil else{throw PersonalStorageError.paperOverflow}
+            next.templateStickerBaseEdge=max(0.5,(next.templateStickerBaseEdge ?? 108.8)*scale/0.25)
+        }
+        next.scale=min(2.5,max(0.25,scale))
+        try withDurableMediaFiles(stills:staged.stills,movies:staged.movies,recoverableImport:true) {
+            try write {value in
+                var page=Self.openPage(day,in:value)
+                guard page==expected,let i=page.items.firstIndex(of:target) else{throw PersonalStorageError.invalid}
+                page.items[i]=next
+                try Self.save(page,day:day,in:&value)
+                try Self.validateNotebook(value)
+            }
+        }
+    }
+
+    /// Mixed still/motion outcomes from the explicit dynamic review retain the
+    /// existing collection and daily semantics in one durable transaction.
+    func keepReviewedStickers(_ prepared:[JournalLayoutPreparedMedia],day:String,collection:UUID?=nil,
+                              insertIntoPage:Bool=true,recordDaily:Bool=true,assignDefault:Bool=false)throws->[PersonalLayer] {
+        guard (1...6).contains(prepared.count),canOpen(day),!stagingPlacement,pendingPlacement==nil,
+              !(assignDefault && collection != nil) else{throw PersonalStorageError.invalid}
+        let staged=try prepareCreationMedia(prepared)
+        guard staged.records.count==prepared.count else{throw PersonalStorageError.invalid}
+        var added:[PersonalLayer]=[]
+        try withDurableMediaFiles(stills:staged.stills,movies:staged.movies,recoverableImport:true) {
+            try write {value in
+                if insertIntoPage {
+                    var page=Self.openPage(day,in:value)
+                    added=try insertOrdinaryBatch(staged.layers,page:&page,automatic:false,natural:true)
+                    try Self.save(page,day:day,in:&value)
+                }
+                try registerCreationStickers(staged.records,in:&value,scope:collection,day:day,assignDefault:assignDefault)
+                if recordDaily,PersonalDay.date(day) != nil {
+                    var daily=value.dailyStickers ?? []
+                    var seen=Set(daily.filter{$0.day==day}.map{$0.asset+":"+$0.source})
+                    for (key,source,_) in staged.records where seen.insert(key+":"+source).inserted {
+                        daily.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:source,recorded:.now,
+                            metadata:DailyPhotoMetadata.camera(at:.now,zone:.current)))
+                    }
+                    value.dailyStickers=daily
+                }
+                try Self.validateNotebook(value)
+            }
+        }
+        return added
+    }
+
     func replacePhoto(_ data: Data, objectID: UUID, day: String, movie:Data?=nil) throws {
         guard data.count<=40_000_000,let image=Self.previewImage(data),image.size.height>0 else{throw PersonalStorageError.invalid}
         guard movie.map(PaperBackgroundAsset.validMovie) ?? true else{throw PersonalStorageError.invalid}
@@ -3254,6 +3315,19 @@ final class PersonalStore: ObservableObject {
         return try mergeLayoutStage(previous,incoming)
     }
 
+    func stageReviewedLayoutMedia(_ prepared:[JournalLayoutPreparedMedia],day:String,appending previous:StagedLayoutMedia?=nil)throws->StagedLayoutMedia {
+        guard canOpen(day),(1...100).contains(prepared.count) else{throw PersonalStorageError.invalid}
+        let baseline=displayPage(day)
+        let media=try prepareCreationMedia(prepared)
+        var staged=StagedLayoutMedia(day:day,baseline:baseline,libraryEntries:[:],layers:media.layers,
+            paperRatio:baseline.paperRatio ?? bookPaperRatio(bookRef(day)))
+        staged.transientStills=media.stills;staged.transientMovies=media.movies
+        for layer in media.layers {
+            if let bytes=media.stills[layer.sticker],let image=Self.previewImage(bytes) {staged.transientPreviews[layer.sticker]=image}
+        }
+        return try mergeLayoutStage(previous,staged)
+    }
+
     func stageLayoutPhotos(_ picked:[PickedPaperBackground],day:String,appending previous:StagedLayoutMedia?=nil,cameraAspect:JournalCameraAspect?=nil) throws -> StagedLayoutMedia {
         guard canOpen(day),(1...30).contains(picked.count) else {throw PersonalStorageError.invalid}
         let baseline=displayPage(day)
@@ -3364,8 +3438,17 @@ final class PersonalStore: ObservableObject {
                 current.id=snapshot.id
                 guard current==snapshot else {throw PersonalStorageError.invalid}
             } else {
-                guard snapshot.isPhoto,staged.transientStills[snapshot.sticker] != nil,
-                      snapshot.photoMovie.map({staged.transientMovies[$0] != nil}) ?? true else {throw PersonalStorageError.invalid}
+                guard staged.transientStills[snapshot.sticker] != nil else{throw PersonalStorageError.invalid}
+                if snapshot.isPhoto {
+                    guard snapshot.photoMovie.map({staged.transientMovies[$0] != nil}) ?? true else{throw PersonalStorageError.invalid}
+                } else if snapshot.isSticker {
+                    guard let original=snapshot.sourcePhoto,staged.transientStills[original] != nil else{throw PersonalStorageError.invalid}
+                    if let motion=snapshot.dynamicSticker {
+                        guard motion.valid,motion.frames.first==snapshot.sticker,
+                              motion.frames.allSatisfy({staged.transientStills[$0] != nil}),
+                              staged.transientMovies[motion.sourceMovie] != nil else{throw PersonalStorageError.invalid}
+                    }
+                } else {throw PersonalStorageError.invalid}
             }
         }
     }

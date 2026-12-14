@@ -78,6 +78,16 @@ struct DynamicStickerResult {
     }
 
     var reviewCandidates:[Candidate] {candidates.sorted{$0.id<$1.id}}
+    /// Explicit fallback uses the exact sampled frame and its separated mask,
+    /// not the original full photograph or an arbitrary dominant subject.
+    func staticReviewCandidate(_ ordinal:Int)throws->JournalLayoutPreparedSticker {
+        let choices=reviewCandidates
+        guard !working,choices.indices.contains(ordinal),let cg=source?.cgImage else{throw JournalLiftError.noSubjects}
+        let original=try JournalSubjectLiftService.encodePNG(cg)
+        let cutout=try Data(contentsOf:choices[ordinal].url,options:.mappedIfSafe)
+        return .still(original:original,cutout:cutout)
+    }
+
     func trackReviewCandidate(_ ordinal:Int) async throws -> DynamicStickerResult {
         try Task.checkCancellation()
         let choices=reviewCandidates
@@ -498,7 +508,7 @@ struct JournalLayoutStaticSubjectPicker:View {
 @MainActor
 struct DynamicStickerBatchEditor:View {
     var initialSources:[PickedPaperBackground]=[]
-    let save:([DynamicStickerResult])throws->Void
+    let save:([JournalLayoutPreparedMedia])throws->Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var picker=false
@@ -515,7 +525,7 @@ struct DynamicStickerBatchEditor:View {
     @State private var sessions:[Int:DynamicStickerSession]=[:]
     @State private var tiles:[JournalSubjectReviewTile]=[]
     @State private var selection=JournalSubjectReviewSelection()
-    @State private var results:[JournalSubjectReviewID:DynamicStickerResult]=[:]
+    @State private var results:[JournalSubjectReviewID:JournalLayoutPreparedMedia]=[:]
     @State private var failedSources:Set<Int>=[]
     @State private var failedTracks:Set<JournalSubjectReviewID>=[]
     @State private var completed=0
@@ -540,7 +550,7 @@ struct DynamicStickerBatchEditor:View {
                 }.padding(.horizontal,16)
                 ScrollView {
                     VStack(alignment:.leading,spacing:12) {
-                        JournalSubjectReviewGrid(tiles:tiles.sorted{$0.id<$1.id},selected:selection.selected,toggle:{id in
+                        JournalSubjectReviewGrid(tiles:displayTiles,selected:selection.selected,toggle:{id in
                             guard !tracking else{return}
                             selection.toggle(id,limit:6)
                             UISelectionFeedbackGenerator().selectionChanged()
@@ -556,9 +566,13 @@ struct DynamicStickerBatchEditor:View {
                             Button(studioText("重试失败项","Retry unavailable items")) {load(failedSources.sorted())}
                                 .frame(minHeight:44).disabled(task != nil)
                         }
-                        if !failedTracks.isDisjoint(with:selection.selected) {
-                            Text(studioText("部分主体跟踪失败，可反选或再次确认重试。","Some tracks failed. Deselect them or confirm again to retry."))
-                                .font(.caption).foregroundStyle(.secondary)
+                        ForEach(failedTracks.intersection(selection.selected).sorted(),id:\.self) {id in
+                            VStack(alignment:.leading,spacing:4) {
+                                Text(studioText("主体","Subject")+" "+String(id.source+1)+"-"+String(id.ordinal+1)+" · "+studioText("跟踪失败","Tracking failed"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                                Button(studioText("转为静态贴纸","Use still sticker")) {useStatic(id)}
+                                    .frame(minHeight:44).disabled(task != nil)
+                            }
                         }
                         if let message {Text(message).font(.caption).foregroundStyle(.secondary)}
                         if task == nil && tiles.isEmpty && inputs.isEmpty {
@@ -605,12 +619,13 @@ struct DynamicStickerBatchEditor:View {
         }
         .sheet(isPresented:$manual,onDismiss:{if manualCommitted {dismiss()}}) {
             DynamicStickerEditor(initialSource:manualIndex.flatMap{sourceCache[$0]}) {result in
-                guard let index=manualIndex else {try save([result]);manualCommitted=true;return}
+                guard let index=manualIndex else {try save([.sticker(.motion(result))]);manualCommitted=true;return}
                 let id=JournalSubjectReviewID(source:index,ordinal:0)
-                let other=results.filter{$0.key.source != index}.values.map(Self.byteCount)
-                guard JournalImportBudget.fits(adding:Self.byteCount(result),occupied:other) else{throw PersonalStorageError.invalid}
+                let media=JournalLayoutPreparedMedia.sticker(.motion(result))
+                let other=Array(results.filter{$0.key.source != index}.values)
+                guard JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(other+[media])) else{throw PersonalStorageError.invalid}
                 sessions[index]?.cancel();sessions[index]=nil
-                results=results.filter{$0.key.source != index};results[id]=result
+                results=results.filter{$0.key.source != index};results[id]=media
                 tiles.removeAll{$0.id.source==index}
                 let preview=result.frames.first.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)}
                 tiles.append(JournalSubjectReviewTile(id:id,preview:preview,motion:true,original:false))
@@ -638,8 +653,20 @@ struct DynamicStickerBatchEditor:View {
         .onDisappear {if !manual && !picker {stop()}}
     }
 
-    nonisolated private static func byteCount(_ result:DynamicStickerResult)->Int {
-        result.still.count+result.movie.count+result.frames.reduce(0){$0+$1.count}
+    private var displayTiles:[JournalSubjectReviewTile] {
+        tiles.sorted{$0.id<$1.id}.map {tile in
+            let motion:Bool
+            if case .sticker(.still)=results[tile.id] {motion=false} else {motion=tile.motion}
+            return JournalSubjectReviewTile(id:tile.id,preview:tile.preview,motion:motion,original:false,failed:failedTracks.contains(tile.id))
+        }
+    }
+    private func useStatic(_ id:JournalSubjectReviewID) {
+        guard task==nil,phase == .active,failedTracks.contains(id),let session=sessions[id.source] else{return}
+        do {
+            let media=JournalLayoutPreparedMedia.sticker(try session.staticReviewCandidate(id.ordinal))
+            guard JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(Array(results.values)+[media])) else{throw PersonalStorageError.invalid}
+            results[id]=media;failedTracks.remove(id);message=nil
+        } catch {message=error.localizedDescription}
     }
 
     private func interrupt() {
@@ -719,8 +746,9 @@ struct DynamicStickerBatchEditor:View {
                     guard let session=sessions[id.source] else{throw JournalLiftError.noSubjects}
                     let result=try await session.trackReviewCandidate(id.ordinal)
                     guard !Task.isCancelled,token==epoch else{return}
-                    guard JournalImportBudget.fits(adding:Self.byteCount(result),occupied:results.values.map(Self.byteCount)) else{throw PersonalStorageError.invalid}
-                    results[id]=result
+                    let media=JournalLayoutPreparedMedia.sticker(.motion(result))
+                    guard JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(Array(results.values)+[media])) else{throw PersonalStorageError.invalid}
+                    results[id]=media
                 } catch {
                     guard !Task.isCancelled,token==epoch else{return}
                     failedTracks.insert(id)
