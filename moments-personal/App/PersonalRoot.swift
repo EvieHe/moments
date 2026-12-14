@@ -8553,8 +8553,14 @@ struct PersonalRoot: View {
                 .rotationEffect(.degrees(other.angle))
                 .position(board.local(other.at)).allowsHitTesting(false)
         }
-        JournalThumbnail(store:store,key:item.sticker,tier:.small,showProgress:false) {image in
-            Image(uiImage:image).resizable().aspectRatio(contentMode:item.isSticker ? .fit:.fill)
+        Group {
+            if let image=stagedLayoutMedia?.previewImage(item.sticker) {
+                Image(uiImage:image).resizable().aspectRatio(contentMode:item.isSticker ? .fit:.fill)
+            } else {
+                JournalThumbnail(store:store,key:item.sticker,tier:.small,showProgress:false) {image in
+                    Image(uiImage:image).resizable().aspectRatio(contentMode:item.isSticker ? .fit:.fill)
+                }
+            }
         }
         .frame(width:width,height:height).clipShape(RoundedRectangle(cornerRadius:5))
         .overlay(RoundedRectangle(cornerRadius:5).strokeBorder(theme.ink,lineWidth:1.5))
