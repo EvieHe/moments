@@ -4009,12 +4009,12 @@ final class PersonalStore: ObservableObject {
         for item in overflow {
             guard let index=item.studioSlotIndex,vacant.contains(index),item.locked != true else{remaining.append(item);continue}
             let placed=try transform.applying(to:studioArranged(recipe,item:item,index:index,bounds:paper,defaults:source.elementStyleDefaults ?? [:]))
-            var candidate=next;candidate.items.append(placed)
+            var candidate=next;candidate.insertStudioBoundMedia([placed])
             // Never cover a locked obstruction, take an explicitly occupied
             // slot, or reject the whole period just because a shelf item
             // cannot safely return to the new paper geometry.
             guard candidate.fitsPaper,candidate.paperGeometryValid else{remaining.append(item);continue}
-            next.items.append(placed);vacant.remove(index)
+            next.insertStudioBoundMedia([placed]);vacant.remove(index)
         }
         next.offPaperMedia=remaining
         if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}
@@ -4241,7 +4241,7 @@ final class PersonalStore: ObservableObject {
             try write {value in
                 try validateLayoutMedia(staged,source:staged.source,day:day,in:value)
                 var next=page
-                next.items.append(contentsOf:placed)
+                next.insertStudioBoundMedia(placed)
                 if let order=next.studioMediaOrder {next.studioMediaOrder=order+placed.map(\.id)}
                 try Self.save(next,day:day,in:&value)
                 for key in staged.keys {value.stickers[key]?.lastUsed = .now}
@@ -4296,21 +4296,22 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func fillStudioFromOffPaper(_ ids:[UUID],day:String) throws {
+    func fillStudioFromOffPaper(_ ids:[UUID],day:String,slot:Int?=nil,expected:PersonalPage?=nil) throws {
         guard !ids.isEmpty,Set(ids).count==ids.count else {throw PersonalStorageError.invalid}
         try write { value in
             var page=Self.openPage(day,in:value)
-            guard let recipe=page.studio,let paper=page.fixedBounds else {throw PersonalStorageError.invalid}
+            guard expected.map({$0==page}) ?? true,let recipe=page.studio,let paper=page.fixedBounds else {throw PersonalStorageError.invalid}
             let byID=Dictionary(uniqueKeysWithValues:page.offPaperMedia.map{($0.id,$0)})
             let selected=try ids.map { id in
                 guard let item=byID[id],item.studioMedia else {throw PersonalStorageError.invalid}
                 return item
             }
-            let available=studioVacantSlots(in:page)
+            let vacant=studioVacantSlots(in:page)
+            let available=slot.map{vacant.contains($0) ? [$0]:[]} ?? vacant
             guard selected.count<=available.count else {throw PersonalStorageError.paperOverflow}
             for (index, item) in zip(available,selected) {
                 let placed=try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
-                page.items.append(try (page.studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed))
+                page.insertStudioBoundMedia([try (page.studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed)])
             }
             let restored=Set(ids)
             page.offPaperMedia.removeAll{restored.contains($0.id)}
@@ -6362,6 +6363,13 @@ extension PersonalPage {
     var studioSemanticForegroundIDs:Set<UUID> {
         guard let studio,let paper=fixedBounds else{return []}
         return Set(studio.generatedForeground(in:paper).map(\.id))
+    }
+
+    /// New slot media belong below generated date labels, never above them.
+    /// Preserve all existing layer ordering and independent additions.
+    mutating func insertStudioBoundMedia(_ media:[PersonalLayer]) {
+        let index=items.firstIndex{ $0.calendarLabelDate != nil && $0.studioOrnament == true } ?? items.endIndex
+        items.insert(contentsOf:media,at:index)
     }
 
     mutating func refreshStudioDateOpacity() {
