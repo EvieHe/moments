@@ -117,6 +117,8 @@ struct MomentTemplate: Codable, Equatable {
     }
     // Optional period-driven definition; old preset packages decode unchanged.
     var calendarDefinition:JournalCalendarRecipe?
+    // Saved period-driven presets retain their composition without freezing a month's slots.
+    var initialTransform:StudioInstanceTransform?
     var editableForeground:Bool?
     var fixed:[PersonalLayer]?
     var background:PaperBackgroundAsset?
@@ -207,7 +209,7 @@ struct MomentTemplate: Codable, Equatable {
 
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     var valid: Bool {
-        extrasValid && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
+        extrasValid && (initialTransform.map{$0.valid && periodDriven} ?? true) && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
         (motion.stagger.map { (0...0.2).contains($0) } ?? true) && slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
     }
     var first: Date { Self.calendar.date(from: DateComponents(year: year,month: month,day: 1,hour: 12)) ?? .distantPast }
@@ -310,7 +312,7 @@ struct MomentTemplate: Codable, Equatable {
         let ratio = source.paperRatio ?? .portrait
         next.paperRatio = ratio
         next.studio = self
-        next.studioInstanceTransform = nil
+        next.studioInstanceTransform = initialTransform
         next.studioForegroundTombstones=nil
         next.frozenLayout = nil
         next.paperBackground = background
@@ -319,7 +321,8 @@ struct MomentTemplate: Codable, Equatable {
         next.revealRecipe = motion
         var index = 0
         for i in source.items.indices where source.items[i].studioMedia {
-            next.items[i] = try arranged(source.items[i], index:index, in:ratio.extent)
+            let arrangedItem=try arranged(source.items[i], index:index, in:ratio.extent)
+            next.items[i] = try (initialTransform ?? StudioInstanceTransform()).applying(to:arrangedItem)
             index += 1
         }
         // Month navigation preserves the grid edit or its tombstone. Selecting a
@@ -330,7 +333,9 @@ struct MomentTemplate: Codable, Equatable {
         }
         try placeFixed(in:&next,bounds:ratio.extent)
         let existing=Set(next.items.map(\.id))
-        next.items.append(contentsOf:generatedForeground(in:ratio.extent).filter{!existing.contains($0.id)})
+        next.items.append(contentsOf:try generatedForeground(in:ratio.extent).filter{!existing.contains($0.id)}.map{
+            try (initialTransform ?? StudioInstanceTransform()).applying(to:$0)
+        })
         next.lamplightGridManaged = kind == .lamp ? true : nil
         if kind == .lamp {
             var authoredGrid = next.items.first(where: { $0.isLamplightGrid && $0.locked != true })
@@ -343,20 +348,21 @@ struct MomentTemplate: Codable, Equatable {
                 prior?.decoration?.lamplightGridRows = rows
                 if let prior { next.items.insert(prior, at: 0) }
             } else if showsLamplightGrid {
-                if authoredGrid == nil { authoredGrid = lamplightGrid(in: ratio.extent) }
+                if authoredGrid == nil { authoredGrid = try (initialTransform ?? StudioInstanceTransform()).applying(to:lamplightGrid(in: ratio.extent)) }
                 if let authoredGrid { next.items.insert(authoredGrid, at: 0) }
             }
         }
         guard next.fitsPaper else {throw PersonalStorageError.paperOverflow}
         return next
     }
-    static func capture(_ page: PersonalPage) throws -> Self {
+    static func capture(_ page: PersonalPage,includeBackground:Bool=true,includeAuthored:Bool?=nil) throws -> Self {
         guard let bounds = page.fixedBounds, page.calendarSheet == nil, page.compositionPaper == nil else {throw PersonalStorageError.invalid}
         var value = page.studio ?? Self(.summer)
         if page.studio == nil {value.ornaments = false; value.caption = ""}
         value.color = page.paperColor ?? (page.studio == nil ? JournalRGB(r:1,g:1,b:1) : nil)
-        value.background=page.paperBackground
-        value.framing=page.backgroundFraming
+        value.background=includeBackground ? page.paperBackground:nil
+        value.framing=includeBackground ? page.backgroundFraming:nil
+        value.initialTransform=value.periodDriven ? page.studioInstanceTransform:nil
         if value.background != nil {value.color=nil}
         if value.kind == .lamp { value.lamplightGridIncluded = page.items.contains(where: \.isLamplightGrid) }
         let generated=Set(value.generatedForeground(in:bounds).map(\.id))
@@ -364,7 +370,7 @@ struct MomentTemplate: Codable, Equatable {
             // Generated labels are represented by their recipe, never embedded
             // twice with instance IDs. A fixed layer is independent authored art.
             guard !generated.contains(item.id) else{return nil}
-            if page.studio != nil && item.studioOrnament != true && !item.isLamplightGrid {return nil}
+            if !(includeAuthored ?? (page.studio == nil)) && item.studioOrnament != true && !item.isLamplightGrid {return nil}
             return item.studioFixed(at:LayerPoint(x:item.at.x,y:item.at.y*340/bounds.height))
         }
         value.motion = page.revealRecipe ?? .initial
