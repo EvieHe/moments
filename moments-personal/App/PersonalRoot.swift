@@ -989,7 +989,7 @@ struct PersonalRoot: View {
             CaptureTouchHost(canBegin: { point in
                 detail == nil && !savingDrop && pendingDrop == nil && batchTask == nil && batchSelection == nil && !loadingPhoto && capture.canBegin(point)
             }, touch: capture.touch, mayLift: {
-                capture.route != .home || !dailyRibbonTouches.blocked
+                capture.route != .home || (!dailyRibbonTouches.blocked && !dailyRibbonTouches.presentationBlocked)
             })
         }
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)

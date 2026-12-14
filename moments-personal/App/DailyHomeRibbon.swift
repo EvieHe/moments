@@ -573,14 +573,17 @@ struct DailyHomeRibbon: View {
     }
 
     private func ribbonLifecycle<Content: View>(_ content: Content, width: CGFloat, cellWidth: CGFloat, geometry: GeometryProxy) -> some View {
-        content
-            // current and neighbor share one clipped presentation viewport
+        let prepared=content
             .clipped()
             .personalRegion(.dailyRibbonViewport)
             .onChange(of:geometry.frame(in:.global),initial:true) {_,frame in railViewport=frame;updateMotion(motionGeometry.frames,viewport:frame)}
             .onChange(of:hostViewport) {_,_ in updateMotion(motionGeometry.frames,viewport:railViewport)}
             .environment(\.journalMotionLoad,max(1,activeMotion.count))
-            .task(id:day+":"+String(density)+":"+String(Int(gap.rounded()))+":"+String(prewarmAllowed)) {
+        let loaded=ribbonMediaTasks(prepared,width:width,cellWidth:cellWidth)
+        return ribbonStateLifecycle(loaded,width:width,cellWidth:cellWidth)
+    }
+    private func ribbonMediaTasks<Content:View>(_ content:Content,width:CGFloat,cellWidth:CGFloat)->some View {
+        content.task(id:day+":"+String(density)+":"+String(Int(gap.rounded()))+":"+String(prewarmAllowed)) {
                 guard prewarmAllowed else{return}
                 // Warm only the two adjacent edge windows; no animation frames
                 // are decoded for a day that has not been selected.
@@ -615,6 +618,12 @@ struct DailyHomeRibbon: View {
                 // Fail safe rather than leave an inert overlay indefinitely.
                 if handoff?.day==pending.day {handoff=nil}
             }
+    }
+    private func ribbonStateLifecycle<Content:View>(_ content:Content,width:CGFloat,cellWidth:CGFloat)->some View {
+        content
+            .onChange(of:edgeDirection != nil || edgeSettling || handoff != nil,initial:true) {_,blocked in
+                touches.presentationBlocked=blocked
+            }
             .onChange(of:records.map(\.id)) {_,ids in
                 if let pending=handoff,!ids.contains(pending.target),pending.day==day {handoff=nil}
                 if let current=scrollAnchor.wrappedValue,!ids.contains(current) {scrollAnchor.wrappedValue=enterAtEnd ? ids.last:ids.first}
@@ -646,7 +655,7 @@ struct DailyHomeRibbon: View {
                 if phase == .active {memorySuspended=false}
                 if phase != .active {clearEdge();handoff=nil;dragging=false;activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
             }
-            .onDisappear {clearEdge();handoff=nil;dragging=false;activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
+            .onDisappear {clearEdge();handoff=nil;dragging=false;activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false;touches.presentationBlocked=false}
             .onAppear {
                 // An explicit day selection starts at the first photo; entering
                 // from the following day starts at the last photo instead.

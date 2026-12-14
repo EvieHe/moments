@@ -439,6 +439,13 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(first.exists)
         XCTAssertLessThanOrEqual(first.frame.minX-strip.frame.minX,18,"The first sticker must not begin in the middle")
         XCTAssertFalse(app.buttons["daily-open-collection"].exists)
+        let central=cards.allElementsBoundByIndex.filter {
+            $0.isHittable && $0.frame.minX>=strip.frame.minX && $0.frame.maxX<=strip.frame.maxX
+        }.sorted{$0.frame.minX<$1.frame.minX}
+        XCTAssertGreaterThanOrEqual(central.count,2)
+        for pair in zip(central,central.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(pair.1.frame.minX-pair.0.frame.maxX,-1,"Central stickers must never overlap")
+        }
         captureScreenshot(app,name:"Daily-ribbon-natural-leading-edge")
         // Native virtualization can keep offscreen cards out of the accessibility
         // tree. Record accessible IDs reached by actual swipes rather than
@@ -472,6 +479,14 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(notebooks.frame.minY,stableY,accuracy:1)
         XCTAssertTrue(app.buttons["day-"+fixture.day].isSelected || strip.exists)
         captureScreenshot(app,name:"Daily-ribbon-return-to-leading-edge")
+        // Explicitly selecting an empty date still exposes creation; only
+        // horizontal browsing skips it. This must not create a journal.
+        let empty=try XCTUnwrap(dayFormatter.calendar.date(byAdding:.day,value:-1,to:current))
+        app.buttons["day-"+dayFormatter.string(from:empty)].tap()
+        XCTAssertTrue(app.buttons["daily-add-empty"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        XCTAssertEqual(notebooks.frame.minY,stableY,accuracy:1)
+        captureScreenshot(app,name:"Daily-ribbon-explicit-empty-date")
     }
 
     @MainActor

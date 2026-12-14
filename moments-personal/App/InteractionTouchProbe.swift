@@ -9,6 +9,10 @@ import UIKit.UIGestureRecognizerSubclass
 final class InteractionTouchGate {
     private(set) var blocked=false
     private(set) var active=false
+    // Cross-day presentation is independent of physical pinch ownership.
+    // A new finger can still interrupt the native rail, but cannot lift a
+    // moving/hidden poster from the previous date.
+    var presentationBlocked=false
     func begin() { blocked=false;active=true }
     func multiple() { blocked=true }
     func end() { active=false }

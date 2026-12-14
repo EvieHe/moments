@@ -45,9 +45,9 @@ struct CollectionStickerArtwork: View {
         let record=store.dailySticker(id)
         let bg=record?.listBackdrop ?? StickerListBackdrop(rawValue:backdrop) ?? .paper
         JournalThumbnail(store:store,key:record?.displayAsset ?? id,tier:tier,showProgress:false) {image in
-            if playMotion, let record, record.displayAsset==record.id,
-               let motion=record.dynamicSticker, motion.valid {
-                JournalListMotionArtwork(store:store,motion:motion,still:image,tier:tier) {frame in
+            if let record,record.displayAsset==record.id,
+               let motion=record.dynamicSticker,motion.valid {
+                JournalListMotionArtwork(store:store,motion:motion,still:image,tier:tier,playing:playMotion) {frame in
                     artwork(frame,record:record)
                 }
             } else {
@@ -80,11 +80,15 @@ private struct JournalListMotionArtwork<Artwork:View>:View {
     let motion:JournalDynamicSticker
     let still:UIImage
     let tier:JournalPreviewTier
+    let playing:Bool
     @ViewBuilder let artwork:(UIImage)->Artwork
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.journalMotionLoad) private var motionLoad
     @State private var frame:UIImage?
+    @State private var frameMotion:JournalDynamicSticker?
+    @State private var frameTier:JournalPreviewTier?
+    @State private var frameIndex=0
     @State private var token:UUID?
     private struct Request:Equatable {
         let motion:JournalDynamicSticker
@@ -94,27 +98,37 @@ private struct JournalListMotionArtwork<Artwork:View>:View {
     }
     var body:some View {
         let rate=max(1,min(JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:motion.fps),12/max(1,motionLoad)))
-        let request=Request(motion:motion,tier:tier,active:scene == .active && !reduced,sampleRate:rate)
-        artwork(request.active ? (frame ?? still):still)
+        let request=Request(motion:motion,tier:tier,active:playing && scene == .active && !reduced,sampleRate:rate)
+        let matches=frameMotion==motion && frameTier==tier
+        artwork(matches ? (frame ?? still):still)
             .task(id:request) {
-                let id=UUID();token=id;frame=nil
-                defer {if token==id {token=nil;frame=nil}}
+                let id=UUID();token=id
+                defer {if token==id {token=nil}}
+                if frameMotion != motion || frameTier != tier {
+                    frame=nil;frameIndex=0;frameMotion=motion;frameTier=tier
+                }
                 guard request.active,motion.valid else{return}
                 let started=ProcessInfo.processInfo.systemUptime
+                let phase=Double(frameIndex)/max(1,Double(motion.fps))
                 let clock=ContinuousClock()
                 let tick=Duration.nanoseconds(Int64(1_000_000_000/request.sampleRate))
-                var previous:String?
+                var previous:String? = frame != nil && motion.frames.indices.contains(frameIndex) ? motion.frames[frameIndex]:nil
                 while !Task.isCancelled,token==id {
                     let deadline=clock.now+tick
-                    if let index=JournalDynamicPlayback.index(elapsed:ProcessInfo.processInfo.systemUptime-started,fps:motion.fps,count:motion.frames.count) {
+                    let elapsed=phase+ProcessInfo.processInfo.systemUptime-started
+                    if let index=JournalDynamicPlayback.index(elapsed:elapsed,fps:motion.fps,count:motion.frames.count) {
                         let key=motion.frames[index]
                         if key != previous,let image=await store.thumbnail(key,tier:tier) {
                             guard !Task.isCancelled,token==id else{return}
-                            frame=image;previous=key
+                            frame=image;frameIndex=index;previous=key
                         }
                     }
                     do {try await clock.sleep(until:max(deadline,clock.now+tick/2))} catch {return}
                 }
+            }
+            .onDisappear {token=nil;frame=nil;frameIndex=0}
+            .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) {_ in
+                token=nil;frame=nil;frameIndex=0
             }
     }
 }
