@@ -387,9 +387,10 @@ struct MomentTemplate: Codable, Equatable {
                 }
                 var spec=definition.slot(index,in:bounds)
                 let frame=spec.frame
-                let center=transform.point(LayerPoint(x:frame.midX,y:frame.midY*bounds.height/340))
-                let width=frame.width*transform.factor,height=frame.height*transform.factor
-                spec.frame=CGRect(x:center.x-width/2,y:center.y*340/bounds.height-height/2,
+                let pageHeight=Double(bounds.height)
+                let center=transform.point(LayerPoint(x:Double(frame.midX),y:Double(frame.midY)*pageHeight/340))
+                let width=Double(frame.width)*transform.factor,height=Double(frame.height)*transform.factor
+                spec.frame=CGRect(x:center.x-width/2,y:center.y*340/pageHeight-height/2,
                                   width:width,height:height)
                 spec.angle=(spec.angle+transform.angle).truncatingRemainder(dividingBy:360)
                 return spec

@@ -78,9 +78,9 @@ jobs:
               const authorizedEarlyPreview =
                 request.stage === 'repair-diagnostic' &&
                 request.ci_state === 'pending' &&
-                request.batch === 'MF-20261214-STICKER-EXTRACTION' &&
-                request.source === 'b20ad33ff7d7270705e2eb6114495e9de7cc2d17' &&
-                request.ci_run === 49188380591;
+                request.batch === 'MF-20261214-STICKER-EXTRACTION-ARM64-REPAIR' &&
+                request.source === 'f2c0ae81fa1d703ec879d2b691ecdb125a24dcbb' &&
+                request.ci_run === 49189386437;
               const awaitingBuilds = [];
               for (const name of ['Native build (once)','Device SDK build (unsigned arm64)','Release cold-start smoke']) {
                 const matches = jobs.filter(j => j.name === name);
@@ -461,7 +461,7 @@ jobs:
             done
           fi
           if [[ -n "$RELEASE_SMOKE_PENDING" ]]; then
-            smoke=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/49188380591/attempts/1/jobs?per_page=100" --jq '.jobs[] | select(.name == "Release cold-start smoke") | .status + ":" + (.conclusion // "-")')
+            smoke=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/49189386437/attempts/1/jobs?per_page=100" --jq '.jobs[] | select(.name == "Release cold-start smoke") | .status + ":" + (.conclusion // "-")')
             case "$smoke" in
               ""|completed:success|in_progress:-|queued:-|waiting:-|pending:-) ;;
               *) echo "::error::Release smoke now reports $smoke; no upload"; exit 1 ;;
