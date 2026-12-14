@@ -132,6 +132,30 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertEqual(source.studio,template)
         XCTAssertEqual(source.items.filter(\.studioMedia).count,1)
     }
+    @MainActor
+    func testStudioVacancyUsesExplicitBindingsNotFreeObjectPosition() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let recipe=MomentTemplate(.summer)
+        var source=try recipe.apply(to:page(1))
+        let paper=try XCTUnwrap(source.fixedBounds)
+        let freeFrame=recipe.slot(1).frame
+        var free=page(1).items[0]
+        free.at=LayerPoint(x:freeFrame.midX,y:freeFrame.midY*paper.height/340)
+        source.items.append(free)
+        XCTAssertEqual(store.studioVacantSlots(in:source),[1,2,3])
+        let bound=try XCTUnwrap(source.items.firstIndex(where:{$0.studioSlotIndex==0}))
+        source.items[bound].at=LayerPoint(x:0.5,y:0.5)
+        XCTAssertEqual(store.studioVacantSlots(in:source),[1,2,3],
+                       "Moving a bound object independently must not release its slot")
+        let roundTrip=try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(source))
+        XCTAssertEqual(store.studioVacantSlots(in:roundTrip),[1,2,3])
+        source.items[source.items.count-1].locked=true
+        XCTAssertFalse(store.studioVacantSlots(in:source).contains(1),
+                       "A locked obstacle must not be overwritten")
+    }
+
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
         let first = try page.studioBatch(self.page(1).items,fillTemplate:true)
