@@ -38,6 +38,12 @@ enum DailyRibbonGeometry {
         let count = CGFloat(min(6, max(2, density)))
         return max(44, (viewport - (count - 1) * spacing) / count)
     }
+    static func windowCount(viewport:CGFloat,cellWidth:CGFloat,spacing:CGFloat,inset:CGFloat)->Int {
+        max(1,Int(ceil(max(1,viewport-2*inset+spacing)/max(1,cellWidth+spacing)))+1)
+    }
+    static func focusDistance(center:CGFloat,viewport:CGFloat)->CGFloat {
+        min(1,abs(center-viewport/2)/max(1,viewport/2))
+    }
     static func snap(proposed: CGFloat, viewport: CGFloat, content: CGFloat,
                      cellWidth: CGFloat, spacing: CGFloat, inset: CGFloat) -> CGFloat {
         let end = max(0, content - viewport)
@@ -173,6 +179,7 @@ struct DailyHomeRibbon: View {
     @State private var motionGeometry=DailyRibbonMotionGeometry()
     @State private var railViewport:CGRect = .zero
     @State private var lastEdgeOffset:CGFloat=0
+    @State private var edgePreviewRecords:[DailyStickerRecord]=[]
     private final class DailyRibbonMotionGeometry {
         var frames:[UUID:CGRect]=[:]
     }
@@ -188,10 +195,11 @@ struct DailyHomeRibbon: View {
         let key=PersonalDay.key(next)
         return key<=PersonalDay.today ? key:nil
     }
-    private func clearEdge() {edgeEpoch=UUID();edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgeSettling=false;dragging=false}
+    private func clearEdge() {edgeEpoch=UUID();edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgeSettling=false;dragging=false;edgePreviewRecords=[]}
     private func previewEdge(_ direction:Int?,_ distance:CGFloat,_ nativeOffset:CGFloat,width:CGFloat) {
         guard !edgeSettling,!touches.blocked,!pinching else{return}
-        guard let direction,neighbor(direction) != nil else{edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;return}
+        guard let direction,let key=neighbor(direction) else{edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgePreviewRecords=[];return}
+        if edgeDirection != direction {edgePreviewRecords=store.dailyRecords(key)}
         edgeDirection=direction
         edgeShift=reduceMotion ? 0 : -CGFloat(direction)*DailyHomeRibbonSwipe.previewOffset(distance:distance,viewport:width)
         lastEdgeOffset=reduceMotion ? 0:nativeOffset
@@ -211,6 +219,7 @@ struct DailyHomeRibbon: View {
             return
         }
         guard !reduceMotion else{clearEdge();stepDay(direction);return}
+        if edgeDirection != direction,let key=neighbor(direction) {edgePreviewRecords=store.dailyRecords(key)}
         edgeDirection=direction;edgeSettling=true
         let epoch=UUID();edgeEpoch=epoch
         withAnimation(JournalContentTransition.settleAnimation(reducedMotion:false),completionCriteria:.logicallyComplete) {
@@ -232,20 +241,25 @@ struct DailyHomeRibbon: View {
         if next != motionCandidates {activeMotion.formIntersection(next);motionCandidates=next}
     }
     private func previewRow(_ direction:Int,width:CGFloat,cellWidth:CGFloat)->some View {
-        let values=neighbor(direction).map{store.dailyRecords($0)} ?? []
-        let count=max(1,Int(ceil(width/max(1,cellWidth+gap)))+1)
+        let values=edgePreviewRecords
+        let count=DailyRibbonGeometry.windowCount(viewport:width,cellWidth:cellWidth,spacing:gap,inset:inset)
         let visible=direction<0 ? Array(values.suffix(count)):Array(values.prefix(count))
+        let contentWidth=CGFloat(visible.count)*cellWidth+CGFloat(max(0,visible.count-1))*gap+2*inset
+        let scrollable=contentWidth>width+1
+        let leading=direction<0 && scrollable ? width-contentWidth+inset:inset
         return HStack(spacing:gap) {
             if visible.isEmpty {
                 Image(systemName:"plus").font(.system(size:20,weight:.light)).foregroundStyle(ink.opacity(0.54))
                     .frame(maxWidth:.infinity)
             } else {
-                ForEach(visible) {record in
+                ForEach(Array(visible.enumerated()),id:\.element.id) {index,record in
+                    let distance=scrollable ? DailyRibbonGeometry.focusDistance(center:leading+CGFloat(index)*(cellWidth+gap)+cellWidth/2,viewport:width):0
                     DailyStickerTile(store:store,record:record,showTime:false,showPlace:false,height:cellWidth)
                         .frame(width:cellWidth,height:rowHeight-8)
+                        .scaleEffect(1-0.14*distance).opacity(1-0.15*Double(distance)).offset(y:3*distance)
                 }
             }
-        }.padding(.horizontal,inset).frame(width:width,height:rowHeight,alignment:direction<0 && values.count>=count ? .trailing:.leading)
+        }.padding(.horizontal,inset).frame(width:width,height:rowHeight,alignment:direction<0 && scrollable ? .trailing:.leading)
             .clipped().allowsHitTesting(false).accessibilityHidden(true)
     }
     var body: some View {
@@ -345,6 +359,21 @@ struct DailyHomeRibbon: View {
             .clipped()
             .onChange(of:geometry.frame(in:.global),initial:true) {_,frame in railViewport=frame;updateMotion(motionGeometry.frames,viewport:frame)}
             .onChange(of:hostViewport) {_,_ in updateMotion(motionGeometry.frames,viewport:railViewport)}
+            .task(id:day+":"+String(Int(cellWidth.rounded()))+":"+String(Int(gap.rounded()))) {
+                // Warm only the two adjacent edge windows; no animation frames
+                // are decoded for a day that has not been selected.
+                let count=DailyRibbonGeometry.windowCount(viewport:width,cellWidth:cellWidth,spacing:gap,inset:inset)
+                let tier:JournalPreviewTier=cellWidth>=115 ? .medium:.small
+                for direction in [-1,1] {
+                    guard !Task.isCancelled,let key=neighbor(direction) else{continue}
+                    let adjacent=store.dailyRecords(key)
+                    let window=direction<0 ? Array(adjacent.suffix(count)):Array(adjacent.prefix(count))
+                    for record in window {
+                        guard !Task.isCancelled else{return}
+                        _=await store.thumbnail(store.dailySticker(record.asset)?.displayAsset ?? record.asset,tier:tier)
+                    }
+                }
+            }
             .task(id:canPlay ? motionCandidates:[]) {
                 activeMotion=[]
                 guard canPlay,!motionCandidates.isEmpty else{return}
@@ -396,7 +425,7 @@ struct DailyHomeRibbon: View {
         }
         .visualEffect { content, proxy in
             let center = proxy.frame(in: .named("dailyRibbonViewport")).midX
-            let distance = animateFocus ? min(1, abs(center - viewport / 2) / max(1, viewport / 2)) : 0
+            let distance = animateFocus ? DailyRibbonGeometry.focusDistance(center:center,viewport:viewport) : 0
             return content.scaleEffect(1 - 0.14 * distance)
                 .opacity(1 - 0.15 * Double(distance))
                 .offset(y: 3 * distance)
