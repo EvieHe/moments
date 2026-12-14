@@ -4,6 +4,34 @@ import ImageIO
 @testable import MomentsPersonal
 
 final class JournalImportExperienceTests:XCTestCase {
+    @MainActor
+    func testExplicitDynamicStillFallbackUsesExactSampleAndCutout() throws {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:directory)}
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=1
+        let sampled=UIGraphicsImageRenderer(size:CGSize(width:120,height:80),format:format).image {ctx in
+            UIColor.white.setFill();ctx.fill(CGRect(x:0,y:0,width:120,height:80))
+        }
+        let cutout=UIGraphicsImageRenderer(size:CGSize(width:30,height:30),format:format).image {ctx in
+            UIColor.red.setFill();ctx.fill(CGRect(x:5,y:5,width:20,height:20))
+        }
+        let cutoutBytes=try XCTUnwrap(cutout.pngData())
+        let url=directory.appendingPathComponent("cutout.png")
+        try cutoutBytes.write(to:url)
+        let session=DynamicStickerSession()
+        session.source=sampled
+        session.candidates=[.init(id:0,bounds:CGRect(x:0.1,y:0.1,width:0.3,height:0.3),url:url,preview:cutout)]
+        let result=try session.staticReviewCandidate(0)
+        guard case .still(let original,let separated)=result else{return XCTFail("Only explicit still fallback is allowed")}
+        XCTAssertEqual(separated,cutoutBytes)
+        XCTAssertEqual(original,try JournalSubjectLiftService.encodePNG(XCTUnwrap(sampled.cgImage)))
+        XCTAssertNotEqual(original,separated)
+        XCTAssertThrowsError(try session.staticReviewCandidate(1))
+        XCTAssertEqual(session.candidates.count,1)
+    }
+
     func testSubjectReviewDefaultsToAllAndPreservesDeselectOnNewResults() {
         var selection=JournalSubjectReviewSelection()
         selection.replace(source:0,count:3)

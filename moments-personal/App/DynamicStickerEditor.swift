@@ -538,67 +538,7 @@ struct DynamicStickerBatchEditor:View {
 
     var body:some View {
         NavigationStack {
-            VStack(spacing:0) {
-                HStack {
-                    Text(studioText("已识别","Found")+" "+String(tiles.count)+" · "+studioText("已选","Selected")+" "+String(selection.selected.count))
-                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    Spacer()
-                    if !tiles.isEmpty {
-                        Button(selection.selected == selection.available ? studioText("取消全选","Deselect all"):studioText("全选","Select all")) {
-                            selection.toggleAll()
-                        }.frame(minHeight:44).disabled(tracking)
-                    }
-                }.padding(.horizontal,16)
-                ScrollView {
-                    VStack(alignment:.leading,spacing:12) {
-                        JournalSubjectReviewGrid(tiles:displayTiles,selected:selection.selected,toggle:{id in
-                            guard !tracking else{return}
-                            selection.toggle(id,limit:6)
-                            UISelectionFeedbackGenerator().selectionChanged()
-                        })
-                        if task != nil {
-                            ProgressView(value:Double(completed),total:Double(max(1,count)))
-                            Text((tracking ? studioText("正在生成动态贴纸","Creating dynamic stickers"):studioText("正在提取主体","Extracting subjects"))+" "+String(completed)+"/"+String(count))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        if !failedSources.isEmpty {
-                            Text(studioText("未能识别的素材","Unavailable sources")+" "+String(failedSources.count))
-                                .font(.caption).foregroundStyle(.secondary)
-                            Button(studioText("重试失败项","Retry unavailable items")) {load(failedSources.sorted())}
-                                .frame(minHeight:44).disabled(task != nil)
-                        }
-                        ForEach(failedTracks.intersection(selection.selected).sorted(),id:\.self) {id in
-                            JournalSubjectTrackRecovery(id:id,disabled:task != nil,still:{useStatic(id)},retry:{
-                                track([id],submitWhenReady:false)
-                            },manual:{
-                                manualIndex=id.source;manualCandidate=id;manual=true
-                            })
-                        }
-                        if let message {Text(message).font(.caption).foregroundStyle(.secondary)}
-                        if task == nil && tiles.isEmpty && inputs.isEmpty {
-                            Button(studioText("选择实况照片","Choose Live Photos")) {picker=true}.frame(minHeight:44)
-                        }
-                        if task == nil && (tiles.isEmpty || !failedSources.isEmpty) {
-                            Button(studioText("手动选择主体","Choose subject manually")) {
-                                manualIndex=failedSources.sorted().first(where:{sourceCache[$0] != nil})
-                                manualCandidate=nil;manual=true
-                            }.frame(minHeight:44)
-                        }
-                    }.padding(.horizontal,16).padding(.vertical,8)
-                }.scrollIndicators(.hidden)
-                VStack(spacing:8) {
-                    if selection.selected.count>6 {
-                        Text(studioText("最多选择 6 个动态贴纸","Select up to 6 dynamic stickers"))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Button(action:confirm) {
-                        Text(studioText("确认使用","Use stickers")+" ("+String(selection.selected.count)+")")
-                            .font(.body.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44)
-                    }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
-                        .disabled(task != nil || selection.selected.isEmpty || selection.selected.count>6)
-                        .accessibilityIdentifier("subject-review-confirm")
-                }.padding(.horizontal,16).padding(.vertical,12).background(.regularMaterial)
-            }.navigationTitle(studioText("贴纸预览","Preview stickers"))
+            reviewContent.navigationTitle(studioText("贴纸预览","Preview stickers"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement:.cancellationAction) {
@@ -618,7 +558,7 @@ struct DynamicStickerBatchEditor:View {
             }
         }
         .sheet(isPresented:$manual,onDismiss:{if manualCommitted {dismiss()}}) {
-            DynamicStickerEditor(initialSource:manualIndex.flatMap{sourceCache[$0]}) {result in
+            DynamicStickerEditor(initialSource:manualIndex.flatMap{sourceCache[$0]},allowSourceChange:manualIndex==nil) {result in
                 guard let index=manualIndex else {try save([.sticker(.motion(result))]);manualCommitted=true;return}
                 let media=JournalLayoutPreparedMedia.sticker(.motion(result))
                 if let id=manualCandidate {
@@ -660,6 +600,74 @@ struct DynamicStickerBatchEditor:View {
             }
         }
         .onDisappear {if !manual && !picker {stop()}}
+    }
+
+    private var reviewContent:some View {
+        VStack(spacing:0) {
+            JournalSubjectReviewHeader(found:tiles.count,selected:selection.selected.count,
+                allSelected:selection.selected==selection.available,showToggle:!tiles.isEmpty,disabled:tracking,
+                toggle:{selection.toggleAll()})
+            ScrollView {
+                VStack(alignment:.leading,spacing:12) {
+                    JournalSubjectReviewGrid(tiles:displayTiles,selected:selection.selected,toggle:{id in
+                        guard !tracking else{return}
+                        selection.toggle(id,limit:6)
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    })
+                    reviewStatus
+                    reviewRecovery
+                }.padding(.horizontal,16).padding(.vertical,8)
+            }.scrollIndicators(.hidden)
+            reviewFooter
+        }
+    }
+    @ViewBuilder private var reviewStatus:some View {
+        if task != nil {
+            ProgressView(value:Double(completed),total:Double(max(1,count)))
+            Text(progressLabel).font(.caption).foregroundStyle(.secondary)
+        }
+        if let message {Text(message).font(.caption).foregroundStyle(.secondary)}
+    }
+    private var progressLabel:String {
+        let phase=tracking ? studioText("正在生成动态贴纸","Creating dynamic stickers"):studioText("正在提取主体","Extracting subjects")
+        return "\(phase) \(completed)/\(count)"
+    }
+    @ViewBuilder private var reviewRecovery:some View {
+        if !failedSources.isEmpty {
+            Text(studioText("未能识别的素材","Unavailable sources")+" \(failedSources.count)")
+                .font(.caption).foregroundStyle(.secondary)
+            Button(studioText("重试失败项","Retry unavailable items")) {load(failedSources.sorted())}
+                .frame(minHeight:44).disabled(task != nil)
+        }
+        ForEach(failedTracks.intersection(selection.selected).sorted(),id:\.self) {id in
+            JournalSubjectTrackRecovery(id:id,disabled:task != nil,still:{useStatic(id)},retry:{
+                track([id],submitWhenReady:false)
+            },manual:{
+                manualIndex=id.source;manualCandidate=id;manual=true
+            })
+        }
+        if task == nil && tiles.isEmpty && inputs.isEmpty {
+            Button(studioText("选择实况照片","Choose Live Photos")) {picker=true}.frame(minHeight:44)
+        }
+        if task == nil,let index=failedSources.sorted().first(where:{sourceCache[$0] != nil}) {
+            Button(studioText("手动选择主体","Choose subject manually")) {
+                manualIndex=index;manualCandidate=nil;manual=true
+            }.frame(minHeight:44)
+        }
+    }
+    private var reviewFooter:some View {
+        VStack(spacing:8) {
+            if selection.selected.count>6 {
+                Text(studioText("最多选择 6 个贴纸","Select up to 6 stickers"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Button(action:confirm) {
+                Text(studioText("确认使用","Use stickers")+" (\(selection.selected.count))")
+                    .font(.body.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44)
+            }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
+                .disabled(task != nil || selection.selected.isEmpty || selection.selected.count>6)
+                .accessibilityIdentifier("subject-review-confirm")
+        }.padding(.horizontal,16).padding(.vertical,12).background(.regularMaterial)
     }
 
     private var displayTiles:[JournalSubjectReviewTile] {
