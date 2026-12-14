@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T01:06:41.600Z",
+  "updated_at": "2026-12-14T02:15:02Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1332,7 +1332,7 @@
     },
     {
       "id": "mf-20261214-creation-extract-sticker",
-      "status": "verification_requested",
+      "status": "verified_passed",
       "owner": "creation-hotfix",
       "lease_until": "2026-12-14T01:26:41.601Z",
       "observed": "用户反馈添加贴纸时收录完整照片。提取入口原先可能复用透明原图；共享 Vision 蒙版原先也允许整幅前景。",
@@ -1343,9 +1343,27 @@
       "repair_source": "f2c0ae81fa1d703ec879d2b691ecdb125a24dcbb",
       "verification_source": "f2c0ae81fa1d703ec879d2b691ecdb125a24dcbb",
       "verification_run": 49189386437,
-      "release_hold": "同源 Native build、Device SDK build、Release cold-start smoke 全通过后按授权请求个人诊断版，并回读 Apple 状态。",
-      "last_action": "已推送热修及原生构建修正并触发 49189386437。",
-      "next": "核对 GitHub Actions 49189386437 的三项发布检查及 JournalMediaTests.testSubjectExtractionRejectsWholeFrameMasks / testSubjectExtractionDoesNotPassThroughTransparentSource。精确候选合格后从 integration/ios-v1 请求 TestFlight；仅在真实上传/Apple 处理证据出现后更新交付状态。"
+      "release_hold": false,
+      "last_action": "Agent 2 read actual run 49189386437 jobs and logs: native 151321990902, arm64 151321990916, Release cold-start 151325288876 success; both original subject extraction tests passed in 151325289056. Full CI failed on unrelated template and UI cases.",
+      "next": "Verify latest cumulative source and existing TestFlight request/Apple eligibility before any new release; do not duplicate. Full regression still open.",
+      "evidence": {
+        "run": 49189386437,
+        "job": 151325289056,
+        "scope": "Both subject extraction tests passed; native/device/cold-start passed; not full green."
+      }
+    },
+    {
+      "id": "ci-49189386437-layout-second-tap",
+      "status": "open",
+      "owner": "agent-2",
+      "lease_until": "2026-12-14T02:35:02Z",
+      "failed_source": "f2c0ae81fa1d703ec879d2b691ecdb125a24dcbb",
+      "failed_run": 49189386437,
+      "job": 151325288909,
+      "test": "testAppliedMultiLayoutRestoresIndividualPhotoAndStickerEditing",
+      "observed": "Second physical tap on selected photo fails deselection on full paper, line 1612.",
+      "last_action": "Read original job log; latest PR head 506697e569c02389a8e9f2a73875d385ac21fa38 has no push/PR run returned.",
+      "next": "Inspect latest selection hit testing and intervening commits, fix only if still present; request exact regression without superseding valid in-flight CI."
     }
   ],
   "integration_ci_handoff": {
