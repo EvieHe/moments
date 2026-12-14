@@ -2,6 +2,21 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 49240943466,
+      "attempt": 1,
+      "source": "bb5b6c5bdf6bbcaf4069071860968b168d30f8c2",
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "full_gate": false,
+      "failed_jobs": [],
+      "safety": {
+        "native": "success",
+        "device": "success",
+        "release": "cancelled"
+      },
+      "completed_at": "2026-12-14T09:06:57Z"
+    },
+    {
       "run": 49236723782,
       "attempt": 1,
       "source": "897079ca50b3fd862e6dbc74fc655a604bd8b952",
@@ -453,16 +468,6 @@
         }
       ],
       "completed_at": "2026-12-13T19:48:03Z"
-    },
-    {
-      "run": 49149644299,
-      "attempt": 1,
-      "source": "a244f75e17c42a36bebc3f209b05081a36113c3a",
-      "branch": "integration/ios-v1",
-      "conclusion": "cancelled",
-      "full_gate": false,
-      "failed_jobs": [],
-      "completed_at": "2026-12-13T18:56:16Z"
     }
   ]
 }
