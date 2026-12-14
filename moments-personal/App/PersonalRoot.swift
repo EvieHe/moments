@@ -80,6 +80,8 @@ struct PersonalRoot: View {
     @State private var globalCaptureDay: String?
     @State private var dailyDay = PersonalDay.today
     @State private var dailyRibbonTailDay: String?
+    @State private var dailyRibbonAnchor: UUID?
+    @State private var dailyRibbonFocusID: UUID?
     @State private var dailyExpanded = false
     @EditorHeapState private var dailyDraft: DailyCaptureDraft? = nil
     @State private var dailyPhotoIndex=0
@@ -105,6 +107,8 @@ struct PersonalRoot: View {
     @AppStorage("moments.sticker.list.edge") private var listEdgeWidth=2.2
     @AppStorage("moments.sticker.list.shadow") private var listShadow=true
     @AppStorage("moments.sticker.list.backdrop") private var listBackdrop=StickerListBackdrop.clear.rawValue
+    @AppStorage("moments.sticker.ribbon.density") private var ribbonDensity=4.5
+    @AppStorage("moments.sticker.ribbon.spacing") private var ribbonSpacing=10.0
     @AppStorage("moments.daily.collection.time") private var dailyCollectionTime = true
     @AppStorage("moments.daily.collection.place") private var dailyCollectionPlace = true
     @State private var libraryImportTarget:LibraryImportTarget?
@@ -703,6 +707,7 @@ struct PersonalRoot: View {
     @State private var libraryMenuOpen=false
     @State private var libraryMenuGrid=false
     @State private var settings = false
+    @State private var receiveAfterSettings = false
     @AppStorage(MomentL10n.preference) private var language = "en"
     @State private var confirmingSource = false
     @State private var gallery = false
@@ -1602,7 +1607,9 @@ struct PersonalRoot: View {
     // Explicit type-erasure boundaries keep each presentation stack shallow on device.
     private var settingsPresentation: AnyView {
         AnyView(StartupDeferredView { AnyView(notebookPresentation) }
-        .startupBoundSheet(isPresented: $settings) { settingsView }
+        .startupBoundSheet(isPresented: $settings,onDismiss:{
+            if receiveAfterSettings { receiveAfterSettings=false;workReceive=true }
+        }) { settingsView }
         .startupBoundSheet(item:$stickerTarget) {target in
             PlacementStickerPicker(store:store) {key in
                 guard capture.route == .paper(target.day),editing else{return}
@@ -1951,12 +1958,9 @@ struct PersonalRoot: View {
         let search = AnyView(tool("magnifyingglass", "Search journals") {
             searchText = ""; searchAnchor = nil; searchOpen = true
         }.accessibilityIdentifier("journal-search-direct"))
-        let options = AnyView(Menu {
-            Button("Receive work") { workReceive = true }.accessibilityIdentifier("journal-receive-work")
-            Button("Settings") { settings = true }
-        } label: {
+        let options = AnyView(Button { settings = true } label: {
             MomentIcon("ellipsis", size: 21).frame(width: 44, height: 44)
-        }.accessibilityLabel("More"))
+        }.buttonStyle(.plain).accessibilityLabel("Settings").accessibilityIdentifier("journal-settings"))
         return AnyView(HStack(spacing: 6) { search; options })
     }
 
@@ -2342,7 +2346,7 @@ struct PersonalRoot: View {
             } else {
                 Button {
                     monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil
-                    monthDrag=CalendarSwipeState();month = .now;dailyDay=PersonalDay.today
+                    monthDrag=CalendarSwipeState();month = .now;dailyRibbonAnchor=nil;dailyRibbonTailDay=nil;dailyDay=PersonalDay.today
                 } label:{
                     Text(MomentL10n.text("Today")).font(.caption.weight(.medium))
                         .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
@@ -2401,6 +2405,7 @@ struct PersonalRoot: View {
         guard key <= PersonalDay.today else { return }
         withAnimation(JournalMotion.local(reduced: reduceMotion)) {
             dailyRibbonTailDay = amount < 0 ? key : nil
+            dailyRibbonAnchor = nil
             dailyDay = key
             dailySelection.removeAll()
             if !PersonalDay.calendar.isDate(next, equalTo: month, toGranularity: .month) {
@@ -2411,37 +2416,15 @@ struct PersonalRoot: View {
 
     private var dailyBanner: some View {
         let records = store.dailyRecords(dailyDay)
-        return VStack(spacing: 2) {
-            DailyHomeRibbon(day: dailyDay, store: store, records: records, enterAtEnd: dailyRibbonTailDay == dailyDay,
-                            showTime: false, showPlace: false, ink: browseInk,
-                            openCollection: openDailyCollection, add: { beginDailyCapture(dailyDay) }, stepDay: stepHomeRibbon)
-                .id(dailyDay)
-            HStack(spacing: 8) {
-                Spacer()
-                Button(action: openDailyCollection) {
-                    Image(systemName: "square.grid.2x2").frame(width: 44, height: 44).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityLabel(MomentL10n.text("Daily stickers"))
-                    .accessibilityValue(Text(String(records.count)))
-                    .accessibilityIdentifier("daily-open-collection")
-                Menu {
-                    Button { open(dailyDay) } label: {
-                        Label(MomentL10n.text(store.hasVisibleContent(dailyDay) ? "Open journal" : "New journal"),systemImage:"book")
-                    }.accessibilityIdentifier("daily-open-journal")
-                    Divider()
-                    Button { stepHomeRibbon(-1) } label: {
-                        Label(MomentL10n.text("Previous day"), systemImage: "chevron.left")
-                    }
-                    Button { stepHomeRibbon(1) } label: {
-                        Label(MomentL10n.text("Next day"), systemImage: "chevron.right")
-                    }.disabled(dailyDay >= PersonalDay.today)
-
-                } label: { Image(systemName: "ellipsis").frame(width: 44, height: 44) }
-                .accessibilityLabel(MomentL10n.text("Daily sticker options")).accessibilityIdentifier("daily-banner-options")
-            }.foregroundStyle(browseInk.opacity(0.76))
-        }
-        .padding(.horizontal, 4)
-        .matchedGeometryEffect(id: "daily-panel", in: dailyMotion, isSource: !dailyExpanded)
+        return DailyHomeRibbon(day: dailyDay, store: store, records: records, enterAtEnd: dailyRibbonTailDay == dailyDay,
+            showTime: false, showPlace: false, ink: browseInk,
+            openCollection: { dailyRibbonFocusID=nil;openDailyCollection() },
+            add: { beginDailyCapture(dailyDay) }, stepDay: stepHomeRibbon,
+            focusRecord: { id in dailyRibbonFocusID=id;openDailyCollection() },
+            rememberedPosition: $dailyRibbonAnchor, openJournal: { open(dailyDay) })
+            .id(dailyDay)
+            .padding(.horizontal,4)
+            .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:!dailyExpanded)
     }
 
     private func openDailyCollection() {
@@ -2455,6 +2438,7 @@ struct PersonalRoot: View {
             showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, landingHandoff:dailyLandingHandoff, ink: browseInk, paper: ivory,
             close: {
                 dailySelection.removeAll()
+                dailyRibbonFocusID=nil
                 month = PersonalDay.date(dailyDay) ?? .now
                 withAnimation(JournalMotion.route(reduced: reduceMotion)) { dailyExpanded = false }
             },
@@ -2467,7 +2451,7 @@ struct PersonalRoot: View {
             outline:{keys,ids in batchOutlineRequest=BatchStickerOutlineRequest(assets:Set(keys),dailyIDs:ids)},
             open: { record in
                 if let sticker=store.dailySticker(record.asset) {detail=sticker}
-            })
+            },focusID:dailyRibbonFocusID,openJournal:{open(dailyDay)})
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:dailyExpanded)
             .confirmationDialog(MomentL10n.text("This journal already has content"), isPresented: $dailyAppendConfirm) {
                 Button(MomentL10n.text("Append stickers")) { generateDailyJournal(append:true) }
@@ -2831,6 +2815,7 @@ struct PersonalRoot: View {
                       PersonalDay.date(day).map({ PersonalDay.calendar.isDate($0, equalTo: month, toGranularity: .month) }) == true else { return }
                 withAnimation(JournalMotion.local(reduced: reduceMotion)) {
                     dailyRibbonTailDay = nil
+                    dailyRibbonAnchor = nil
                     dailyDay = day
                     dailySelection.removeAll()
                 }
@@ -10835,6 +10820,8 @@ struct PersonalRoot: View {
                 Section {
                     NavigationLink(MomentsReleaseNotesView.title) { MomentsReleaseNotesView() }
                         .accessibilityIdentifier("settings-release-notes")
+                    Button("Receive work") {receiveAfterSettings=true;settings=false}
+                        .accessibilityIdentifier("journal-receive-work")
                 }
                 Section("Language") {
                     Picker("Language", selection: $language) {
@@ -10865,10 +10852,22 @@ struct PersonalRoot: View {
                         Slider(value:$listEdgeWidth,in:1...4,step:0.2)
                     }
                     Toggle(MomentL10n.text("Shadow"),isOn:$listShadow)
+                    VStack(alignment:.leading) {
+                        Text(MomentL10n.text("Grid size"))
+                        Slider(value:$ribbonDensity,in:2...6,step:0.5)
+                    }
+                    VStack(alignment:.leading) {
+                        Text(MomentL10n.text("Spacing"))
+                        Slider(value:$ribbonSpacing,in:4...20,step:1)
+                    }
                     Picker(MomentL10n.text("Background"),selection:$listBackdrop) {
                         ForEach(StickerListBackdrop.allCases) {value in
                             Text(MomentL10n.text(value.rawValue)).tag(value.rawValue)
                         }
+                    }
+                    Button(MomentL10n.text("Restore default")) {
+                        listEdgeWidth=2.2;listShadow=true;listBackdrop=StickerListBackdrop.clear.rawValue
+                        ribbonDensity=4.5;ribbonSpacing=10
                     }
                 }
                 Section("Default paper") {
