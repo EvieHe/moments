@@ -1,6 +1,6 @@
 # MF-20261214-DAILY-RIBBON r1｜每日贴纸视觉与交互重构
 
-状态：已完成第二轮体验代码及新增回归，候选 e068299；原生 CI 和严格个人 TestFlight 在途，未整体验收。产品分支 integration/ios-v1，核对基线 8db1a16bb82a47f2235a35d2cb653897d5b92d7a；开发时重读最新 HEAD、AGENTS.md 与 main:docs/moments-agent-runbook.md，避开并发改动。需求范围限首页日历下方每日贴纸、已有每日集合/收藏公共能力、现有设置抽屉。不上新页面、不改变日历主体、编辑器/模板、素材记录和手帐数据。
+状态：第二轮原生编译失败后已提交修复候选 9e72a55；新全量 CI/个人 TestFlight 运行中，未整体验收。产品分支 integration/ios-v1，核对基线 8db1a16bb82a47f2235a35d2cb653897d5b92d7a；开发时重读最新 HEAD、AGENTS.md 与 main:docs/moments-agent-runbook.md，避开并发改动。需求范围限首页日历下方每日贴纸、已有每日集合/收藏公共能力、现有设置抽屉。不上新页面、不改变日历主体、编辑器/模板、素材记录和手帐数据。
 
 ## 1. 原始诉求与设计依据
 - 本次反馈：交互和 UI 同等重要；漂亮默认值、自定义阴影/轮廓等且复用已有编辑组件；首张从中间开始造成左侧空白；保留灵动的居中吸附；三点是设置，样式放既有设置抽屉内部；严禁新增“展开全部”或任意入口，首页像艺术品一样干净。
@@ -68,3 +68,8 @@
 - 原生用例：新增阻尼/边缘判定/30记录可见预算/裁切命中测试，新增真实XCUI 20次交替双指缩放、30记录滑动、设置恢复、正常点击验证；原五贴纸测试增加空日前后往返和实际截图附件。全量计划日志显示102个UI测试、四个shard；尚未获得截图或原生测试结果。动态帧的实际播放帧率/峰值内存和真机跨日观感仍必须由实际运行证据确认，不能由数学断言替代。
 - 本轮独立 Linux Swift 实际执行 19,365 个断言通过，验证阻尼连续单调/最大值、0–30记录吸附边界、30记录的可见性/播放数量与纵向裁剪。该结果不代表 iOS SDK 编译或界面验收。最后核对 CI Linux fast/plan 成功，Native build (once) 运行中、Release smoke 排队、仅生成 native plan artifact；TestFlight Apple preflight 成功、Archive 排队，未上传未可安装。代码覆盖 D01–D08 为8/8实现候选；整项原生实证验收0/8，产品视觉实证0/8（不得当作已验收）。保留明确未验收状态，待同源原生实际执行和截图后才关闭专项。
 - 体验影响：本轮 D04/D08 只调整已有轨道的视觉、动画和资源预算；没有新增用户路径、选择、点击、按钮、文案或确认，保留原设置抽屉和所有已承接的导航；动态采样预算是实现初值，需要设备实测，不增加用户控制。
+
+## 8. 原生编译修复与发布推进
+- 第二轮候选 e068299 的 native build #49252846488 / job 151527157227 实际失败：DailyHomeRibbon.swift:417，Swift 编译器无法在合理时间内完成复杂 View 表达式类型推导。不是 Apple 上传错误；对应旧 TestFlight #49252941413 已取消。
+- 已有修复 [9e72a55](https://github.com/EvieHe/moments/commit/9e72a5545f32cefc62fe09c5ae43c42fd2a5be99)：将轨道、手势面、生命周期拆成独立 opaque View helper。审查 diff 未见删除批准交互、动效或测试，用户路径/步骤/UI 无设计变更；尚需真实原生编译证实。修复前代码不能视作已通过。
+- 最新同源全量 [CI #49254175130](https://github.com/EvieHe/moments/actions/runs/49254175130)：Linux fast/plan 已成功；native build 及 Release cold-start 正在运行；配对归档审计在途。发布元数据提交 f540af2 的 [TestFlight #49254301983](https://github.com/EvieHe/moments/actions/runs/49254301983) 已通过 Apple preflight，正在 Archive/sign/audit exact source 9e72a55。未确认上传或安装资格，保留现有任务，避免重复占用 Mac。f540af2 的普通 CI 绿灯为发布元数据跳过，不能充当 native 绿灯。D01–D08 原生/视觉验收仍未闭环。
