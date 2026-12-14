@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T06:23:43.118Z",
+  "updated_at": "2026-12-14T06:47:59.086Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1445,7 +1445,7 @@
     },
     {
       "id": "ci-49216844071-sticker-geometry-fixture-actor",
-      "status": "repair_committed_verification_pending",
+      "status": "verified_passed",
       "failed_source": "5cd637d3ebd24b606980957750a9d1f148a7df0c",
       "failed_run": 49216844071,
       "job": 151410386787,
@@ -1453,7 +1453,12 @@
       "observed": "Native test bundle compiler rejected two synchronous calls to the main actor image fixture.",
       "repair_source": "607cd78acf2d10a93666e75353499b06c023b3f6",
       "repair": "Run the exact XCTest method on MainActor, same as the other UIKit fixture tests. Assertions unchanged.",
-      "next": "Verify native compilation and the original downsampling test on the next stable exact-source run; avoid cancelling useful in-flight independent evidence."
+      "next": "No duplicate repair. Continue final full regression.",
+      "verification_run": 49224207715,
+      "evidence": {
+        "job": 151436988955,
+        "result": "Original downsampling test passed; 495 native tests with zero failures."
+      }
     },
     {
       "id": "ci-49209761340-daily-empty-page-swipe",
@@ -1467,7 +1472,7 @@
     },
     {
       "id": "ci-49219430466-eraser-and-sticker-ui-compile",
-      "status": "compiler_verified_regression_pending",
+      "status": "verified_passed",
       "failed_source": "e577988fb71dd3e8f0f4012e782c8e6984b42ba6",
       "failed_run": 49219430466,
       "jobs": [
@@ -1477,13 +1482,25 @@
       "observed": "ARM64 compiled eraser coordinate math with ambiguous cos overload; native UI test target called MainActor fixture and navigation helpers from a nonisolated test.",
       "repair_source": "3a8a6874ccbcd3c17c4beeddfde5d9a805b66147",
       "repair": "Explicit Double eraser coordinate arithmetic with unchanged transform and flip semantics; run the exact UI test on MainActor without changing assertions.",
-      "next": "Original functional regression and full latest material CI still pending on 49224207715.",
-      "verification_run": 49221030366,
+      "next": "No duplicate compile or drag regression repair; continue final CI.",
+      "verification_run": 49224207715,
       "evidence": {
-        "native_job": 151422805107,
-        "arm64_job": 151422739888,
-        "result": "both success before the older run was superseded"
+        "native_job": 151433036491,
+        "signed_arm64_job": 151432950271,
+        "paired_receipt": 151439883422,
+        "original_sticker_drag_test_job": 151436988942
       }
+    },
+    {
+      "id": "release-67.1-material",
+      "status": "verified_passed",
+      "source": "cfc5d5eddc6a7c98687b829e02f0ac03020557ce",
+      "release_run": 49224288233,
+      "archive_job": 151432950271,
+      "availability": "Apple internal-test invitation verified at 06:41:56Z after prior 06:40 ASC transient compliance observation.",
+      "notes_job": 151444494067,
+      "verification_run": 49224207715,
+      "next": "Continue full CI; no duplicate release while remaining shard is active."
     }
   ],
   "integration_ci_handoff": {
