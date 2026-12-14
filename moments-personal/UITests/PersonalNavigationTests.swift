@@ -421,9 +421,17 @@ final class PersonalNavigationTests: XCTestCase {
             return older
         }
         daily.append(contentsOf:olderRecords);notebook["dailyStickers"]=daily
+        notebook["dailyRepresentatives"]=[:]
         root["notebook"]=notebook;root["media"]=media;root["version"]=4
-        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
-        app.buttons["day-"+fixture.day].tap()
+        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root),language:"en")
+        let todayCell=app.buttons["day-"+fixture.day]
+        XCTAssertTrue(todayCell.waitForExistence(timeout:5))
+        XCTAssertTrue(todayCell.label.contains("Daily stickers"),"A populated calendar date must show a daily mark without a manual representative")
+        if dayFormatter.calendar.isDate(prior,equalTo:current,toGranularity:.month) {
+            XCTAssertTrue(app.buttons["day-"+priorKey].label.contains("Daily stickers"))
+        }
+        captureScreenshot(app,name:"Home-calendar-multiple-stickers-without-representative")
+        todayCell.tap()
         let strip=app.scrollViews["daily-ribbon-"+fixture.day].firstMatch
         let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout:5))

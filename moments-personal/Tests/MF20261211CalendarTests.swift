@@ -326,6 +326,8 @@ final class MF20261211CalendarTests:XCTestCase {
         let records=store.dailyRecords(day)
         XCTAssertEqual(records.count,2)
         XCTAssertNil(store.dailyRepresentative(day))
+        XCTAssertEqual(store.homeCalendarDailyMark(day)?.id,records.first?.id)
+        XCTAssertNil(store.notebook.dailyRepresentatives?[day],"Home fallback must not write a template representative")
         let second=try XCTUnwrap(records.dropFirst().first)
         try store.setDailyRepresentative(second.id,day:day)
         XCTAssertEqual(store.dailyRepresentative(day)?.id,second.id)
@@ -333,6 +335,41 @@ final class MF20261211CalendarTests:XCTestCase {
         XCTAssertNil(reopened.openingError)
         XCTAssertEqual(reopened.dailyRecords(day).map { $0.id },records.map { $0.id })
         XCTAssertEqual(reopened.dailyRepresentative(day)?.id,second.id)
+        XCTAssertEqual(reopened.homeCalendarDailyMark(day)?.id,second.id)
+        try reopened.removeDailyRecords([second.id])
+        XCTAssertEqual(reopened.homeCalendarDailyMark(day)?.id,records.first?.id)
+        try reopened.removeDailyRecords(Set(records.map(\.id)))
+        XCTAssertNil(reopened.homeCalendarDailyMark(day))
+    }
+
+    func testHomeCalendarMarkSurvivesBatchRecordingWithoutManualRepresentative() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=PersonalDay.today
+        func prepared(_ color:UIColor)throws->JournalLayoutPreparedMedia {
+            let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+            let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:40,height:40),format:format).image {context in
+                color.setFill();context.cgContext.fillEllipse(in:CGRect(x:3,y:3,width:34,height:34))
+            }.pngData())
+            return .sticker(.still(original:data,cutout:data))
+        }
+        let first=try prepared(.red),second=try prepared(.blue),third=try prepared(.green)
+        XCTAssertNil(store.homeCalendarDailyMark(day))
+        XCTAssertEqual(try store.recordCreationStickers([first],day:day,metadata:[nil]),1)
+        let initial=try XCTUnwrap(store.homeCalendarDailyMark(day))
+        XCTAssertEqual(try store.recordCreationStickers([second,third],day:day,metadata:[nil,nil]),2)
+        XCTAssertEqual(store.dailyRecords(day).count,3)
+        XCTAssertEqual(store.homeCalendarDailyMark(day)?.id,initial.id)
+        XCTAssertNil(store.dailyRepresentative(day))
+        XCTAssertNil(store.notebook.dailyRepresentatives?[day])
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.homeCalendarDailyMark(day)?.id,initial.id)
+        XCTAssertEqual(reopened.dailyRecords(day).count,3)
+        // Library-only collection remains a separate explicit user intent.
+        _=try reopened.collectCreationStickers([try prepared(.purple)],scope:nil,day:day)
+        XCTAssertEqual(reopened.dailyRecords(day).count,3)
     }
 
     func testCalendarAssignmentPersistsAndKeepsVisualSlotsWithoutDuplication() throws {

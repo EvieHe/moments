@@ -5916,6 +5916,15 @@ final class PersonalStore: ObservableObject {
         return JournalCalendarRecipe.resolveDailyRepresentative(records,representativeID:notebook.dailyRepresentatives?[day])
     }
 
+    /// The home calendar is a read-only index of daily collections, not
+    /// a template media assignment. Never hide a populated date merely
+    /// because the user has not explicitly chosen its representative.
+    /// Use durable record order as the default; do not write a selection.
+    func homeCalendarDailyMark(_ day:String)->DailyStickerRecord? {
+        let records=dailyRecords(day)
+        return JournalCalendarRecipe.resolveDailyRepresentative(records,representativeID:notebook.dailyRepresentatives?[day]) ?? records.first
+    }
+
     func setDailyRepresentative(_ id:UUID,day:String) throws {
         guard dailyRecords(day).contains(where:{$0.id==id}) else {throw PersonalStorageError.invalid}
         try write(record:false) {value in

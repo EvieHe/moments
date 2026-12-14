@@ -2816,7 +2816,7 @@ struct PersonalRoot: View {
     private func dayCell(_ day: String,target:Bool,reveal:JournalRevealPhase = .immediate,order:Int=0) -> some View {
         let page = store.displayPage(day)
         let hasContent = store.hasVisibleContent(day)
-        let dailyMark = store.dailyRepresentative(day)
+        let dailyMark = target ? nil : store.homeCalendarDailyMark(day)
         let dayNumber = String(Int(day.suffix(2)) ?? 0)
         let hovering = target && day == capture.target
         return Button {
@@ -2838,6 +2838,7 @@ struct PersonalRoot: View {
                     ZStack(alignment: .topLeading) {
                         if let dailyMark, !target {
                             StartupDeferredView { AnyView(DailyStickerImage(store: store, record: dailyMark)) }
+                                .id(dailyMark.id)
                                 .padding(.horizontal, 3).padding(.top, 15).padding(.bottom, 2)
                                 .journalReveal(reveal,style:.calendar,order:order)
                             Text(dayNumber).font(.system(size: 10, weight: .medium))
@@ -2881,7 +2882,7 @@ struct PersonalRoot: View {
         .modifier(CalendarDateActivation(target: target))
         .disabled(day > PersonalDay.today)
         .opacity(day > PersonalDay.today ? 0.45 : 1)
-        .accessibilityLabel("\(PersonalDay.label(day))\(hasContent ? ", journal" : "")")
+        .accessibilityLabel("\(PersonalDay.label(day))\(hasContent ? ", journal" : "")\(dailyMark != nil ? ", "+MomentL10n.text("Daily stickers") : "")")
         .accessibilityIdentifier("day-\(day)")
         .accessibilityHint(store.notebook.drafts[day] == nil ? "" : "Unfinished draft")
         .modifier(ConditionalRegion(region: target ? .dates(day) : nil))
