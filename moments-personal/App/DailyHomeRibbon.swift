@@ -277,60 +277,73 @@ struct DailyHomeRibbon: View {
             let cellWidth = DailyRibbonGeometry.cellWidth(viewport: max(1, width - 2 * inset),
                 density: pinchDensity ?? density, spacing: gap)
             let scrollable = CGFloat(records.count) * cellWidth + CGFloat(max(0, records.count - 1)) * gap + 2 * inset > width + 1
-            ZStack {
-                if let direction=edgeDirection,!reduceMotion {
-                    previewRow(direction,width:width,cellWidth:cellWidth)
-                        .offset(x:CGFloat(direction)*width+edgeShift+lastEdgeOffset)
-                }
-                ScrollView(.horizontal) {
-                Group {
-                    if records.isEmpty {
-                        Button {guard !touches.blocked,!pinching,!edgeSettling else{return};add()} label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 20, weight: .light))
-                                .foregroundStyle(ink.opacity(0.54))
-                                .frame(width: width, height: 86)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(MomentL10n.text("Add a photo"))
-                        .accessibilityIdentifier("daily-add-empty")
-                    } else {
-                        LazyHStack(spacing: gap) {
-                            ForEach(records) { record in
-                                tile(record, width: cellWidth, viewport: width, focused: scrollable)
-                                .id(record.id)
-                            }
-                        }
-                        .scrollTargetLayout()
-                        .padding(.horizontal, inset)
+            let rail = ribbonRail(width: width, cellWidth: cellWidth, scrollable: scrollable, geometry: geometry)
+            let interactive = ribbonGestureSurface(rail, width: width, cellWidth: cellWidth)
+            return ribbonLifecycle(interactive, width: width, cellWidth: cellWidth, geometry: geometry)
+        }
+        .frame(height: rowHeight)
+    }
+
+    // Separate the rail, gesture and lifecycle generic expressions for Swift's type checker.
+    private func ribbonRail(width: CGFloat, cellWidth: CGFloat, scrollable: Bool, geometry: GeometryProxy) -> some View {
+        ZStack {
+            if let direction=edgeDirection,!reduceMotion {
+                previewRow(direction,width:width,cellWidth:cellWidth)
+                    .offset(x:CGFloat(direction)*width+edgeShift+lastEdgeOffset)
+            }
+            ScrollView(.horizontal) {
+            Group {
+                if records.isEmpty {
+                    Button {guard !touches.blocked,!pinching,!edgeSettling else{return};add()} label: {
+                        Image(systemName: "plus")
+                            .font(.system(size: 20, weight: .light))
+                            .foregroundStyle(ink.opacity(0.54))
+                            .frame(width: width, height: 86)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(MomentL10n.text("Add a photo"))
+                    .accessibilityIdentifier("daily-add-empty")
+                } else {
+                    LazyHStack(spacing: gap) {
+                        ForEach(records) { record in
+                            tile(record, width: cellWidth, viewport: width, focused: scrollable)
+                            .id(record.id)
+                        }
+                    }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, inset)
                 }
-                .background {
-                    DailyHomePanObserver(preview:{ direction,distance,nativeOffset in previewEdge(direction,distance,nativeOffset,width:width) },
-                        tracking:{ active in dragging=active;if active {activeMotion=[];memorySuspended=false} },
-                        initialEdge:{pinchAnchor.touchStartEdge},
-                        finish:{ direction in finishEdge(direction,width:width) }).frame(width: 0, height: 0)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                    CaptureScrollProbe(tracksLayout:true) {pinchAnchor.connect($0)}
-                        .frame(width:0,height:0).allowsHitTesting(false)
-                }
             }
-            .accessibilityIdentifier("daily-ribbon-" + day)
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.always, axes: .horizontal)
-            .coordinateSpace(name: "dailyRibbonViewport")
-            .personalRegion(.dailyRibbonViewport)
-            .scrollPosition(id: scrollAnchor, anchor: .center)
-            .scrollTargetBehavior(DailyRibbonSnap(cellWidth: cellWidth, spacing: gap, inset: inset,
-                enabled: scrollable && !pinching))
-            .scrollDisabled(pinching || edgeSettling)
-            .onPreferenceChange(DailyRibbonMotionFrames.self) {frames in
-                updateMotion(frames,viewport:geometry.frame(in:.global))
+            .background {
+                DailyHomePanObserver(preview:{ direction,distance,nativeOffset in previewEdge(direction,distance,nativeOffset,width:width) },
+                    tracking:{ active in dragging=active;if active {activeMotion=[];memorySuspended=false} },
+                    initialEdge:{pinchAnchor.touchStartEdge},
+                    finish:{ direction in finishEdge(direction,width:width) }).frame(width: 0, height: 0)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                CaptureScrollProbe(tracksLayout:true) {pinchAnchor.connect($0)}
+                    .frame(width:0,height:0).allowsHitTesting(false)
             }
-            .clipped()
-            .offset(x:edgeShift)
-            }
+        }
+        .accessibilityIdentifier("daily-ribbon-" + day)
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.always, axes: .horizontal)
+        .coordinateSpace(name: "dailyRibbonViewport")
+        .personalRegion(.dailyRibbonViewport)
+        .scrollPosition(id: scrollAnchor, anchor: .center)
+        .scrollTargetBehavior(DailyRibbonSnap(cellWidth: cellWidth, spacing: gap, inset: inset,
+            enabled: scrollable && !pinching))
+        .scrollDisabled(pinching || edgeSettling)
+        .onPreferenceChange(DailyRibbonMotionFrames.self) {frames in
+            updateMotion(frames,viewport:geometry.frame(in:.global))
+        }
+        .clipped()
+        .offset(x:edgeShift)
+        }
+    }
+
+    private func ribbonGestureSurface<Content: View>(_ content: Content, width: CGFloat, cellWidth: CGFloat) -> some View {
+        content
             .background {
                 InteractionTouchProbe(gate: touches, enabled:scenePhase == .active, first:{pinchAnchor.recordTouchStart()}, begin: { point in
                     clearEdge();activeMotion=[]
@@ -365,6 +378,10 @@ struct DailyHomeRibbon: View {
                     }
                 })
             }
+    }
+
+    private func ribbonLifecycle<Content: View>(_ content: Content, width: CGFloat, cellWidth: CGFloat, geometry: GeometryProxy) -> some View {
+        content
             // current and neighbor share one clipped presentation viewport
             .clipped()
             .onChange(of:geometry.frame(in:.global),initial:true) {_,frame in railViewport=frame;updateMotion(motionGeometry.frames,viewport:frame)}
@@ -417,8 +434,6 @@ struct DailyHomeRibbon: View {
                 if let current = scrollAnchor.wrappedValue, records.contains(where: { $0.id == current }) { return }
                 scrollAnchor.wrappedValue = enterAtEnd ? records.last?.id : records.first?.id
             }
-        }
-        .frame(height: rowHeight)
     }
     private func tile(_ record: DailyStickerRecord, width: CGFloat, viewport: CGFloat, focused: Bool) -> some View {
         let animateFocus = !reduceMotion && focused && !pinching
