@@ -233,6 +233,7 @@ struct DailyHomeRibbon: View {
     @State private var position: UUID?
     @State private var viewportWidth: CGFloat = 350
     @State private var contentLeading:CGFloat = 0
+    @State private var nativeBounce:CGFloat = 0
     private var scrollAnchor: Binding<UUID?> { rememberedPosition ?? $position }
     private var rowHeight: CGFloat {
         DailyRibbonGeometry.rowHeight(viewport:viewportWidth,density:pinchDensity ?? density,spacing:gap,inset:inset)
@@ -310,7 +311,7 @@ struct DailyHomeRibbon: View {
         }
         if edgeDirection != direction {edgePreviewRecords=store.dailyRecords(key)}
         edgeDirection=direction
-        edgeShift=reduceMotion ? 0 : -CGFloat(direction)*DailyHomeRibbonSwipe.previewOffset(distance:abs(translation),viewport:width)
+        edgeShift=reduceMotion ? 0 : -CGFloat(direction)*max(abs(nativeOffset),DailyHomeRibbonSwipe.previewOffset(distance:abs(translation),viewport:width))
         lastEdgeOffset=reduceMotion ? 0:nativeOffset
     }
     private func finishEdge(_ direction:Int?,width:CGFloat) {
@@ -450,8 +451,9 @@ struct DailyHomeRibbon: View {
             .background {
                 DailyHomePanObserver(preview:{ direction,distance,nativeOffset in previewEdge(direction,distance,nativeOffset,width:width) },
                     tracking:trackingChanged,
-                    offsetChanged:{leading in
+                    offsetChanged:{leading,bounce in
                         if leading.isFinite,abs(contentLeading-leading)>0.25 {contentLeading=leading}
+                        if bounce.isFinite,abs(nativeBounce-bounce)>0.25 {nativeBounce=bounce}
                     },
                     initialEdge:{pinchAnchor.touchStartEdge},
                     finish:{ direction in finishEdge(direction,width:width) }).frame(width: 0, height: 0)
@@ -461,7 +463,7 @@ struct DailyHomeRibbon: View {
             }
             // Move content, not the viewport. The native pan remains reachable
             // even when the outgoing day has almost left the screen.
-            .offset(x:edgeShift)
+            .offset(x:edgeDirection != nil && !reduceMotion ? edgeShift-nativeBounce:0)
         }
         .accessibilityIdentifier("daily-ribbon-" + day)
         .scrollIndicators(.hidden)
@@ -641,7 +643,7 @@ struct DailyHomeRibbon: View {
 private struct DailyHomePanObserver: UIViewRepresentable {
     let preview:(Int?,CGFloat,CGFloat)->Void
     let tracking:(Bool)->Void
-    let offsetChanged:(CGFloat)->Void
+    let offsetChanged:(CGFloat,CGFloat)->Void
     let initialEdge:()->DailyHomeRibbonSwipe.Edge?
     let finish:(Int?)->Void
 
@@ -660,7 +662,7 @@ private struct DailyHomePanObserver: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject {
         var preview:(Int?,CGFloat,CGFloat)->Void={_,_,_ in}
         var tracking:(Bool)->Void={_ in}
-        var offsetChanged:(CGFloat)->Void={_ in}
+        var offsetChanged:(CGFloat,CGFloat)->Void={_,_ in}
         private var offsetObservation:NSKeyValueObservation?
         var initialEdge:()->DailyHomeRibbonSwipe.Edge?={nil}
         var finish:(Int?)->Void={_ in}
@@ -687,8 +689,9 @@ private struct DailyHomePanObserver: UIViewRepresentable {
             guard let scroll else{return}
             let minimum = -scroll.adjustedContentInset.left
             let maximum = max(minimum,scroll.contentSize.width-scroll.bounds.width+scroll.adjustedContentInset.right)
-            let leading=minimum-min(maximum,max(minimum,scroll.contentOffset.x))
-            offsetChanged(leading)
+            let clamped=min(maximum,max(minimum,scroll.contentOffset.x))
+            let leading=minimum-clamped
+            offsetChanged(leading,clamped-scroll.contentOffset.x)
         }
 
         func disconnect() {
