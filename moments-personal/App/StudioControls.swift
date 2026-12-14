@@ -372,7 +372,7 @@ struct StudioPicker: View {
                                 Label(slotEditing ? studioText("结束换位","Done"):studioText("换位","Swap"),systemImage:"arrow.left.arrow.right")
                             }.accessibilityIdentifier("studio-slot-edit").accessibilityAddTraits(slotEditing ? .isSelected:[])
                                 .disabled(!page.items.contains{$0.studioMedia && $0.studioSlotIndex != nil})
-                            if current.calendarDefinition != nil {
+                            if current.supportsStructureAdjustment {
                                 Button {showingAdjustment.toggle();browsingLibrary=false;slotEditing=false} label:{
                                     Label(studioText("调整","Adjust"),systemImage:"slider.horizontal.3")
                                 }.accessibilityIdentifier("studio-structure-adjust")
@@ -399,7 +399,7 @@ struct StudioPicker: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if current.periodDriven {StudioTemplatePeriodBar(recipe:current){slotEditing=false;apply($0,nil,true)}}
-                    if showingAdjustment,current.calendarDefinition != nil {
+                    if showingAdjustment,current.supportsStructureAdjustment {
                         StudioStructureControls(recipe:current,change:adjustStructure,cancel:cancelAdjustment)
                     }
                 }
@@ -576,7 +576,43 @@ private struct StudioStructureControls:View {
                     slider(studioText("圆角","Corner"),value:definition.corner ?? 0.15,range:0...0.5,optionalKey:\.corner)
                 }
             }.onDisappear {candidate=nil;cancel()}
+        } else if recipe.kind == .lamp {
+            let settings=(candidate ?? recipe).lampMediaSettings ?? .init()
+            VStack(alignment:.leading,spacing:6) {
+                Text(studioText("日期和格线保持原位，调整格内素材。","Adjust media within the cells; dates and grid stay fixed.")).font(.caption).foregroundStyle(.secondary)
+                lampSlider(studioText("横向间距","Horizontal gap"),value:settings.gapX,range:0...20){$0.gapX=$1}
+                lampSlider(studioText("纵向间距","Vertical gap"),value:settings.gapY,range:0...20){$0.gapY=$1}
+                Menu {
+                    Button(studioText("模板默认","Template default")){setLampShape(nil)}
+                    ForEach(JournalRecipeGeometry.Shape.allCases.filter{$0 != .natural},id:\.self){shape in
+                        Button(shape.rawValue){setLampShape(shape)}
+                    }
+                } label:{Label(settings.shape?.rawValue ?? studioText("模板默认形状","Template default shape"),systemImage:"square.on.circle").frame(minHeight:44)}
+                if settings.shape == .rounded {
+                    lampSlider(studioText("圆角","Corner"),value:settings.corner ?? 0.15,range:0...0.5){$0.corner=$1}
+                }
+            }.onDisappear {candidate=nil;cancel()}
         }
+    }
+    private func lampSlider(_ title:String,value:Double,range:ClosedRange<Double>,update:@escaping (inout MomentTemplate.LampMediaSettings,Double)->Void)->some View {
+        HStack {
+            Text(title).font(.caption).frame(minWidth:64,alignment:.leading)
+            Slider(value:Binding(get:{value},set:{newValue in
+                var next=candidate ?? recipe
+                var settings=next.lampMediaSettings ?? .init()
+                update(&settings,newValue);next.lampMediaSettings=settings
+                if change(next,false){candidate=next}
+            }),in:range,onEditingChanged:{active in
+                if !active,let next=candidate {_=change(next,true);candidate=nil}
+            }).accessibilityLabel(title)
+        }.frame(minHeight:44)
+    }
+    private func setLampShape(_ shape:JournalRecipeGeometry.Shape?) {
+        var next=recipe
+        var settings=next.lampMediaSettings ?? .init()
+        settings.shape=shape;settings.corner=shape == .rounded ? 0.15:nil
+        next.lampMediaSettings=settings
+        _=change(next,true)
     }
     private func slider(_ title:String,value:Double,range:ClosedRange<Double>,key:WritableKeyPath<JournalCalendarRecipe,Double>)->some View {
         parameterSlider(title,value:value,range:range){definition,newValue in
