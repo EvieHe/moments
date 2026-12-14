@@ -417,6 +417,41 @@ final class MomentTemplateTests: XCTestCase {
     }
 
     @MainActor
+    func testStagedCalendarFillSurvivesSmallerPeriodAndRestoresOriginalSlot() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar staged fill",finish:.fine)
+        let source=store.displayPage(day)
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:1,day:1,hour:12)))
+        let january=MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))
+        let february=try XCTUnwrap(january.shiftedPeriod(1))
+        func photo(_ color:UIColor)throws->PickedPaperBackground {
+            let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image{context in
+                color.setFill();context.fill(CGRect(x:0,y:0,width:120,height:80))
+            }.pngData())
+            return PickedPaperBackground(still:data,movie:nil)
+        }
+        let empty=try store.studioProposal(january,source:source)
+        let first=try store.stageLayoutPhotos([photo(.red)],day:day)
+        let assigned=try store.assigningStudioPreviewFill(first,preview:empty,slot:30)
+        let full=try store.studioStagedProposal(january,staged:assigned)
+        let original=try XCTUnwrap(full.items.first{$0.studioSlotIndex==30})
+        let smaller=try store.studioStagedProposal(february,staged:assigned)
+        XCTAssertTrue(smaller.offPaperMedia.contains{$0.id==original.id})
+        let second=try store.stageLayoutPhotos([photo(.blue)],day:day,appending:assigned)
+        let both=try store.assigningStudioPreviewFill(second,preview:smaller,slot:0)
+        let restored=try store.studioStagedProposal(january,staged:both)
+        XCTAssertEqual(restored.items.first{$0.studioSlotIndex==30}?.id,original.id)
+        XCTAssertNotNil(restored.items.first{$0.studioSlotIndex==0})
+        XCTAssertEqual(store.displayPage(day),source)
+        try store.applyStudio(january,day:day,expected:source,staged:both)
+        let saved=store.displayPage(day)
+        XCTAssertEqual(saved.items.first{$0.studioSlotIndex==30}?.id,original.id)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),saved)
+    }
+
+    @MainActor
     func testRestoredDateLabelIsNotTombstonedOnLaterPeriodExpansion() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}
