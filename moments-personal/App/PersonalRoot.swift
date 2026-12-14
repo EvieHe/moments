@@ -6390,10 +6390,11 @@ struct PersonalRoot: View {
     }
 
     private func beginStudioFill(_ day:String,slot:Int?=nil) {
-        let source=store.displayPage(day)
+        var source=store.displayPage(day)
         let preview=studioDraft.flatMap{$0.day==day && $0.source==source ? $0.proposed:nil}
         if preview == nil {
             guard !promptBeforeDraftExit(day,{beginStudioFill(day,slot:slot)}),commitEditorProposal(day),finishInline(day) else{return}
+            source=store.displayPage(day)
         }
         guard (preview ?? source).studio != nil else{chooseStudioTool(.media,day:day);return}
         let vacant=store.studioVacantSlots(in:preview ?? source)
@@ -6998,19 +6999,37 @@ struct PersonalRoot: View {
             Text(studioText("模板整体","Template group")).font(.caption.weight(.medium)).padding(.horizontal,8)
             editorDockButton("minus.magnifyingglass","Smaller","Scale template down"){adjustTemplateGroup(day,factor:0.9)}
             editorDockButton("plus.magnifyingglass","Larger","Scale template up"){adjustTemplateGroup(day,factor:1.1)}
-            editorDockButton("viewfinder","Center","Center template"){adjustTemplateGroup(day,factor:1,center:true)}
+            Menu {
+                Button(studioText("居中","Center")){adjustTemplateGroup(day,factor:1,alignment:.center)}
+                Button(studioText("靠左","Align left")){adjustTemplateGroup(day,factor:1,alignment:.left)}
+                Button(studioText("靠右","Align right")){adjustTemplateGroup(day,factor:1,alignment:.right)}
+                Button(studioText("靠上","Align top")){adjustTemplateGroup(day,factor:1,alignment:.top)}
+                Button(studioText("靠下","Align bottom")){adjustTemplateGroup(day,factor:1,alignment:.bottom)}
+            } label:{
+                EditorV3DockGlyph(icon:"viewfinder",title:studioText("位置","Position"),active:false,ink:theme.ink)
+                    .frame(width:58,height:48)
+            }.accessibilityIdentifier("studio-group-position")
             editorDockButton("xmark.circle","Deselect","Deselect"){templateGroupSelected=false;clearDirectGroupInteraction()}
         }
     }
 
-    private func adjustTemplateGroup(_ day:String,factor:Double,center:Bool=false) {
+    private enum StudioGroupAlignment {case center,left,right,top,bottom}
+    private func adjustTemplateGroup(_ day:String,factor:Double,alignment:StudioGroupAlignment?=nil) {
         let source=store.displayPage(day),ids=activeTemplateIDs
         let occupied=PaperBoardGeometry.occupied(source.items.filter{ids.contains($0.id)})
         let box=source.studio != nil ? occupied.union(source.studioStructureBounds()):occupied
         guard !box.isNull else{return}
         let pivot=CGPoint(x:box.midX,y:box.midY)
         let paper=source.fixedBounds ?? source.boardExtent()
-        let delta=center ? CGSize(width:paper.midX-box.midX,height:paper.midY-box.midY):.zero
+        let delta:CGSize
+        switch alignment {
+        case .center:delta=CGSize(width:paper.midX-box.midX,height:paper.midY-box.midY)
+        case .left:delta=CGSize(width:paper.minX-box.minX,height:0)
+        case .right:delta=CGSize(width:paper.maxX-box.maxX,height:0)
+        case .top:delta=CGSize(width:0,height:paper.minY-box.minY)
+        case .bottom:delta=CGSize(width:0,height:paper.maxY-box.maxY)
+        case nil:delta = .zero
+        }
         do {
             let next:PersonalPage
             if source.studio != nil,ids.isEmpty {
@@ -9155,7 +9174,11 @@ struct PersonalRoot: View {
         let existing=Set((stagedLayoutMedia?.source ?? source).studioMediaCandidates.map(\.id))
         let keeping=keeping?.intersection(existing)
         do {
-            let retainedPackage=package ?? (studioDraft?.recipe==recipe ? studioDraft?.package:nil)
+            var retainedPackage=package
+            if retainedPackage == nil,let draft=studioDraft,let prior=draft.package,
+               draft.recipe.catalogID==recipe.catalogID,prior.template.background==recipe.background {
+                var updated=prior;updated.template=recipe;retainedPackage=updated
+            }
             let backgroundPreview:UIImage?
             if let retainedPackage {
                 guard retainedPackage.template==recipe else {throw PersonalStorageError.invalid}
