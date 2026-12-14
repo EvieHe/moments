@@ -204,6 +204,7 @@ struct StudioPicker: View {
     var previewPage:PersonalPage? = nil
     let store:PersonalStore
     @Binding var drawing:Bool
+    @Binding var slotEditing:Bool
     let apply: (MomentTemplate?,Set<UUID>?,Bool) -> Void
     let preview: (MomentTemplate,Set<UUID>?,StudioPackage?,Bool) -> Int?
     let commitPreview: () -> Bool
@@ -232,7 +233,7 @@ struct StudioPicker: View {
         }.map{$0.element}
     }
     private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil,package:StudioPackage?=nil,preserveGrid:Bool=false) {
-        drawing=false
+        drawing=false;slotEditing=false
         guard let count=preview(value,keeping,package,preserveGrid) else{return}
         selectedTemplate=value;unplacedCount=count;preserveGridOnSelection=preserveGrid
         browsingLibrary=true;showingAdjustment=false
@@ -342,14 +343,20 @@ struct StudioPicker: View {
                 if selectedTemplate == nil,let current = page.studio {
                     ScrollView(.horizontal,showsIndicators:false) {
                         HStack(spacing:14) {
-                            Button {browsingLibrary.toggle();showingAdjustment=false} label:{
+                            Button {browsingLibrary.toggle();showingAdjustment=false;slotEditing=false} label:{
                                 Label(browsingLibrary ? studioText("收起模板","Close library"):studioText("换模板","Change template"),systemImage:"square.grid.2x2")
                             }.accessibilityIdentifier("studio-change-template")
                             Button(action:media) {Label(studioText("填充","Fill"),systemImage:"plus.rectangle")}.accessibilityIdentifier("studio-choose-media")
                             Button(action:selectGroup) {Label(studioText("整体","Group"),systemImage:"viewfinder")}
                                 .accessibilityIdentifier("template-group-select")
+                            Button {
+                                slotEditing.toggle();browsingLibrary=false;showingAdjustment=false;drawing=false
+                            } label:{
+                                Label(slotEditing ? studioText("结束换位","Done"):studioText("换位","Swap"),systemImage:"arrow.left.arrow.right")
+                            }.accessibilityIdentifier("studio-slot-edit").accessibilityAddTraits(slotEditing ? .isSelected:[])
+                                .disabled(!page.items.contains{$0.studioMedia && $0.studioSlotIndex != nil})
                             if current.calendarDefinition != nil {
-                                Button {showingAdjustment.toggle();browsingLibrary=false} label:{
+                                Button {showingAdjustment.toggle();browsingLibrary=false;slotEditing=false} label:{
                                     Label(studioText("调整","Adjust"),systemImage:"slider.horizontal.3")
                                 }.accessibilityIdentifier("studio-structure-adjust")
                             }
@@ -369,7 +376,11 @@ struct StudioPicker: View {
                             } label:{Label(studioText("更多","More"),systemImage:"ellipsis.circle")}
                         }.font(.caption.weight(.medium)).frame(minHeight:44)
                     }.scrollBounceBehavior(.basedOnSize)
-                    if current.periodDriven {StudioTemplatePeriodBar(recipe:current){apply($0,nil,true)}}
+                    if slotEditing {
+                        Text(studioText("长按素材并拖到另一个位置，可交换或移入空位。","Hold a media item, then drag to swap it or move it into a vacant slot."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if current.periodDriven {StudioTemplatePeriodBar(recipe:current){slotEditing=false;apply($0,nil,true)}}
                     if showingAdjustment,current.calendarDefinition != nil {
                         StudioStructureControls(recipe:current,change:adjustStructure,cancel:cancelAdjustment)
                     }
@@ -391,7 +402,7 @@ struct StudioPicker: View {
                 }
             }.font(.subheadline).buttonStyle(.plain)
         }
-        .onDisappear {drawing=false;fileReadTask?.cancel()}
+        .onDisappear {drawing=false;slotEditing=false;fileReadTask?.cancel()}
         .sheet(item:$choice){ item in
             StudioMediaChoice(choice:item,store:store){ ids in request(item.recipe,keeping:ids,preserveGrid:preserveGridOnSelection) }
         }
