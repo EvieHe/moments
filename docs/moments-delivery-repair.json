@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T07:19:16.349Z",
+  "updated_at": "2026-12-14T07:41:28.052Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1508,6 +1508,19 @@
       "notes_job": 151444494067,
       "verification_run": 49224207715,
       "next": "Continue full CI; no duplicate release while remaining shard is active."
+    },
+    {
+      "id": "release-68.1-first-green",
+      "status": "verified_passed",
+      "source": "cfc5d5eddc6a7c98687b829e02f0ac03020557ce",
+      "request": "7d43989d038279ef8437d9090f99db4e0f009915",
+      "ci_run": 49224207715,
+      "release_run": 49234154619,
+      "upload_job": 151464958036,
+      "notes_job": 151471774644,
+      "uploaded_at": "2026-12-14T07:33:37Z",
+      "ready_at": "2026-12-14T07:37:32Z",
+      "evidence": "Authenticated Apple exact-build ready notice; user notified by chat and email. 495 native + 99 UI passed; physical device acceptance is separate."
     }
   ],
   "integration_ci_handoff": {
