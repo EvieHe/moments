@@ -82,6 +82,7 @@ struct PersonalRoot: View {
     @State private var dailyRibbonTailDay: String?
     @State private var dailyRibbonAnchor: UUID?
     @State private var dailyRibbonFocusID: UUID?
+    @State private var dailyRibbonHostViewport: CGRect = .zero
     @State private var dailyJournalAfterCreation: String?
     @State private var dailyRibbonTouches = InteractionTouchGate()
     @State private var dailyExpanded = false
@@ -2207,6 +2208,14 @@ struct PersonalRoot: View {
             .accessibilityIdentifier(target ? "capture-target-scroll" : "calendar-browse-scroll")
             .background {
                 if target { Color.clear.personalRegion(.targetsViewport) }
+                else {
+                    GeometryReader { geometry in
+                        Color.clear.preference(key:DailyRibbonHostViewport.self,value:geometry.frame(in:.global))
+                    }.allowsHitTesting(false)
+                }
+            }
+            .onPreferenceChange(DailyRibbonHostViewport.self) { frame in
+                if !target {dailyRibbonHostViewport=frame}
             }
             .onDisappear {
                 if target { targetListScroll.stopHeldPan() }
@@ -2420,7 +2429,9 @@ struct PersonalRoot: View {
             openCollection: { dailyRibbonFocusID=nil;openDailyCollection() },
             add: { beginDailyCapture(dailyDay) }, stepDay: stepHomeRibbon,
             focusRecord: { id in dailyRibbonFocusID=id;openDailyCollection() },
-            rememberedPosition: $dailyRibbonAnchor, openJournal: { open(dailyDay) },touchGate:dailyRibbonTouches)
+            rememberedPosition: $dailyRibbonAnchor, openJournal: { open(dailyDay) },touchGate:dailyRibbonTouches,
+            playbackAllowed:!settings && !dailyExpanded && capture.route == .home && tab == .time && activeBook == nil && detail == nil && newPageImport == nil && dailyDraft == nil && !workReceive,
+            hostViewport:dailyRibbonHostViewport)
             .id(dailyDay)
             .padding(.horizontal,4)
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:!dailyExpanded)
