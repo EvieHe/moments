@@ -157,6 +157,7 @@ struct EditorV3Panel<Content: View>: View {
                     Button {if cancelImmediately {cancel?()} else {confirmDiscard=true}} label: {
                         Image(systemName:"xmark").font(.system(size:11,weight:.semibold)).frame(width:44,height:44).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text(cancelImmediately ? "Cancel":"Discard text edits"))
+                        .accessibilityIdentifier(cancelImmediately ? "editor-eraser-cancel":"editor-text-discard")
                 }
                 Text(MomentL10n.text(title)).font(.system(size: 13, weight: .semibold))
                     .accessibilityIdentifier("editor-inspector-" + title)
