@@ -7,6 +7,7 @@ enum CaptureTargetAction:Hashable {
 
 enum PersonalRegion: Hashable {
     case photo, paper(String), paperBasis(String), dates(String), material(String), trayViewport, top, viewport, sourceThumbnail, cover(String), coverViewport
+    case dailyMaterial(UUID, String, String), dailyRibbonViewport
     case notebookTarget(UUID), targetsViewport, targetAction(CaptureTargetAction), libraryDrop, targetCollectionViewport
 }
 
@@ -130,7 +131,7 @@ final class PersonalCapture: ObservableObject {
         frames = fresh.filter { region, rect in
             guard !rect.isNull, !rect.isEmpty, rect.width.isFinite, rect.height.isFinite else { return false }
             switch (route, region) {
-            case (.home, .cover), (.home, .coverViewport),
+            case (.home, .cover), (.home, .coverViewport), (.home, .dailyMaterial), (.home, .dailyRibbonViewport),
                  (.photo, .photo), (.targets, .dates), (.targets, .notebookTarget), (.targets, .targetsViewport), (.targets,.targetAction), (.targets,.libraryDrop), (.targets,.targetCollectionViewport), (.paper, .top), (.paper, .viewport),
                  (.paper, .sourceThumbnail), (.paper, .trayViewport), (.paper, .material): return true
             case (.paper(let day), .paper(let reportedDay)), (.paper(let day), .paperBasis(let reportedDay)): return day == reportedDay
@@ -190,6 +191,7 @@ final class PersonalCapture: ObservableObject {
     var onHeldPointer: (CGPoint?) -> Void = { _ in }
     var trayActive = false
     private var libraryOrigin: String?
+    private var homeStickerOrigin = false
     var reduceMotion = false
 
     private let analyze: (Data, @escaping (Result<JournalLiftResult, Error>) -> Void) -> Void
@@ -381,8 +383,17 @@ final class PersonalCapture: ObservableObject {
         }.sorted().first
     }
 
+    private func homeMaterial(at point: CGPoint) -> (key:String, day:String)? {
+        guard route == .home, frames[.dailyRibbonViewport]?.contains(point) == true else { return nil }
+        return frames.compactMap { region, rect -> (key:String,day:String,distance:CGFloat)? in
+            guard case .dailyMaterial(_,let key,let day) = region, rect.contains(point) else { return nil }
+            return (key,day,hypot(rect.midX-point.x,rect.midY-point.y))
+        }.min(by:{$0.distance < $1.distance}).map { ($0.key,$0.day) }
+    }
+
     func canBegin(_ point: CGPoint) -> Bool {
         guard !tracking, held == nil else { return false }
+        if route == .home { return homeMaterial(at:point) != nil }
         if route == .photo { return frames[.photo]?.contains(point) == true }
         if case .paper = route { return material(at: point) != nil }
         return false
@@ -394,6 +405,15 @@ final class PersonalCapture: ObservableObject {
         case .began:
             guard canBegin(point) else { return }
             liftTrace = JournalTrace.begin("HoldThresholdToLift")
+            if route == .home, let item=homeMaterial(at:point),let image=materialImage(item.key) {
+                tracking=true;homeStickerOrigin=true;source=nil;origin=item.day
+                pickup=point;finger=point;entryPoint=point
+                held=Held(image:image,offset:.zero,stickerKey:item.key)
+                if let span=liftTrace {JournalTrace.end(span);liftTrace=nil}
+                UIImpactFeedbackGenerator(style:.soft).impactOccurred()
+                transition(.targets)
+                return
+            }
             if case .paper(let day) = route, let key = material(at: point), let image = materialImage(key) {
                 tracking = true
                 libraryOrigin = day
@@ -680,8 +700,10 @@ final class PersonalCapture: ObservableObject {
         let hadSource = source != nil
         let previous = origin
         let libraryDay = libraryOrigin
+        let fromHome=homeStickerOrigin
         resetHolding()
-        if let libraryDay {
+        if fromHome {origin=nil;transition(.home);onLeave()}
+        else if let libraryDay {
             transition(.paper(libraryDay))
             onMaterialCancel()
         } else if hadSource { transition(.photo) }
@@ -718,6 +740,7 @@ final class PersonalCapture: ObservableObject {
         lastTargetFeedbackTime = nil
         navigationEntryPoint=nil
         libraryOrigin = nil
+        homeStickerOrigin = false
         waitingPoint = nil
         held = nil
         selectingPlacement = false
