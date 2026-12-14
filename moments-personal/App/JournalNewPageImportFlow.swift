@@ -202,6 +202,7 @@ struct JournalNewPageImportFlow:View {
     @State private var creationScreens:[CreationScreen]=[]
     @State private var purpose:JournalCreationPurpose = .free
     @State private var recipe:MomentTemplate?
+    @State private var templateCategory:StudioCatalogCategory = .all
     @AppStorage(MomentTemplate.savedKey) private var savedTemplate=Data()
     @State private var stickerIDs:[String]=[]
     @State private var collectedIDs:[String]=[]
@@ -622,16 +623,19 @@ struct JournalNewPageImportFlow:View {
     }
 
     private var templateList:some View {
-        ScrollView {
-            LazyVGrid(columns:[GridItem(.adaptive(minimum:135),spacing:14)],spacing:16) {
-                ForEach(templateKinds,id:\.self) { kind in
-                    let candidate=MomentTemplate(kind,date:PersonalDay.date(request.day) ?? .now)
-                    creationTemplateCard(candidate,title:kind.title,id:kind.rawValue)
-                }
-                if let saved=try? JSONDecoder().decode(MomentTemplate.self,from:savedTemplate),saved.valid {
-                    creationTemplateCard(saved,title:studioText("我的模板","Saved template"),id:"saved")
-                }
-            }.padding(16)
+        VStack(spacing:0) {
+            StudioCatalogTabs(category:$templateCategory).padding(.horizontal,16)
+            ScrollView {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:135),spacing:14)],spacing:16) {
+                    ForEach(templateCandidates.filter{templateCategory.includes($0)},id:\.catalogID) { candidate in
+                        creationTemplateCard(candidate,title:candidate.displayTitle,id:candidate.catalogID)
+                    }
+                    if let saved=try? JSONDecoder().decode(MomentTemplate.self,from:savedTemplate),saved.valid,
+                       templateCategory == .all || templateCategory == .mine {
+                        creationTemplateCard(saved,title:studioText("我的模板","Saved template"),id:"saved")
+                    }
+                }.padding(16)
+            }
         }.background(Color(uiColor:.systemBackground))
     }
 
@@ -647,10 +651,12 @@ struct JournalNewPageImportFlow:View {
         }.buttonStyle(.plain).accessibilityIdentifier("creation-template-"+id)
     }
 
-    private var templateKinds:[MomentTemplate.Kind] {
+    private var templateCandidates:[MomentTemplate] {
         let amount=count+stickerIDs.count
-        return MomentTemplate.Kind.allCases.sorted {
-            let lhs=MomentTemplate($0).capacity,rhs=MomentTemplate($1).capacity
+        let catalog=MomentTemplate.catalog()
+        guard amount>0 else{return catalog}
+        return catalog.sorted {
+            let lhs=$0.capacity,rhs=$1.capacity
             let lhsScore=lhs < amount ? 100+amount-lhs:lhs-amount
             let rhsScore=rhs < amount ? 100+amount-rhs:rhs-amount
             return lhsScore<rhsScore
@@ -662,6 +668,8 @@ struct JournalNewPageImportFlow:View {
             if let recipe {
                 VStack(spacing:10) {
                     creationTemplateArt(recipe,withSelection:true).frame(maxWidth:300)
+                    if recipe.periodDriven {StudioTemplatePeriodBar(recipe:recipe){self.recipe=$0}}
+                    Text(studioText("已选素材 ","Selected ")+"\(min(count+stickerIDs.count,recipe.capacity))/\(recipe.capacity)").font(.caption).foregroundStyle(.secondary)
                     if count+stickerIDs.count>recipe.capacity {
                         Text(studioText("多出的素材会保留在本页素材区。","Extra items stay in this page’s media tray."))
                             .font(.footnote).foregroundStyle(.secondary)
@@ -699,7 +707,7 @@ struct JournalNewPageImportFlow:View {
             .overlay {
                 if withSelection {creationTemplateMedia(recipe)}
             }
-            .overlay {StudioArtwork(recipe:recipe,foreground:true)}
+            .overlay {StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true)}
             .clipShape(RoundedRectangle(cornerRadius:10))
             .accessibilityHidden(true)
     }
@@ -709,7 +717,8 @@ struct JournalNewPageImportFlow:View {
         let visibleCount=min(recipe.capacity,previews.count+stickerIDs.count)
         return GeometryReader { proxy in
             ForEach(0..<visibleCount,id:\.self) { index in
-                let slot=recipe.slot(index).frame
+                let spec=recipe.slot(index,in:store.bookPaperRatio(creationRef).extent)
+                let slot=spec.frame
                 let width=slot.width*proxy.size.width
                 let height=slot.height*proxy.size.height
                 Group {
@@ -719,6 +728,8 @@ struct JournalNewPageImportFlow:View {
                         CollectionStickerArtwork(store:store,id:stickerIDs[index-previews.count],tier:.small)
                     }
                 }.frame(width:width,height:height).clipped()
+                    .clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
+                    .rotationEffect(.degrees(spec.angle))
                     .position(x:slot.midX*proxy.size.width,y:slot.midY*proxy.size.height)
             }
         }
