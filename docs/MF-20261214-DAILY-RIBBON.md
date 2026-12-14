@@ -89,3 +89,9 @@
 - B06 新增几何/跳日/反向中断/有界叠层 XCTest、5 张异形贴纸原生测试检查中央间距及 Notebooks Y±1、跨空日及空日创作、30 张双向遍历。CI 复用分片并采集专门模拟器录屏，不额外占用 Mac。独立 Linux Swift 几何实现同式 273068 条断言通过；不是原生编译或实际 UI 证据。全部 B01–B06 尚未验收，真实混合动态与100张原生压力、设备 FPS 和审美逐帧审查未完成。
 - 中间 e2af918 原生失败：visualEffect Sendable closure 读取 main actor edgeShift；后续移除该引用并拆生命周期 helper，精确新源待原生编译。前一版 TF #49254301983 失败于 Release cold-start safety；旧 CI 另有历史专项测试失败，不绕过。
 - 最新 [全量 CI #49271972382](https://github.com/EvieHe/moments/actions/runs/49271972382)，个人诊断发布元数据 45c3ea2ab79a05d83f7d8c66022fe1c9ca71e3bb，[TF #49272085522](https://github.com/EvieHe/moments/actions/runs/49272085522)。保留安全检查，正式视觉验收、真机及上传尚未确认。实现代码存在不计为实际验收通过。
+
+### r3 独立核对与扩展压力自测（19:13 左右，候选 6df8db6）
+- 本次接手时已存在 r3 并行开发提交及精确 CI/TF，不重复实现、不推送打断正在执行的同源归档。独立重读实际轨道、父页面、素材渲染、触控和 XCUI 用例。B01–B05 均有实现代码；确认中央原生 stride、边缘≤3层且 alpha≤0.24、非空日期索引、无动画事务切换父日期、外壳不按日重建、现有设置/点击/取贴路径，均不增首页入口或步骤。
+- 本轮实际独立 Swift 压力程序（复制该 SHA 的 geometry 函数，不含 UIKit/SwiftUI）通过 1,126,961 条断言：0/1/2/5/10/30/100/1000 张，250/320/375/430/768pt，6 密度，3 间距，101滚动偏移；验证吸附 clamp、贴纸几何至少保留 gap、scale/opacity 范围、同参数高度不随日期记录数改变、同日边缘叠层上限及稀疏跨年日期选择。此为数学证据，不是 1000 张实际原生 UI 性能。
+- 原生现有测试覆盖五张混合异形贴纸、稀疏跨日、显式空日、Notebooks Y±1、30记录及20次双指等。实际30记录 fixture 复用两个静态主体，不能作为真实动态混合或100张设备压力通过的证据。需观察同源录屏、慢拖/打断/空日及帧时间；另外栈窗口内 neighbor/day 查找仍随全库记录数线性扫描，存在大量历史素材时的性能风险，需设备 profiling 判断是否要缓存，不凭数学通过关闭。
+- 最后实查 CI #49271972382 Linux fast/plan 成功，Native build 与 Release cold-start in progress，仅 native plan artifact；TF #49272085522 Apple preflight 成功、Archive/sign/audit 已开始而非排队。当前未确认 iOS 编译、截图、录屏、设备 FPS 或 TestFlight 上传。实现覆盖 B01–B05 5/5候选；B06 原生测试已写未执行完成；完整原生体验验收0/6，不能声称交付。保留原生安全门禁及最新单分支发布。
