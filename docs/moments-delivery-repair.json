@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T02:15:02Z",
+  "updated_at": "2026-12-14T05:16:26.241Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1396,6 +1396,27 @@
         ],
         "actual_read_and_cas_write": "success",
         "scheduled_execution": "not_yet_verified"
+      },
+      "scheduled_followup": {
+        "checked_at": "2026-12-14T05:16:26.241Z",
+        "rotation": [
+          {
+            "role": "agent-1",
+            "scheduled_at": "2026-12-14T05:00:00Z",
+            "result": "read runbook only; no receipt"
+          },
+          {
+            "role": "agent-2",
+            "scheduled_at": "2026-12-14T04:20:00Z",
+            "result": "read repositories and job summaries, no raw diagnostic or receipt"
+          },
+          {
+            "role": "agent-3",
+            "scheduled_at": "2026-12-14T04:40:00Z",
+            "result": "read runbook only; no receipt"
+          }
+        ],
+        "fallback": "Supervisor retrieved raw compile log, committed actor fix, and persisted this receipt; rotation not verified."
       }
     },
     {
@@ -1408,6 +1429,28 @@
       "repair_source": "d1fb574a7dfa924d7f0ff899cfabad41ee0f1a97",
       "repair": "Explicit github.workspace for the receipt step; no weakening of actual device audit.",
       "next": "Preserve in-flight TestFlight 49209792110 and exact-source CI 49209761340; the diagnostic gate checks native and Release smoke plus independent archive audit. Do not rerun old workflow or cancel current archive. On the next real candidate, verify fixed paired receipt and single-build Release smoke (87534d089cc3f8c355f4d40446c2842410e4a3e2), retaining all three cold starts and three UI tests; only close on actual passing evidence."
+    },
+    {
+      "id": "ci-49216844071-sticker-geometry-fixture-actor",
+      "status": "repair_committed_verification_pending",
+      "failed_source": "5cd637d3ebd24b606980957750a9d1f148a7df0c",
+      "failed_run": 49216844071,
+      "job": 151410386787,
+      "test": "testFreeStickerGeometryMetadataSurvivesPngDownsampling",
+      "observed": "Native test bundle compiler rejected two synchronous calls to the main actor image fixture.",
+      "repair_source": "607cd78acf2d10a93666e75353499b06c023b3f6",
+      "repair": "Run the exact XCTest method on MainActor, same as the other UIKit fixture tests. Assertions unchanged.",
+      "next": "Verify native compilation and the original downsampling test on the next stable exact-source run; avoid cancelling useful in-flight independent evidence."
+    },
+    {
+      "id": "ci-49209761340-daily-empty-page-swipe",
+      "status": "open",
+      "failed_source": "843a266dc1a3d41a3365f97c9b55087e1df8aa86",
+      "failed_run": 49209761340,
+      "job": 151390540040,
+      "test": "testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal",
+      "observed": "Previous-week navigation succeeded, then physical left swipe on empty collection did not reach an adjacent date. Edge-back and zero-write assertions not reached; independent monthly swipe has passed.",
+      "next": "After native build recovers, rerun exact UI scenario. Investigate empty-state child vertical scroll competing with horizontal paging if reproducible; preserve all original assertions."
     }
   ],
   "integration_ci_handoff": {

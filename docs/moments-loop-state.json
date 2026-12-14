@@ -86,6 +86,54 @@
       ],
       "error": null,
       "next": "Scheduled runtime must independently demonstrate actual reads and receipt write; continue latest active CI and release, no duplicate triggers."
+    },
+    "dot-ci-supervision": {
+      "observed_at": "2026-12-14T05:16:26.241Z",
+      "mode": "scheduled",
+      "head": "607cd78acf2d10a93666e75353499b06c023b3f6",
+      "reads": [
+        "runbook",
+        "delivery-repair",
+        "ci-results",
+        "loop-state",
+        "integration HEAD",
+        "CI/TestFlight actual jobs",
+        "three scheduled-agent execution results"
+      ],
+      "action": "Fixed latest native test build's actor isolation without changing the test assertions. Preserved active Release and device evidence on the previous source instead of force-restarting.",
+      "runs": [
+        {
+          "id": 49216844071,
+          "source": "5cd637d3ebd24b606980957750a9d1f148a7df0c",
+          "native_job": 151410386787,
+          "native_conclusion": "failure"
+        },
+        {
+          "id": 49209792110,
+          "status": "completed",
+          "conclusion": "success",
+          "build": "66.1"
+        }
+      ],
+      "error": null,
+      "rotation_checks": [
+        {
+          "role": "agent-3",
+          "scheduled_for": "2026-12-14T04:40:00Z",
+          "completed_without_verified_repo_receipt": true
+        },
+        {
+          "role": "agent-2",
+          "scheduled_for": "2026-12-14T04:20:00Z",
+          "completed_without_verified_repo_receipt": true
+        },
+        {
+          "role": "agent-1",
+          "scheduled_for": "2026-12-14T05:00:00Z",
+          "completed_without_verified_repo_receipt": true
+        }
+      ],
+      "next": "Consume active Release and device evidence; no old rerun. Reuse next approved stable sticker checkpoint, including the test fix, or trigger latest only if no same-source run and parallel erase work is at checkpoint. Recheck next rotation receipt."
     }
   }
 }
