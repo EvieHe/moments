@@ -92,14 +92,14 @@
       "next": "Read exact daily swipe result from current UI-0 when complete; if failed, fix gesture ownership and retest. Verify Release smoke and Apple eligibility; no full green yet."
     },
     "dot-ci-supervision": {
-      "checked_at": "2026-12-14T07:19:16.461Z",
-      "source": "cfc5d5eddc6a7c98687b829e02f0ac03020557ce",
-      "ci_run": 49224207715,
-      "testflight_run": 49224288233,
-      "action": "Checked live HEAD, CI/TF jobs and native UI logs, four coordination files and latest three rotation results. Exact full gate passed (495 native, 99 UI); original empty-collection swipe passed in job 151436989019. Requested only same-source first_green after checking ancestry and request-only diff.",
-      "request": "7d43989d038279ef8437d9090f99db4e0f009915",
-      "rotation": "Agent 1 wrote a receipt; Agent 2 read real jobs but did not write its receipt; Agent 3 read files but did not complete live checks or receipt.",
-      "next": "Check green request Actions/Apple on five-minute release chain; do not duplicate. Keep integration diagnostics distinct from PR acceptance."
+      "checked_at": "2026-12-14T08:20:34.679Z",
+      "head": "8db1a16bb82a47f2235a35d2cb653897d5b92d7a",
+      "source": "542ca05b8bc848308a729edc5533608b2a5dd068",
+      "ci_run": 49242540110,
+      "testflight_run": 49242806970,
+      "action": "Read all four coordination files, AGENTS.md, live HEAD, actual jobs for current and overlap release/CI, and all three rotation outcomes. Latest CI Linux passed, Mac jobs queued; latest release pending behind 49241087420 active Archive. Prior 49237057133 directly failed on ineligible/superseded CI; protection repair has partial overlap evidence but full end-to-end is not verified. 68.1 remains last Apple-confirmed from ledger.",
+      "rotation": "Agents 1 and 3 read live documents but did not verify live jobs or write their round receipt. Agent 2 verified jobs without writing receipt. Supervisor took evidence checks without duplicating releases.",
+      "next": "Separate short release watch; preserve exact CI and current gate; do not initiate older or duplicate release."
     },
     "agent-3": {
       "observed_at": "2026-12-14T05:41:00Z",
