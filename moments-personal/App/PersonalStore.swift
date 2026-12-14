@@ -4046,6 +4046,33 @@ final class PersonalStore: ObservableObject {
         return result
     }
 
+    /// Preview moves use the same slot placement rule as a saved template,
+    /// but persist only the staged mapping until the user chooses Use template.
+    func stagingStudioPreviewMove(_ id:UUID,to target:Int,day:String,preview:PersonalPage,
+                                  expected:PersonalPage,staged:StagedLayoutMedia?)throws->StagedLayoutMedia {
+        guard displayPage(day)==expected,let recipe=preview.studio else{throw PersonalStorageError.invalid}
+        var result=staged ?? StagedLayoutMedia(day:day,baseline:expected,libraryEntries:[:],layers:[],
+            paperRatio:expected.paperRatio ?? bookPaperRatio(bookRef(day)))
+        guard result.baseline==expected else{throw PersonalStorageError.invalid}
+        try validateLayoutMedia(result,source:result.source,day:day,in:notebook)
+        let moved=try studioMovedMediaProposal(preview,id:id,to:target)
+        let known=Set(result.source.studioMediaCandidates.map(\.id))
+        var assignments:[UUID:Int]=[:]
+        if let prior=result.studioPreviewRecipe,prior.periodDriven,
+           prior.settingPeriod(recipe.calendarDefinition?.date ?? recipe.first)==recipe {
+            assignments=result.studioPreviewSlots.filter{$0.value>=recipe.capacity && known.contains($0.key)}
+        }
+        for item in moved.items where item.studioMedia {
+            if let index=item.studioSlotIndex {
+                guard known.contains(item.id) else{throw PersonalStorageError.invalid}
+                assignments[item.id]=index
+            }
+        }
+        guard Set(assignments.values).count==assignments.count else{throw PersonalStorageError.invalid}
+        result.studioPreviewRecipe=recipe;result.studioPreviewSlots=assignments
+        return result
+    }
+
     func studioStagedProposal(_ recipe:MomentTemplate,staged:StagedLayoutMedia,keeping:Set<UUID>?=nil)throws->PersonalPage {
         try validateLayoutMedia(staged,source:staged.source,day:staged.day,in:notebook)
         return try studioProposalIncludingStage(recipe,staged:staged,keeping:keeping)
