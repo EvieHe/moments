@@ -60,3 +60,4 @@ jobs:
                       internalGroupsOnReturnedPage=sum(g.get("attributes", {}).get("isInternalGroup") is True for g in groups))
               print(json.dumps(safe))
           PY
+# Recheck after confirmed Apple delivery of 60.1.
