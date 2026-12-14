@@ -23,6 +23,38 @@ enum DailyHomeRibbonSwipe {
     }
 }
 
+/// Keep all snap destinations inside the real content, with no fake edge cells.
+enum DailyRibbonGeometry {
+    static func cellWidth(viewport: CGFloat, density: Double, spacing: CGFloat) -> CGFloat {
+        let count = CGFloat(min(6, max(2, density)))
+        return max(44, (viewport - (count - 1) * spacing) / count)
+    }
+    static func snap(proposed: CGFloat, viewport: CGFloat, content: CGFloat,
+                     cellWidth: CGFloat, spacing: CGFloat, inset: CGFloat) -> CGFloat {
+        let end = max(0, content - viewport)
+        let x = min(end, max(0, proposed))
+        guard end > 0, x > 1, x < end - 1 else { return x }
+        let stride = cellWidth + spacing
+        guard stride > 0 else { return x }
+        let first = inset + cellWidth / 2
+        let index = max(0, ((x + viewport / 2 - first) / stride).rounded())
+        return min(end, max(0, first + index * stride - viewport / 2))
+    }
+}
+
+private struct DailyRibbonSnap: ScrollTargetBehavior {
+    let cellWidth: CGFloat
+    let spacing: CGFloat
+    let inset: CGFloat
+    let enabled: Bool
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        guard enabled, context.axes.contains(.horizontal) else { return }
+        target.rect.origin.x = DailyRibbonGeometry.snap(
+            proposed: target.rect.minX, viewport: context.containerSize.width,
+            content: context.contentSize.width, cellWidth: cellWidth, spacing: spacing, inset: inset)
+    }
+}
+
 @MainActor
 struct DailyHomeRibbon: View {
     let day: String
@@ -38,12 +70,21 @@ struct DailyHomeRibbon: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position: UUID?
+    @State private var touches = InteractionTouchGate()
+    @State private var pinching = false
+    @State private var pinchStart: Double = 4.5
+    @State private var pinchDensity: Double?
+    @AppStorage("moments.sticker.ribbon.density") private var density = 4.5
+    @AppStorage("moments.sticker.ribbon.spacing") private var spacing = 10.0
+    private let inset: CGFloat = 4
+    private var gap: CGFloat { CGFloat(min(20, max(4, spacing))) }
 
     var body: some View {
         GeometryReader { geometry in
             let width = max(1, geometry.size.width)
-            let cellWidth = min(116, max(62, width / 3.3))
-            let side = max(0, (width-cellWidth)/2)
+            let cellWidth = DailyRibbonGeometry.cellWidth(viewport: max(1, width - 2 * inset),
+                density: pinchDensity ?? density, spacing: gap)
+            let scrollable = CGFloat(records.count) * cellWidth + CGFloat(max(0, records.count - 1)) * gap + 2 * inset > width + 1
             ScrollView(.horizontal) {
                 Group {
                     if records.isEmpty {
@@ -58,25 +99,45 @@ struct DailyHomeRibbon: View {
                         .accessibilityLabel(MomentL10n.text("Add a photo"))
                         .accessibilityIdentifier("daily-add-empty")
                     } else {
-                        LazyHStack(spacing: 10) {
+                        LazyHStack(spacing: gap) {
                             ForEach(records) { record in
-                                tile(record,width:cellWidth)
+                                tile(record, width: cellWidth, viewport: width, focused: scrollable)
                                 .id(record.id)
                             }
                         }
                         .scrollTargetLayout()
-                        .padding(.horizontal, side)
+                        .padding(.horizontal, inset)
                     }
                 }
                 .background {
-                    DailyHomePanObserver(step: stepDay).frame(width: 0, height: 0)
+                    DailyHomePanObserver(step: { offset in
+                        guard !touches.blocked, !pinching else { return }; stepDay(offset)
+                    }).frame(width: 0, height: 0)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
             .accessibilityIdentifier("daily-ribbon-" + day)
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.always, axes: .horizontal)
+            .coordinateSpace(name: "dailyRibbonViewport")
             .scrollPosition(id: $position, anchor: .center)
+            .scrollTargetBehavior(DailyRibbonSnap(cellWidth: cellWidth, spacing: gap, inset: inset,
+                enabled: scrollable && !pinching))
+            .scrollDisabled(pinching)
+            .background {
+                InteractionTouchProbe(gate: touches, begin: { _ in
+                    pinchStart = density
+                    pinching = true
+                }, changed: { scale, _ in
+                    pinchDensity = min(6, max(2, pinchStart / Double(max(0.1, scale))))
+                }, ended: { _, _, cancelled in
+                    if !cancelled, let next = pinchDensity { density = next }
+                    pinchDensity = nil
+                    pinching = false
+                })
+            }
+            .accessibilityAction(named: Text(MomentL10n.text("Previous day"))) { stepDay(-1) }
+            .accessibilityAction(named: Text(MomentL10n.text("Next day"))) { stepDay(1) }
             .onAppear {
                 // An explicit day selection starts at the first photo; entering
                 // from the following day starts at the last photo instead.
@@ -85,24 +146,27 @@ struct DailyHomeRibbon: View {
                 position = enterAtEnd ? records.last?.id : records.first?.id
             }
         }
-        .frame(height: 96)
+        .frame(height: 112)
     }
-    private func tile(_ record:DailyStickerRecord,width:CGFloat)->some View {
-        let shouldReduceMotion=reduceMotion
-        return Button(action:openCollection) {
-            DailyStickerTile(store:store,record:record,showTime:showTime,showPlace:showPlace,height:78)
-                .frame(width:width,height:92)
+    private func tile(_ record: DailyStickerRecord, width: CGFloat, viewport: CGFloat, focused: Bool) -> some View {
+        let animateFocus = !reduceMotion && focused && !pinching
+        return Button {
+            guard !touches.blocked, !pinching else { return }
+            openCollection()
+        } label: {
+            DailyStickerTile(store: store, record: record, showTime: showTime, showPlace: showPlace, height: 100)
+                .frame(width: width, height: 104)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(MomentL10n.text("Daily stickers"))
         .accessibilityIdentifier("daily-ribbon-record-" + record.id.uuidString)
-        .shadow(color:ink.opacity(shouldReduceMotion ? 0:0.08),radius:3,y:2)
-        .scrollTransition(.interactive,axis:.horizontal) { content, phase in
-            let distance:CGFloat = min(1,abs(phase.value))
-            let scale:CGFloat = shouldReduceMotion ? 1 : 1 - 0.14*distance
-            let fading:Double = shouldReduceMotion ? 1 : 1 - 0.32*Double(distance)
-            return content.opacity(fading).scaleEffect(scale)
+        .visualEffect { content, proxy in
+            let center = proxy.frame(in: .named("dailyRibbonViewport")).midX
+            let distance = animateFocus ? min(1, abs(center - viewport / 2) / max(1, viewport / 2)) : 0
+            return content.scaleEffect(1 - 0.14 * distance)
+                .opacity(1 - 0.15 * Double(distance))
+                .offset(y: 3 * distance)
         }
     }
 }
