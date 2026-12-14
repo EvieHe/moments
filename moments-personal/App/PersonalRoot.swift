@@ -6809,8 +6809,7 @@ struct PersonalRoot: View {
     private func finishEraser(_ day:String) {
         guard commitEditorProposal(day) else{return}
         comparingEraserID=nil;textBrushSizing=false;eraserCheckpoint=nil
-        if editorSession.editorInspector == .textErase {editorSession.editorInspector = .style}
-        else {closeEditorInspector(day)}
+        closeEditorInspector(day) // Preserve the existing Done path to normal paper selection.
     }
 
     private func discardEraser(_ day:String) {
