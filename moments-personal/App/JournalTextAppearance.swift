@@ -800,14 +800,24 @@ enum JournalEraserFeedback {
         let image:UIImage
         let localRect:CGRect
     }
-    func capture()->Sample? {
-        guard let view,let window=view.window,!view.bounds.isEmpty else{return nil}
+    private func visibleWindowRect(view:UIView,window:UIWindow)->CGRect {
         var visible=view.convert(view.bounds,to:window).intersection(window.bounds)
         var ancestor=view.superview
         while let parent=ancestor {
             if parent.clipsToBounds {visible=visible.intersection(parent.convert(parent.bounds,to:window))}
             ancestor=parent.superview
         }
+        return visible
+    }
+    func visibleLocalRect()->CGRect? {
+        guard let view,let window=view.window else{return nil}
+        let visible=visibleWindowRect(view:view,window:window)
+        guard !visible.isNull,!visible.isEmpty else{return nil}
+        return view.convert(visible,from:window)
+    }
+    func capture()->Sample? {
+        guard let view,let window=view.window,!view.bounds.isEmpty else{return nil}
+        let visible=visibleWindowRect(view:view,window:window)
         guard !visible.isNull,visible.width>=44,visible.height>=44 else{return nil}
         let local=view.convert(visible,from:window)
         guard local.width>0,local.height>0 else{return nil}
@@ -906,6 +916,7 @@ struct JournalTextEraseSurface:View {
     @State private var cursor:CGPoint?
     @StateObject private var captureSource=JournalEraserCaptureSource()
     @State private var sample:JournalEraserCaptureSource.Sample?
+    @State private var sizePreviewCenter:CGPoint?
     @State private var strokePointLimit=JournalTextMaskStroke.maxPoints
     @State private var rejectedGesture=false
     @State private var gestureID: UUID?
@@ -957,7 +968,7 @@ struct JournalTextEraseSurface:View {
                             }
                         }
                     } else if showsSizePreview {
-                        brushRing(diameter,tip:false).position(x:geometry.size.width/2,y:geometry.size.height/2)
+                        brushRing(diameter,tip:false).position(sizePreviewCenter ?? CGPoint(x:geometry.size.width/2,y:geometry.size.height/2))
                     }
                 }.allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -996,6 +1007,10 @@ struct JournalTextEraseSurface:View {
                     }
                     clear()
                 })
+            .onChange(of: showsSizePreview) { _,showing in
+                if showing,let rect=captureSource.visibleLocalRect() {sizePreviewCenter=CGPoint(x:rect.midX,y:rect.midY)}
+                else {sizePreviewCenter=nil}
+            }
             .onChange(of: ownsBrushInput) { _, ownsInput in
                 if !ownsInput && gestureID != nil { reject() }
             }
