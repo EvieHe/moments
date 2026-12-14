@@ -3889,6 +3889,7 @@ final class PersonalStore: ObservableObject {
         } else {placement=Array(zip(slots,selected))}
         let byID=Dictionary(uniqueKeysWithValues:try placement.map { index,item in
             var placed=try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:])
+            if let transform=next.studioInstanceTransform {placed=try transform.applying(to:placed)}
             placed.calendarSlotDate=nil;placed.calendarGeometryEdited=nil
             return (item.id,placed)
         })
@@ -6340,7 +6341,7 @@ extension PersonalPage {
     func studioAvailableIndices(for recipe:MomentTemplate,usingInstance:Bool)->[Int] {
         guard recipe.valid else{return []}
         let paper=paperRatio?.extent ?? JournalPaperRatio.portrait.extent
-        let transform=usingInstance ? studioInstanceTransform ?? StudioInstanceTransform():StudioInstanceTransform()
+        let transform=usingInstance ? studioInstanceTransform ?? StudioInstanceTransform():recipe.initialTransform ?? StudioInstanceTransform()
         let locked=items.filter{$0.locked == true && $0.hasMedia}
         return (0..<recipe.capacity).filter { index in
             let spec=recipe.slot(index,in:paper)
