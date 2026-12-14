@@ -272,6 +272,40 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertEqual(reused.items.filter{$0.studioSlotIndex != nil}.count,4)
     }
 
+    @MainActor
+    func testEmptyStudioStructureMovesWithoutAddingPlaceholderLayers() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let recipe=MomentTemplate(.summer)
+        try store.applyStudio(recipe,day:day)
+        let original=store.displayPage(day)
+        XCTAssertTrue(original.items.isEmpty)
+        XCTAssertTrue(original.editableTemplateMemberIDs.isEmpty)
+        let moved=try original.emptyStudioTransformed(anchor:CGPoint(x:170,y:220),
+            factor:0.65,rotation:0.2,translation:CGSize(width:8,height:-12))
+        XCTAssertEqual(moved.items,original.items)
+        XCTAssertEqual(moved.offPaperMedia,original.offPaperMedia)
+        XCTAssertNotEqual(moved.studioStructureBounds(),original.studioStructureBounds())
+        try store.applySelectionTransform(moved,source:original,ids:[],day:day,wholeStudio:true)
+        let reopened=PersonalStore(root:root)
+        let saved=reopened.displayPage(day)
+        XCTAssertEqual(saved,moved)
+        let transform=try XCTUnwrap(saved.studioInstanceTransform)
+        let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:80,height:120)).image{ctx in
+            UIColor.orange.setFill();ctx.fill(CGRect(x:0,y:0,width:80,height:120))
+        }.pngData())
+        let stage=try reopened.stageLayoutPhotos([PickedPaperBackground(still:data,movie:nil)],day:day)
+        let added=try XCTUnwrap(reopened.fillStudioFromStage(stage,day:day,slot:3).first)
+        let paper=try XCTUnwrap(saved.fixedBounds),spec=recipe.slot(3)
+        let expected=transform.point(LayerPoint(x:spec.frame.midX,y:spec.frame.midY*paper.height/340))
+        XCTAssertEqual(added.at.x,expected.x,accuracy:0.0001)
+        XCTAssertEqual(added.at.y,expected.y,accuracy:0.0001)
+        XCTAssertEqual(reopened.displayPage(day).items.count,1)
+        var forged=saved;forged.paperColor=JournalRGB(r:0,g:0,b:0)
+        XCTAssertThrowsError(try saved.studioTransform(after:forged,ids:[]))
+    }
+
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
         let first = try page.studioBatch(self.page(1).items,fillTemplate:true)
