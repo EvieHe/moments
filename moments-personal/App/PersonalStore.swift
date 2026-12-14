@@ -6388,6 +6388,7 @@ extension PersonalPage {
     func studioAvailableIndices(for recipe:MomentTemplate,usingInstance:Bool)->[Int] {
         guard recipe.valid else{return []}
         let paper=paperRatio?.extent ?? JournalPaperRatio.portrait.extent
+        if let definition=recipe.calendarDefinition,definition.slots(in:paper)?.count != recipe.capacity {return []}
         let transform=usingInstance ? studioInstanceTransform ?? StudioInstanceTransform():recipe.initialTransform ?? StudioInstanceTransform()
         let locked=items.filter{$0.locked == true && $0.hasMedia}
         return (0..<recipe.capacity).filter { index in
