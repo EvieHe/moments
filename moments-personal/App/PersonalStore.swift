@@ -1999,7 +1999,7 @@ final class PersonalStore: ObservableObject {
             let filled=Set(page.items.filter{$0.calendarSlotDate != nil && !$0.isEmptyPhotoFrame && $0.hasMedia}.compactMap(\.calendarSlotDate))
             for i in page.items.indices {
                 if let key=page.items[i].calendarLabelDate {
-                    page.items[i].objectOpacity=filled.contains(key) ? recipe.kind.filledOpacity:0.9
+                    page.items[i].objectOpacity=filled.contains(key) ? recipe.kind.filledOpacity:recipe.kind.emptyOpacity
                 }
             }
         }
@@ -3664,7 +3664,7 @@ final class PersonalStore: ObservableObject {
             page.items.append(frame)
             let fontSize=recipe.kind == .week ? 9.0:recipe.kind == .year ? 8.0:7.0
             let labelWidth=recipe.kind == .week ? 78.0:recipe.kind == .year ? 36.0:min(22,slot.frame.width)
-            let dateLabel=label(slot.label,center:slot.labelCenter,width:labelWidth,fontSize:fontSize,font:recipe.kind == .year ? "CourierNewPSMT":nil,dateKey:slot.key,opacity:frame.isEmptyPhotoFrame ? 0.9:recipe.kind.filledOpacity)
+            let dateLabel=label(slot.label,center:slot.labelCenter,width:labelWidth,fontSize:fontSize,font:recipe.kind == .year ? "CourierNewPSMT":nil,dateKey:slot.key,opacity:frame.isEmptyPhotoFrame ? recipe.kind.emptyOpacity:recipe.kind.filledOpacity)
             labels.append(dateLabel)
         }
         page.items.append(contentsOf:labels)
@@ -6371,8 +6371,9 @@ extension PersonalPage {
         for i in items.indices {
             if let index=indices[items[i].id] {
                 let faded=studio.calendarDefinition?.kind.filledOpacity ?? 0.4
-                guard items[i].locked != true,items[i].objectOpacity==nil || items[i].objectOpacity==0.9 || items[i].objectOpacity==faded else{continue}
-                items[i].objectOpacity=filled.contains(index) ? faded:0.9
+                let empty=studio.calendarDefinition?.kind.emptyOpacity ?? 0.9
+                guard items[i].locked != true,items[i].objectOpacity==nil || items[i].objectOpacity==empty || items[i].objectOpacity==faded else{continue}
+                items[i].objectOpacity=filled.contains(index) ? faded:empty
             }
         }
     }
