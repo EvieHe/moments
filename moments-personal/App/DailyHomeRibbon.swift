@@ -67,9 +67,18 @@ struct DailyHomeRibbon: View {
     let openCollection: () -> Void
     let add: () -> Void
     let stepDay: (Int) -> Void
+    var focusRecord: ((UUID) -> Void)? = nil
+    var rememberedPosition: Binding<UUID?>? = nil
+    var openJournal: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position: UUID?
+    @State private var viewportWidth: CGFloat = 350
+    private var scrollAnchor: Binding<UUID?> { rememberedPosition ?? $position }
+    private var rowHeight: CGFloat {
+        let cell = DailyRibbonGeometry.cellWidth(viewport: max(1, viewportWidth - 2 * inset), density: pinchDensity ?? density, spacing: gap)
+        return max(92, min(190, cell + 20))
+    }
     @State private var touches = InteractionTouchGate()
     @State private var pinching = false
     @State private var pinchStart: Double = 4.5
@@ -120,7 +129,7 @@ struct DailyHomeRibbon: View {
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.always, axes: .horizontal)
             .coordinateSpace(name: "dailyRibbonViewport")
-            .scrollPosition(id: $position, anchor: .center)
+            .scrollPosition(id: scrollAnchor, anchor: .center)
             .scrollTargetBehavior(DailyRibbonSnap(cellWidth: cellWidth, spacing: gap, inset: inset,
                 enabled: scrollable && !pinching))
             .scrollDisabled(pinching)
@@ -138,24 +147,26 @@ struct DailyHomeRibbon: View {
             }
             .accessibilityAction(named: Text(MomentL10n.text("Previous day"))) { stepDay(-1) }
             .accessibilityAction(named: Text(MomentL10n.text("Next day"))) { stepDay(1) }
+            .accessibilityAction(named: Text(MomentL10n.text("Open journal"))) { openJournal?() }
+            .onChange(of: width, initial: true) { _, next in viewportWidth = next }
             .onAppear {
                 // An explicit day selection starts at the first photo; entering
                 // from the following day starts at the last photo instead.
                 // Do not jump when the existing ribbon merely reappears.
-                guard position == nil else { return }
-                position = enterAtEnd ? records.last?.id : records.first?.id
+                if let current = scrollAnchor.wrappedValue, records.contains(where: { $0.id == current }) { return }
+                scrollAnchor.wrappedValue = enterAtEnd ? records.last?.id : records.first?.id
             }
         }
-        .frame(height: 112)
+        .frame(height: rowHeight)
     }
     private func tile(_ record: DailyStickerRecord, width: CGFloat, viewport: CGFloat, focused: Bool) -> some View {
         let animateFocus = !reduceMotion && focused && !pinching
         return Button {
             guard !touches.blocked, !pinching else { return }
-            openCollection()
+            if let focusRecord { focusRecord(record.id) } else { openCollection() }
         } label: {
-            DailyStickerTile(store: store, record: record, showTime: showTime, showPlace: showPlace, height: 100)
-                .frame(width: width, height: 104)
+            DailyStickerTile(store: store, record: record, showTime: showTime, showPlace: showPlace, height: width)
+                .frame(width: width, height: rowHeight - 8)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
