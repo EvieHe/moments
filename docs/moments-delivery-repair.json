@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-13T07:43:19Z",
+  "updated_at": "2026-12-14T01:06:41.600Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1329,13 +1329,36 @@
       "verified_job": 151138741265,
       "verification": "Original three-group UI test passed 1/1 with unchanged assertions; exact test-only v4 fixture removed launch failure.",
       "next": "No rerun on the old source. Follow later integration for regressions."
+    },
+    {
+      "id": "mf-20261214-creation-extract-sticker",
+      "status": "verification_requested",
+      "owner": "creation-hotfix",
+      "lease_until": "2026-12-14T01:26:41.601Z",
+      "observed": "用户反馈添加贴纸时收录完整照片。提取入口原先可能复用透明原图；共享 Vision 蒙版原先也允许整幅前景。",
+      "repair": "8457763 区分直导透明素材和主体提取，并拒绝背景不足 1% 的蒙版。b20ad33 补两条回归。并行模板源码的 Device SDK 两处坐标运算歧义已用显式数值类型修正。",
+      "failed_source": "b20ad33ff7d7270705e2eb6114495e9de7cc2d17",
+      "failed_run": 49188380591,
+      "job": 151317623186,
+      "repair_source": "f2c0ae81fa1d703ec879d2b691ecdb125a24dcbb",
+      "verification_source": "f2c0ae81fa1d703ec879d2b691ecdb125a24dcbb",
+      "verification_run": 49189386437,
+      "release_hold": "同源 Native build、Device SDK build、Release cold-start smoke 全通过后按授权请求个人诊断版，并回读 Apple 状态。",
+      "last_action": "已推送热修及原生构建修正并触发 49189386437。",
+      "next": "核对 GitHub Actions 49189386437 的三项发布检查及 JournalMediaTests.testSubjectExtractionRejectsWholeFrameMasks / testSubjectExtractionDoesNotPassThroughTransparentSource。精确候选合格后从 integration/ios-v1 请求 TestFlight；仅在真实上传/Apple 处理证据出现后更新交付状态。"
     }
   ],
   "integration_ci_handoff": {
     "source": "af0a03a16f2c97ba9e9b6bd46dc387938303c424",
     "run": 49135720384,
     "state": "pending at 00:42 Asia/Shanghai; follow latest only while parallel Agent integrates",
-    "verify": ["ef0ebdd9: full styled text mask erase/restore pixels", "56ca5101: paper color sampling and opacity undo", "93d45e51: grade brightness settles, undo/reopen", "af0a03a1: group paper containment and final drag; photo crop and spacing separately", "b2ba101f: device and Release Swift type check on merged source"],
+    "verify": [
+      "ef0ebdd9: full styled text mask erase/restore pixels",
+      "56ca5101: paper color sampling and opacity undo",
+      "93d45e51: grade brightness settles, undo/reopen",
+      "af0a03a1: group paper containment and final drag; photo crop and spacing separately",
+      "b2ba101f: device and Release Swift type check on merged source"
+    ],
     "separate_personal_release": 49135283337
   },
   "audit": {
