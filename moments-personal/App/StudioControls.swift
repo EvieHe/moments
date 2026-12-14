@@ -165,13 +165,33 @@ struct StudioPicker: View {
     let media: () -> Void
     let error: (String) -> Void
     @AppStorage(MomentTemplate.savedKey) private var saved = Data()
+    @AppStorage(MomentTemplate.libraryKey) private var libraryData = Data()
+    @State private var managingPreset:StudioSavedPreset?
+    @State private var presetName=""
+    @State private var namingPreset=false
     @AppStorage(MomentTemplate.defaultKey) private var preferred = Data()
     @State private var importing = false
     @State private var editing = false
     @State private var caption = ""
-    private var custom: MomentTemplate? {
-        guard let result = try? JSONDecoder().decode(MomentTemplate.self,from:saved),result.valid else {return nil}
-        return result
+    private var savedPresets:[StudioSavedPreset] {StudioSavedPreset.library(libraryData,legacy:saved)}
+    private func persistPresets(_ values:[StudioSavedPreset]) {
+        do {libraryData=try StudioSavedPreset.encoded(values)}
+        catch {self.error(error.localizedDescription)}
+    }
+    private func savePreset() {
+        do {
+            let name=presetName.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !name.isEmpty else{throw PersonalStorageError.invalid}
+            var values=savedPresets
+            if let managingPreset,let index=values.firstIndex(where:{$0.id==managingPreset.id}) {
+                values[index].name=String(name.prefix(60))
+            } else {
+                let recipe=try MomentTemplate.capture(page)
+                values.append(StudioSavedPreset(name:String(name.prefix(60)),recipe:recipe))
+            }
+            libraryData=try StudioSavedPreset.encoded(values)
+        } catch {self.error(error.localizedDescription)}
+        managingPreset=nil
     }
     var body: some View {
         ScrollView {
@@ -199,7 +219,19 @@ struct StudioPicker: View {
                         ForEach(MomentTemplate.catalog().filter{category.includes($0)},id:\.catalogID) { recipe in
                             card(recipe,recipe.displayTitle)
                         }
-                        if let custom,category == .mine || category == .all {card(custom,studioText("我的模板","Saved"))}
+                        if category == .mine || category == .all {
+                            ForEach(savedPresets) {preset in
+                                card(preset.recipe,preset.name)
+                                    .contextMenu {
+                                        Button(studioText("重命名","Rename")) {managingPreset=preset;presetName=preset.name;namingPreset=true}
+                                        Button(studioText("复制","Duplicate")) {
+                                            var copy=preset;copy.id=UUID();copy.name=String((preset.name+studioText(" 副本"," copy")).prefix(60))
+                                            persistPresets(savedPresets+[copy])
+                                        }
+                                        Button(studioText("删除","Delete"),role:.destructive) {persistPresets(savedPresets.filter{$0.id != preset.id})}
+                                    }
+                            }
+                        }
                         Button {importing=true} label:{
                             VStack {Image(systemName:"plus").frame(width:66,height:88); Text(studioText("导入","Import")).font(.caption)}
                         }
@@ -229,6 +261,9 @@ struct StudioPicker: View {
                         Spacer()
                         Button(studioText("解除模板布局","Detach layout")) {apply(nil,nil,false)}
                     }.frame(minHeight:44)
+                    Button(studioText("保存为模板","Save as template")) {
+                        managingPreset=nil;presetName=current.displayTitle;namingPreset=true
+                    }.frame(minHeight:44).accessibilityIdentifier("studio-save-preset")
                     Button(studioText("设为默认模板","Set as default")) {
                         do {preferred = try JSONEncoder().encode(MomentTemplate.capture(page))}
                         catch {self.error(error.localizedDescription)}
@@ -244,6 +279,11 @@ struct StudioPicker: View {
             StudioMediaChoice(choice:item,store:store){ ids in request(item.recipe,keeping:ids,preserveGrid:preserveGridOnSelection) }
         }
         .disabled(reading)
+        .alert(managingPreset == nil ? studioText("保存模板","Save template"):studioText("重命名模板","Rename template"),isPresented:$namingPreset) {
+            TextField(studioText("模板名称","Name"),text:$presetName)
+            Button(studioText("保存","Save")) {savePreset()}
+            Button(studioText("取消","Cancel"),role:.cancel) {managingPreset=nil}
+        }
         .alert(studioText("文字","Caption"),isPresented:$editing) {
             TextField("",text:$caption)
             Button(studioText("确定","Done")) {
