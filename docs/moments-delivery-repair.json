@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T09:15:01.779Z",
+  "updated_at": "2026-12-14T09:15:53.587Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1567,8 +1567,8 @@
       "test": "testPhotoReaderPreviewAndStyleCancelPreserveOriginal",
       "failed_source": "542ca05b8bc848308a729edc5533608b2a5dd068",
       "repair_source": "9f57765fb10dc4ae2292cfe03e6351b188b0c8a7",
-      "verification_source": "4f38877e17d6076977520bb9299c66cc6ec8d3d8",
-      "verification_run": null,
+      "verification_source": "ef19f6661bf3a40a37ba3799aed3f708cd7b5313",
+      "verification_run": 49252214289,
       "observed": "Photo More existed but was not hittable in the Release original test. Added photo actions precede existing More in horizontal dock; moved unchanged menu ahead of overflow, without new control or test edits.",
       "next": "Check original assertion in newest full CI before reporting fixed or releasing."
     }
