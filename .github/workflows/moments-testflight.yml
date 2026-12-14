@@ -57,8 +57,56 @@ jobs:
                   ['cancelled','skipped','timed_out','action_required'].includes(run.conclusion)) throw new Error('Invalid exact-source CI evidence');
               core.setOutput('ci_run',String(run.id));
               core.setOutput('ci_attempt',String(run.run_attempt));
-              core.setOutput('release_kind','diagnostic');
-              core.info('Archive may start immediately; upload still requires exact native and Release smoke evidence.');
+              // Ordinary async diagnostics are opt-in and fail closed to the strict gate.
+              // A reviewed, fully green ancestor is needed; compare ALL cumulative changes.
+              let kind='diagnostic';
+              if (request.verification === 'async') {
+                try {
+                  if (!Number.isSafeInteger(request.baseline_ci_run) || request.baseline_ci_run<=0 ||
+                      request.ci_state!=='pending' || run.event!=='push' ||
+                      !run.head_commit?.message?.includes('[ci:full]') ||
+                      /\[ci:(repair|repair-only|focus|build)\]/.test(run.head_commit.message))
+                    throw new Error('Async requires a real full CI push and green baseline run');
+                  const {data: base} = await github.rest.actions.getWorkflowRun({...repo,run_id:request.baseline_ci_run});
+                  if (base.workflow_id!==workflow.id || base.head_branch!=='integration/ios-v1' ||
+                      base.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase() ||
+                      !['push','workflow_dispatch'].includes(base.event) || base.status!=='completed' ||
+                      base.conclusion!=='success' || !/^[0-9a-f]{40}$/.test(base.head_sha??'') ||
+                      !Number.isSafeInteger(base.run_attempt) || base.run_attempt<=0)
+                    throw new Error('Baseline is not successful exact integration CI');
+                  const baseJobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{
+                    ...repo,run_id:base.id,attempt_number:base.run_attempt,per_page:100});
+                  for (const name of ['Native build (once)','Device SDK build (unsigned arm64)',
+                    'Release cold-start smoke','Full regression gate and verified simulator app']) {
+                    const matches=baseJobs.filter(j=>j.name===name);
+                    if(matches.length!==1 || matches[0].status!=='completed' || matches[0].conclusion!=='success')
+                      throw new Error('Missing green baseline gate: '+name);
+                  }
+                  const {execFileSync}=require('node:child_process');
+                  execFileSync('git',['merge-base','--is-ancestor',base.head_sha,request.source],{stdio:'pipe'});
+                  // --no-renames ensures moving/removing a critical file cannot be disguised.
+                  const changed=execFileSync('git',['diff','--name-only','--no-renames','-z',base.head_sha,request.source],
+                    {encoding:'utf8',maxBuffer:4*1024*1024}).split('\0').filter(Boolean);
+                  const cosmetic=new Set([
+                    'moments-personal/App/MomentIcon.swift',
+                    'moments-personal/App/KitLabelTypography.swift',
+                    'moments-personal/App/JournalTextMetrics.swift'
+                  ]);
+                  const ordinary=path=>cosmetic.has(path) ||
+                    /^moments-personal\/App\/(?:en|zh-Hans)\.lproj\/Localizable\.strings$/.test(path) ||
+                    /^moments-personal\/App\/Assets\.xcassets\/[^/]+\.imageset\/[^/]+$/.test(path) ||
+                    /^moments-personal\/(?:Tests|UITests)\/[^/]+\.swift$/.test(path) ||
+                    path==='moments-personal/TestFlightRequest.txt' || path==='moments-personal/ACCEPTANCE.md' ||
+                    path==='AGENTS.md' || path.startsWith('moments-personal/docs/');
+                  if(!changed.every(ordinary)) throw new Error('Cumulative diff includes shared, unknown or high-risk paths');
+                  kind='diagnostic-async';
+                  core.info('Ordinary reviewed async diagnostic; Release smoke and full CI still run. Baseline '+base.id);
+                } catch (error) {
+                  core.warning('Async not eligible; preserve strict safety gate: '+error.message);
+                }
+              }
+              core.setOutput('release_kind',kind);
+              core.info(kind==='diagnostic-async'?'Archive and exact native success required; Release smoke may finish asynchronously.':'Archive may start immediately; upload requires exact native and Release smoke evidence.');
               return;
             }
             if (request.ci_state !== 'passed' || request.stage !== 'first_green' ||
@@ -216,7 +264,7 @@ jobs:
           RELEASE_KIND: ${{ needs.preflight.outputs.release_kind }}
         run: |
           set -euo pipefail
-          [[ "$RELEASE_KIND" == green || "$RELEASE_KIND" == diagnostic ]]
+          [[ "$RELEASE_KIND" == green || "$RELEASE_KIND" == diagnostic || "$RELEASE_KIND" == diagnostic-async ]]
       - name: Fingerprint Release compiler cache
         id: archive-cache
         run: python3 scripts/ci-cache-fingerprint.py iphoneos "-" "-"
@@ -424,10 +472,11 @@ jobs:
         with:
           script: |
             if (process.env.RELEASE_KIND === 'green') return;
-            if (process.env.RELEASE_KIND !== 'diagnostic') throw new Error('Unknown release kind');
+            const asyncDiagnostic=process.env.RELEASE_KIND==='diagnostic-async';
+            if (!asyncDiagnostic && process.env.RELEASE_KIND !== 'diagnostic') throw new Error('Unknown release kind');
             const repo = context.repo, id = Number(process.env.CI_RUN), attempt = Number(process.env.CI_ATTEMPT);
             const {data: workflow} = await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-personal.yml'});
-            const required = ['Native build (once)','Release cold-start smoke'];
+            const required = asyncDiagnostic ? ['Native build (once)'] : ['Native build (once)','Release cold-start smoke'];
             const deadline = Date.now()+45*60*1000;
             while (Date.now()<deadline) {
               const {data: run} = await github.rest.actions.getWorkflowRun({...repo,run_id:id});
@@ -446,7 +495,17 @@ jobs:
                   passed++;
                 }
               }
-              if (passed===required.length) { core.info('Exact native and Release smoke passed; archive device audit is independently required.'); return; }
+              if (asyncDiagnostic) {
+                const smoke=jobs.filter(j=>j.name==='Release cold-start smoke');
+                if(smoke.length>1 || smoke.some(j=>j.status==='completed' && j.conclusion!=='success'))
+                  throw new Error('Known failed or ambiguous Release safety evidence');
+                if(run.status==='completed' && (smoke.length!==1 || smoke[0].conclusion!=='success'))
+                  throw new Error('Completed CI lacks successful Release evidence');
+              }
+              if (passed===required.length) {
+                core.info(asyncDiagnostic?'Exact native passed; Release smoke continues asynchronously; actual archive audit remains mandatory.':'Exact native and Release smoke passed; archive device audit is independently required.');
+                return;
+              }
               if (run.status==='completed') throw new Error('Required evidence missing in completed CI');
               await new Promise(resolve=>setTimeout(resolve,15000));
             }
@@ -640,6 +699,7 @@ jobs:
         if: success() && steps.delivery.outputs.uploaded == 'true'
         continue-on-error: true
         env:
+          RELEASE_KIND: ${{ needs.preflight.outputs.release_kind }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_USERNAME: hypapril@gmail.com
           MOMENTS_NOTIFY_EMAIL: hypapril@gmail.com
@@ -655,6 +715,7 @@ jobs:
         if: failure()
         continue-on-error: true
         env:
+          RELEASE_KIND: ${{ needs.preflight.outputs.release_kind }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_USERNAME: hypapril@gmail.com
           MOMENTS_NOTIFY_EMAIL: hypapril@gmail.com

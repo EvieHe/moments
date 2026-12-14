@@ -91,7 +91,7 @@ def release_evidence():
             return "CI 结果待核实", "未核实对应 SHA 的成功测试门禁", source, batch, link
         label, detail = {
             "failed": ("CI 有失败项", "继续修复并复验"),
-            "pending": ("CI 未确认全量通过", "定向验证范围见下方模块说明"),
+            "pending": ("CI 未确认全量通过", "个人快速诊断包；Release 安全回归与全量 CI 异步执行，尚未确认通过" if os.environ.get("RELEASE_KIND") == "diagnostic-async" else "定向验证范围见下方模块说明"),
             "not_run": ("CI 尚未运行", "这是个人诊断包，不代表测试通过"),
         }[state]
         return label, detail, source, batch, link
