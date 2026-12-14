@@ -92,14 +92,12 @@
       "next": "Read exact daily swipe result from current UI-0 when complete; if failed, fix gesture ownership and retest. Verify Release smoke and Apple eligibility; no full green yet."
     },
     "dot-ci-supervision": {
-      "checked_at": "2026-12-14T08:20:34.679Z",
-      "head": "8db1a16bb82a47f2235a35d2cb653897d5b92d7a",
-      "source": "542ca05b8bc848308a729edc5533608b2a5dd068",
-      "ci_run": 49242540110,
-      "testflight_run": 49242806970,
-      "action": "Read all four coordination files, AGENTS.md, live HEAD, actual jobs for current and overlap release/CI, and all three rotation outcomes. Latest CI Linux passed, Mac jobs queued; latest release pending behind 49241087420 active Archive. Prior 49237057133 directly failed on ineligible/superseded CI; protection repair has partial overlap evidence but full end-to-end is not verified. 68.1 remains last Apple-confirmed from ledger.",
-      "rotation": "Agents 1 and 3 read live documents but did not verify live jobs or write their round receipt. Agent 2 verified jobs without writing receipt. Supervisor took evidence checks without duplicating releases.",
-      "next": "Separate short release watch; preserve exact CI and current gate; do not initiate older or duplicate release."
+      "checked_at": "2026-12-14T09:15:01.122Z",
+      "source": "4f38877e17d6076977520bb9299c66cc6ec8d3d8",
+      "ci_run": null,
+      "action": "Read four coordination files, AGENTS, actual integration HEAD, release and both CI jobs, plus all three rotation outcomes. Read raw Release log; fixed inaccessible Photo More through existing dock; started exact latest full CI. Older active release had failed required Release evidence; no bypass or duplicate release.",
+      "rotation": "Agent 1 performed actual checks and persisted receipt. Other two read files but lacked live checks and receipts.",
+      "next": "Check latest full CI original test and concurrent scope before freezing next release."
     },
     "agent-3": {
       "observed_at": "2026-12-14T05:41:00Z",
