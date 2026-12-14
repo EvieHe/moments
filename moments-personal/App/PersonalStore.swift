@@ -485,6 +485,7 @@ struct PersonalPage: Codable, Equatable {
     var layoutApplied:Bool?
     var studio: MomentTemplate?
     var studioInstanceTransform:StudioInstanceTransform?
+    var studioForegroundTombstones:Set<UUID>?
     var lamplightGridManaged: Bool?
     var calendarSheet:JournalCalendarRecipe?
     var pageGrade:ArtStudioColorGrade?
@@ -537,7 +538,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults, studioInstanceTransform }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults, studioInstanceTransform, studioForegroundTombstones }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -548,6 +549,7 @@ struct PersonalPage: Codable, Equatable {
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
         studio=try c.decodeIfPresent(MomentTemplate.self,forKey:.studio)
         studioInstanceTransform=try c.decodeIfPresent(StudioInstanceTransform.self,forKey:.studioInstanceTransform)
+        studioForegroundTombstones=try c.decodeIfPresent(Set<UUID>.self,forKey:.studioForegroundTombstones)
         lamplightGridManaged=try c.decodeIfPresent(Bool.self,forKey:.lamplightGridManaged)
         guard studio?.valid ?? true else {throw PersonalStorageError.invalid}
         calendarSheet=try c.decodeIfPresent(JournalCalendarRecipe.self,forKey:.calendarSheet)
@@ -604,6 +606,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
         try c.encodeIfPresent(studio,forKey:.studio)
         try c.encodeIfPresent(studioInstanceTransform,forKey:.studioInstanceTransform)
+        try c.encodeIfPresent(studioForegroundTombstones,forKey:.studioForegroundTombstones)
         try c.encodeIfPresent(lamplightGridManaged,forKey:.lamplightGridManaged)
         try c.encodeIfPresent(calendarSheet,forKey:.calendarSheet)
         try c.encodeIfPresent(frozenLayout,forKey:.frozenLayout)
@@ -2001,6 +2004,11 @@ final class PersonalStore: ObservableObject {
             for i in page.items.indices where page.items[i].compositionGenerated == true {
                 if let before=previous[page.items[i].id]?.first,before != page.items[i] {page.items[i].compositionGenerated=nil}
             }
+        }
+        if let old=notebook.pages[day],let studio=old.studio,studio==page.studio,studio.editableForeground == true,let paper=old.fixedBounds {
+            let generated=Set(studio.generatedForeground(in:paper).map(\.id))
+            let removed=Set(old.items.map(\.id)).subtracting(page.items.map(\.id)).intersection(generated)
+            if !removed.isEmpty {page.studioForegroundTombstones=(old.studioForegroundTombstones ?? []).union(removed)}
         }
         page.refreshStudioDateOpacity()
         if let old=notebook.pages[day],old.studio != nil {
@@ -3898,6 +3906,11 @@ final class PersonalStore: ObservableObject {
             if item.photoFrameWidth==prior.photoFrameWidth {value.photoFrameWidth=target.photoFrameWidth}
             if item.photoFrameHeight==prior.photoFrameHeight {value.photoFrameHeight=target.photoFrameHeight}
             if item.templateStickerBaseEdge==prior.templateStickerBaseEdge {value.templateStickerBaseEdge=target.templateStickerBaseEdge}
+            if item.isLamplightGrid,let newGrid=target.decoration,let oldGrid=prior.decoration {
+                if item.decoration?.width==oldGrid.width {value.decoration?.width=newGrid.width}
+                if item.decoration?.height==oldGrid.height {value.decoration?.height=newGrid.height}
+                value.decoration?.lamplightGridRows=newGrid.lamplightGridRows
+            }
             return value
         }
         var changed:[PersonalLayer]=[],overflow=next.offPaperMedia
@@ -3923,7 +3936,7 @@ final class PersonalStore: ObservableObject {
         }
         // A role which was present in the old definition but is absent on
         // paper is a tombstone, not permission to regenerate it.
-        for layer in recipe.generatedForeground(in:paper) where oldGenerated[layer.id]==nil && !existing.contains(layer.id) {
+        for layer in recipe.generatedForeground(in:paper) where oldGenerated[layer.id]==nil && !existing.contains(layer.id) && !(source.studioForegroundTombstones ?? []).contains(layer.id) {
             changed.append(try transform.applying(to:layer))
         }
         next.items=changed
@@ -4004,6 +4017,7 @@ final class PersonalStore: ObservableObject {
             } else {
                 page.studio = nil
                 page.studioInstanceTransform=nil
+                page.studioForegroundTombstones=nil
                 page.lamplightGridManaged = nil
                 page.items.removeAll(where: \.isLamplightGrid)
                 for i in page.items.indices {page.items[i].studioOrnament=nil;page.items[i].studioSlotIndex=nil;page.items[i].studioInstanceMember=nil}
@@ -4275,7 +4289,7 @@ final class PersonalStore: ObservableObject {
             }
             if page.paperColor==studio.color {page.paperColor=nil}
             if page.revealRecipe==studio.motion {page.revealRecipe=nil}
-            page.studio=nil;page.studioInstanceTransform=nil;page.lamplightGridManaged=nil
+            page.studio=nil;page.studioInstanceTransform=nil;page.studioForegroundTombstones=nil;page.lamplightGridManaged=nil
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
         }
@@ -6132,7 +6146,9 @@ extension PersonalPage {
         let indices=Dictionary(uniqueKeysWithValues:labels.enumerated().map{($0.element.id,$0.offset)})
         for i in items.indices {
             if let index=indices[items[i].id] {
-                items[i].objectOpacity=filled.contains(index) ? studio.calendarDefinition?.kind.filledOpacity ?? 0.4:0.9
+                let faded=studio.calendarDefinition?.kind.filledOpacity ?? 0.4
+                guard items[i].locked != true,items[i].objectOpacity==nil || items[i].objectOpacity==0.9 || items[i].objectOpacity==faded else{continue}
+                items[i].objectOpacity=filled.contains(index) ? faded:0.9
             }
         }
     }
