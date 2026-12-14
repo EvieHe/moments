@@ -4125,8 +4125,10 @@ final class PersonalStore: ObservableObject {
             if let recipe {
                 guard recipe.valid else {throw PersonalStorageError.invalid}
                 if metadata,let previous=page.studio,previous.kind==recipe.kind {
-                    if previous.year != recipe.year || previous.month != recipe.month || previous.calendarDefinition != recipe.calendarDefinition {
-                        page=try studioProposal(recipe,source:page,preserveLamplightGrid:true)
+                    if previous.year != recipe.year || previous.month != recipe.month || previous.calendarDefinition != recipe.calendarDefinition || previous.lampMediaSettings != recipe.lampMediaSettings {
+                        if previous.lampMediaSettings != recipe.lampMediaSettings {
+                            page=try studioAdjustedProposal(recipe,source:page)
+                        } else {page=try studioProposal(recipe,source:page,preserveLamplightGrid:true)}
                     } else if previous.editableForeground == true && (previous.caption != recipe.caption || previous.ornaments != recipe.ornaments) {
                         page=try studioForegroundMetadata(recipe,old:previous,source:page)
                     } else {page.studio=recipe}
