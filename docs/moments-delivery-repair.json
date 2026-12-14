@@ -1626,7 +1626,100 @@
           "scope": "Keep selected artwork eraser and checkpoint on Undo/Redo; original UI test adds reachability assertions."
         }
       ],
-      "next": "Track exact latest descendant 6df8db645eb0ccbc23eeeb3a48e2680165a2fa6f, full CI 49271972382 and TF 49272085522 already requested by daily ribbon coordinator. Do not duplicate or bypass strict gates. Verify all original 10 failing cases, including daily sparse-day/30-record/pinch (concurrent specialist fixes), text opacity undo/redo mismatch remains not proven fixed; inspect latest actual result and fix as required. Compare measured Release compile, three starts and 3 UI checks; no claimed speedup. Product UX: unchanged existing entries, eraser undo stays in session, smaller calendar slot fits."
+      "next": "Track exact latest descendant 6df8db645eb0ccbc23eeeb3a48e2680165a2fa6f, full CI 49271972382 and TF 49272085522 already requested by daily ribbon coordinator. Do not duplicate or bypass strict gates. Verify all original 10 failing cases, including daily sparse-day/30-record/pinch (concurrent specialist fixes), text opacity undo/redo mismatch remains not proven fixed; inspect latest actual result and fix as required. Compare measured Release compile, three starts and 3 UI checks; no claimed speedup. Product UX: unchanged existing entries, eraser undo stays in session, smaller calendar slot fits.",
+      "latest_live_verification": {
+        "source": "6df8db645eb0ccbc23eeeb3a48e2680165a2fa6f",
+        "request": "45c3ea2ab79a05d83f7d8c66022fe1c9ca71e3bb",
+        "ci_run": 49271972382,
+        "release_run": 49272085522,
+        "observed": "Raw 73.1 Archive log confirms ARCHIVE SUCCEEDED, then required Release smoke failed at upload gate; CI log records 2336s build-for-testing then cancellation. Repair 345fe873 is ancestor of the current candidate; request-only diff confirmed. Latest jobs inspected; preserve current run, do not rerun 73.1.",
+        "ci": [
+          {
+            "id": 151592263037,
+            "name": "Supersede obsolete CI and coalesce ordinary pushes",
+            "status": "completed",
+            "conclusion": "success",
+            "active": []
+          },
+          {
+            "id": 151592263593,
+            "name": "Fast feedback (Linux; not iOS acceptance)",
+            "status": "completed",
+            "conclusion": "success",
+            "active": []
+          },
+          {
+            "id": 151592266456,
+            "name": "Draft integration — push diagnostics only (not merge acceptance)",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "id": 151592770425,
+            "name": "Plan native scope (Linux)",
+            "status": "completed",
+            "conclusion": "success",
+            "active": []
+          },
+          {
+            "id": 151592770432,
+            "name": "Find paired exact archive audit (Linux)",
+            "status": "in_progress",
+            "conclusion": null,
+            "active": [
+              "Prefer verified archive; fall back to independent device build"
+            ]
+          },
+          {
+            "id": 151592880577,
+            "name": "Release cold-start smoke",
+            "status": "in_progress",
+            "conclusion": null,
+            "active": [
+              "Build Release and verify three actual cold starts"
+            ]
+          },
+          {
+            "id": 151592880608,
+            "name": "Native build (once)",
+            "status": "in_progress",
+            "conclusion": null,
+            "active": [
+              "Build app and both test bundles"
+            ]
+          }
+        ],
+        "release": [
+          {
+            "id": 151592656496,
+            "name": "Check Apple app record without a Mac",
+            "status": "completed",
+            "conclusion": "success",
+            "active": []
+          },
+          {
+            "id": 151592659533,
+            "name": "Validate owner notification client without credentials",
+            "status": "completed",
+            "conclusion": "skipped"
+          },
+          {
+            "id": 151592767472,
+            "name": "Archive and upload TestFlight beta",
+            "status": "in_progress",
+            "conclusion": null,
+            "active": [
+              "Archive, sign and audit exact candidate"
+            ]
+          },
+          {
+            "id": 151592770242,
+            "name": "Reuse exact uploaded build; no new Mac",
+            "status": "completed",
+            "conclusion": "skipped"
+          }
+        ]
+      }
     }
   ],
   "integration_ci_handoff": {
