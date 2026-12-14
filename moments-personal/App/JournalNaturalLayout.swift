@@ -12,73 +12,73 @@ enum JournalFreeStickerImport {
         return min(108.8, max(0.5, 108.8 * subjectPixels / sourcePixels))
     }
 
+    static let maximumStoredEdge=1814.0
+    static let minimumStoredEdge=0.5
+    static func sizeRange(paper:CGRect?)->ClosedRange<Double> {
+        let rect=paper ?? JournalPaperRatio.portrait.extent
+        return (Double(rect.width)*0.01)...(3*Double(max(rect.width,rect.height)))
+    }
+    // Rebase only when scale would exceed the legacy range. Preserve
+    // current scale when importing, so an import does not inflate strokes.
+    static func resized(_ item:PersonalLayer,to requested:Double,paper:CGRect?,importing:Bool=false)->PersonalLayer {
+        guard item.isSticker,requested.isFinite,requested>0 else{return item}
+        var next=item
+        let range=sizeRange(paper:paper)
+        // Relative sizing on initial import may intentionally be below 1%.
+        let edge=min(range.upperBound,max(importing ? 0.125:range.lowerBound,requested))
+        let current=max(0.001,item.stickerLongestEdge)
+        let desired=importing ? item.displayScale:item.displayScale*edge/current
+        let scale=min(2.5,max(0.25,desired))
+        next.templateStickerBaseEdge=min(maximumStoredEdge,max(minimumStoredEdge,edge/scale))
+        // For a large edge choose a scale that still represents it exactly.
+        next.scale=min(2.5,max(0.25,edge/(next.templateStickerBaseEdge ?? 108.8)))
+        return next
+    }
+
+    static func normalized(_ incoming:[PersonalLayer],paper:CGRect?)->[PersonalLayer] {
+        let width=Double((paper ?? JournalPaperRatio.portrait.extent).width)
+        // A nil scale identifies a fresh snapshot, not an already authored
+        // canvas object. Source-less snapshots are independent subjects.
+        var largest:[String:Double]=[:]
+        for item in incoming where item.scale==nil {
+            if let source=item.sourcePhoto,let edge=item.templateStickerBaseEdge,edge>0 {
+                largest[source]=max(largest[source] ?? 0,edge)
+            }
+        }
+        return incoming.map { item in
+            guard item.scale==nil else{return item}
+            let fraction:Double
+            if let source=item.sourcePhoto,let edge=item.templateStickerBaseEdge,let maxEdge=largest[source],maxEdge>0 {
+                fraction=edge/maxEdge
+            } else {fraction=1}
+            return resized(item,to:width*0.4*fraction,paper:paper,importing:true)
+        }
+    }
+
     static func place(_ incoming: [PersonalLayer], on page: PersonalPage) throws -> [PersonalLayer] {
         guard (1...limit).contains(incoming.count), incoming.allSatisfy(\.isSticker) else {
             throw PersonalStorageError.invalid
         }
-        guard let paper = page.fixedBounds else {
-            var result = page
-            var added: [PersonalLayer] = []
-            for var layer in incoming {
-                layer.at = result.nextPosition(size: layer.logicalSize(), topIfEmpty: true)
-                result.items.append(layer)
-                added.append(layer)
-            }
-            return added
+        let paper=page.fixedBounds ?? page.boardExtent()
+        guard paper.width.isFinite,paper.height.isFinite,paper.width>0,paper.height>0 else{throw PersonalStorageError.invalid}
+        var added=normalized(incoming,paper:page.fixedBounds)
+        let sizes=added.map{$0.rotatedSize($0.logicalSize())}
+        guard sizes.allSatisfy({$0.width.isFinite && $0.height.isFinite && $0.width>0 && $0.height>0}) else{throw PersonalStorageError.invalid}
+        let count=Double(max(1,added.count-1))
+        // Compact stack: every successive center moves down/right. Use a
+        // bounded common step so adjacent normal stickers visibly overlap.
+        let minSide=sizes.map{Double(min($0.width,$0.height))}.min() ?? 1
+        let step=min(14,Double(paper.width)*0.20/count,Double(paper.height)*0.20/count,max(0.1,minSide*0.24))
+        for i in added.indices {
+            let offset=Double(i)*step/340
+            added[i].at=LayerPoint(x:offset,y:offset)
         }
-        var result = page
-        var added: [PersonalLayer] = []
-        // Fit an oversized source once, with a single common factor for
-        // the batch. Never shrink because the page is occupied.
-        let factor = incoming.reduce(1.0) { current, layer in
-            let size = layer.rotatedSize(layer.logicalSize())
-            return min(current, min(Double(paper.width / size.width), Double(paper.height / size.height)))
-        }
-        guard factor.isFinite, factor > 0 else { throw PersonalStorageError.invalid }
-        let grid = [0.5, 0.25, 0.75, 0.1, 0.9, 0.0, 1.0]
-        for (index, original) in incoming.enumerated() {
-            var layer = original
-            if factor < 1 {
-                let scale = layer.displayScale * factor
-                if scale < 0.25 {
-                    layer.templateStickerBaseEdge = max(0.5, (layer.templateStickerBaseEdge ?? 108.8) * scale / 0.25)
-                }
-                layer.scale = max(0.25, scale)
-            }
-            let size = layer.rotatedSize(layer.logicalSize())
-            guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else {
-                throw PersonalStorageError.invalid
-            }
-            let occupied = result.items.map { PaperBoardGeometry.occupied([$0]) }.filter { !$0.isNull }
-            var best: LayerPoint?
-            var bestScore = Double.infinity
-            // Rotate the candidate order so even on a completely occupied
-            // page a later sticker does not simply cover the previous one.
-            let candidates = grid.flatMap { y in grid.map { x in (x, y) } }
-            for step in candidates.indices {
-                let (x, y) = candidates[(step + index * 11) % candidates.count]
-                let near = LayerPoint(x: Double(paper.minX + paper.width * x) / 340,
-                                      y: Double(paper.minY + paper.height * y) / 340)
-                guard let point = result.clampedFixedPosition(for: layer, near: near) else { continue }
-                var trial = layer
-                trial.at = point
-                let frame = PaperBoardGeometry.occupied([trial])
-                let score = occupied.reduce(0.0) { sum, obstacle in
-                    let overlap = frame.intersection(obstacle)
-                    return sum + (overlap.isNull ? 0 : Double(overlap.width * overlap.height))
-                }
-                if score < bestScore {
-                    bestScore = score
-                    best = point
-                    if score == 0 { break }
-                }
-            }
-            guard let point = best ?? result.independentFixedPosition(for: layer, near: .center) else {
-                throw PersonalStorageError.invalid
-            }
-            layer.at = point
-            result.items.append(layer)
-            added.append(layer)
+        let bounds=PaperBoardGeometry.occupied(added)
+        let dx=Double(paper.midX-bounds.midX)/340,dy=Double(paper.midY-bounds.midY)/340
+        for i in added.indices {
+            added[i].at.x+=dx;added[i].at.y+=dy
+            added[i]=PaperBoardGeometry.authoredPlacement(added[i],in:page.fixedBounds)
+            if let fixed=page.fixedBounds,!PaperBoardGeometry.validAuthoredPlacement(added[i],in:fixed) {throw PersonalStorageError.invalid}
         }
         return added
     }

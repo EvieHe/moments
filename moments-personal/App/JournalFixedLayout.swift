@@ -140,7 +140,7 @@ enum JournalFixedLayout {
     }
 
     static func transformDraft(_ page:PersonalPage,ids moving:Set<UUID>,translation shift:CGSize,rotation:Double,scale:Double=1)throws->PersonalPage {
-        guard shift.width.isFinite,shift.height.isFinite,rotation.isFinite,(0.25...2.5).contains(scale) else{throw PersonalStorageError.invalid}
+        guard shift.width.isFinite,shift.height.isFinite,rotation.isFinite,scale.isFinite,scale>0 else{throw PersonalStorageError.invalid}
         guard shift != .zero || rotation != 0 || scale != 1 else{return page}
         var result=page
         var box=PaperBoardGeometry.occupied(result.items.filter{moving.contains($0.id)})
@@ -150,11 +150,14 @@ enum JournalFixedLayout {
             let css=CGFloat(cos(radians)),snn=CGFloat(sin(radians))
             let center=CGPoint(x:box.midX,y:box.midY)
             for i in result.items.indices where moving.contains(result.items[i].id) {
-                let newScale=result.items[i].displayScale*scale
-                guard (0.25...2.5).contains(newScale) else{throw PersonalStorageError.paperOverflow}
+                let original=result.items[i]
+                let newScale=original.displayScale*scale
+                guard scale>=PaperPairGeometry.minimumScaleFactor(original,paper:page.fixedBounds)-0.000001,scale<=PaperPairGeometry.maximumScaleFactor(original,paper:page.fixedBounds)+0.000001 else{throw PersonalStorageError.paperOverflow}
                 let x=(CGFloat(result.items[i].at.x)*340-center.x)*CGFloat(scale)
                 let y=(CGFloat(result.items[i].at.y)*340-center.y)*CGFloat(scale)
-                result.items[i].scale=newScale
+                if original.supportsFreeStickerSizing {
+                    result.items[i]=JournalFreeStickerImport.resized(original,to:original.stickerLongestEdge*scale,paper:page.fixedBounds)
+                } else {guard (0.25...2.5).contains(newScale) else{throw PersonalStorageError.paperOverflow};result.items[i].scale=newScale}
                 result.items[i].at.x=Double((center.x+x*css-y*snn)/340)
                 result.items[i].at.y=Double((center.y+x*snn+y*css)/340)
                 result.items[i].angle=(result.items[i].angle+rotation).truncatingRemainder(dividingBy:360)

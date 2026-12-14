@@ -232,6 +232,14 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var permitsIndependentPaperClipping:Bool {
         permitsTextPaperClipping || ((isPhoto || isSticker) && hasMedia && !isEmptyPhotoFrame)
     }
+    var supportsFreeStickerSizing:Bool {
+        isSticker && supportsAuthoredMediaOverflow && directLayoutGroup == nil &&
+            studioSlotIndex == nil && studioInstanceMember == nil && calendarSlotDate == nil
+    }
+    var stickerLongestEdge:Double {(templateStickerBaseEdge ?? 108.8)*displayScale}
+    var stickerSizeValid:Bool {
+        templateStickerBaseEdge.map{isSticker && $0.isFinite && (JournalFreeStickerImport.minimumStoredEdge...JournalFreeStickerImport.maximumStoredEdge).contains($0)} ?? true
+    }
     var supportsAuthoredMediaOverflow:Bool {
         (hasMedia || isDecoration) && !isEmptyPhotoFrame && compositionGenerated != true
     }
@@ -273,7 +281,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         return material != nil || refinement != nil || textAppearance != nil || textMask != nil || stickerMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
     }
     var editorPropertiesValid:Bool {
-        guard authoredPaperOverflow != true || supportsAuthoredMediaOverflow,
+        guard stickerSizeValid, authoredPaperOverflow != true || supportsAuthoredMediaOverflow,
               material.map({hasMedia && $0.valid}) ?? true,
               (photoFrameWidth == nil) == (photoFrameHeight == nil),
               photoFrameWidth.map({isPhoto && $0.isFinite && ((directLayoutContainsPhoto ? 0.1:12.0)...680).contains($0)}) ?? true,
@@ -2421,7 +2429,7 @@ final class PersonalStore: ObservableObject {
 
     func keepDynamicStickers(_ results:[DynamicStickerResult],day:String,collection:UUID?=nil,
                              insertIntoPage:Bool=true,recordDaily:Bool=true,assignDefault:Bool=false,automatic:Bool=true)throws->[PersonalLayer] {
-        guard (1...6).contains(results.count),canOpen(day),!stagingPlacement,pendingPlacement==nil,
+        guard (1...JournalFreeStickerImport.limit).contains(results.count),canOpen(day),!stagingPlacement,pendingPlacement==nil,
               !(assignDefault && collection != nil),
               collection.map({id in (notebook.stickerCollections ?? []).contains(where:{$0.id==id})}) ?? true else {
             throw PersonalStorageError.invalid
@@ -2450,13 +2458,14 @@ final class PersonalStore: ObservableObject {
                 guard sequence.valid,let key=keys.first,let image=UIImage(data:result.frames[0]),image.size.height>0 else{throw PersonalStorageError.invalid}
                 var layer=PersonalLayer(sticker:key,at:.center,sourcePhoto:still)
                 layer.stickerAspect=Double(image.size.width/image.size.height);layer.dynamicSticker=sequence
+                layer.templateStickerBaseEdge=Self.freeStickerBaseEdge(cutout:result.frames[0],source:result.still)
                 incoming.append(layer);records.append((key,still,sequence))
             }
             var added:[PersonalLayer]=[]
             try write {value in
                 if insertIntoPage {
                     var page=Self.openPage(day,in:value)
-                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic && incoming.count>1,natural:!automatic)
+                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:false,natural:true)
                     try Self.save(page,day:day,in:&value)
                 }
                 for (key,still,sequence) in records {
@@ -2470,6 +2479,7 @@ final class PersonalStore: ObservableObject {
                     } else {
                         guard value.retainedDailyStickers?[key]==nil else{throw PersonalStorageError.invalid}
                         var record=PersonalSticker(id:key,sourcePhoto:still,day:day,created:.now)
+                        if let cutout=bytes(key),let original=bytes(still) {record.freeImportBaseEdge=Self.freeStickerBaseEdge(cutout:cutout,source:original)}
                         record.dynamicSticker=sequence
                         if let collection {record.collectionID=collection}
                         value.stickers[key]=record
@@ -3137,6 +3147,7 @@ final class PersonalStore: ObservableObject {
         layer.stickerAspect = mediaAspect(layer.sticker).map { min(100,max(0.01,$0)) }
         let newlyCollected=notebook.stickers[key]==nil
         let page=Self.openPage(day,in:notebook)
+        layer=JournalFreeStickerImport.normalized([layer],paper:page.fixedBounds)[0]
         guard let position=page.clampedFixedPosition(for:layer,near:at) else {throw PersonalStorageError.paperOverflow}
         layer.at=position
         try write {
@@ -4689,8 +4700,8 @@ final class PersonalStore: ObservableObject {
                           ids.count==1 || new.authoredPaperOverflow != true else{throw PersonalStorageError.invalid}
                     allowed.items[i].authoredPaperOverflow=new.authoredPaperOverflow
                 }
-                if old.isSticker && old.directLayoutGroup != nil {
-                    guard new.templateStickerBaseEdge.map({$0.isFinite && (0.5...108.8).contains($0)}) ?? true else{throw PersonalStorageError.invalid}
+                if old.supportsFreeStickerSizing || old.isSticker && old.directLayoutGroup != nil {
+                    guard new.stickerSizeValid else{throw PersonalStorageError.invalid}
                     allowed.items[i].templateStickerBaseEdge=new.templateStickerBaseEdge
                 }
             }
@@ -6164,7 +6175,7 @@ final class PersonalStore: ObservableObject {
                           item.isSticker && event.valid &&
                           (records.first(where:{$0.id==event.recordID}).map{$0.day==event.day && $0.source==item.sourcePhoto} ?? true)
                       }) ?? true,
-                      item.templateStickerBaseEdge.map({ item.isSticker && $0.isFinite && (0.5...108.8).contains($0) }) ?? true,
+                      item.stickerSizeValid,
                       item.templateStickerTrim.map({ item.isSticker && $0.valid && item.stickerAspect != nil }) ?? true,
                       item.cornerFraction.map({ $0.isFinite && (0...0.5).contains($0) }) ?? true,
                       item.objectOpacity.map({ $0.isFinite && (0.15...1).contains($0) }) ?? true,

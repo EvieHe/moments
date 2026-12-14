@@ -543,7 +543,7 @@ struct JournalNewPageImportFlow:View {
         return JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(retained+adding))
     }
     private var subjectTiles:[JournalSubjectReviewTile] {
-        subjectSelection.available.sorted().compactMap {id in
+        let tiles:[JournalSubjectReviewTile]=subjectSelection.available.sorted().compactMap {id in
             if dynamicSubjects[id.source] != nil {
                 let isMotion:Bool
                 if case .sticker(.still)=motionResults[id] {isMotion=false} else {isMotion=true}
@@ -564,6 +564,13 @@ struct JournalNewPageImportFlow:View {
             case .sticker(.motion(let result)):edge=result.frames.first.flatMap{PersonalStore.freeStickerBaseEdge(cutout:$0,source:result.still)}
             }
             return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:motion,original:original,relativeEdge:edge)
+        }
+        var largest:[Int:Double]=[:]
+        for tile in tiles where !tile.original {if let edge=tile.relativeEdge {largest[tile.id.source]=max(largest[tile.id.source] ?? 0,edge)}}
+        return tiles.map {tile in
+            var next=tile
+            if let edge=tile.relativeEdge,let maxEdge=largest[tile.id.source],maxEdge>0 {next.relativeEdge=108.8*edge/maxEdge}
+            return next
         }
     }
 

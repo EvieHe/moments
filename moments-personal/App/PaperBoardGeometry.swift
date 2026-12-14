@@ -327,7 +327,8 @@ enum PaperPairGeometry {
     // Sticker geometry has two independent representations: base edge and
     // display scale. Dense layouts may already be at the display-scale floor.
     // Keep the existing scale bounds and use the legal base-edge range instead.
-    static func minimumScaleFactor(_ item:PersonalLayer)->Double {
+    static func minimumScaleFactor(_ item:PersonalLayer,paper:CGRect?=nil)->Double {
+        if item.supportsFreeStickerSizing {return min(1,JournalFreeStickerImport.sizeRange(paper:paper).lowerBound/item.stickerLongestEdge)}
         if item.isSticker && item.directLayoutGroup != nil {
             let edge=item.templateStickerBaseEdge ?? 108.8
             return (0.5*0.25)/(edge*item.displayScale)
@@ -335,7 +336,8 @@ enum PaperPairGeometry {
         return 0.25/item.displayScale
     }
 
-    static func maximumScaleFactor(_ item:PersonalLayer)->Double {
+    static func maximumScaleFactor(_ item:PersonalLayer,paper:CGRect?=nil)->Double {
+        if item.supportsFreeStickerSizing {return max(1,JournalFreeStickerImport.sizeRange(paper:paper).upperBound/item.stickerLongestEdge)}
         if item.isSticker && item.directLayoutGroup != nil {
             return (108.8*2.5)/((item.templateStickerBaseEdge ?? 108.8)*item.displayScale)
         }
@@ -347,8 +349,8 @@ enum PaperPairGeometry {
               [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite) else{throw PersonalStorageError.invalid}
         let moving=source.items.filter{ids.contains($0.id) && $0.locked != true}
         guard moving.count==ids.count else{throw PersonalStorageError.invalid}
-        let lower=moving.map{minimumScaleFactor($0)}.max() ?? 1
-        var upper=moving.map{maximumScaleFactor($0)}.min() ?? 1
+        let lower=moving.map{minimumScaleFactor($0,paper:source.fixedBounds)}.max() ?? 1
+        var upper=moving.map{maximumScaleFactor($0,paper:source.fixedBounds)}.min() ?? 1
         let clipText=(allowIndependentClipping ?? true) && ids.count==1 && moving.first?.permitsTextPaperClipping == true
         let clipMedia=(allowIndependentClipping ?? allowIndividualOverflow) && ids.count==1 && moving.first?.supportsAuthoredMediaOverflow == true
         let angle=(ids.count==1 || allowGroupRotation) ? rotation(radians):0
@@ -374,7 +376,11 @@ enum PaperPairGeometry {
             let c=center(CGPoint(x:item.at.x*340,y:item.at.y*340),anchor:anchor,factor:applied,radians:angle,translation:translation)
             next.items[i].at=LayerPoint(x:c.x/340,y:c.y/340)
             let desired=item.displayScale*applied
-            if item.isSticker && item.directLayoutGroup != nil && desired<0.25 {
+            if item.supportsFreeStickerSizing && !allowGroupRotation {
+                let scaled=JournalFreeStickerImport.resized(item,to:item.stickerLongestEdge*applied,paper:source.fixedBounds)
+                next.items[i].templateStickerBaseEdge=scaled.templateStickerBaseEdge
+                next.items[i].scale=scaled.scale
+            } else if item.isSticker && item.directLayoutGroup != nil && desired<0.25 {
                 let edge=item.templateStickerBaseEdge ?? 108.8
                 next.items[i].templateStickerBaseEdge=max(0.5,edge*desired/0.25)
                 next.items[i].scale=0.25

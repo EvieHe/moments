@@ -5848,7 +5848,9 @@ struct PersonalRoot: View {
     private func commitTransform(_ layer: PersonalLayer, day: String, size: CGSize, aspect: Double, center: CGPoint, board: PaperBoardGeometry) {
         guard !paperTouches.blocked,!paperPinching else { resetTransform();return }
         var revised = layer
-        revised.scale = min(2.5, max(0.25, layer.displayScale * liveScale))
+        if layer.supportsFreeStickerSizing {
+            revised=JournalFreeStickerImport.resized(layer,to:layer.stickerLongestEdge*liveScale,paper:store.displayPage(day).fixedBounds)
+        } else {revised.scale = min(2.5, max(0.25, layer.displayScale * liveScale))}
         revised.angle = (layer.angle + liveRotation.degrees).truncatingRemainder(dividingBy: 360)
         revised.at = board.logical(CGPoint(x: center.x + move.width, y: center.y + move.height))
         resetTransform()
@@ -6214,9 +6216,11 @@ struct PersonalRoot: View {
             let scale = CGFloat(original.displayScale)
             let result = EditorV3Geometry.anchoredCornerScale(center:originalCenter,size:before,
                 angle:original.angle,corner:corner,translation:delta,
-                minScale:0.25/scale,maxScale:2.5/scale,bounds:(original.permitsIndependentPaperClipping || original.supportsAuthoredMediaOverflow) ? nil:fixedBounds)
+                minScale:CGFloat(PaperPairGeometry.minimumScaleFactor(original,paper:fixedBounds)),maxScale:CGFloat(PaperPairGeometry.maximumScaleFactor(original,paper:fixedBounds)),bounds:(original.permitsIndependentPaperClipping || original.supportsAuthoredMediaOverflow) ? nil:fixedBounds)
             var next = original
-            next.scale = min(2.5,max(0.25,original.displayScale*Double(result.scale)))
+            if original.supportsFreeStickerSizing {
+                next=JournalFreeStickerImport.resized(original,to:original.stickerLongestEdge*Double(result.scale),paper:fixedBounds)
+            } else {next.scale = min(2.5,max(0.25,original.displayScale*Double(result.scale)))}
             next.at = LayerPoint(x:result.center.x/340,y:result.center.y/340)
             guard PaperBoardGeometry.limit.contains(next.at.x),PaperBoardGeometry.limit.contains(next.at.y) else { return }
             if let paper=fixedBounds {
@@ -11791,6 +11795,7 @@ private struct HoverProgress: View {
 
 private struct StickerStyleEditor: View {
     @State var layer: PersonalLayer
+    var paperBounds:CGRect?=nil
     @State private var saveFailed = false
     let image: UIImage
     let apply: (PersonalLayer) -> Bool
@@ -11828,9 +11833,16 @@ private struct StickerStyleEditor: View {
                         .disabled(layer.displayEdge == .original)
                         .accessibilityLabel("Edge width")
                     Toggle("Shadow", isOn: Binding(get: { layer.displayShadow }, set: { layer.shadow = $0 }))
-                    Text("Size · \(Int(layer.displayScale * 100))%")
-                    Slider(value: Binding(get: { layer.displayScale }, set: { layer.scale = $0 }), in: 0.25...2.5)
-                        .accessibilityLabel("Sticker size")
+                    if layer.supportsFreeStickerSizing {
+                        Text("Size · \(Int((layer.stickerLongestEdge/340*100).rounded()))%")
+                        Slider(value:Binding(get:{layer.stickerLongestEdge},set:{layer=JournalFreeStickerImport.resized(layer,to:$0,paper:paperBounds)}),
+                               in:JournalFreeStickerImport.sizeRange(paper:paperBounds))
+                            .accessibilityLabel("Sticker size")
+                    } else {
+                        Text("Size · \(Int(layer.displayScale * 100))%")
+                        Slider(value: Binding(get: { layer.displayScale }, set: { layer.scale = $0 }), in: 0.25...2.5)
+                            .accessibilityLabel("Sticker size")
+                    }
                     Text("Rotation · \(Int(layer.rotationControlAngle))°")
                     Slider(value: Binding(get: { layer.rotationControlAngle }, set: { layer.angle = $0 }), in: -360...360)
                         .accessibilityLabel("Sticker rotation")

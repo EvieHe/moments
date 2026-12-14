@@ -446,11 +446,16 @@ final class JournalImportExperienceTests:XCTestCase {
         let result=try store.createImportedPage([],in:.diary,automatic:false,stickerIDs:batch)
         XCTAssertEqual(result.layers.count,30)
         XCTAssertEqual(Set(result.layers.map(\.id)).count,30)
-        let expectedLarge=54.4,expectedSmall=27.2
+        let expectedLarge=136.0,expectedSmall=68.0
         for (index,layer) in result.layers.enumerated() {
             XCTAssertEqual(Double(layer.logicalSize().width),index%2==0 ? expectedLarge:expectedSmall,accuracy:0.01)
         }
         let before=store.displayPage(result.key)
+        let box=PaperBoardGeometry.occupied(result.layers)
+        let paper=try XCTUnwrap(before.fixedBounds)
+        XCTAssertEqual(box.midX,paper.midX,accuracy:0.001)
+        XCTAssertEqual(box.midY,paper.midY,accuracy:0.001)
+        for (a,b) in zip(result.layers,result.layers.dropFirst()) {XCTAssertLessThan(a.at.x,b.at.x);XCTAssertLessThan(a.at.y,b.at.y)}
         store.beginHistory()
         let added=try store.appendCreationMedia([],stickerIDs:batch,day:result.key,expected:before,automatic:false)
         XCTAssertEqual(added.count,30)
@@ -464,6 +469,28 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(store.displayPage(result.key),after)
         try store.undoEdit()
         XCTAssertEqual(store.displayPage(result.key),before)
+    }
+
+    func testFreeStickerSingleSmallSourceAndAbsoluteSize() throws {
+        var tiny=PersonalLayer(sticker:"tiny",at:.center,sourcePhoto:"source")
+        tiny.templateStickerBaseEdge=5.44;tiny.stickerAspect=0.5
+        var page=PersonalPage();page.paperRatio = .portrait
+        let layer=try XCTUnwrap(JournalFreeStickerImport.place([tiny],on:page).first)
+        XCTAssertEqual(layer.stickerLongestEdge,136,accuracy:0.001)
+        XCTAssertEqual(layer.at.x,0.5,accuracy:0.001)
+        XCTAssertEqual(layer.at.y,2.0/3,accuracy:0.001)
+        let large=JournalFreeStickerImport.resized(layer,to:1100,paper:page.fixedBounds)
+        XCTAssertEqual(large.stickerLongestEdge,1100,accuracy:0.001)
+        XCTAssertTrue(large.editorPropertiesValid)
+        let small=JournalFreeStickerImport.resized(large,to:3.4,paper:page.fixedBounds)
+        XCTAssertEqual(small.stickerLongestEdge,3.4,accuracy:0.001)
+        let again=JournalFreeStickerImport.resized(small,to:1100,paper:page.fixedBounds)
+        XCTAssertEqual(again.stickerLongestEdge,1100,accuracy:0.001)
+        XCTAssertEqual(again.stickerAspect,tiny.stickerAspect)
+        page.items=[layer]
+        let transformed=try PaperPairGeometry.transformed(page,ids:[layer.id],anchor:CGPoint(x:170,y:340*2/3),factor:8,rotation:0,translation:.zero,allowIndependentClipping:true)
+        XCTAssertEqual(try XCTUnwrap(transformed.items.first).stickerLongestEdge,1088,accuracy:0.001)
+        XCTAssertTrue(transformed.fitsPaper)
     }
 
     @MainActor
