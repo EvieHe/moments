@@ -6394,8 +6394,9 @@ struct PersonalRoot: View {
         if let draft=studioDraft,draft.day==day,draft.source==expected {
             // The source selector supplies additional preview media without
             // applying the theme or writing resources to the notebook.
-            let proposed=try store.studioStagedProposal(draft.recipe,staged:staged)
-            stagedLayoutMedia=staged
+            let assigned=try store.assigningStudioPreviewFill(staged,preview:draft.proposed,slot:studioFillSlot)
+            let proposed=try store.studioStagedProposal(draft.recipe,staged:assigned)
+            stagedLayoutMedia=assigned
             studioDraft=StudioDraft(day:day,source:expected,proposed:proposed,recipe:draft.recipe,keeping:nil,
                 package:draft.package,importedBackgroundPreview:draft.importedBackgroundPreview,preserveGrid:false)
         } else {
