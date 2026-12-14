@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T05:16:26.241Z",
+  "updated_at": "2026-12-14T05:39:22.721Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1451,6 +1451,20 @@
       "test": "testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal",
       "observed": "Previous-week navigation succeeded, then physical left swipe on empty collection did not reach an adjacent date. Edge-back and zero-write assertions not reached; independent monthly swipe has passed.",
       "next": "After native build recovers, rerun exact UI scenario. Investigate empty-state child vertical scroll competing with horizontal paging if reproducible; preserve all original assertions."
+    },
+    {
+      "id": "ci-49219430466-eraser-and-sticker-ui-compile",
+      "status": "repair_committed_verification_pending",
+      "failed_source": "e577988fb71dd3e8f0f4012e782c8e6984b42ba6",
+      "failed_run": 49219430466,
+      "jobs": [
+        151417566844,
+        151417610347
+      ],
+      "observed": "ARM64 compiled eraser coordinate math with ambiguous cos overload; native UI test target called MainActor fixture and navigation helpers from a nonisolated test.",
+      "repair_source": "3a8a6874ccbcd3c17c4beeddfde5d9a805b66147",
+      "repair": "Explicit Double eraser coordinate arithmetic with unchanged transform and flip semantics; run the exact UI test on MainActor without changing assertions.",
+      "next": "Read current same-source compile and original sticker size, drag recovery, and empty daily horizontal gesture tests. Do not rerun older source or claim green based on draft checks."
     }
   ],
   "integration_ci_handoff": {
