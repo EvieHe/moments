@@ -70,6 +70,7 @@ struct DailyHomeRibbon: View {
     var focusRecord: ((UUID) -> Void)? = nil
     var rememberedPosition: Binding<UUID?>? = nil
     var openJournal: (() -> Void)? = nil
+    var touchGate: InteractionTouchGate? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position: UUID?
@@ -79,7 +80,8 @@ struct DailyHomeRibbon: View {
         let cell = DailyRibbonGeometry.cellWidth(viewport: max(1, viewportWidth - 2 * inset), density: pinchDensity ?? density, spacing: gap)
         return max(92, min(190, cell + 20))
     }
-    @State private var touches = InteractionTouchGate()
+    @State private var localTouches = InteractionTouchGate()
+    private var touches: InteractionTouchGate { touchGate ?? localTouches }
     @State private var pinching = false
     @State private var pinchStart: Double = 4.5
     @State private var pinchDensity: Double?
@@ -129,6 +131,7 @@ struct DailyHomeRibbon: View {
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.always, axes: .horizontal)
             .coordinateSpace(name: "dailyRibbonViewport")
+            .personalRegion(.dailyRibbonViewport)
             .scrollPosition(id: scrollAnchor, anchor: .center)
             .scrollTargetBehavior(DailyRibbonSnap(cellWidth: cellWidth, spacing: gap, inset: inset,
                 enabled: scrollable && !pinching))
@@ -172,6 +175,7 @@ struct DailyHomeRibbon: View {
         .buttonStyle(.plain)
         .accessibilityLabel(MomentL10n.text("Daily stickers"))
         .accessibilityIdentifier("daily-ribbon-record-" + record.id.uuidString)
+        .personalRegion(.dailyMaterial(record.id,record.asset,day))
         .visualEffect { content, proxy in
             let center = proxy.frame(in: .named("dailyRibbonViewport")).midX
             let distance = animateFocus ? min(1, abs(center - viewport / 2) / max(1, viewport / 2)) : 0
