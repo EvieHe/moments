@@ -601,20 +601,22 @@ struct StudioArtwork: View, Animatable {
     var drawLamplightGrid = true
     var previewGeneratedText = false
     var previewFilledSlots:Set<Int>? = nil
+    var previewPaper:CGRect? = nil
     var animatableData:CGFloat {
         get {progress}
         set {progress=newValue}
     }
     var body: some View {
         Canvas { context, size in
+            let previewContext=context
             context.scaleBy(x:size.width/1290,y:size.height/1720)
             let paper = CGRect(x:0,y:0,width:1290,height:1720)
             if foreground {
                 if drawLamplightGrid && recipe.showsLamplightGrid { drawGrid(&context) }
                 if recipe.ornaments && recipe.calendarDefinition == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
                 if previewGeneratedText && recipe.editableForeground == true {
-                    let paper=JournalPaperRatio.portrait.extent
-                    let u=1290/paper.width
+                    let paper=previewPaper ?? JournalPaperRatio.portrait.extent
+                    let u=size.width/paper.width
                     let foreground=recipe.generatedForeground(in:paper).compactMap{layer -> PersonalLayer? in
                         guard let transform=recipe.initialTransform else{return layer}
                         return try? transform.applying(to:layer)
@@ -623,8 +625,8 @@ struct StudioArtwork: View, Animatable {
                         for layer in foreground where layer.isLamplightGrid {
                             guard let decoration=layer.decoration,let rows=decoration.lamplightGridRows else{continue}
                             let dimensions=layer.logicalSize()
-                            var grid=context
-                            grid.translateBy(x:layer.at.x*1290,y:layer.at.y*340/paper.height*1720)
+                            var grid=previewContext
+                            grid.translateBy(x:layer.at.x*340*u,y:layer.at.y*340*u)
                             grid.rotate(by:.degrees(layer.angle))
                             let frame=CGRect(x:-dimensions.width*u/2,y:-dimensions.height*u/2,width:dimensions.width*u,height:dimensions.height*u)
                             let path=LamplightGridShape(rows:rows).path(in:frame)
@@ -637,11 +639,12 @@ struct StudioArtwork: View, Animatable {
                         if let index=dateIndices[layer.id],previewFilledSlots?.contains(index)==true {
                             opacity=recipe.calendarDefinition?.kind.filledOpacity ?? 0.4
                         }
-                        var label=context
-                        label.translateBy(x:layer.at.x*1290,y:layer.at.y*340/paper.height*1720)
+                        var label=previewContext
+                        label.translateBy(x:layer.at.x*340*u,y:layer.at.y*340*u)
                         label.rotate(by:.degrees(layer.angle))
                         let size=(layer.fontSize ?? 11)*layer.displayScale*u
-                        let font=layer.fontPostScriptName.map{Font.custom($0,size:size)} ?? Font.system(size:size,design:.serif)
+                        let design:Font.Design=layer.typeface == .mono ? .monospaced:layer.typeface == .system ? .default:layer.typeface == .handwritten ? .rounded:.serif
+                        let font=layer.fontPostScriptName.flatMap{JournalFontCatalog.resolve($0,size:size)}.map{Font.custom($0.fontName,size:size)} ?? Font.system(size:size,design:design)
                         let value=Text(verbatim:layer.content ?? "").font(font).foregroundColor((layer.customInk?.color ?? .white).opacity(opacity))
                         label.draw(value,at:.zero)
                     }
