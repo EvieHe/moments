@@ -413,9 +413,14 @@ final class PersonalNavigationTests: XCTestCase {
         let prior=try XCTUnwrap(dayFormatter.calendar.date(byAdding:.day,value:-3,to:current))
         let priorKey=dayFormatter.string(from:prior)
         var daily=try XCTUnwrap(notebook["dailyStickers"] as? [[String:Any]])
-        var older=try XCTUnwrap(daily.first)
-        older["id"]=UUID().uuidString;older["day"]=priorKey
-        daily.append(older);notebook["dailyStickers"]=daily
+        // Three distinct older records give the edge lane an actual stack,
+        // not just one dimmed poster; use the existing transparent fixtures.
+        let olderRecords=daily.prefix(3).map { record -> [String:Any] in
+            var older=record
+            older["id"]=UUID().uuidString;older["day"]=priorKey
+            return older
+        }
+        daily.append(contentsOf:olderRecords);notebook["dailyStickers"]=daily
         root["notebook"]=notebook;root["media"]=media;root["version"]=4
         let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
         app.buttons["day-"+fixture.day].tap()
@@ -437,7 +442,7 @@ final class PersonalNavigationTests: XCTestCase {
         let cards = strip.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-"))
         let first=cards.firstMatch
         XCTAssertTrue(first.exists)
-        XCTAssertLessThanOrEqual(first.frame.minX-strip.frame.minX,18,"The first sticker must not begin in the middle")
+        XCTAssertLessThanOrEqual(first.frame.minX-strip.frame.minX,46,"The first sticker begins after the compact edge stack lane, not at the center")
         XCTAssertFalse(app.buttons["daily-open-collection"].exists)
         let central=cards.allElementsBoundByIndex.filter {
             $0.isHittable && $0.frame.minX>=strip.frame.minX && $0.frame.maxX<=strip.frame.maxX
@@ -446,6 +451,7 @@ final class PersonalNavigationTests: XCTestCase {
         for pair in zip(central,central.dropFirst()) {
             XCTAssertGreaterThanOrEqual(pair.1.frame.minX-pair.0.frame.maxX,-1,"Central stickers must never overlap")
         }
+        assertDailyRibbonEdgeInk(app,strip:strip,leading:true)
         captureScreenshot(app,name:"Daily-ribbon-natural-leading-edge")
         // Native virtualization can keep offscreen cards out of the accessibility
         // tree. Record accessible IDs reached by actual swipes rather than
@@ -473,6 +479,7 @@ final class PersonalNavigationTests: XCTestCase {
         for _ in 0..<8 where strip.exists && !olderRibbon.exists { strip.swipeRight() }
         XCTAssertTrue(olderRibbon.waitForExistence(timeout:5),"A separate outward swipe skips the two empty dates")
         XCTAssertEqual(notebooks.frame.minY,stableY,accuracy:1)
+        assertDailyRibbonEdgeInk(app,strip:olderRibbon,leading:false)
         captureScreenshot(app,name:"Daily-ribbon-sparse-previous-date")
         olderRibbon.swipeLeft()
         XCTAssertTrue(strip.waitForExistence(timeout:5),"Returning across empty dates restores the next day's first sticker")
@@ -487,6 +494,45 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["journal-done"].exists)
         XCTAssertEqual(notebooks.frame.minY,stableY,accuracy:1)
         captureScreenshot(app,name:"Daily-ribbon-explicit-empty-date")
+    }
+
+    @MainActor
+    private func assertDailyRibbonEdgeInk(_ app:XCUIApplication,strip:XCUIElement,leading:Bool,
+                                          file:StaticString=#filePath,line:UInt=#line) {
+        // Verify *rendered pixels*, not the existence of a view or its alpha.
+        // The outer 32pt belongs to the display-only lane. Compare to the
+        // same paper at the top of the lane, outside the poster.
+        guard let image=app.screenshot().image.cgImage else {
+            XCTFail("Missing native screenshot",file:file,line:line);return
+        }
+        let screen=app.frame,frame=strip.frame
+        guard screen.width>0,screen.height>0,!frame.isEmpty else {
+            XCTFail("Missing ribbon bounds",file:file,line:line);return
+        }
+        let sx=CGFloat(image.width)/screen.width,sy=CGFloat(image.height)/screen.height
+        func rgb(_ x:CGFloat,_ y:CGFloat)->[UInt8]? {
+            let px=floor((x-screen.minX)*sx),py=floor((y-screen.minY)*sy)
+            guard px>=0,py>=0,px<CGFloat(image.width),py<CGFloat(image.height),
+                  let pixel=image.cropping(to:CGRect(x:px,y:py,width:1,height:1)) else{return nil}
+            var bytes=[UInt8](repeating:0,count:4)
+            return bytes.withUnsafeMutableBytes {buffer -> [UInt8]? in
+                guard let context=CGContext(data:buffer.baseAddress,width:1,height:1,bitsPerComponent:8,
+                    bytesPerRow:4,space:CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else{return nil}
+                context.draw(pixel,in:CGRect(x:0,y:0,width:1,height:1))
+                return [buffer[0],buffer[1],buffer[2]]
+            }
+        }
+        var distinct=0
+        for distance in stride(from:CGFloat(6),through:32,by:2) {
+            let x=leading ? frame.minX+distance:frame.maxX-distance
+            guard let paper=rgb(x,frame.minY+frame.height*0.13) else{continue}
+            for y in stride(from:frame.midY-12,through:frame.midY+24,by:2) {
+                guard let ink=rgb(x,y) else{continue}
+                if zip(paper,ink).contains(where:{abs(Int($0.0)-Int($0.1))>=18}) {distinct+=1}
+            }
+        }
+        XCTAssertGreaterThanOrEqual(distinct,12,"The edge stack must visibly differ from bare paper, not disappear behind the rail",file:file,line:line)
     }
 
     @MainActor

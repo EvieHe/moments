@@ -110,9 +110,9 @@ final class DailyHomeRibbonSwipeTests: XCTestCase {
                 let d=step*CGFloat(i)/400
                 let pose=DailyRibbonGeometry.stackDepth(outward:d,stride:step)
                 let alpha=pose?.opacity ?? 0
-                XCTAssertGreaterThanOrEqual(alpha,0);XCTAssertLessThanOrEqual(alpha,0.24)
+                XCTAssertGreaterThanOrEqual(alpha,0);XCTAssertLessThanOrEqual(alpha,0.44)
                 XCTAssertLessThan(abs(alpha-last),0.01)
-                if let pose {XCTAssertGreaterThanOrEqual(pose.edgeDistance,2);XCTAssertLessThanOrEqual(pose.edgeDistance,14)}
+                if let pose {XCTAssertGreaterThanOrEqual(pose.edgeDistance,11);XCTAssertLessThanOrEqual(pose.edgeDistance,26)}
                 last=alpha
             }
             XCTAssertEqual(last,0)
@@ -120,6 +120,38 @@ final class DailyHomeRibbonSwipeTests: XCTestCase {
                 let p=CGFloat(i)/100
                 let visible=(0..<8).compactMap{DailyRibbonGeometry.stackDepth(outward:(CGFloat($0)-p)*step,stride:step)}
                 XCTAssertLessThanOrEqual(visible.count,3)
+            }
+        }
+    }
+    func testVisibleStackHasActualOverlapAndNoClippingAtNaturalEdges() throws {
+        for viewport in [CGFloat(250),320,375,430,768] {
+            for density in [2.0,4.5,6.0] {
+                let inset=DailyRibbonGeometry.edgeInset
+                let cell=DailyRibbonGeometry.cellWidth(viewport:viewport-2*inset,density:density,spacing:10)
+                let step=cell+10
+                let front=try XCTUnwrap(DailyRibbonGeometry.stackDepth(outward:step*0.55,stride:step))
+                let back=try XCTUnwrap(DailyRibbonGeometry.stackDepth(outward:step*1.55,stride:step))
+                let third=try XCTUnwrap(DailyRibbonGeometry.stackDepth(outward:step*2.55,stride:step))
+                XCTAssertGreaterThanOrEqual(front.opacity,0.40)
+                XCTAssertGreaterThan(front.opacity,back.opacity)
+                XCTAssertGreaterThan(back.opacity,third.opacity)
+                let frontSize=DailyRibbonGeometry.stackSize(cellWidth:cell,depth:front)
+                let backSize=DailyRibbonGeometry.stackSize(cellWidth:cell,depth:back)
+                XCTAssertGreaterThan(frontSize,24)
+                XCTAssertGreaterThan(frontSize,backSize)
+                XCTAssertGreaterThan((frontSize+backSize)/2,abs(front.edgeDistance-back.edgeDistance))
+                XCTAssertGreaterThanOrEqual(front.edgeDistance-frontSize/2,2)
+                XCTAssertGreaterThanOrEqual(back.edgeDistance-backSize/2,2)
+                XCTAssertLessThanOrEqual(front.edgeDistance+frontSize/2,inset+10)
+                for count in [0,1,2,5,30,100] {
+                    let content=CGFloat(count)*cell+CGFloat(max(0,count-1))*10+2*inset
+                    let leading = -max(0,content-viewport)
+                    let first=inset+cell/2
+                    let left=DailyRibbonGeometry.adjacentCenter(direction:-1,first:first,count:count,stride:step,viewport:viewport,leading:0,contentWidth:content)
+                    let right=DailyRibbonGeometry.adjacentCenter(direction:1,first:first+leading,count:count,stride:step,viewport:viewport,leading:leading,contentWidth:content)
+                    XCTAssertGreaterThanOrEqual(DailyRibbonGeometry.stackDepth(outward:-left,stride:step)?.opacity ?? 0,0.40)
+                    XCTAssertGreaterThanOrEqual(DailyRibbonGeometry.stackDepth(outward:right-viewport,stride:step)?.opacity ?? 0,0.40)
+                }
             }
         }
     }

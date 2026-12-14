@@ -84,8 +84,22 @@ enum DailyRibbonGeometry {
         guard outward.isFinite,stride.isFinite,stride>0 else{return nil}
         let d=outward/stride
         guard d>0,d<3 else{return nil}
-        let opacity=0.24*smooth(d/0.4)*(1-smooth((d-0.65)/2.35))
-        return StackDepth(edgeDistance:14-4*d,scale:0.44-0.06*d,opacity:Double(opacity),y:7+3*d)
+        // Visible near silhouette, distinct depth layers, fully inside the
+        // viewport. Only the farthest layer approaches zero opacity.
+        let opacity=0.44*smooth(d/0.35)*(1-smooth((d-0.9)/2.1))
+        return StackDepth(edgeDistance:26-5*d,scale:0.78-0.13*d,opacity:Double(opacity),y:3+5*d)
+    }
+    static let edgeInset:CGFloat=36
+    static func stackSize(cellWidth:CGFloat,depth:StackDepth)->CGFloat {
+        max(0,min(46,cellWidth*depth.scale,2*(depth.edgeDistance-2)))
+    }
+    static func adjacentCenter(direction:Int,first:CGFloat,count:Int,stride:CGFloat,
+                               viewport:CGFloat,leading:CGFloat,contentWidth:CGFloat)->CGFloat {
+        // At the natural limit, place the nearest populated day's preview
+        // at a visible depth. Short days must also reveal their next day.
+        if direction<0 {return min(first-stride,leading-stride*0.55)}
+        let endOffset=max(0,contentWidth-viewport)
+        return max(first+CGFloat(count)*stride,viewport+stride*0.55+leading+endOffset)
     }
     static func rowHeight(viewport:CGFloat,density:Double,spacing:CGFloat,inset:CGFloat)->CGFloat {
         let cell=cellWidth(viewport:max(1,viewport-2*inset),density:density,spacing:spacing)
@@ -124,10 +138,6 @@ struct DailyRibbonHostViewport:PreferenceKey {
     static func reduce(value:inout CGRect,nextValue:()->CGRect) {value=nextValue()}
 }
 
-private struct DailyRibbonContentLeading:PreferenceKey {
-    static let defaultValue:CGFloat=0
-    static func reduce(value:inout CGFloat,nextValue:()->CGFloat){value=nextValue()}
-}
 private struct DailyRibbonMotionFrames: PreferenceKey {
     static let defaultValue:[UUID:CGRect]=[:]
     static func reduce(value:inout [UUID:CGRect],nextValue:()->[UUID:CGRect]) {value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
@@ -278,7 +288,7 @@ struct DailyHomeRibbon: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("moments.sticker.ribbon.density") private var density = 4.5
     @AppStorage("moments.sticker.ribbon.spacing") private var spacing = 10.0
-    private let inset: CGFloat = 4
+    private let inset: CGFloat = DailyRibbonGeometry.edgeInset
     private var gap: CGFloat { CGFloat(min(20, max(4, spacing))) }
 
     @AppStorage("moments.sticker.list.backdrop") private var backdrop=StickerListBackdrop.paper.rawValue
@@ -308,9 +318,11 @@ struct DailyHomeRibbon: View {
         if let key=neighbor(direction) {
             let values=store.dailyRecords(key)
             let adjacent=direction<0 ? Array(values.suffix(3).reversed()):Array(values.prefix(3))
-            let rightBase=max(base+CGFloat(records.count)*stride,width+stride/2+contentLeading)
+            let contentWidth=CGFloat(records.count)*cellWidth+CGFloat(max(0,records.count-1))*gap+2*inset
+            let adjacentBase=DailyRibbonGeometry.adjacentCenter(direction:direction,first:base,count:records.count,
+                stride:stride,viewport:width,leading:contentLeading,contentWidth:contentWidth)
             for (i,record) in adjacent.enumerated() {
-                let center=direction<0 ? base-CGFloat(i+1)*stride:rightBase+CGFloat(i)*stride
+                let center=adjacentBase+CGFloat(direction*i)*stride
                 candidates.append((record,center))
             }
         }
@@ -325,9 +337,9 @@ struct DailyHomeRibbon: View {
         let visibility=edgeDirection==direction ? 1-DailyRibbonGeometry.smooth(progress*3):1
         return ZStack {
             ForEach(values) {poster in
-                let size=min(42,max(12,cellWidth*poster.depth.scale))
+                let size=DailyRibbonGeometry.stackSize(cellWidth:cellWidth,depth:poster.depth)
                 CollectionStickerArtwork(store:store,id:poster.record.asset,tier:.small,surfaceBackdrop:false)
-                    .padding(2).frame(width:size,height:size)
+                    .padding(1).frame(width:size,height:size)
                     .opacity(poster.depth.opacity*Double(visibility))
                     .position(x:direction<0 ? poster.depth.edgeDistance:width-poster.depth.edgeDistance,
                               y:rowHeight/2+poster.depth.y)
@@ -456,10 +468,6 @@ struct DailyHomeRibbon: View {
             RoundedRectangle(cornerRadius:10)
                 .fill((StickerListBackdrop(rawValue:backdrop) ?? .paper).color)
                 .allowsHitTesting(false).accessibilityHidden(true)
-            if !reduceMotion {
-                edgeStack(-1,width:width,cellWidth:cellWidth)
-                edgeStack(1,width:width,cellWidth:cellWidth)
-            }
             if let direction=edgeDirection,!reduceMotion {
                 let translation=CGFloat(direction)*width+edgeShift+lastEdgeOffset
                 previewRow(direction,values:edgePreviewRecords,translation:translation,width:width,cellWidth:cellWidth)
@@ -469,6 +477,11 @@ struct DailyHomeRibbon: View {
             if let pending=handoff,pending.day==day {
                 previewRow(pending.direction,values:pending.records,translation:0,width:width,cellWidth:cellWidth)
             }
+            // Stacks are presentation-only siblings above the scroll view.
+            // No opaque rail, clipped lazy cell or hit-test surface can hide
+            // their silhouettes. Static depth remains with Reduce Motion.
+            edgeStack(-1,width:width,cellWidth:cellWidth)
+            edgeStack(1,width:width,cellWidth:cellWidth)
         }
     }
 
@@ -495,16 +508,14 @@ struct DailyHomeRibbon: View {
                     }
                     .scrollTargetLayout()
                     .padding(.horizontal, inset)
-                    .background {
-                        GeometryReader {proxy in
-                            Color.clear.preference(key:DailyRibbonContentLeading.self,value:proxy.frame(in:.named("dailyRibbonViewport")).minX)
-                        }.allowsHitTesting(false)
-                    }
                 }
             }
             .background {
                 DailyHomePanObserver(preview:{ direction,distance,nativeOffset in previewEdge(direction,distance,nativeOffset,width:width) },
                     tracking:trackingChanged,
+                    offsetChanged:{leading in
+                        if leading.isFinite,abs(contentLeading-leading)>0.25 {contentLeading=leading}
+                    },
                     initialEdge:{pinchAnchor.touchStartEdge},
                     finish:{ direction in finishEdge(direction,width:width) }).frame(width: 0, height: 0)
                     .allowsHitTesting(false).accessibilityHidden(true)
@@ -524,9 +535,6 @@ struct DailyHomeRibbon: View {
             enabled: scrollable && !pinching))
         .scrollDisabled(pinching)
         .contentShape(Rectangle())
-        .onPreferenceChange(DailyRibbonContentLeading.self) {value in
-            if value.isFinite,abs(contentLeading-value)>0.5 {contentLeading=value}
-        }
         .onPreferenceChange(DailyRibbonMotionFrames.self) {frames in
             updateMotion(frames,viewport:geometry.frame(in:.global))
         }
@@ -696,6 +704,7 @@ struct DailyHomeRibbon: View {
 private struct DailyHomePanObserver: UIViewRepresentable {
     let preview:(Int?,CGFloat,CGFloat)->Void
     let tracking:(Bool)->Void
+    let offsetChanged:(CGFloat)->Void
     let initialEdge:()->DailyHomeRibbonSwipe.Edge?
     let finish:(Int?)->Void
 
@@ -714,6 +723,8 @@ private struct DailyHomePanObserver: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject {
         var preview:(Int?,CGFloat,CGFloat)->Void={_,_,_ in}
         var tracking:(Bool)->Void={_ in}
+        var offsetChanged:(CGFloat)->Void={_ in}
+        private var offsetObservation:NSKeyValueObservation?
         var initialEdge:()->DailyHomeRibbonSwipe.Edge?={nil}
         var finish:(Int?)->Void={_ in}
         weak var scroll: UIScrollView?
@@ -735,7 +746,16 @@ private struct DailyHomePanObserver: UIViewRepresentable {
             }
         }
 
+        private func reportOffset() {
+            guard let scroll else{return}
+            let minimum = -scroll.adjustedContentInset.left
+            let maximum = max(minimum,scroll.contentSize.width-scroll.bounds.width+scroll.adjustedContentInset.right)
+            let leading=minimum-min(maximum,max(minimum,scroll.contentOffset.x))
+            offsetChanged(leading)
+        }
+
         func disconnect() {
+            offsetObservation?.invalidate();offsetObservation=nil
             scroll?.panGestureRecognizer.removeTarget(self, action: #selector(observePan(_:)))
             scroll = nil
             start = nil
@@ -751,6 +771,11 @@ private struct DailyHomePanObserver: UIViewRepresentable {
             disconnect()
             scroll = found
             found?.panGestureRecognizer.addTarget(self, action: #selector(observePan(_:)))
+            // Real UIKit offset includes inertial motion and programmatic
+            // resets, unlike a lazy stack's reported layout geometry.
+            offsetObservation=found?.observe(\.contentOffset,options:[.initial,.new]) { [weak self] _,_ in
+                Task { @MainActor [weak self] in self?.reportOffset() }
+            }
         }
 
         @objc private func observePan(_ pan: UIPanGestureRecognizer) {
@@ -798,6 +823,7 @@ private struct DailyHomePanObserver: UIViewRepresentable {
     func updateUIView(_ view: Probe, context: Context) {
         context.coordinator.preview=preview
         context.coordinator.tracking=tracking
+        context.coordinator.offsetChanged=offsetChanged
         context.coordinator.initialEdge=initialEdge
         context.coordinator.finish=finish
         context.coordinator.connect(view)
