@@ -132,6 +132,40 @@ struct MomentTemplate: Codable, Equatable {
     var initialTransform:StudioInstanceTransform?
     // Only deterministic generated role IDs, never page or media identities.
     var hiddenForegroundRoles:Set<UUID>?
+    // A sanitized role-relative patch, not a page layer or a frozen date.
+    struct ForegroundOverride:Codable,Equatable {
+        var style:PersonalLayer
+        var dx:Double
+        var dy:Double
+        var rotation:Double
+        var factor:Double
+        var widthFactor:Double?
+        var heightFactor:Double?
+        var customContent:String?
+        var valid:Bool {
+            guard let clean=style.studioFixed(at:.center),style.sticker.isEmpty else{return false}
+            var normalized=clean;normalized.id=style.id
+            return normalized==style && style.at == .center && style.angle==0 && style.scale==1 && style.content==nil && style.editorPropertiesValid && (style.decoration?.valid ?? true) &&
+                [dx,dy,rotation,factor].allSatisfy(\.isFinite) && abs(dx)<=2 && abs(dy)<=2 && abs(rotation)<=720 && (0.05...10).contains(factor) &&
+                (widthFactor.map{(0.05...10).contains($0)} ?? true) && (heightFactor.map{(0.05...10).contains($0)} ?? true) && (customContent?.count ?? 0)<=10000
+        }
+        func applying(to base:PersonalLayer)->PersonalLayer {
+            guard style.objectKind==base.objectKind else{return base}
+            var result=style
+            result.id=base.id;result.at=LayerPoint(x:base.at.x+dx,y:base.at.y+dy)
+            result.angle=(base.angle+rotation).truncatingRemainder(dividingBy:360)
+            result.scale=min(2.5,max(0.25,base.displayScale*factor))
+            result.content=customContent ?? base.content
+            result.calendarHeaderRole=base.calendarHeaderRole;result.calendarLabelDate=base.calendarLabelDate
+            result.studioOrnament=base.studioOrnament;result.studioInstanceMember=base.studioInstanceMember
+            if let original=base.decoration,var grid=result.decoration,base.isLamplightGrid {
+                grid.width=original.width*(widthFactor ?? 1);grid.height=original.height*(heightFactor ?? 1)
+                grid.lamplightGridRows=original.lamplightGridRows;result.decoration=grid
+            }
+            return result.editorPropertiesValid && (result.decoration?.valid ?? true) ? result:base
+        }
+    }
+    var foregroundOverrides:[UUID:ForegroundOverride]?
     var editableForeground:Bool?
     var fixed:[PersonalLayer]?
     var background:PaperBackgroundAsset?
@@ -226,7 +260,7 @@ struct MomentTemplate: Codable, Equatable {
         return Set(names.map{PersonalPage.stableID("studio-foreground-"+$0)})
     }
     var valid: Bool {
-        extrasValid && (lampMediaSettings.map{$0.valid && kind == .lamp && calendarDefinition == nil} ?? true) && (hiddenForegroundRoles?.isSubset(of:Self.portableForegroundRoleIDs) ?? true) && (initialTransform.map{$0.valid && periodDriven} ?? true) && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
+        extrasValid && (foregroundOverrides.map{Set($0.keys).isSubset(of:Self.portableForegroundRoleIDs) && $0.values.allSatisfy(\.valid)} ?? true) && (lampMediaSettings.map{$0.valid && kind == .lamp && calendarDefinition == nil} ?? true) && (hiddenForegroundRoles?.isSubset(of:Self.portableForegroundRoleIDs) ?? true) && (initialTransform.map{$0.valid && periodDriven} ?? true) && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
         (motion.stagger.map { (0...0.2).contains($0) } ?? true) && slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
     }
     var first: Date { Self.calendar.date(from: DateComponents(year: year,month: month,day: 1,hour: 12)) ?? .distantPast }
@@ -402,7 +436,37 @@ struct MomentTemplate: Codable, Equatable {
         }
         if value.background != nil {value.color=nil}
         if value.kind == .lamp { value.lamplightGridIncluded = page.items.contains(where: \.isLamplightGrid) }
-        let generated=Set(value.generatedForeground(in:bounds).map(\.id))
+        // Compare with the unmodified generated roles. Geometry is stored
+        // relative to the role, so subsequent periods can recompute dates.
+        var baseDefinition=value;baseDefinition.foregroundOverrides=nil
+        let baseLayers=baseDefinition.generatedForeground(in:bounds)
+        let generated=Set(baseLayers.map(\.id))
+        var overrides=value.foregroundOverrides ?? [:]
+        let actual=Dictionary(uniqueKeysWithValues:page.items.map{($0.id,$0)})
+        let transform=value.initialTransform ?? StudioInstanceTransform()
+        for base in baseLayers {
+            guard let item=actual[base.id],item.objectKind==base.objectKind else{continue}
+            var cleanSource=item
+            cleanSource.calendarHeaderRole=nil;cleanSource.calendarLabelDate=nil
+            guard var style=cleanSource.studioFixed(at:.center) else{continue}
+            style.id=base.id;style.angle=0;style.scale=1;style.content=nil
+            if item.calendarLabelDate != nil {
+                let faded=value.calendarDefinition?.kind.filledOpacity ?? 0.4
+                if item.objectOpacity==faded || item.objectOpacity==0.9 {style.objectOpacity=base.objectOpacity}
+            }
+            let local=transform.unproject(item.at)
+            let patch=ForegroundOverride(style:style,dx:local.x-base.at.x,dy:local.y-base.at.y,
+                rotation:item.angle-transform.angle-base.angle,factor:item.displayScale/(transform.factor*base.displayScale),
+                widthFactor:item.decoration.flatMap{d in base.decoration.map{d.width/max(0.01,$0.width)}},
+                heightFactor:item.decoration.flatMap{d in base.decoration.map{d.height/max(0.01,$0.height)}},
+                customContent:includeAuthored == true && item.content != base.content ? item.content:nil)
+            guard patch.valid else{throw PersonalStorageError.invalid}
+            overrides[base.id]=patch
+        }
+        if includeAuthored == false {
+            for id in Array(overrides.keys) {overrides[id]?.customContent=nil}
+        }
+        value.foregroundOverrides=overrides.isEmpty ? nil:overrides
         let missing=generated.subtracting(Set(page.items.map(\.id)))
         let hidden=(value.hiddenForegroundRoles ?? []).union(page.studioForegroundTombstones ?? []).union(missing)
             .intersection(Self.portableForegroundRoleIDs)
@@ -505,7 +569,7 @@ extension MomentTemplate {
                 let width=definition.kind == .week ? 78.0:definition.kind == .year ? 36.0:min(22,slot.frame.width)
                 text("date-\(i)",slot.label,slot.labelCenter,width,size,ink,font:definition.kind == .year ? "CourierNewPSMT":nil,opacity:0.9,date:slot.key)
             }
-            return result.filter{!(hiddenForegroundRoles ?? []).contains($0.id)}
+            return resolvedForeground(result)
         }
         func design(_ x:Double,_ y:Double)->CGPoint {CGPoint(x:x*paper.width/1290,y:y*paper.height/1720)}
         let u=paper.width/1290
@@ -526,7 +590,10 @@ extension MomentTemplate {
         case .coast:
             text("caption",caption,design(1042,1270),304*u,32*u,dark,font:"ChalkboardSE-Regular",angle:-16)
         }
-        return result.filter{!(hiddenForegroundRoles ?? []).contains($0.id)}
+        return resolvedForeground(result)
+    }
+    private func resolvedForeground(_ layers:[PersonalLayer])->[PersonalLayer] {
+        layers.filter{!(hiddenForegroundRoles ?? []).contains($0.id)}.map{foregroundOverrides?[$0.id]?.applying(to:$0) ?? $0}
     }
     var showsLamplightGrid: Bool { kind == .lamp && (lamplightGridIncluded ?? ornaments) }
     var lamplightGridDesignFrame: CGRect {
