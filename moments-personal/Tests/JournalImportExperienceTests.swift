@@ -432,6 +432,57 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    func testFreeStickerThirtyOnOccupiedPaperPreservesScaleAndUndo() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let source=creationPhoto(CGSize(width:240,height:240))
+        let large=creationPhoto(CGSize(width:120,height:120))
+        let small=creationPhoto(CGSize(width:60,height:60))
+        let records:[JournalLayoutPreparedMedia]=[.sticker(.still(original:source,cutout:large)),.sticker(.still(original:source,cutout:small))]
+        let ids=try store.collectCreationStickers(records,scope:nil,day:PersonalDay.today)
+        XCTAssertEqual(ids.count,2)
+        let batch=(0..<30).map{ids[$0%2]}
+        let result=try store.createImportedPage([],in:.diary,automatic:false,stickerIDs:batch)
+        XCTAssertEqual(result.layers.count,30)
+        XCTAssertEqual(Set(result.layers.map(\.id)).count,30)
+        let expectedLarge=54.4,expectedSmall=27.2
+        for (index,layer) in result.layers.enumerated() {
+            XCTAssertEqual(Double(layer.logicalSize().width),index%2==0 ? expectedLarge:expectedSmall,accuracy:0.01)
+        }
+        let before=store.displayPage(result.key)
+        store.beginHistory()
+        let added=try store.appendCreationMedia([],stickerIDs:batch,day:result.key,expected:before,automatic:false)
+        XCTAssertEqual(added.count,30)
+        let after=store.displayPage(result.key)
+        XCTAssertEqual(after.items.count,60)
+        XCTAssertEqual(Array(after.items.prefix(30)),before.items)
+        XCTAssertTrue(after.offPaperMedia.isEmpty)
+        XCTAssertEqual(added.map{$0.logicalSize()},result.layers.map{$0.logicalSize()})
+        XCTAssertEqual(PersonalStore(root:root).displayPage(result.key),after)
+        XCTAssertThrowsError(try store.appendCreationMedia([],stickerIDs:batch+[ids[0]],day:result.key,expected:after,automatic:false))
+        XCTAssertEqual(store.displayPage(result.key),after)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(result.key),before)
+    }
+
+    func testFreeStickerReviewSelectionCapsAtThirty() {
+        var selection=JournalSubjectReviewSelection()
+        selection.replace(source:0,count:35,limit:JournalFreeStickerImport.limit)
+        XCTAssertEqual(selection.available.count,35)
+        XCTAssertEqual(selection.selected.count,30)
+        selection.toggle(.init(source:0,ordinal:34),limit:JournalFreeStickerImport.limit)
+        XCTAssertEqual(selection.selected.count,30)
+        selection.toggle(.init(source:0,ordinal:0),limit:JournalFreeStickerImport.limit)
+        selection.toggle(.init(source:0,ordinal:34),limit:JournalFreeStickerImport.limit)
+        XCTAssertTrue(selection.selected.contains(.init(source:0,ordinal:34)))
+        selection.toggleAll(limit:JournalFreeStickerImport.limit)
+        XCTAssertTrue(selection.selected.isEmpty)
+        selection.toggleAll(limit:JournalFreeStickerImport.limit)
+        XCTAssertEqual(selection.selected.count,30)
+    }
+
+    @MainActor
     func testCreationDailyRecordingKeepsDateIdentityWithoutCreatingPage() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}

@@ -2213,7 +2213,7 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    private static func stickerPixelEdge(_ data: Data) -> Double? {
+    nonisolated static func stickerPixelEdge(_ data: Data) -> Double? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let w = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
@@ -2222,7 +2222,7 @@ final class PersonalStore: ObservableObject {
         return max(w, h)
     }
 
-    private static func freeStickerBaseEdge(cutout: Data, source: Data) -> Double? {
+    nonisolated static func freeStickerBaseEdge(cutout: Data, source: Data) -> Double? {
         guard let cutoutEdge = stickerPixelEdge(cutout), let sourceEdge = stickerPixelEdge(source) else { return nil }
         return JournalFreeStickerImport.baseEdge(subjectPixels: cutoutEdge, sourcePixels: sourceEdge)
     }
@@ -2798,10 +2798,16 @@ final class PersonalStore: ObservableObject {
     /// the page's existing recoverable off-paper tray.
     private func insertOrdinaryBatch(_ incoming:[PersonalLayer],page:inout PersonalPage,stickers:Bool=false,automatic:Bool,natural:Bool=false)throws->[PersonalLayer] {
         guard !incoming.isEmpty else{return []}
-        if !automatic && incoming.allSatisfy(\.isSticker) {
-            let placed = try JournalFreeStickerImport.place(incoming, on: page)
-            page.items.append(contentsOf: placed)
-            return placed
+        if !automatic && incoming.contains(where: \.isSticker) {
+            let stickerLayers=incoming.filter(\.isSticker)
+            let other=incoming.filter{!$0.isSticker}
+            guard stickerLayers.count<=JournalFreeStickerImport.limit else{throw PersonalStorageError.invalid}
+            guard other.count<=12 else{throw PersonalStorageError.invalid}
+            let others=other.isEmpty ? [] : try insertOrdinaryBatch(other,page:&page,automatic:false,natural:natural)
+            let placed=try JournalFreeStickerImport.place(stickerLayers,on:page)
+            page.items.append(contentsOf:placed)
+            let byID=Dictionary(uniqueKeysWithValues:(others+placed).map{($0.id,$0)})
+            return incoming.compactMap{byID[$0.id]}
         }
         let empty = !page.hasContent && page.items.isEmpty
         if natural {
@@ -3000,7 +3006,7 @@ final class PersonalStore: ObservableObject {
     /// existing collection and daily semantics in one durable transaction.
     func keepReviewedStickers(_ prepared:[JournalLayoutPreparedMedia],day:String,collection:UUID?=nil,
                               insertIntoPage:Bool=true,recordDaily:Bool=true,assignDefault:Bool=false)throws->[PersonalLayer] {
-        guard (1...6).contains(prepared.count),canOpen(day),!stagingPlacement,pendingPlacement==nil,
+        guard (1...JournalFreeStickerImport.limit).contains(prepared.count),canOpen(day),!stagingPlacement,pendingPlacement==nil,
               !(assignDefault && collection != nil) else{throw PersonalStorageError.invalid}
         let staged=try prepareCreationMedia(prepared)
         guard staged.records.count==prepared.count else{throw PersonalStorageError.invalid}
@@ -5657,6 +5663,7 @@ final class PersonalStore: ObservableObject {
         let source: String
         let aspect: Double
         let metadata: DailyPhotoMetadata
+        let freeImportBaseEdge: Double?
     }
 
     /// Stage each immutable media file off-main. Only the final move and one
@@ -5709,7 +5716,7 @@ final class PersonalStore: ObservableObject {
                     let key = try Self.stageImmutable(bytes, in: staging)
                     let identity = recordDaily ? key + ":" + original : key
                     if seen.insert(identity).inserted {
-                        result.append(BatchMedia(key: key, source: original, aspect: min(100, max(0.01, w/h)), metadata: metadata))
+                        result.append(BatchMedia(key: key, source: original, aspect: min(100, max(0.01, w/h)), metadata: metadata, freeImportBaseEdge: Self.freeStickerBaseEdge(cutout:bytes,source:originalBytes)))
                     }
                 }
             }
@@ -5724,6 +5731,7 @@ final class PersonalStore: ObservableObject {
             throw PersonalStorageError.unavailable
         }
         guard !prepared.isEmpty else { return BatchReceipt(layers: [], collected: 0) }
+        guard prepared.count<=JournalFreeStickerImport.limit else{throw PersonalStorageError.invalid}
         var moved: [URL] = []
         var inserted: [PersonalLayer] = []
         var collected: [String: PersonalSticker] = [:]
@@ -5746,6 +5754,7 @@ final class PersonalStore: ObservableObject {
                         if $0.stickers[item.key] == nil {
                             var sticker = $0.retainedDailyStickers?[item.key] ??
                                 PersonalSticker(id:item.key,sourcePhoto:item.source,day:day,created:.now)
+                            if sticker.freeImportBaseEdge == nil {sticker.freeImportBaseEdge=item.freeImportBaseEdge}
                             if let group=sticker.collectionID,!($0.stickerCollections ?? []).contains(where:{$0.id==group}) {sticker.collectionID=nil}
                             $0.stickers[item.key]=sticker
                             $0.retainedDailyStickers?[item.key]=nil
@@ -5778,7 +5787,8 @@ final class PersonalStore: ObservableObject {
                 var page = Self.openPage(day, in: $0)
                 for item in prepared {
                     if $0.stickers[item.key] == nil {
-                        let sticker = PersonalSticker(id: item.key, sourcePhoto: item.source, day: day, created: .now, lastUsed: .now)
+                        var sticker = PersonalSticker(id: item.key, sourcePhoto: item.source, day: day, created: .now, lastUsed: .now)
+                        sticker.freeImportBaseEdge=item.freeImportBaseEdge
                         $0.stickers[item.key] = sticker
                         collected[item.key] = sticker
                     }

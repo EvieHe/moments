@@ -153,6 +153,9 @@ struct JournalSubjectReviewSelection {
         if limit==1 {
             if !explicitSingleChoice {selected=available.count==1 ? available:[]}
             else {selected.formIntersection(available)}
+        } else if limit == JournalFreeStickerImport.limit {
+            let room=max(0,limit-selected.count)
+            selected.formUnion(next.subtracting(old).sorted().prefix(room))
         } else {selected.formUnion(next.subtracting(old))}
     }
     mutating func restore(_ ids:Set<JournalSubjectReviewID>,explicitSingleChoice:Bool) {
@@ -165,10 +168,11 @@ struct JournalSubjectReviewSelection {
             explicitSingleChoice=true
             selected=selected == [id] ? []:[id]
         } else if selected.contains(id) {selected.remove(id)}
-        else {selected.insert(id)}
+        else if limit != JournalFreeStickerImport.limit || selected.count < limit {selected.insert(id)}
     }
-    mutating func toggleAll() {
-        selected = selected == available ? []:available
+    mutating func toggleAll(limit:Int=Int.max) {
+        let maximum=min(limit,available.count)
+        selected = selected.count == maximum ? []:Set(available.sorted().prefix(maximum))
     }
     var ordered:[JournalSubjectReviewID] {selected.sorted()}
 }
@@ -1426,8 +1430,8 @@ struct JournalNewPageImportFlow:View {
     private var subjectPreview:some View {
         VStack(spacing:0) {
             JournalSubjectReviewHeader(found:subjectSelection.available.count,selected:selectedSubjectIDs.count,
-                allSelected:subjectSelection.selected==subjectSelection.available,showToggle:subjectLimit>1 && !subjectSelection.available.isEmpty,
-                disabled:committing || trackingSubjects,toggle:{subjectSelection.toggleAll()})
+                allSelected:subjectSelection.selected.count==min(subjectLimit,subjectSelection.available.count),showToggle:subjectLimit>1 && !subjectSelection.available.isEmpty,
+                disabled:committing || trackingSubjects,toggle:{subjectSelection.toggleAll(limit:subjectLimit)})
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     JournalSubjectReviewGrid(tiles:subjectTiles,selected:subjectSelection.selected,toggle:{id in
@@ -1510,9 +1514,10 @@ struct JournalNewPageImportFlow:View {
                 targetChip.disabled(busy)
                 Toggle(studioText("同时收藏贴纸","Also collect stickers"),isOn:$alsoCollect).frame(minHeight:44).disabled(committing)
             }
-            if selectedSubjectIDs.count>subjectLimit {
-                Text(studioText("最多选择","Select up to")+" \(subjectLimit)")
-                    .font(.caption).foregroundStyle(.secondary)
+            if subjectLimit == JournalFreeStickerImport.limit {
+                Text("\(selectedSubjectIDs.count) / \(subjectLimit)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            } else if selectedSubjectIDs.count>subjectLimit {
+                Text(studioText("最多选择","Select up to")+" \(subjectLimit)").font(.caption).foregroundStyle(.secondary)
             }
             Button(action:confirmSubjects) {
                 HStack {

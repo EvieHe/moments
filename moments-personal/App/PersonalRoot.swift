@@ -3572,9 +3572,10 @@ struct PersonalRoot: View {
             }
             if selectingLibrary {
                 HStack {
-                    Button(librarySelection == Set(items.map(\.id)) && !items.isEmpty ? "Deselect all" : "Select all") {
-                        let visible=Set(items.map(\.id))
-                        if librarySelection == visible {setLibrarySelection([])}
+                    let visible=Set(items.map(\.id))
+                    let allSelected = !visible.isEmpty && (librarySelection == visible || (inTray && templateSelectionID == nil && librarySelection.count == min(visible.count,explicitFillRemaining ?? JournalFreeStickerImport.limit)))
+                    Button(allSelected ? "Deselect all" : "Select all") {
+                        if allSelected {setLibrarySelection([])}
                         else {setLibrarySelection(visible,ordered:items.map(\.id))}
                     }.buttonStyle(.plain).font(.system(size:13,weight:.semibold))
                         .accessibilityIdentifier("sticker-select-all").disabled(items.isEmpty)
