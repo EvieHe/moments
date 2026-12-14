@@ -1605,6 +1605,28 @@
       "repair_source": "4d34ee9c1e685527a368750bfcc63874f98ca3ea",
       "repair": "Exact same-source uploaded/green reuse; Linux preflight ASC check; default branch receipt reconciliation and green-upgrade email b97bec50f641fd67fd4a30847db35ae7e9563d46. Stop invalid beta before export and obsolete failed CI only with full/repair descendant; paired device fallback avoids known invalid candidate. Bounded 768 MiB Debug CAS pilot; slow function/expression profiler with actual log summary, Release and Debug optimization unchanged. Two exact-hash Python scripts passed 10 local fixture assertions; six JS callback mock paths passed; embedded JS syntax checked.",
       "next": "Keep 73.1 exact candidate (CI 49254175130 / TF 49254301983) intact; existing CI UI shards failing, release gate still pending at inspection. Verify next coordinated candidate's real Linux, Native, Release, Archive, full gate and receipt notification. Rank real long type-check hotspots, refactor highest confirmed targets only and compare true elapsed and compiler cache keys/hits; no measured improvement yet. Test exact Apple build visibility/invalid path and no new Mac for same-source green. No hardware or schedule-agent changes."
+    },
+    {
+      "id": "delivery-20261214-tf73-release-phase-and-regressions",
+      "priority": "P0",
+      "status": "repair_committed_verification_pending",
+      "observed": "73.1 TF 49254301983 archive succeeded 09:47:59Z; Release CI 49254175130 compile 2336s, job canceled at 10:12:01Z before smoke, upload blocked. Three unit and seven UI failures on three shards; fourth shard cancelled.",
+      "repair_source": "345fe8737f522233f10c4b9596ffeca018950adc",
+      "repairs": [
+        {
+          "sha": "345fe8737f522233f10c4b9596ffeca018950adc",
+          "scope": "Independent 50m compile, bounded simulator calls and 12m UI budgets; 75m job and 60m upload evidence deadline. Same assertions, no bypass. Helper exact blob locally verified and 3 tests passed."
+        },
+        {
+          "sha": "39cee38e72f3c54edd79ccfcac8ecf3ea2c4916f",
+          "scope": "Calendar slot small-fit rebase; two approved free-sticker sizing test baselines and two settings entry tests updated with retained/strengthened checks."
+        },
+        {
+          "sha": "4ab14ec1dd291cdea79f91ac84255a1ae645de9e",
+          "scope": "Keep selected artwork eraser and checkpoint on Undo/Redo; original UI test adds reachability assertions."
+        }
+      ],
+      "next": "Track exact latest descendant 6df8db645eb0ccbc23eeeb3a48e2680165a2fa6f, full CI 49271972382 and TF 49272085522 already requested by daily ribbon coordinator. Do not duplicate or bypass strict gates. Verify all original 10 failing cases, including daily sparse-day/30-record/pinch (concurrent specialist fixes), text opacity undo/redo mismatch remains not proven fixed; inspect latest actual result and fix as required. Compare measured Release compile, three starts and 3 UI checks; no claimed speedup. Product UX: unchanged existing entries, eraser undo stays in session, smaller calendar slot fits."
     }
   ],
   "integration_ci_handoff": {
