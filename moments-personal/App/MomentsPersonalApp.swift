@@ -244,6 +244,14 @@ struct PersonalPaper: View {
     }
 }
 
+/// List display shadows reuse the same alpha-shape renderer; existing paper
+/// and exported sticker styles keep their original default parameters.
+struct StickerDisplayShadow {
+    let color: Color
+    let radius: CGFloat
+    let offset: CGSize
+}
+
 struct PersonalCutout: View {
     let image: UIImage
     var whiteEdge = true
@@ -258,6 +266,7 @@ struct PersonalCutout: View {
     var outlineUnit: CGFloat = 1
     var material:JournalMaterial?=nil
     var materialUnit:CGFloat=1
+    var displayShadow:StickerDisplayShadow?=nil
     private var style: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
     private var tint: Color {
         if let customTint { return customTint }
@@ -323,7 +332,9 @@ struct PersonalCutout: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .shadow(color: hasShadow ? .black.opacity(raised ? 0.23 : 0.15) : .clear, radius: raised ? 4 : 1, y: raised ? 4 : 2)
+        .shadow(color: hasShadow ? (displayShadow?.color ?? .black.opacity(raised ? 0.23 : 0.15)) : .clear,
+                radius: displayShadow?.radius ?? (raised ? 4 : 1),
+                x: displayShadow?.offset.width ?? 0, y: displayShadow?.offset.height ?? (raised ? 4 : 2))
     }
 }
 
