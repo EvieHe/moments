@@ -1377,6 +1377,16 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(stickers.count,2)
         app.buttons["Undo edit"].tap()
         XCTAssertEqual(stickers.count,2)
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled,"A completed stroke is one reversible action")
+        app.buttons["Redo edit"].tap()
+        let cancel=app.buttons["editor-eraser-cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout:5))
+        cancel.tap()
+        XCTAssertFalse(canvas.exists)
+        XCTAssertEqual(stickers.count,2)
+        XCTAssertEqual(object.frame.midX,before.midX,accuracy:3)
+        XCTAssertEqual(object.frame.midY,before.midY,accuracy:3)
+        XCTAssertFalse(app.buttons["Undo edit"].isEnabled,"Cancelling the eraser restores its entry checkpoint")
     }
 
     @MainActor
