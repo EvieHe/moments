@@ -156,6 +156,72 @@ final class MomentTemplateTests: XCTestCase {
                        "A locked obstacle must not be overwritten")
     }
 
+    @MainActor
+    func testStudioInstanceTransformPersistsAndFillsActualVacantSlot() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image{ctx in
+            UIColor.blue.setFill();ctx.fill(CGRect(x:0,y:0,width:120,height:80))
+        }.pngData())
+        _=try store.keepPhotos([data,data],day:day)
+        let recipe=MomentTemplate(.summer)
+        try store.applyStudio(recipe,day:day)
+        let source=store.displayPage(day),ids=source.editableTemplateMemberIDs
+        XCTAssertEqual(ids.count,2)
+        let next=try PaperPairGeometry.transformed(source,ids:ids,anchor:CGPoint(x:170,y:220),
+            factor:0.75,rotation:0.15,translation:CGSize(width:5,height:-4),
+            allowIndependentClipping:false,allowGroupRotation:true)
+        try store.applySelectionTransform(next,source:source,ids:ids,day:day,wholeStudio:true)
+        let saved=store.displayPage(day)
+        let transform=try XCTUnwrap(saved.studioInstanceTransform)
+        XCTAssertEqual(transform.factor,0.75,accuracy:0.001)
+        XCTAssertNotEqual(transform.angle,0)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.displayPage(day),saved)
+        let stage=try reopened.stageLayoutPhotos([PickedPaperBackground(still:data,movie:nil)],day:day)
+        let filled=try XCTUnwrap(reopened.fillStudioFromStage(stage,day:day,slot:2).first)
+        let paper=try XCTUnwrap(saved.fixedBounds),spec=recipe.slot(2)
+        let expected=transform.point(LayerPoint(x:spec.frame.midX,y:spec.frame.midY*paper.height/340))
+        XCTAssertEqual(filled.at.x,expected.x,accuracy:0.0001)
+        XCTAssertEqual(filled.at.y,expected.y,accuracy:0.0001)
+        XCTAssertEqual(filled.angle,spec.angle+transform.angle,accuracy:0.0001)
+        XCTAssertEqual(filled.studioSlotIndex,2)
+        let afterFill=reopened.displayPage(day)
+        for previous in saved.items {
+            XCTAssertEqual(afterFill.items.first(where:{$0.id==previous.id}),previous)
+        }
+        let single=try PaperPairGeometry.transformed(afterFill,ids:[filled.id],anchor:CGPoint(x:filled.at.x*340,y:filled.at.y*340),
+            factor:1,rotation:0,translation:CGSize(width:2,height:2),allowIndependentClipping:false)
+        try reopened.applySelectionTransform(single,source:afterFill,ids:[filled.id],day:day)
+        XCTAssertEqual(reopened.displayPage(day).studioInstanceTransform,transform)
+        XCTAssertEqual(reopened.studioVacantSlots(in:reopened.displayPage(day)),[3])
+    }
+
+    @MainActor
+    func testStudioPresetSwitchDoesNotAbsorbIndependentMedia() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let recipe=MomentTemplate(.summer)
+        var source=try recipe.apply(to:page(2))
+        var free=page(1).items[0]
+        free.at=LayerPoint(x:0.5,y:0.5)
+        source.items.append(free)
+        let hidden=page(1).items[0]
+        source.offPaperMedia.append(hidden)
+        let small=MomentTemplate(.coast)
+        let preview=try store.studioProposal(small,source:source)
+        XCTAssertEqual(preview.items.first(where:{$0.id==free.id}),free)
+        XCTAssertEqual(preview.offPaperMedia.first(where:{$0.id==hidden.id}),hidden)
+        XCTAssertEqual(preview.items.filter{$0.studioSlotIndex != nil}.count,1)
+        XCTAssertEqual(preview.offPaperMedia.filter{$0.studioSlotIndex != nil}.count,1)
+        let restored=try store.studioProposal(recipe,source:preview)
+        XCTAssertEqual(restored.items.first(where:{$0.id==free.id}),free)
+        XCTAssertEqual(restored.offPaperMedia,[hidden])
+        XCTAssertEqual(restored.items.filter{$0.studioSlotIndex != nil}.count,2)
+    }
+
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
         let first = try page.studioBatch(self.page(1).items,fillTemplate:true)
