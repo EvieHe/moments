@@ -204,6 +204,7 @@ struct JournalNewPageImportFlow:View {
     @State private var recipe:MomentTemplate?
     @State private var templateCategory:StudioCatalogCategory = .all
     @AppStorage(MomentTemplate.savedKey) private var savedTemplate=Data()
+    @AppStorage(MomentTemplate.libraryKey) private var templateLibrary=Data()
     @State private var stickerIDs:[String]=[]
     @State private var collectedIDs:[String]=[]
     @State private var proposedExistingBook:NotebookRef?
@@ -630,9 +631,10 @@ struct JournalNewPageImportFlow:View {
                     ForEach(templateCandidates.filter{templateCategory.includes($0)},id:\.catalogID) { candidate in
                         creationTemplateCard(candidate,title:candidate.displayTitle,id:candidate.catalogID)
                     }
-                    if let saved=try? JSONDecoder().decode(MomentTemplate.self,from:savedTemplate),saved.valid,
-                       templateCategory == .all || templateCategory == .mine {
-                        creationTemplateCard(saved,title:studioText("我的模板","Saved template"),id:"saved")
+                    if templateCategory == .all || templateCategory == .mine {
+                        ForEach(StudioSavedPreset.library(templateLibrary,legacy:savedTemplate)) {preset in
+                            creationTemplateCard(preset.recipe,title:preset.name,id:"saved-"+preset.id.uuidString)
+                        }
                     }
                 }.padding(16)
             }
