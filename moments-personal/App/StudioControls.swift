@@ -291,12 +291,12 @@ struct StudioPicker: View {
                         }.accessibilityLabel(Text(studioText("手绘","Draw")))
                     }
                     if let current=page.studio,selectedTemplate==nil {
-                        Text(studioText("已填充","Filled")+" \(page.items.filter{$0.hasMedia && $0.studioSlotIndex != nil}.count)/\(current.capacity)")
+                        Text(studioText("已填充","Filled")+" \(page.studioOccupiedIndices.count)/\(current.capacity)")
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     } else {
                         Button(action:media) {
                             if let previewPage,let definition=previewPage.studio {
-                                Text(studioText("填充 \(definition.capacity-previewPage.studioVacantIndices.count)/\(definition.capacity)","Fill \(definition.capacity-previewPage.studioVacantIndices.count)/\(definition.capacity)"))
+                                Text(studioText("填充 \(previewPage.studioOccupiedIndices.count)/\(definition.capacity)","Fill \(previewPage.studioOccupiedIndices.count)/\(definition.capacity)"))
                             } else {Text(studioText("选择素材  ›","Add media  ›"))}
                         }.accessibilityIdentifier("studio-choose-media")
                     }
