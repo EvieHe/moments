@@ -1344,7 +1344,10 @@ struct PersonalRoot: View {
                     ForEach(media) { item in
                         Button {
                             perform {
-                                try store.restoreOffPaperMedia(item.id,day:day)
+                                if studioFillDay==day,let expected=studioFillBaseline {
+                                    try store.fillStudioFromOffPaper([item.id],day:day,slot:studioFillSlot,expected:expected)
+                                    clearStudioFill()
+                                } else {try store.restoreOffPaperMedia(item.id,day:day)}
                                 selection=item.id
                                 closePalette()
                             }
@@ -1352,7 +1355,8 @@ struct PersonalRoot: View {
                             JournalThumbnail(store:store,key:item.sticker,tier:.small,showProgress:false) { image in
                                 Image(uiImage:image).resizable().scaledToFit()
                             }.frame(width:48,height:48).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Restore to paper"))
+                        }.buttonStyle(.plain).disabled(item.locked == true)
+                            .accessibilityLabel(studioFillDay==day ? studioText("填充模板空位","Fill template slot"):MomentL10n.text("Restore to paper"))
                             .accessibilityIdentifier("studio-restore-"+item.id.uuidString)
                             .opacity(offPaperDrag?.layer.id==item.id ? 0.35:1)
                             .highPriorityGesture(offPaperDragGesture(item,day:day))
@@ -1367,12 +1371,14 @@ struct PersonalRoot: View {
                     }
                 }.padding(.horizontal,12)
             }.frame(height:52)
-            let fillCount=min(media.count,store.studioVacantSlots(in:store.displayPage(day)).count)
+            let eligible=media.filter(\.studioMedia)
+            let fillCount=min(eligible.count,studioFillDay==day ? (studioFillRemaining ?? 0):store.studioVacantSlots(in:store.displayPage(day)).count)
             if fillCount>0 {
                 Button(MomentL10n.format("Fill %lld template slots",Int64(fillCount))) {
                     perform {
-                        try store.fillStudioFromOffPaper(media.prefix(fillCount).map(\.id),day:day)
-                        closePalette()
+                        try store.fillStudioFromOffPaper(eligible.prefix(fillCount).map(\.id),day:day,
+                            slot:studioFillDay==day ? studioFillSlot:nil,expected:studioFillDay==day ? studioFillBaseline:nil)
+                        clearStudioFill();closePalette()
                     }
                 }.font(.caption).frame(minHeight:44)
                     .accessibilityIdentifier("studio-fill-off-paper")
@@ -1404,6 +1410,12 @@ struct PersonalRoot: View {
         } message:{Text(orderedImportSummary)})
         let studio=AnyView(result.confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
             if let day=studioFillDay {
+                if studioDraft==nil,store.displayPage(day).offPaperMedia.contains(where:{$0.studioMedia}) {
+                    Button(studioText("从本页素材区填充","Fill from this page")) {
+                        layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=false
+                        showsEditorSources=true;showsTrayStickers=false;palette=true
+                    }
+                }
                 Button(MomentL10n.text("Photo library")) {beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
                 Button(MomentL10n.text("Live Photos")) {beginLivePhotoImport(layoutDraftOnly:true)}
                 Button(MomentL10n.text("Take photo")) {beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}
