@@ -141,6 +141,7 @@ struct StudioTemplatePeriodBar:View {
 
 struct StudioPicker: View {
     let page: PersonalPage
+    var previewPage:PersonalPage? = nil
     let store:PersonalStore
     @Binding var drawing:Bool
     let apply: (MomentTemplate?,Set<UUID>?,Bool) -> Void
@@ -154,7 +155,7 @@ struct StudioPicker: View {
     @State private var unplacedCount=0
     @State private var reading=false
     @State private var fileReadTask:Task<Void,Never>?
-    private var mediaCandidates:[PersonalLayer] {page.studioMediaCandidates}
+    private var mediaCandidates:[PersonalLayer] {(previewPage ?? page).studioMediaCandidates}
     private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil,package:StudioPackage?=nil,preserveGrid:Bool=false) {
         drawing=false
         guard let count=preview(value,keeping,package,preserveGrid) else{return}
@@ -187,6 +188,8 @@ struct StudioPicker: View {
                         if page.studio != nil && selectedTemplate == nil {
                             let count=store.studioVacantSlots(in:page).count
                             Text(studioText("填充素材 \(count)","Fill media \(count)"))
+                        } else if let previewPage,let definition=previewPage.studio {
+                            Text(studioText("填充 \(definition.capacity-previewPage.studioVacantIndices.count)/\(definition.capacity)","Fill \(definition.capacity-previewPage.studioVacantIndices.count)/\(definition.capacity)"))
                         } else {Text(studioText("选择素材  ›","Add media  ›"))}
                     }.accessibilityIdentifier("studio-choose-media")
                 }.frame(minHeight:44)
@@ -207,8 +210,8 @@ struct StudioPicker: View {
                     HStack {
                         Button(studioText("取消","Cancel"),role:.cancel) {discardPreview();resetChoice()}
                             .accessibilityIdentifier("studio-cancel-preview")
-                        if unplacedCount>0 {
-                            Button(studioText("未上纸 \(unplacedCount)","Off paper \(unplacedCount)")) {
+                        if (previewPage?.offPaperMedia.count ?? unplacedCount)>0 {
+                            Button(studioText("未上纸 \(previewPage?.offPaperMedia.count ?? unplacedCount)","Off paper \(previewPage?.offPaperMedia.count ?? unplacedCount)")) {
                                 choice=StudioSelection(recipe:selectedTemplate,layers:mediaCandidates)
                             }.accessibilityIdentifier("studio-unplaced-preview")
                         }
