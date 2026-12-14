@@ -28,3 +28,4 @@
 2026-12-13 — urgent repeat crash after 54.1 became available; refresh private exact-build diagnostics, no new release or distribution change.
 
 2026-12-13 20:39 CST — check Apple processing and internal install eligibility for uploaded 57.1 (TestFlight run 49108135721). Read-only refresh; no rebuild or distribution change.
+2026-12-14 14:41 CST — verify Apple internal installation status for uploaded 67.1; read-only availability check.
