@@ -1,4 +1,12 @@
 # Moments Personal repository workflow
+
+## Global product experience contract (2026-12-14)
+Before any product change, read the current [main:docs/moments-agent-runbook.md](https://github.com/EvieHe/moments/blob/main/docs/moments-agent-runbook.md), especially the Stage C product-experience hard constraints. That document is the canonical policy for all agents; apply its latest delivery and coordination rules where historical instructions below conflict. For every feature and defect:
+- Preserve approved behavior; make the smallest necessary user-visible change. Reuse shared components and logic, fixing common root causes.
+- Inherit known intent and defaults. No redundant navigation, selection, confirmation, prompts or UI copy; expose only context-relevant options and retain necessary safety/recovery.
+- Verify complete user journeys and adjacent entry points against approved design using actual UI evidence whenever available; distinguish implemented, tested and device-verified. Remove unnecessary UI before declaring completion.
+- For recurring defects, check sibling paths and add a targeted regression or common fix. Keep existing three-dimensional acceptance and fast delivery; no additional approval/reporting gate.
+
 For work on `feat/moments-personal`, read `moments-personal/docs/experience-polish/MASTER-ACCEPTANCE.md` first. This is the canonical progress/acceptance ledger for the approved six-phase delivery. Preserve existing approved behavior and local data. Read linked detailed specs before modifying code. Every change identifies ledger IDs; after implementation and verification update the corresponding rows and evidence, including failures/blockers. A green CI or code commit alone is not full acceptance. Never silently drop a scope item. Follow the document's device-vs-software distinction and report remaining IDs. No new mandatory workflow or redesign without documented decision and baseline comparison.
 
 For the confirmed Editor V3.1 work, also read `moments-personal/docs/editor-v3/EXPERIENCE-V31.md` before changing editor code. V31-01–08 supersede conflicting V3 UI rules; retain all nonconflicting gates, link each change to the IDs, and do not substitute geometry checks for native acceptance. CI recovery evidence is in `moments-personal/docs/editor-v3/CI-RECOVERY.md`.
