@@ -1,5 +1,66 @@
 import SwiftUI
 
+/// Instance-only similarity in the same 340-point paper coordinate system
+/// as PersonalLayer.at (stored normalized by 340). Never mutate a preset
+/// to record the movement of a single work.
+struct StudioInstanceTransform: Codable, Equatable {
+    var x:Double=0
+    var y:Double=0
+    var factor:Double=1
+    var angle:Double=0
+    var valid:Bool {
+        [x,y,factor,angle].allSatisfy(\.isFinite) &&
+        abs(x)<=10 && abs(y)<=10 && (0.25...2.5).contains(factor) && abs(angle)<=360
+    }
+    func point(_ p:LayerPoint)->LayerPoint {
+        let radians=angle*Double.pi/180
+        return LayerPoint(x:x+factor*(p.x*cos(radians)-p.y*sin(radians)),
+                          y:y+factor*(p.x*sin(radians)+p.y*cos(radians)))
+    }
+    func unproject(_ p:LayerPoint)->LayerPoint {
+        let radians = -angle*Double.pi/180
+        let dx=(p.x-x)/factor,dy=(p.y-y)/factor
+        return LayerPoint(x:dx*cos(radians)-dy*sin(radians),y:dx*sin(radians)+dy*cos(radians))
+    }
+    func followed(by delta:Self)->Self {
+        let origin=delta.point(LayerPoint(x:x,y:y))
+        return Self(x:origin.x,y:origin.y,factor:factor*delta.factor,
+                    angle:(angle+delta.angle).truncatingRemainder(dividingBy:360))
+    }
+    /// Derive the actual (possibly clamped) whole-group transform from the
+    /// gesture's saved geometry, not its raw touch delta.
+    static func between(_ old:PersonalLayer,_ new:PersonalLayer)->Self {
+        let scale=new.displayScale/old.displayScale
+        let turn=(new.angle-old.angle).truncatingRemainder(dividingBy:360)
+        var delta=Self(factor:scale,angle:turn)
+        let moved=delta.point(old.at)
+        delta.x=new.at.x-moved.x;delta.y=new.at.y-moved.y
+        return delta
+    }
+    func applying(to item:PersonalLayer)throws->PersonalLayer {
+        guard valid else{throw PersonalStorageError.invalid}
+        var next=item
+        next.at=point(item.at)
+        next.angle=(item.angle+angle).truncatingRemainder(dividingBy:360)
+        let desired=item.displayScale*factor
+        if item.isSticker && desired<0.25 {
+            next.templateStickerBaseEdge=max(0.5,(item.templateStickerBaseEdge ?? 108.8)*desired/0.25)
+        }
+        next.scale=min(2.5,max(0.25,desired))
+        guard next.editorPropertiesValid else{throw PersonalStorageError.invalid}
+        return next
+    }
+    func slotBounds(_ slot:MomentTemplate.Slot,in paper:CGRect)->CGRect {
+        let f=slot.frame
+        let center=point(LayerPoint(x:f.midX*paper.width/340,y:f.midY*paper.height/340))
+        let w=f.width*paper.width*factor,h=f.height*paper.height*factor
+        let radians=(slot.angle+angle)*Double.pi/180
+        let width=abs(w*cos(radians))+abs(h*sin(radians))
+        let height=abs(w*sin(radians))+abs(h*cos(radians))
+        return CGRect(x:center.x*340-width/2,y:center.y*340-height/2,width:width,height:height)
+    }
+}
+
 /// Portable description. No asset keys, filenames, source photos or page identifiers.
 struct MomentTemplate: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable {
@@ -54,6 +115,9 @@ struct MomentTemplate: Codable, Equatable {
                 (border.map { (0...12).contains($0) } ?? true)
         }
     }
+    // Optional period-driven definition; old preset packages decode unchanged.
+    var calendarDefinition:JournalCalendarRecipe?
+    var editableForeground:Bool?
     var fixed:[PersonalLayer]?
     var background:PaperBackgroundAsset?
     var framing:PaperBackgroundFraming?
@@ -81,9 +145,69 @@ struct MomentTemplate: Codable, Equatable {
         case .coast: caption = "A better\nview, just\none ladder\naway."; motion.effect = .drift; motion.coastalWipe = true
         }
     }
+    init(calendar definition:JournalCalendarRecipe) {
+        self.init(.summer,date:definition.date ?? Date())
+        calendarDefinition=definition
+        editableForeground=true
+        caption=""
+        switch definition.kind {
+        case .quiet:color=JournalRGB(r:0.929,g:0.941,b:0.914)
+        case .blue:color=JournalRGB(r:0.396,g:0.353,b:0.302)
+        case .week:color=JournalRGB(r:0.953,g:0.933,b:0.902)
+        case .year:color=JournalRGB(r:0.945,g:0.929,b:0.898)
+        }
+    }
+    static func builtIn(_ kind:Kind,date:Date=Date())->Self {
+        var value=Self(kind,date:date)
+        value.editableForeground=true
+        return value
+    }
+    static func catalog(date:Date=Date())->[Self] {
+        Kind.allCases.map{builtIn($0,date:date)} +
+        JournalCalendarRecipe.Kind.allCases.map{kind in
+            var definition=JournalCalendarRecipe(kind:kind,date:date)
+            definition.weekStartsSunday=true
+            return Self(calendar:definition)
+        }
+    }
+    var catalogID:String {calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? kind.rawValue}
+    var displayTitle:String {calendarDefinition?.kind.rawValue ?? kind.title}
+    var periodDriven:Bool {calendarDefinition != nil || kind == .lamp}
+    var periodTitle:String {
+        if let definition=calendarDefinition {
+            switch definition.kind {
+            case .week:return definition.subtitle
+            case .year:return String(definition.year)
+            default:return "\(definition.year) / \(definition.month)"
+            }
+        }
+        return "\(year) / \(month)"
+    }
+    func settingPeriod(_ date:Date)->Self {
+        var next=self
+        if var definition=calendarDefinition {
+            let parts=definition.calendar.dateComponents([.year,.month,.day],from:date)
+            definition.year=parts.year ?? definition.year
+            definition.month=parts.month ?? definition.month
+            definition.day=parts.day ?? definition.day
+            next.calendarDefinition=definition
+        }
+        let parts=Self.calendar.dateComponents([.year,.month],from:date)
+        next.year=parts.year ?? year;next.month=parts.month ?? month
+        return next
+    }
+    func shiftedPeriod(_ delta:Int)->Self? {
+        guard periodDriven else{return nil}
+        let cal=calendarDefinition?.calendar ?? Self.calendar
+        let unit:Calendar.Component=calendarDefinition?.kind == .week ? .weekOfYear:calendarDefinition?.kind == .year ? .year:.month
+        guard let date=cal.date(byAdding:unit,value:delta,to:calendarDefinition?.date ?? first) else{return nil}
+        let value=settingPeriod(date)
+        return value.valid ? value:nil
+    }
+
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     var valid: Bool {
-        extrasValid && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
+        extrasValid && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
         (motion.stagger.map { (0...0.2).contains($0) } ?? true) && slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
     }
     var first: Date { Self.calendar.date(from: DateComponents(year: year,month: month,day: 1,hour: 12)) ?? .distantPast }
@@ -91,8 +215,22 @@ struct MomentTemplate: Codable, Equatable {
     var days: Int { Self.calendar.range(of:.day,in:.month,for:first)?.count ?? 28 }
     var rows: Int { (offset + days + 6)/7 }
     var cellHeight: Double { 765 / Double(max(5,rows)) }
-    var capacity: Int { kind == .lamp ? days : slots.isEmpty ? (kind == .summer ? 4 : 1) : slots.count }
-    func slot(_ i: Int) -> Slot {
+    var capacity: Int {
+        if let definition=calendarDefinition {return definition.slots(in:JournalPaperRatio.portrait.extent)?.count ?? 0}
+        return kind == .lamp ? days : slots.isEmpty ? (kind == .summer ? 4 : 1) : slots.count
+    }
+    func slot(_ i: Int, in paper:CGRect = JournalPaperRatio.portrait.extent) -> Slot {
+        if let definition=calendarDefinition,let generated=definition.slots(in:paper),generated.indices.contains(i) {
+            let f=generated[i].frame
+            var result=Slot(frame:CGRect(x:f.minX/paper.width,y:f.minY/paper.height,width:f.width/paper.width,height:f.height/paper.height))
+            result.shape=definition.kind == .quiet ? .circle:definition.kind == .blue ? .square:.original
+            result.corner=definition.kind == .week || definition.kind == .year ? 0.12:0
+            if let shape=definition.shape,shape != .natural {
+                result.shape=shape == .circle ? .circle:shape == .star ? .star:shape == .square ? .square:.original
+                result.corner=shape == .rounded ? definition.corner ?? 0.15:0
+            }
+            return result
+        }
         if slots.indices.contains(i) {return slots[i]}
         let box: CGRect
         var contour: JournalPhotoContour?
@@ -114,7 +252,7 @@ struct MomentTemplate: Codable, Equatable {
     }
     func arranged(_ item: PersonalLayer, index: Int, in bounds: CGRect) throws -> PersonalLayer {
         guard index < capacity else {throw PersonalStorageError.paperOverflow}
-        let spec = slot(index), f = spec.frame
+        let spec = slot(index,in:bounds), f = spec.frame
         let w = f.width*bounds.width, h = f.height*bounds.height
         var result = item
         result.studioSlotIndex=index;result.studioInstanceMember=true;result.clearDirectLayoutGroup()
@@ -163,11 +301,17 @@ struct MomentTemplate: Codable, Equatable {
     }
     func apply(to source: PersonalPage, preserveLamplightGrid: Bool = false) throws -> PersonalPage {
         guard valid, source.calendarSheet == nil, source.compositionPaper == nil else {throw PersonalStorageError.invalid}
+        if let definition=calendarDefinition {
+            let paper=(source.paperRatio ?? .portrait).extent
+            guard definition.slots(in:paper)?.count==capacity,capacity>0 else{throw PersonalStorageError.paperOverflow}
+        }
         guard source.items.filter(\.studioMedia).count <= capacity else {throw PersonalStorageError.paperOverflow}
         var next = source
         let ratio = source.paperRatio ?? .portrait
         next.paperRatio = ratio
         next.studio = self
+        next.studioInstanceTransform = nil
+        next.studioForegroundTombstones=nil
         next.frozenLayout = nil
         next.paperBackground = background
         next.backgroundFraming = framing
@@ -185,6 +329,8 @@ struct MomentTemplate: Codable, Equatable {
             $0.locked != true && ($0.isLamplightGrid || ($0.studioOrnament == true && ($0.isDecoration || $0.isText)))
         }
         try placeFixed(in:&next,bounds:ratio.extent)
+        let existing=Set(next.items.map(\.id))
+        next.items.append(contentsOf:generatedForeground(in:ratio.extent).filter{!existing.contains($0.id)})
         next.lamplightGridManaged = kind == .lamp ? true : nil
         if kind == .lamp {
             var authoredGrid = next.items.first(where: { $0.isLamplightGrid && $0.locked != true })
@@ -213,11 +359,16 @@ struct MomentTemplate: Codable, Equatable {
         value.framing=page.backgroundFraming
         if value.background != nil {value.color=nil}
         if value.kind == .lamp { value.lamplightGridIncluded = page.items.contains(where: \.isLamplightGrid) }
+        let generated=Set(value.generatedForeground(in:bounds).map(\.id))
         value.fixed=page.items.compactMap { item in
-            item.studioFixed(at:LayerPoint(x:item.at.x,y:item.at.y*340/bounds.height))
+            // Generated labels are represented by their recipe, never embedded
+            // twice with instance IDs. A fixed layer is independent authored art.
+            guard !generated.contains(item.id) else{return nil}
+            if page.studio != nil && item.studioOrnament != true && !item.isLamplightGrid {return nil}
+            return item.studioFixed(at:LayerPoint(x:item.at.x,y:item.at.y*340/bounds.height))
         }
         value.motion = page.revealRecipe ?? .initial
-        value.slots = page.items.filter(\.studioMedia).map { item in
+        func capturedSlot(_ item:PersonalLayer)->Slot {
             let size = item.logicalSize()
             let rect = CGRect(x:item.at.x-size.width/680,y:(item.at.y*340-size.height/2)/bounds.height,width:size.width/340,height:size.height/bounds.height)
             return Slot(frame:rect,angle:item.angle,contour:item.photoContour,shape:item.photoShape,corner:item.cornerFraction,border:item.photoBorderWidth,borderColor:item.photoBorderColor,style:item.photoFrame,
@@ -226,11 +377,116 @@ struct MomentTemplate: Codable, Equatable {
                         outlinePattern:item.outlinePattern,whiteEdge:item.isSticker ? item.whiteEdge:nil,
                         filter:item.photoFilter,grade:item.photoGrade,brightness:item.photoBrightness,saturation:item.photoSaturation)
         }
+        if let definition=page.studio,!definition.periodDriven {
+            // A partly filled template is still its full structure. Unfilled
+            // slots come from the instance geometry, not from private media.
+            let transform=page.studioInstanceTransform ?? StudioInstanceTransform()
+            value.slots=(0..<definition.capacity).map { index in
+                if let media=page.items.first(where:{$0.studioMedia && $0.studioSlotIndex==index}) {
+                    return capturedSlot(media)
+                }
+                var spec=definition.slot(index,in:bounds)
+                let frame=spec.frame
+                let center=transform.point(LayerPoint(x:frame.midX,y:frame.midY*bounds.height/340))
+                let width=frame.width*transform.factor,height=frame.height*transform.factor
+                spec.frame=CGRect(x:center.x-width/2,y:center.y*340/bounds.height-height/2,
+                                  width:width,height:height)
+                spec.angle=(spec.angle+transform.angle).truncatingRemainder(dividingBy:360)
+                return spec
+            }
+        } else {
+            // Free pages retain the existing capture semantics. Period-driven
+            // templates require their own generated-definition contract.
+            value.slots=page.studio?.periodDriven == true ? []:page.items.filter(\.studioMedia).map(capturedSlot)
+        }
         guard value.valid else {throw PersonalStorageError.invalid}
         return value
     }
 }
 extension MomentTemplate {
+    /// Foreground is real editable paper content. Stable semantic IDs let
+    /// period updates distinguish a deleted generated label from a new slot.
+    func generatedForeground(in paper:CGRect)->[PersonalLayer] {
+        guard editableForeground == true, ornaments else{return []}
+        var result:[PersonalLayer]=[]
+        let dark=JournalRGB(r:0.24,g:0.21,b:0.18)
+        let white=JournalRGB(r:1,g:1,b:1)
+        func text(_ role:String,_ value:String,_ center:CGPoint,_ width:Double,_ size:Double,
+                  _ ink:JournalRGB,font:String?=nil,opacity:Double=1,header:String?=nil,date:String?=nil,angle:Double=0) {
+            var layer=PersonalLayer(sticker:"",at:LayerPoint(x:center.x/340,y:center.y/340),kind:.text)
+            layer.id=PersonalPage.stableID("studio-foreground-"+role)
+            layer.content=value;layer.primaryNote=false;layer.templateCompactText=true;layer.autoTextWidth=false
+            layer.typeface=font.flatMap(JournalFontCatalog.fallbackTypeface(for:)) ?? (size>16 ? .serif:.mono)
+            layer.fontPostScriptName=font;layer.customInk=ink;layer.alignment = .center
+            let pointSize=max(11,min(36,size));layer.fontSize=pointSize;layer.scale=max(0.25,size/pointSize)
+            layer.textWidth=min(320,max(36,width/layer.displayScale));layer.objectOpacity=opacity
+            layer.angle=angle;layer.studioOrnament=true;layer.studioInstanceMember=true
+            layer.calendarHeaderRole=header;layer.calendarLabelDate=date
+            result.append(layer)
+        }
+        if let definition=calendarDefinition,let generated=definition.slots(in:paper) {
+            let ink:JournalRGB
+            switch definition.kind {
+            case .quiet:ink=JournalRGB(r:0.231,g:0.282,b:0.251)
+            case .blue:ink=JournalRGB(r:1,g:0.973,b:0.925)
+            case .week:ink=JournalRGB(r:0.353,g:0.294,b:0.255)
+            case .year:ink=JournalRGB(r:0.322,g:0.282,b:0.235)
+            }
+            let safe=definition.safeRect(in:paper),y=safe.minY+22
+            text("title",definition.title,CGPoint(x:safe.midX,y:y),safe.width,definition.kind == .blue ? 24:29,ink,font:definition.kind.titleFont,header:"title")
+            text("subtitle",definition.subtitle,CGPoint(x:safe.midX,y:y+24),safe.width,8,ink,font:definition.kind == .year ? "CourierNewPSMT":nil,opacity:0.75,header:"subtitle")
+            if definition.kind == .quiet || definition.kind == .blue {
+                let weekdays=["SUN","MON","TUE","WED","THU","FRI","SAT"]
+                let width=safe.width*definition.size,cw=(width-6*definition.gapX)/7
+                for i in 0..<7 {
+                    let label=weekdays[(i+definition.calendar.firstWeekday-1)%7]
+                    text("weekday-\(i)",label,CGPoint(x:safe.midX-width/2+Double(i)*(cw+definition.gapX)+cw/2,y:(generated.map{$0.frame.minY}.min() ?? y+64)-7),cw,7,ink,opacity:0.85,header:"weekday-\(i)")
+                }
+            }
+            if definition.kind == .blue,let first=generated.first {
+                let offset=(definition.calendar.component(.weekday,from:definition.calendar.dateInterval(of:.month,for:definition.date ?? Date())?.start ?? Date())-definition.calendar.firstWeekday+7)%7
+                let rows=(offset+generated.count+6)/7
+                let safeWidth=safe.width*definition.size
+                let edge=first.frame.width
+                let cx=first.frame.midX-Double(offset%7)*safeWidth/7
+                let top=first.frame.minY
+                let lastY=generated.last?.frame.maxY ?? first.frame.maxY
+                let rect=CGRect(x:cx-safeWidth/14,y:top,width:safeWidth,height:max(edge,lastY-top))
+                var layer=PersonalLayer(sticker:"",at:LayerPoint(x:rect.midX/340,y:rect.midY/340),kind:.decoration)
+                layer.id=PersonalPage.stableID("studio-foreground-calendar-grid")
+                var grid=JournalDecoration(kind:.rectangle,width:rect.width,height:rect.height,stroke:0.6,color:ink)
+                grid.lamplightGridRows=rows
+                layer.decoration=grid;layer.objectOpacity=0.48;layer.studioOrnament=true;layer.studioInstanceMember=true
+                result.insert(layer,at:0)
+            }
+            for (i,slot) in generated.enumerated() {
+                let size=definition.kind == .week ? 9.0:definition.kind == .year ? 8.0:7.0
+                let width=definition.kind == .week ? 78.0:definition.kind == .year ? 36.0:min(22,slot.frame.width)
+                text("date-\(i)",slot.label,slot.labelCenter,width,size,ink,font:definition.kind == .year ? "CourierNewPSMT":nil,opacity:0.9,date:slot.key)
+            }
+            return result
+        }
+        func design(_ x:Double,_ y:Double)->CGPoint {CGPoint(x:x*paper.width/1290,y:y*paper.height/1720)}
+        let u=paper.width/1290
+        switch kind {
+        case .lamp:
+            let name=caption.isEmpty ? Self.calendar.monthSymbols[min(11,max(0,month-1))]:caption
+            text("title",name,design(619,650),300*u,56*u,white,header:"title")
+            for i in 0..<7 {text("weekday-\(i)",["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][i],design(115+Double(i)*152.5,728),100*u,26*u,white,header:"weekday-\(i)")}
+            for i in 0..<days {
+                let j=offset+i
+                text("date-\(i)",String(i+1),design(112+Double(j%7)*152.5,781+Double(j/7)*cellHeight),50*u,22*u,white,opacity:0.9,date:String(format:"%04d-%02d-%02d",year,month,i+1))
+            }
+        case .summer:
+            text("caption",caption,design(903,641),294*u,18*u,dark)
+            text("heading","The wild places",design(884,278),340*u,36*u,white,font:"SnellRoundhand")
+            text("quote","“"+caption+"”",design(291,1399),298*u,23*u,dark)
+            text("mantra","Today’s mood: blooming like wildflowers.\nRemember: you’re allowed to grow softly.\nToday’s mantra: progress > perfection.",design(925,1220),600*u,23*u,dark)
+        case .coast:
+            text("caption",caption,design(1042,1270),304*u,32*u,dark,font:"ChalkboardSE-Regular",angle:-16)
+        }
+        return result
+    }
     var showsLamplightGrid: Bool { kind == .lamp && (lamplightGridIncluded ?? ornaments) }
     var lamplightGridDesignFrame: CGRect {
         CGRect(x:85,y:762,width:1067.5,height:Double(rows)*cellHeight)
@@ -278,15 +534,50 @@ extension PersonalPage {
             if automatic && items.count>=2 {return try JournalDirectLayout.initial(items,on:self)}
             return try stickers ? arrangedBatch(items,columns:3) : centeredMediaBatch(items)
         }
-        let start = self.items.filter(\.studioMedia).count
-        guard items.count+start <= studio.capacity else {throw PersonalStorageError.paperOverflow}
-        return try items.enumerated().map {try studio.arranged($0.element,index:start+$0.offset,in:bounds)}
+        let slots=studioVacantIndices
+        guard items.count<=slots.count else {throw PersonalStorageError.paperOverflow}
+        return try zip(slots,items).map { index,item in
+            let placed=try studio.arranged(item,index:index,in:bounds)
+            return try (studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed)
+        }
     }
 }
 
 extension MomentTemplate {
     static let defaultKey = "moments.studio.default.v1"
     static let savedKey = "moments.studio.saved.v1"
+    static let libraryKey = "moments.studio.library.v2"
+}
+
+/// Independent portable definitions. The old single saved preset is read
+/// only until a library is first written; deleting the last preset must not
+/// resurrect the legacy value.
+struct StudioSavedPreset:Codable,Equatable,Identifiable {
+    var id=UUID()
+    var name:String
+    var recipe:MomentTemplate
+    var valid:Bool {!name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && name.count<=60 && recipe.valid}
+    static func library(_ data:Data,legacy:Data)->[Self] {
+        if !data.isEmpty {
+            guard let values=try? JSONDecoder().decode([Self].self,from:data),
+                  values.count<=100,Set(values.map(\.id)).count==values.count else{return []}
+            return values.filter(\.valid)
+        }
+        if let value=try? JSONDecoder().decode(MomentTemplate.self,from:legacy),value.valid {
+            return [Self(id:PersonalPage.stableID("studio-saved-legacy"),name:value.displayTitle,recipe:value)]
+        }
+        return []
+    }
+    static func encoded(_ values:[Self])throws->Data {
+        guard values.count<=100,Set(values.map(\.id)).count==values.count,values.allSatisfy(\.valid) else{throw PersonalStorageError.invalid}
+        return try JSONEncoder().encode(values)
+    }
+    static func remember(_ recipe:MomentTemplate)throws {
+        let defaults=UserDefaults.standard
+        var values=library(defaults.data(forKey:MomentTemplate.libraryKey) ?? Data(),legacy:defaults.data(forKey:MomentTemplate.savedKey) ?? Data())
+        if !values.contains(where:{$0.recipe==recipe}) {values.append(Self(name:recipe.displayTitle,recipe:recipe))}
+        defaults.set(try encoded(values),forKey:MomentTemplate.libraryKey)
+    }
 }
 
 struct StudioArtwork: View, Animatable {
@@ -294,6 +585,7 @@ struct StudioArtwork: View, Animatable {
     var foreground = false
     var progress: CGFloat = 1
     var drawLamplightGrid = true
+    var previewGeneratedText = false
     var animatableData:CGFloat {
         get {progress}
         set {progress=newValue}
@@ -304,7 +596,20 @@ struct StudioArtwork: View, Animatable {
             let paper = CGRect(x:0,y:0,width:1290,height:1720)
             if foreground {
                 if drawLamplightGrid && recipe.showsLamplightGrid { drawGrid(&context) }
-                if recipe.ornaments { drawMarks(&context) }
+                if recipe.ornaments && recipe.calendarDefinition == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
+                if previewGeneratedText && recipe.editableForeground == true {
+                    let paper=JournalPaperRatio.portrait.extent
+                    let u=1290/paper.width
+                    for layer in recipe.generatedForeground(in:paper) where layer.isText {
+                        var label=context
+                        label.translateBy(x:layer.at.x*1290,y:layer.at.y*340/paper.height*1720)
+                        label.rotate(by:.degrees(layer.angle))
+                        let size=(layer.fontSize ?? 11)*layer.displayScale*u
+                        let font=layer.fontPostScriptName.map{Font.custom($0,size:size)} ?? Font.system(size:size,design:.serif)
+                        let value=Text(verbatim:layer.content ?? "").font(font).foregroundColor((layer.customInk?.color ?? .white).opacity(layer.displayOpacity))
+                        label.draw(value,at:.zero)
+                    }
+                }
                 for stroke in recipe.strokes ?? [] {
                     var line=Path()
                     line.addLines(stroke.points.map {CGPoint(x:$0.x*1290,y:$0.y*1720)})
@@ -317,6 +622,7 @@ struct StudioArtwork: View, Animatable {
                 case .coast: colors = [Color(red:0.97,green:0.94,blue:0.87),Color(red:0.95,green:0.92,blue:0.85)]
                 case .lamp: colors = [Color(red:0.13,green:0.07,blue:0.03),Color(red:0.52,green:0.33,blue:0.16),Color(red:0.35,green:0.26,blue:0.19)]
                 }
+                if let color=recipe.color {context.fill(Path(paper),with:.color(color.color));return}
                 context.fill(Path(paper),with:.linearGradient(Gradient(colors:colors),startPoint:.zero,endPoint:CGPoint(x:0,y:1720)))
                 if recipe.kind == .lamp {lamp(&context)}
                 else {
@@ -349,13 +655,14 @@ struct StudioArtwork: View, Animatable {
         }
     }
 
-    private func drawMarks(_ c: inout GraphicsContext) {
+    private func drawMarks(_ c: inout GraphicsContext,artworkOnly:Bool=false) {
         let ink = Color(red:0.24,green:0.21,blue:0.18)
         func label(_ s:String,_ size:CGFloat,_ color:Color = .white) -> Text {
             Text(verbatim:s).font(.system(size:size,design:.serif)).foregroundColor(color)
         }
         switch recipe.kind {
         case .lamp:
+            guard !artworkOnly else{return}
             let name = recipe.caption.isEmpty ? Calendar(identifier:.gregorian).monthSymbols[min(11,max(0,recipe.month-1))] : recipe.caption
             c.draw(label(name,56),at:CGPoint(x:619,y:650))
             let h = recipe.cellHeight
@@ -374,6 +681,7 @@ struct StudioArtwork: View, Animatable {
             tape.translateBy(x:329,y:226)
             tape.rotate(by:.degrees(-43))
             tape.fill(Path(CGRect(x:-70,y:-17,width:140,height:34)),with:.color(Color(red:0.83,green:0.66,blue:0.43).opacity(0.92)))
+            guard !artworkOnly else{return}
             c.fill(Path(CGRect(x:744,y:427,width:318,height:319)),with:.color(.white))
             c.draw(label(recipe.caption,18,ink),in:CGRect(x:756,y:572,width:294,height:138))
             c.draw(Text("The wild places").font(.custom("SnellRoundhand",size:36)).foregroundColor(.white),at:CGPoint(x:884,y:278))
@@ -400,6 +708,7 @@ struct StudioArtwork: View, Animatable {
                 p.addCurve(to:CGPoint(x:x+52,y:y),control1:CGPoint(x:x+16,y:y-11),control2:CGPoint(x:x+34,y:y+11))
             }
             c.stroke(p.trimmedPath(from:0,to:progress),with:.color(ink),style:StrokeStyle(lineWidth:3,lineCap:.round,lineJoin:.round))
+            guard !artworkOnly else{return}
             c.opacity=max(0,progress*2-1)
             c.translateBy(x:890,y:1080);c.rotate(by:.degrees(-16))
             c.draw(Text(verbatim:recipe.caption).font(.custom("ChalkboardSE-Regular",size:32)).tracking(3).foregroundColor(ink),in:CGRect(x:0,y:0,width:304,height:380))

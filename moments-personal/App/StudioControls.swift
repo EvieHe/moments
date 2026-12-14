@@ -77,21 +77,85 @@ struct StudioBookmarks: View {
     }
 }
 
+enum StudioCatalogCategory:String,CaseIterable {
+    case all,life,calendar,mine
+    var title:String {
+        switch self {
+        case .all:return studioText("全部","All")
+        case .life:return studioText("生活","Life")
+        case .calendar:return studioText("日历","Calendar")
+        case .mine:return studioText("我的","Mine")
+        }
+    }
+    func includes(_ recipe:MomentTemplate)->Bool {
+        self == .all || (self == .calendar && recipe.periodDriven) || (self == .life && !recipe.periodDriven)
+    }
+}
+
+struct StudioCatalogTabs:View {
+    @Binding var category:StudioCatalogCategory
+    var body:some View {
+        HStack(spacing:8) {
+            ForEach(StudioCatalogCategory.allCases,id:\.self) {value in
+                Button {category=value} label:{
+                    Text(value.title).font(.subheadline.weight(category==value ? .semibold:.regular))
+                        .frame(maxWidth:.infinity,minHeight:44)
+                        .studioIndicator(category==value,ink:.primary)
+                }.buttonStyle(.plain).accessibilityAddTraits(category==value ? .isSelected:[])
+            }
+        }
+    }
+}
+
+struct StudioTemplatePeriodBar:View {
+    let recipe:MomentTemplate
+    let change:(MomentTemplate)->Void
+    var body:some View {
+        HStack {
+            Button {if let next=recipe.shiftedPeriod(-1) {change(next)}} label:{
+                Image(systemName:"chevron.left").frame(width:44,height:44)
+            }.accessibilityLabel(studioText("上一期","Previous period"))
+            Spacer(minLength:0)
+            Menu {
+                Button(studioText("当前期间","Current period")) {change(recipe.settingPeriod(.now))}
+                if recipe.calendarDefinition?.kind != .week && recipe.calendarDefinition?.kind != .year {
+                    ForEach(1...12,id:\.self) {month in
+                        Button(MomentTemplate.calendar.monthSymbols[month-1]) {
+                            let calendar=recipe.calendarDefinition?.calendar ?? MomentTemplate.calendar
+                            let year=recipe.calendarDefinition?.year ?? recipe.year
+                            if let date=calendar.date(from:DateComponents(year:year,month:month,day:1,hour:12)) {change(recipe.settingPeriod(date))}
+                        }
+                    }
+                }
+            } label:{
+                Text(recipe.periodTitle).font(.caption.weight(.medium)).monospacedDigit().multilineTextAlignment(.center)
+                    .frame(minHeight:44)
+            }
+            Spacer(minLength:0)
+            Button {if let next=recipe.shiftedPeriod(1) {change(next)}} label:{
+                Image(systemName:"chevron.right").frame(width:44,height:44)
+            }.accessibilityLabel(studioText("下一期","Next period"))
+        }.buttonStyle(.plain)
+    }
+}
+
 struct StudioPicker: View {
     let page: PersonalPage
+    var previewPage:PersonalPage? = nil
     let store:PersonalStore
     @Binding var drawing:Bool
     let apply: (MomentTemplate?,Set<UUID>?,Bool) -> Void
     let preview: (MomentTemplate,Set<UUID>?,StudioPackage?,Bool) -> Int?
     let commitPreview: () -> Bool
     let discardPreview: () -> Void
+    @State private var category:StudioCatalogCategory = .all
     @State private var choice:StudioSelection?
     @State private var selectedTemplate:MomentTemplate?
     @State private var preserveGridOnSelection=false
     @State private var unplacedCount=0
     @State private var reading=false
     @State private var fileReadTask:Task<Void,Never>?
-    private var mediaCandidates:[PersonalLayer] {page.studioMediaCandidates}
+    private var mediaCandidates:[PersonalLayer] {(previewPage ?? page).studioMediaCandidates}
     private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil,package:StudioPackage?=nil,preserveGrid:Bool=false) {
         drawing=false
         guard let count=preview(value,keeping,package,preserveGrid) else{return}
@@ -101,19 +165,39 @@ struct StudioPicker: View {
     let media: () -> Void
     let error: (String) -> Void
     @AppStorage(MomentTemplate.savedKey) private var saved = Data()
+    @AppStorage(MomentTemplate.libraryKey) private var libraryData = Data()
+    @State private var managingPreset:StudioSavedPreset?
+    @State private var presetName=""
+    @State private var namingPreset=false
     @AppStorage(MomentTemplate.defaultKey) private var preferred = Data()
     @State private var importing = false
     @State private var editing = false
     @State private var caption = ""
-    private var custom: MomentTemplate? {
-        guard let result = try? JSONDecoder().decode(MomentTemplate.self,from:saved),result.valid else {return nil}
-        return result
+    private var savedPresets:[StudioSavedPreset] {StudioSavedPreset.library(libraryData,legacy:saved)}
+    private func persistPresets(_ values:[StudioSavedPreset]) {
+        do {libraryData=try StudioSavedPreset.encoded(values)}
+        catch {self.error(error.localizedDescription)}
+    }
+    private func savePreset() {
+        do {
+            let name=presetName.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !name.isEmpty else{throw PersonalStorageError.invalid}
+            var values=savedPresets
+            if let managingPreset,let index=values.firstIndex(where:{$0.id==managingPreset.id}) {
+                values[index].name=String(name.prefix(60))
+            } else {
+                let recipe=try MomentTemplate.capture(page)
+                values.append(StudioSavedPreset(name:String(name.prefix(60)),recipe:recipe))
+            }
+            libraryData=try StudioSavedPreset.encoded(values)
+        } catch {self.error(error.localizedDescription)}
+        managingPreset=nil
     }
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing:8) {
                 HStack {
-                    Text(page.studio?.kind.title ?? StudioTool.template.title).font(.subheadline.bold())
+                    Text(selectedTemplate?.displayTitle ?? page.studio?.displayTitle ?? StudioTool.template.title).font(.subheadline.bold())
                     Spacer()
                     if page.studio != nil && selectedTemplate == nil {
                         Button {drawing.toggle()} label:{
@@ -124,26 +208,42 @@ struct StudioPicker: View {
                         if page.studio != nil && selectedTemplate == nil {
                             let count=store.studioVacantSlots(in:page).count
                             Text(studioText("填充素材 \(count)","Fill media \(count)"))
+                        } else if let previewPage,let definition=previewPage.studio {
+                            Text(studioText("填充 \(definition.capacity-previewPage.studioVacantIndices.count)/\(definition.capacity)","Fill \(definition.capacity-previewPage.studioVacantIndices.count)/\(definition.capacity)"))
                         } else {Text(studioText("选择素材  ›","Add media  ›"))}
                     }.accessibilityIdentifier("studio-choose-media")
                 }.frame(minHeight:44)
+                StudioCatalogTabs(category:$category)
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:12) {
-                        ForEach(MomentTemplate.Kind.allCases,id:\.self) { kind in
-                            card(MomentTemplate(kind),kind.title)
+                        ForEach(MomentTemplate.catalog().filter{category.includes($0)},id:\.catalogID) { recipe in
+                            card(recipe,recipe.displayTitle)
                         }
-                        if let custom {card(custom,studioText("我的模板","Saved"))}
+                        if category == .mine || category == .all {
+                            ForEach(savedPresets) {preset in
+                                card(preset.recipe,preset.name)
+                                    .contextMenu {
+                                        Button(studioText("重命名","Rename")) {managingPreset=preset;presetName=preset.name;namingPreset=true}
+                                        Button(studioText("复制","Duplicate")) {
+                                            var copy=preset;copy.id=UUID();copy.name=String((preset.name+studioText(" 副本"," copy")).prefix(60))
+                                            persistPresets(savedPresets+[copy])
+                                        }
+                                        Button(studioText("删除","Delete"),role:.destructive) {persistPresets(savedPresets.filter{$0.id != preset.id})}
+                                    }
+                            }
+                        }
                         Button {importing=true} label:{
                             VStack {Image(systemName:"plus").frame(width:66,height:88); Text(studioText("导入","Import")).font(.caption)}
                         }
                     }.padding(.horizontal,3).padding(.top,3)
                 }
                 if let selectedTemplate {
+                    if selectedTemplate.periodDriven {StudioTemplatePeriodBar(recipe:selectedTemplate){request($0)}}
                     HStack {
                         Button(studioText("取消","Cancel"),role:.cancel) {discardPreview();resetChoice()}
                             .accessibilityIdentifier("studio-cancel-preview")
-                        if unplacedCount>0 {
-                            Button(studioText("未上纸 \(unplacedCount)","Off paper \(unplacedCount)")) {
+                        if (previewPage?.offPaperMedia.count ?? unplacedCount)>0 {
+                            Button(studioText("未上纸 \(previewPage?.offPaperMedia.count ?? unplacedCount)","Off paper \(previewPage?.offPaperMedia.count ?? unplacedCount)")) {
                                 choice=StudioSelection(recipe:selectedTemplate,layers:mediaCandidates)
                             }.accessibilityIdentifier("studio-unplaced-preview")
                         }
@@ -153,13 +253,7 @@ struct StudioPicker: View {
                     }.frame(minHeight:44)
                 }
                 if selectedTemplate == nil,let current = page.studio {
-                    if current.kind == .lamp {
-                        HStack {
-                            Button {month(-1,current)} label:{Image(systemName:"chevron.left").frame(width:44,height:44)}
-                            Text(verbatim:"\(current.year) / \(current.month)").monospacedDigit()
-                            Button {month(1,current)} label:{Image(systemName:"chevron.right").frame(width:44,height:44)}
-                        }
-                    }
+                    if current.periodDriven {StudioTemplatePeriodBar(recipe:current){apply($0,nil,true)}}
                     HStack {
                         Button(studioText("改文字","Caption")) {caption=current.caption;editing=true}
                         Spacer()
@@ -167,6 +261,9 @@ struct StudioPicker: View {
                         Spacer()
                         Button(studioText("解除模板布局","Detach layout")) {apply(nil,nil,false)}
                     }.frame(minHeight:44)
+                    Button(studioText("保存为模板","Save as template")) {
+                        managingPreset=nil;presetName=current.displayTitle;namingPreset=true
+                    }.frame(minHeight:44).accessibilityIdentifier("studio-save-preset")
                     Button(studioText("设为默认模板","Set as default")) {
                         do {preferred = try JSONEncoder().encode(MomentTemplate.capture(page))}
                         catch {self.error(error.localizedDescription)}
@@ -182,6 +279,11 @@ struct StudioPicker: View {
             StudioMediaChoice(choice:item,store:store){ ids in request(item.recipe,keeping:ids,preserveGrid:preserveGridOnSelection) }
         }
         .disabled(reading)
+        .alert(managingPreset == nil ? studioText("保存模板","Save template"):studioText("重命名模板","Rename template"),isPresented:$namingPreset) {
+            TextField(studioText("模板名称","Name"),text:$presetName)
+            Button(studioText("保存","Save")) {savePreset()}
+            Button(studioText("取消","Cancel"),role:.cancel) {managingPreset=nil}
+        }
         .alert(studioText("文字","Caption"),isPresented:$editing) {
             TextField("",text:$caption)
             Button(studioText("确定","Done")) {
@@ -265,7 +367,7 @@ struct StudioPicker: View {
                                 .position(x:frame.midX*66,y:frame.midY*88)
                         }
                     }
-                    StudioArtwork(recipe:recipe,foreground:true)
+                    StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true)
                 }.frame(width:66,height:88).clipShape(RoundedRectangle(cornerRadius:7))
                  .overlay {if recipe == (selectedTemplate ?? page.studio) {RoundedRectangle(cornerRadius:7).strokeBorder(lineWidth:2)}}
                 Text(verbatim:name).font(.caption)

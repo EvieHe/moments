@@ -1,7 +1,7 @@
 name: Moments TestFlight Notes Only
 on:
   push:
-    branches: [release/ios-testflight]
+    branches: [integration/ios-v1]
     paths:
       - '.github/workflows/moments-testflight-release-notes.yml'
       - '.github/moments-testflight-notes-request.json'
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   notes:
-    if: github.ref == 'refs/heads/release/ios-testflight' && contains(github.event.head_commit.message, '[testflight:notes-only]')
+    if: github.ref == 'refs/heads/integration/ios-v1' && contains(github.event.head_commit.message, '[testflight:notes-only]')
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -37,7 +37,7 @@ jobs:
             const { data: workflow } = await github.rest.actions.getWorkflow({ ...repo, workflow_id: 'moments-testflight.yml' });
             const { data: run } = await github.rest.actions.getWorkflowRun({ ...repo, run_id: runId });
             if (run.workflow_id !== workflow.id || run.head_repository?.full_name?.toLowerCase() !== context.payload.repository.full_name.toLowerCase() ||
-                run.head_branch !== 'release/ios-testflight' || run.event !== 'push' ||
+                run.head_branch !== 'integration/ios-v1' || run.event !== 'push' ||
                 run.status !== 'completed' || !/^[a-f0-9]{40}$/.test(run.head_sha) ||
                 !Number.isSafeInteger(run.run_number) || run.run_number <= 0 ||
                 !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {

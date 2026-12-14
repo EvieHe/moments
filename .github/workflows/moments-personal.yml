@@ -468,7 +468,8 @@ jobs:
     needs: build
     if: needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair')
     runs-on: macos-latest
-    timeout-minutes: 30
+    # Keep time for simulator teardown and uploading result evidence after a slow shard.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:

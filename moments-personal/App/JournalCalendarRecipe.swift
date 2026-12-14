@@ -17,6 +17,9 @@ struct JournalCalendarRecipe: Codable, Equatable {
     var month:Int
     var day:Int
     var timeZoneID:String
+    // New template definitions use the common Sunday-first convention;
+    // absent retains the exact historical calendar layout.
+    var weekStartsSunday:Bool?
     var size:Double
     var margin:Double=20
     var gapX:Double
@@ -43,7 +46,7 @@ struct JournalCalendarRecipe: Codable, Equatable {
     var calendar:Calendar {
         var value=Calendar(identifier:.gregorian)
         value.timeZone=TimeZone(identifier:timeZoneID) ?? TimeZone(secondsFromGMT:0)!
-        value.firstWeekday=kind == .blue ? 1:2
+        value.firstWeekday=weekStartsSunday.map{$0 ? 1:2} ?? (kind == .blue ? 1:2)
         value.locale=Locale(identifier:"en_US_POSIX")
         return value
     }

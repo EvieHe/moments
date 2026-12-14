@@ -132,6 +132,269 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertEqual(source.studio,template)
         XCTAssertEqual(source.items.filter(\.studioMedia).count,1)
     }
+    @MainActor
+    func testStudioVacancyUsesExplicitBindingsNotFreeObjectPosition() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let recipe=MomentTemplate(.summer)
+        var source=try recipe.apply(to:page(1))
+        let paper=try XCTUnwrap(source.fixedBounds)
+        let freeFrame=recipe.slot(1).frame
+        var free=page(1).items[0]
+        free.at=LayerPoint(x:freeFrame.midX,y:freeFrame.midY*paper.height/340)
+        source.items.append(free)
+        XCTAssertEqual(store.studioVacantSlots(in:source),[1,2,3])
+        let bound=try XCTUnwrap(source.items.firstIndex(where:{$0.studioSlotIndex==0}))
+        source.items[bound].at=LayerPoint(x:0.5,y:0.5)
+        XCTAssertEqual(store.studioVacantSlots(in:source),[1,2,3],
+                       "Moving a bound object independently must not release its slot")
+        let roundTrip=try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(source))
+        XCTAssertEqual(store.studioVacantSlots(in:roundTrip),[1,2,3])
+        source.items[source.items.count-1].locked=true
+        XCTAssertFalse(store.studioVacantSlots(in:source).contains(1),
+                       "A locked obstacle must not be overwritten")
+    }
+
+    @MainActor
+    func testStudioInstanceTransformPersistsAndFillsActualVacantSlot() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image{ctx in
+            UIColor.blue.setFill();ctx.fill(CGRect(x:0,y:0,width:120,height:80))
+        }.pngData())
+        _=try store.keepPhotos([data,data],day:day)
+        let recipe=MomentTemplate(.summer)
+        try store.applyStudio(recipe,day:day)
+        let source=store.displayPage(day),ids=source.editableTemplateMemberIDs
+        XCTAssertEqual(ids.count,2)
+        let next=try PaperPairGeometry.transformed(source,ids:ids,anchor:CGPoint(x:170,y:220),
+            factor:0.75,rotation:0.15,translation:CGSize(width:5,height:-4),
+            allowIndependentClipping:false,allowGroupRotation:true)
+        try store.applySelectionTransform(next,source:source,ids:ids,day:day,wholeStudio:true)
+        let saved=store.displayPage(day)
+        let transform=try XCTUnwrap(saved.studioInstanceTransform)
+        XCTAssertEqual(transform.factor,0.75,accuracy:0.001)
+        XCTAssertNotEqual(transform.angle,0)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.displayPage(day),saved)
+        let stage=try reopened.stageLayoutPhotos([PickedPaperBackground(still:data,movie:nil)],day:day)
+        let filled=try XCTUnwrap(reopened.fillStudioFromStage(stage,day:day,slot:2).first)
+        let paper=try XCTUnwrap(saved.fixedBounds),spec=recipe.slot(2)
+        let expected=transform.point(LayerPoint(x:spec.frame.midX,y:spec.frame.midY*paper.height/340))
+        XCTAssertEqual(filled.at.x,expected.x,accuracy:0.0001)
+        XCTAssertEqual(filled.at.y,expected.y,accuracy:0.0001)
+        XCTAssertEqual(filled.angle,spec.angle+transform.angle,accuracy:0.0001)
+        XCTAssertEqual(filled.studioSlotIndex,2)
+        let afterFill=reopened.displayPage(day)
+        for previous in saved.items {
+            XCTAssertEqual(afterFill.items.first(where:{$0.id==previous.id}),previous)
+        }
+        let single=try PaperPairGeometry.transformed(afterFill,ids:[filled.id],anchor:CGPoint(x:filled.at.x*340,y:filled.at.y*340),
+            factor:1,rotation:0,translation:CGSize(width:2,height:2),allowIndependentClipping:false)
+        try reopened.applySelectionTransform(single,source:afterFill,ids:[filled.id],day:day)
+        XCTAssertEqual(reopened.displayPage(day).studioInstanceTransform,transform)
+        XCTAssertEqual(reopened.studioVacantSlots(in:reopened.displayPage(day)),[3])
+    }
+
+    @MainActor
+    func testStudioPresetSwitchDoesNotAbsorbIndependentMedia() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let recipe=MomentTemplate(.summer)
+        var source=try recipe.apply(to:page(2))
+        var free=page(1).items[0]
+        free.at=LayerPoint(x:0.5,y:0.5)
+        source.items.append(free)
+        let hidden=page(1).items[0]
+        source.offPaperMedia.append(hidden)
+        let small=MomentTemplate(.coast)
+        let preview=try store.studioProposal(small,source:source)
+        XCTAssertEqual(preview.items.first(where:{$0.id==free.id}),free)
+        XCTAssertEqual(preview.offPaperMedia.first(where:{$0.id==hidden.id}),hidden)
+        XCTAssertEqual(preview.items.filter{$0.studioSlotIndex != nil}.count,1)
+        XCTAssertEqual(preview.offPaperMedia.filter{$0.studioSlotIndex != nil}.count,1)
+        let restored=try store.studioProposal(recipe,source:preview)
+        XCTAssertEqual(restored.items.first(where:{$0.id==free.id}),free)
+        XCTAssertEqual(restored.offPaperMedia,[hidden])
+        XCTAssertEqual(restored.items.filter{$0.studioSlotIndex != nil}.count,2)
+    }
+
+    @MainActor
+    func testCalendarShapeRoundTripDoesNotBakeDerivedCrop() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var source=page(1)
+        let crop=PhotoCrop(x:0.1,y:0.12,width:0.78,height:0.76)
+        source.items[0].crop=crop
+        let id=source.items[0].id
+        let square=JournalCalendarRecipe(kind:.blue,date:Date())
+        let year=JournalCalendarRecipe(kind:.year,date:Date())
+        let paper=try XCTUnwrap(source.fixedBounds)
+        let first=try XCTUnwrap(square.slots(in:paper)?.first)
+        let initial=try store.calendarProposal(square,source:source,autoFill:false,assignments:[first.key:id])
+        let placed=try XCTUnwrap(initial.items.first(where:{$0.id==id}))
+        XCTAssertEqual(placed.crop,crop)
+        let annual=try store.calendarProposal(year,source:initial,autoFill:false,rebuilding:true)
+        XCTAssertEqual(annual.items.first(where:{$0.id==id})?.crop,crop)
+        let returned=try store.calendarProposal(square,source:annual,autoFill:false,rebuilding:true)
+        let final=try XCTUnwrap(returned.items.first(where:{$0.id==id}))
+        XCTAssertEqual(final.crop,crop)
+        XCTAssertEqual(final.effectivePhotoCrop,placed.effectivePhotoCrop)
+    }
+
+    func testSavingPartialFixedTemplateKeepsEveryVacantSlot() throws {
+        let original=MomentTemplate(.summer)
+        var source=try original.apply(to:page(1))
+        let transform=StudioInstanceTransform(x:0.12,y:0.1,factor:0.75,angle:5)
+        let index=try XCTUnwrap(source.items.firstIndex(where:{$0.studioSlotIndex==0}))
+        source.items[index]=try transform.applying(to:source.items[index])
+        source.studioInstanceTransform=transform
+        source.items.append(page(1).items[0])
+        let captured=try MomentTemplate.capture(source)
+        XCTAssertEqual(captured.capacity,4,"Free objects do not replace vacant template slots")
+        XCTAssertEqual(captured.slots.count,4)
+        let paper=try XCTUnwrap(source.fixedBounds)
+        for index in 1..<original.capacity {
+            let base=original.slot(index).frame
+            let expected=transform.point(LayerPoint(x:base.midX,y:base.midY*paper.height/340))
+            XCTAssertEqual(captured.slot(index).frame.midX,expected.x,accuracy:0.0001)
+            XCTAssertEqual(captured.slot(index).frame.midY*paper.height/340,expected.y,accuracy:0.0001)
+            XCTAssertEqual(captured.slot(index).angle,original.slot(index).angle+transform.angle,accuracy:0.0001)
+        }
+        let encoded=try JSONEncoder().encode(captured)
+        XCTAssertFalse(String(decoding:encoded,as:UTF8.self).contains("secret-"))
+        let decoded=try JSONDecoder().decode(MomentTemplate.self,from:encoded)
+        let reused=try decoded.apply(to:page(4))
+        XCTAssertEqual(reused.items.filter{$0.studioSlotIndex != nil}.count,4)
+    }
+
+    @MainActor
+    func testEmptyStudioStructureMovesWithoutAddingPlaceholderLayers() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let recipe=MomentTemplate(.summer)
+        try store.applyStudio(recipe,day:day)
+        let original=store.displayPage(day)
+        XCTAssertTrue(original.items.isEmpty)
+        XCTAssertTrue(original.editableTemplateMemberIDs.isEmpty)
+        let moved=try original.emptyStudioTransformed(anchor:CGPoint(x:170,y:220),
+            factor:0.65,rotation:0.2,translation:CGSize(width:8,height:-12))
+        XCTAssertEqual(moved.items,original.items)
+        XCTAssertEqual(moved.offPaperMedia,original.offPaperMedia)
+        XCTAssertNotEqual(moved.studioStructureBounds(),original.studioStructureBounds())
+        try store.applySelectionTransform(moved,source:original,ids:[],day:day,wholeStudio:true)
+        let reopened=PersonalStore(root:root)
+        let saved=reopened.displayPage(day)
+        XCTAssertEqual(saved,moved)
+        let transform=try XCTUnwrap(saved.studioInstanceTransform)
+        let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:80,height:120)).image{ctx in
+            UIColor.orange.setFill();ctx.fill(CGRect(x:0,y:0,width:80,height:120))
+        }.pngData())
+        let stage=try reopened.stageLayoutPhotos([PickedPaperBackground(still:data,movie:nil)],day:day)
+        let added=try XCTUnwrap(reopened.fillStudioFromStage(stage,day:day,slot:3).first)
+        let paper=try XCTUnwrap(saved.fixedBounds),spec=recipe.slot(3)
+        let expected=transform.point(LayerPoint(x:spec.frame.midX,y:spec.frame.midY*paper.height/340))
+        XCTAssertEqual(added.at.x,expected.x,accuracy:0.0001)
+        XCTAssertEqual(added.at.y,expected.y,accuracy:0.0001)
+        XCTAssertEqual(reopened.displayPage(day).items.count,1)
+        var forged=saved;forged.paperColor=JournalRGB(r:0,g:0,b:0)
+        XCTAssertThrowsError(try saved.studioTransform(after:forged,ids:[]))
+    }
+
+    @MainActor
+    func testCopiedCalendarKeepsSemanticDatesAndDeletedLabelsThroughPeriodChange() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar copy",finish:.fine)
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:2,day:1,hour:12)))
+        let recipe=MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))
+        try store.applyStudio(recipe,day:day)
+        let original=store.displayPage(day)
+        let deletedID=PersonalPage.stableID("studio-foreground-date-0")
+        let retainedID=PersonalPage.stableID("studio-foreground-date-1")
+        XCTAssertTrue(original.items.contains(where:{$0.id==deletedID}))
+        try store.remove(deletedID,day:day)
+        let source=store.displayPage(day)
+        let copiedDay=try store.appendBookPage(store.bookRef(day),copying:day)
+        let copied=store.displayPage(copiedDay)
+        XCTAssertEqual(copied.studioSemanticForegroundIDs,source.studioSemanticForegroundIDs)
+        XCTAssertTrue(copied.items.contains(where:{$0.id==retainedID}))
+        XCTAssertFalse(copied.items.contains(where:{$0.id==deletedID}))
+        XCTAssertEqual(copied.studioForegroundTombstones,source.studioForegroundTombstones)
+        let next=try XCTUnwrap(recipe.shiftedPeriod(1))
+        try store.applyStudio(next,day:copiedDay,metadata:true,expected:copied)
+        let changed=store.displayPage(copiedDay)
+        XCTAssertFalse(changed.items.contains(where:{$0.id==deletedID}))
+        XCTAssertEqual(changed.items.first(where:{$0.id==retainedID})?.calendarLabelDate,"2026-03-02")
+        XCTAssertEqual(changed.items.filter{$0.calendarLabelDate != nil}.count,30)
+        XCTAssertEqual(store.displayPage(day),source,"Editing a copied template must not change its source")
+    }
+
+    @MainActor
+    func testStagedTemplateFillKeepsExplicitSlotsThroughApplication() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Template fill",finish:.fine)
+        let source=store.displayPage(day)
+        let recipe=MomentTemplate(.summer)
+        let empty=try store.studioProposal(recipe,source:source)
+        func photo(_ color:UIColor)throws->PickedPaperBackground {
+            let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image{context in
+                color.setFill();context.fill(CGRect(x:0,y:0,width:120,height:80))
+            }.pngData())
+            return PickedPaperBackground(still:data,movie:nil)
+        }
+        let first=try store.stageLayoutPhotos([photo(.red)],day:day)
+        let assigned=try store.assigningStudioPreviewFill(first,preview:empty,slot:3)
+        let preview=try store.studioStagedProposal(recipe,staged:assigned)
+        let firstLayer=try XCTUnwrap(preview.items.first(where:{$0.studioSlotIndex==3}))
+        XCTAssertEqual(preview.studioVacantIndices,[0,1,2])
+        XCTAssertEqual(store.displayPage(day),source)
+        let second=try store.stageLayoutPhotos([photo(.blue)],day:day,appending:assigned)
+        let both=try store.assigningStudioPreviewFill(second,preview:preview,slot:0)
+        let revised=try store.studioStagedProposal(recipe,staged:both)
+        XCTAssertEqual(revised.items.first(where:{$0.studioSlotIndex==3}),firstLayer)
+        XCTAssertEqual(revised.studioVacantIndices,[1,2])
+        XCTAssertEqual(store.displayPage(day),source,"Both previews are zero-write")
+        try store.applyStudio(recipe,day:day,expected:source,staged:both)
+        let saved=store.displayPage(day)
+        XCTAssertEqual(saved.items.first(where:{$0.studioSlotIndex==3})?.id,firstLayer.id)
+        XCTAssertEqual(saved.items.first(where:{$0.studioSlotIndex==0})?.id,revised.items.first(where:{$0.studioSlotIndex==0})?.id)
+        XCTAssertEqual(saved.studioVacantIndices,[1,2])
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),saved)
+    }
+
+    @MainActor
+    func testRestoredDateLabelIsNotTombstonedOnLaterPeriodExpansion() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar restore",finish:.fine)
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:1,day:1,hour:12)))
+        let january=MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))
+        try store.applyStudio(january,day:day)
+        let role=PersonalPage.stableID("studio-foreground-date-30")
+        let page=store.displayPage(day)
+        let index=try XCTUnwrap(page.items.firstIndex(where:{$0.id==role}))
+        let label=page.items[index]
+        try store.remove(role,day:day)
+        XCTAssertTrue(store.displayPage(day).studioForegroundTombstones?.contains(role)==true)
+        try store.restoreRemovedLayer(label,day:day,index:index)
+        XCTAssertFalse(store.displayPage(day).studioForegroundTombstones?.contains(role)==true)
+        let february=try XCTUnwrap(january.shiftedPeriod(1))
+        try store.applyStudio(february,day:day,metadata:true)
+        XCTAssertFalse(store.displayPage(day).items.contains(where:{$0.id==role}))
+        try store.applyStudio(january,day:day,metadata:true)
+        XCTAssertTrue(store.displayPage(day).items.contains(where:{$0.id==role}))
+    }
+
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
         let first = try page.studioBatch(self.page(1).items,fillTemplate:true)

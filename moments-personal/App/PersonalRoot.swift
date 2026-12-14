@@ -190,6 +190,7 @@ struct PersonalRoot: View {
         let hit:UUID?
         let corner:Int?
         let slotBrowsing:Bool
+        let wholeStudio:Bool
         var swapping=false
         var moving=false
         var swapTarget:UUID?
@@ -228,12 +229,18 @@ struct PersonalRoot: View {
     private var browsingDirectSlots:Bool {
         activeDirectGroup != nil
     }
+    private var activeTemplateGroup:Bool {
+        guard templateGroupSelected,editing,selection==nil,paperMultiSelection==nil,
+              editorSession.editorInspector==nil,case .paper(let day)=capture.route else{return false}
+        let page=store.displayPage(day)
+        return page.studio != nil || !page.editableTemplateMemberIDs.isEmpty
+    }
     private var activeTemplateIDs:Set<UUID> {
-        guard templateGroupSelected,editing,selection==nil,paperMultiSelection==nil,editorSession.editorInspector==nil,case .paper(let day)=capture.route else{return []}
+        guard activeTemplateGroup,case .paper(let day)=capture.route else{return []}
         return store.displayPage(day).editableTemplateMemberIDs
     }
     private var directSelection:DirectLayoutSelection {
-        if !activeTemplateIDs.isEmpty{return .multi(activeTemplateIDs)}
+        if activeTemplateGroup{return .multi(activeTemplateIDs)}
         if let ids=paperMultiSelection{return .multi(ids)}
         if let id=selection{return .single(id)}
         if let id=activeDirectGroup{return .layout(id)}
@@ -400,7 +407,7 @@ struct PersonalRoot: View {
     @State private var studioFillChoice=false
     private var studioFillRemaining:Int? {
         guard let day=studioFillDay,capture.route == .paper(day),let baseline=studioFillBaseline else{return nil}
-        let vacant=store.studioVacantSlots(in:baseline)
+        let vacant=store.studioVacantSlots(in:studioDraft?.day==day ? studioDraft?.proposed ?? baseline:baseline)
         if let studioFillSlot {return vacant.contains(studioFillSlot) ? 1:0}
         return vacant.count
     }
@@ -502,6 +509,7 @@ struct PersonalRoot: View {
         let anchor:CGPoint
         let unit:CGFloat
         let slotCropID:UUID?
+        let wholeStudio:Bool
         var ids:Set<UUID> {
             switch owner {
             case .object(let id):return [id]
@@ -513,6 +521,7 @@ struct PersonalRoot: View {
     @EditorHeapState private var paperPairSession:PaperPairSession? = nil
     @EditorHeapState private var paperPairPreview:PersonalPage? = nil
     @State private var selectionModeBeforeTouch:DirectLayoutSelection = .none
+    @State private var studioGroupBeforeTouch=false
     private func cancelPaperPair() {
         paperPairSession=nil;paperPairPreview=nil;paperPinching=false
         paperPinchAnchor=nil;paperFeedback.reset()
@@ -3644,7 +3653,7 @@ struct PersonalRoot: View {
                             let keys=orderedLibraryKeys(items)
                             if layoutAfterPicker {
                                 if studioFillDay==day {
-                                    let staged=try store.stageLayoutMedia(keys,day:day)
+                                    let staged=try store.stageLayoutMedia(keys,day:day,appending:studioDraft != nil ? stagedLayoutMedia:nil)
                                     try finishStudioFill(staged,day:day)
                                     layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=false;palette=false
                                     return
@@ -4828,6 +4837,7 @@ struct PersonalRoot: View {
                 first:{
                     selectionBeforeTouch=selection
                     selectionModeBeforeTouch=directSelection
+                    studioGroupBeforeTouch = activeTemplateGroup && store.displayPage(day).studio != nil
                 },
                 pairBegan:{a,b in beginPaperPair(day,board:board,a:a,b:b)},
                 pairChanged:{scale,translation,rotation in updatePaperPair(day,scale:scale,translation:translation,rotation:rotation)},
@@ -4884,7 +4894,14 @@ struct PersonalRoot: View {
         case .multi(let ids):group=ids.intersection(Set(source.items.filter{$0.locked != true}.map(\.id)))
         default:break
         }
-        let bounds=group.map{ids in PaperBoardGeometry.occupied(visible.items.filter{ids.contains($0.id)})}
+        let bounds=group.map { ids in
+            let occupied=PaperBoardGeometry.occupied(visible.items.filter{ids.contains($0.id)})
+            if studioGroupBeforeTouch,source.studio != nil,ids==source.editableTemplateMemberIDs {
+                let transform=try? source.studioTransform(after:visible,ids:ids)
+                return occupied.union(source.studioStructureBounds(transform:transform))
+            }
+            return occupied
+        }
         let inside=bounds.map{$0.contains(first) && $0.contains(second)} ?? false
         let canEdit=editing && !erasing && calendarDraft==nil && layoutDraft==nil && studioDraft==nil &&
             stagedLayoutMedia==nil && pageStyleDraft?.hasChanges != true && pageStyleSaveTask==nil
@@ -4897,6 +4914,8 @@ struct PersonalRoot: View {
             if let a,a==b,ids.contains(a),source.items.contains(where:{$0.id==a && $0.directLayoutGroup==layoutID && $0.isPhoto && $0.explicitPhotoFrame && $0.locked != true}) {
                 slotCropID=a;owner = .object(a)
             } else {owner = .viewport}
+        } else if canEdit,studioGroupBeforeTouch,source.studio != nil,group?.isEmpty == true {
+            owner = inside ? .group([]):.viewport
         } else if canEdit {
             let firstHit=paperPairHit(first,page:visible,board:board)
             let secondHit=paperPairHit(second,page:visible,board:board)
@@ -4942,7 +4961,11 @@ struct PersonalRoot: View {
             JournalDirectLayout.updateOuterBounds(source:source,proposed:&baseline,ids:continued)
             if !baseline.fitsPaper {baseline=source}
         }
-        paperPairSession=PaperPairSession(day:day,revision:store.manifestRevision,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit,slotCropID:slotCropID)
+        let wholeStudio:Bool
+        if case .group(let ids)=owner {wholeStudio=studioGroupBeforeTouch && source.studio != nil && ids==source.editableTemplateMemberIDs}
+        else {wholeStudio=false}
+        if wholeStudio,continued.isEmpty {baseline.studioInstanceTransform=visible.studioInstanceTransform}
+        paperPairSession=PaperPairSession(day:day,revision:store.manifestRevision,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit,slotCropID:slotCropID,wholeStudio:wholeStudio)
         if baseline != source {paperPairPreview=baseline}
         if owner == .viewport {
             let local=CGPoint(x:(a.x+b.x)/2+viewport.minX-paper.minX,y:(a.y+b.y)/2+viewport.minY-paper.minY)
@@ -4962,10 +4985,20 @@ struct PersonalRoot: View {
             }
         } else if session.owner == .viewport {
             paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
-        } else if let page=try? PaperPairGeometry.transformed(session.baseline,ids:session.ids,anchor:session.anchor,
-                    factor:Double(scale),rotation:{if case .object=session.owner{return rotation};return 0}(),
-                    translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit),
-                    allowIndependentClipping:{if case .object=session.owner{return true};return false}()) {
+        } else {
+            let shift=CGSize(width:translation.width/session.unit,height:translation.height/session.unit)
+            let candidate:PersonalPage?
+            if session.wholeStudio,session.ids.isEmpty {
+                candidate=try? session.baseline.emptyStudioTransformed(anchor:session.anchor,factor:Double(scale),
+                    rotation:rotation,translation:shift)
+            } else {
+                candidate=try? PaperPairGeometry.transformed(session.baseline,ids:session.ids,anchor:session.anchor,
+                    factor:Double(scale),rotation:{if case .object=session.owner{return rotation};return session.wholeStudio ? rotation:0}(),
+                    translation:shift,allowIndependentClipping:{if case .object=session.owner{return true};return false}(),
+                    allowGroupRotation:session.wholeStudio)
+            }
+            guard let page=candidate else{return}
+            if session.wholeStudio,(try? session.source.studioTransform(after:page,ids:session.ids)) == nil {return}
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             if paperPairPreview != page {withTransaction(transaction){paperPairPreview=page}}
         }
@@ -4986,7 +5019,7 @@ struct PersonalRoot: View {
                 if let id=session.slotCropID {
                     commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applyDirectSlotCrop(proposed,source:session.source,id:id,day:day)})
                 } else {
-                    commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day)})
+                    commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day,wholeStudio:session.wholeStudio)})
                 }
             }
         }
@@ -6341,10 +6374,13 @@ struct PersonalRoot: View {
     }
 
     private func beginStudioFill(_ day:String,slot:Int?=nil) {
-        guard !promptBeforeDraftExit(day,{beginStudioFill(day,slot:slot)}),commitEditorProposal(day),finishInline(day) else{return}
         let source=store.displayPage(day)
-        guard source.studio != nil else{chooseStudioTool(.media,day:day);return}
-        let vacant=store.studioVacantSlots(in:source)
+        let preview=studioDraft.flatMap{$0.day==day && $0.source==source ? $0.proposed:nil}
+        if preview == nil {
+            guard !promptBeforeDraftExit(day,{beginStudioFill(day,slot:slot)}),commitEditorProposal(day),finishInline(day) else{return}
+        }
+        guard (preview ?? source).studio != nil else{chooseStudioTool(.media,day:day);return}
+        let vacant=store.studioVacantSlots(in:preview ?? source)
         guard !vacant.isEmpty,slot.map(vacant.contains) ?? true else {
             show(studioText("模板已满，可从内容工具继续添加。","Template slots are full. Add independent media from Content."));return
         }
@@ -6355,7 +6391,17 @@ struct PersonalRoot: View {
     private func finishStudioFill(_ staged:PersonalStore.StagedLayoutMedia,day:String)throws {
         guard studioFillDay==day,let expected=studioFillBaseline,expected==staged.baseline,
               store.displayPage(day)==expected else{throw PersonalStorageError.invalid}
-        _=try store.fillStudioFromStage(staged,day:day,slot:studioFillSlot)
+        if let draft=studioDraft,draft.day==day,draft.source==expected {
+            // The source selector supplies additional preview media without
+            // applying the theme or writing resources to the notebook.
+            let assigned=try store.assigningStudioPreviewFill(staged,preview:draft.proposed,slot:studioFillSlot)
+            let proposed=try store.studioStagedProposal(draft.recipe,staged:assigned)
+            stagedLayoutMedia=assigned
+            studioDraft=StudioDraft(day:day,source:expected,proposed:proposed,recipe:draft.recipe,keeping:nil,
+                package:draft.package,importedBackgroundPreview:draft.importedBackgroundPreview,preserveGrid:false)
+        } else {
+            _=try store.fillStudioFromStage(staged,day:day,slot:studioFillSlot)
+        }
         clearStudioFill()
         selection=nil;editorSession.editorInspector = .studio
         show(MomentL10n.text("Photos added."))
@@ -6412,14 +6458,9 @@ struct PersonalRoot: View {
         } else {
             EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true) {
                 HStack(spacing:12) {
-                    Button(studioText("日历模板","Calendar templates")) {
-                        guard !promptBeforeDraftExit(day,{calendarLayoutDay=day}) else{return}
-                        calendarLayoutDay=day
-                    }.disabled(source.paperRatio==nil || source.studio != nil || source.compositionPaper != nil)
-                        .frame(minHeight:44).accessibilityIdentifier("template-calendar")
                     if source.studio != nil {
                         Button(studioText("整体编辑","Edit template group")){selectTemplateGroup(day)}
-                            .disabled(source.editableTemplateMemberIDs.count<2).frame(minHeight:44)
+                            .frame(minHeight:44)
                             .accessibilityIdentifier("template-group-select")
                         Menu {
                             Button(studioText("移除模板主题","Remove template theme"),role:.destructive) {
@@ -6439,7 +6480,7 @@ struct PersonalRoot: View {
                 if source.studio != nil && studioDraft==nil {
                     StartupDeferredView {AnyView(studioVacantSlotButtons(day,page:source))}
                 }
-                StudioPicker(page:store.displayPage(day),store:store,drawing:$studioDrawing,apply:{value,keeping,metadata in
+                StudioPicker(page:store.displayPage(day),previewPage:studioDraft?.proposed,store:store,drawing:$studioDrawing,apply:{value,keeping,metadata in
                     guard capture.route == .paper(day),editing else{return}
                     perform {
                         if let value {try store.applyStudio(value,day:day,keeping:keeping,metadata:metadata)}
@@ -6458,7 +6499,7 @@ struct PersonalRoot: View {
                     studioDrawing=false
                     return true
                 },discardPreview:{
-                    invalidateArrangementImports();studioDraft=nil;layoutFailure=nil
+                    invalidateArrangementImports();studioDraft=nil;stagedLayoutMedia=nil;clearStudioFill();layoutFailure=nil
                 },media:{beginStudioFill(day)},error:{show($0)})
                 .frame(maxHeight:.infinity)
                 layoutRecovery(day)
@@ -6831,7 +6872,7 @@ struct PersonalRoot: View {
         // Select the dock before building any variadic SwiftUI content.
         // 54.1 exhausted the stack at directGroupDock entry, with the
         // parent GeometryReader/VStack/HStack/ScrollView still on stack.
-        if !activeTemplateIDs.isEmpty {
+        if activeTemplateGroup {
             return AnyView(StartupDeferredView {AnyView(templateGroupDock(day))}.padding(.horizontal,4))
         }
         if activeDirectGroup != nil {
@@ -6927,7 +6968,10 @@ struct PersonalRoot: View {
     }
 
     private func selectTemplateGroup(_ day:String) {
-        guard commitEditorProposal(day),finishInline(day),store.displayPage(day).editableTemplateMemberIDs.count>=2 else{return}
+        guard commitEditorProposal(day),finishInline(day) else{return}
+        let page=store.displayPage(day)
+        guard page.studio != nil || page.editableTemplateMemberIDs.count>=2 else{return}
+        if page.studioHasLockedMembers {show(studioText("请先解锁模板内的元素","Unlock template elements first"));return}
         clearDirectGroupInteraction();resetTransform()
         selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
         editorSession.editorInspector=nil;templateGroupSelected=true
@@ -6945,14 +6989,21 @@ struct PersonalRoot: View {
 
     private func adjustTemplateGroup(_ day:String,factor:Double,center:Bool=false) {
         let source=store.displayPage(day),ids=activeTemplateIDs
-        let box=PaperBoardGeometry.occupied(source.items.filter{ids.contains($0.id)})
+        let occupied=PaperBoardGeometry.occupied(source.items.filter{ids.contains($0.id)})
+        let box=source.studio != nil ? occupied.union(source.studioStructureBounds()):occupied
         guard !box.isNull else{return}
         let pivot=CGPoint(x:box.midX,y:box.midY)
         let paper=source.fixedBounds ?? source.boardExtent()
         let delta=center ? CGSize(width:paper.midX-box.midX,height:paper.midY-box.midY):.zero
         do {
-            let next=try PaperPairGeometry.transformed(source,ids:ids,anchor:pivot,factor:factor,rotation:0,translation:delta,allowIndependentClipping:false)
-            commitDirectSave(day,source:source,preview:next,action:{try store.applySelectionTransform(next,source:source,ids:ids,day:day)})
+            let next:PersonalPage
+            if source.studio != nil,ids.isEmpty {
+                next=try source.emptyStudioTransformed(anchor:pivot,factor:factor,rotation:0,translation:delta)
+            } else {
+                next=try PaperPairGeometry.transformed(source,ids:ids,anchor:pivot,factor:factor,rotation:0,translation:delta,allowIndependentClipping:false)
+            }
+            if source.studio != nil {_ = try source.studioTransform(after:next,ids:ids)}
+            commitDirectSave(day,source:source,preview:next,action:{try store.applySelectionTransform(next,source:source,ids:ids,day:day,wholeStudio:source.studio != nil)})
         } catch {show(error.localizedDescription)}
     }
 
@@ -8140,10 +8191,13 @@ struct PersonalRoot: View {
             let source=store.displayPage(day)
             let ids=Set(JournalDirectLayout.members(source,group:group).map(\.id))
             if !ids.isEmpty {directGroupCanvas(day,source:source,ids:ids,board:board)}
-        } else if editing,!paperPinching,!activeTemplateIDs.isEmpty {
+        } else if editing,!paperPinching,activeTemplateGroup {
             directGroupCanvas(day,source:store.displayPage(day),ids:activeTemplateIDs,board:board)
         } else if editing,paperPinching,let session=paperPairSession,case .group(let ids)=session.owner {
-            let bounds=PaperBoardGeometry.occupied((paperPairPreview ?? session.baseline).items.filter{ids.contains($0.id)})
+            let preview=paperPairPreview ?? session.baseline
+            let occupied=PaperBoardGeometry.occupied(preview.items.filter{ids.contains($0.id)})
+            let transform=session.wholeStudio ? try? session.source.studioTransform(after:preview,ids:ids):nil
+            let bounds=session.wholeStudio ? occupied.union(session.source.studioStructureBounds(transform:transform)):occupied
             if !bounds.isNull {
                 let center=board.local(LayerPoint(x:bounds.midX/340,y:bounds.midY/340))
                 if !browsingDirectSlots {
@@ -8151,6 +8205,11 @@ struct PersonalRoot: View {
                         .frame(width:bounds.width*board.unit,height:bounds.height*board.unit).position(center).allowsHitTesting(false)
                 }
             }
+        }
+        if editing,!paperPinching,editorSession.editorInspector == .studio,
+           studioDraft==nil,calendarDraft==nil,selection==nil,studioFillDay==nil {
+            let page=store.displayPage(day)
+            if page.studio != nil {studioVacantCanvasGuides(day,page:page,board:board,allowFill:true)}
         }
         if editing,!paperPinching,let draft=calendarDraft,draft.day==day {
             ForEach(draft.proposed.items.filter{$0.calendarSlotDate != nil && $0.locked != true}) {layer in
@@ -8245,15 +8304,50 @@ struct PersonalRoot: View {
         return CGPoint(x:x,y:y)
     }
 
+    @ViewBuilder private func studioVacantCanvasGuides(_ day:String,page:PersonalPage,board:PaperBoardGeometry,
+                                                        transform:StudioInstanceTransform?=nil,allowFill:Bool) -> some View {
+        if let recipe=page.studio,let paper=page.fixedBounds {
+            let geometry=transform ?? page.studioInstanceTransform ?? StudioInstanceTransform()
+            ForEach(page.studioVacantIndices,id:\.self) {index in
+                let spec=recipe.slot(index,in:paper),frame=spec.frame
+                let center=geometry.point(LayerPoint(x:frame.midX,y:frame.midY*paper.height/340))
+                let position=board.local(center)
+                let width=frame.width*paper.width*geometry.factor*board.unit
+                let height=frame.height*paper.height*geometry.factor*board.unit
+                RoundedRectangle(cornerRadius:3)
+                    .strokeBorder(theme.ink.opacity(0.30),style:StrokeStyle(lineWidth:1,dash:[3,3]))
+                    .frame(width:width,height:height).rotationEffect(.degrees(spec.angle+geometry.angle))
+                    .position(position).allowsHitTesting(false).accessibilityHidden(true)
+                // Keep real artwork's hit priority. The existing list of
+                // slot buttons remains a precise alternative for tiny cells.
+                if allowFill,directGroupHit(CGPoint(x:center.x*340,y:center.y*340),page:page)==nil {
+                    let hit=min(44,max(1,min(width,height)))
+                    Button {beginStudioFill(day,slot:index)} label:{
+                        Image(systemName:"plus").font(.system(size:min(14,max(7,hit*0.38)),weight:.medium))
+                            .foregroundStyle(theme.ink.opacity(0.70))
+                            .frame(width:hit,height:hit).contentShape(Rectangle())
+                    }.buttonStyle(.plain).position(position)
+                        .accessibilityLabel(studioText("填充空位","Fill slot")+" "+String(index+1))
+                        .accessibilityIdentifier("studio-canvas-slot-"+String(index))
+                }
+            }
+        }
+    }
+
     @ViewBuilder private func directGroupCanvas(_ day:String,source:PersonalPage,ids:Set<UUID>,board:PaperBoardGeometry)->some View {
         let preview=directParameterPreview ?? multiTransformPreview ?? source
         let sourceMembers=source.items.filter{ids.contains($0.id)}
         let previewMembers=preview.items.filter{ids.contains($0.id)}
         let choice=JournalDirectLayout.choice(sourceMembers.first?.directLayoutChoice)
-        let actual=browsingDirectSlots ? JournalDirectLayout.outerBounds(previewMembers,choice:choice):JournalDirectLayout.groupBounds(preview,ids:ids)
-        let baseBox=browsingDirectSlots ? JournalDirectLayout.outerBounds(sourceMembers,choice:choice):JournalDirectLayout.groupBounds(source,ids:ids)
+        let wholeStudio=source.studio != nil && activeTemplateGroup
+        let slotTransform=wholeStudio ? try? source.studioTransform(after:preview,ids:ids):nil
+        let previewBox=browsingDirectSlots ? JournalDirectLayout.outerBounds(previewMembers,choice:choice):JournalDirectLayout.groupBounds(preview,ids:ids)
+        let originalBox=browsingDirectSlots ? JournalDirectLayout.outerBounds(sourceMembers,choice:choice):JournalDirectLayout.groupBounds(source,ids:ids)
+        let actual=wholeStudio ? previewBox.union(source.studioStructureBounds(transform:slotTransform)):previewBox
+        let baseBox=wholeStudio ? originalBox.union(source.studioStructureBounds()):originalBox
         let hitBox=directGroupGesture.flatMap{$0.slotBrowsing ? nil:$0.box} ?? baseBox
         if !actual.isNull,!hitBox.isNull {
+            if wholeStudio {studioVacantCanvasGuides(day,page:source,board:board,transform:slotTransform,allowFill:false)}
             let origin=board.local(LayerPoint(x:Double(hitBox.minX/340),y:Double(hitBox.minY/340)))
             let visibleOrigin=board.local(LayerPoint(x:Double(actual.minX/340),y:Double(actual.minY/340)))
             let w=hitBox.width*board.unit,h=hitBox.height*board.unit
@@ -8262,7 +8356,7 @@ struct PersonalRoot: View {
                 .accessibilityLabel(studioText("整体排版","Layout group"))
                 .accessibilityIdentifier("direct-layout-body")
                 .accessibilityAction(named: Text(studioText("居中","Center"))) {
-                    if !activeTemplateIDs.isEmpty {adjustTemplateGroup(day,factor:1,center:true)}
+                    if activeTemplateGroup {adjustTemplateGroup(day,factor:1,center:true)}
                     else {applyDirectPosition(day,ids:ids,x:0.5,y:0.5)}
                 }
             RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.8),lineWidth:1.2)
@@ -8383,7 +8477,7 @@ struct PersonalRoot: View {
 
     private func updateDirectGroupDrag(_ value:DragGesture.Value,day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,unit:CGFloat,corner:Int?,body:Bool,holdRecognized:Bool=false) {
         guard capture.route == .paper(day),editing,!paperPinching,!paperTouches.blocked,
-              unit>0,(activeDirectGroup != nil || !activeTemplateIDs.isEmpty),directParameterSource==nil else{return}
+              unit>0,(activeDirectGroup != nil || activeTemplateGroup),directParameterSource==nil else{return}
         if directGroupGesture==nil {
             let point=CGPoint(x:box.minX+value.startLocation.x/unit,y:box.minY+value.startLocation.y/unit)
             let topHit=directGroupHit(point,page:source)
@@ -8393,7 +8487,7 @@ struct PersonalRoot: View {
             let slotHit=directSlotHit(point,page:source,ids:eligible)
             let seed=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
                 started:value.time,hit:body ? (browsingDirectSlots ? slotHit:topHit):nil,corner:corner,
-                slotBrowsing:body && browsingDirectSlots)
+                slotBrowsing:body && browsingDirectSlots,wholeStudio:activeTemplateGroup && source.studio != nil)
             directGroupGesture=seed
         }
         if holdRecognized {recognizeDirectSlotSwap(day)}
@@ -8429,10 +8523,20 @@ struct PersonalRoot: View {
                 let vx=seed.box.width*sx,vy=seed.box.height*sy
                 let factor=Double(1+(dx*vx+dy*vy)/max(1,vx*vx+vy*vy))
                 let anchor=CGPoint(x:sx>0 ? seed.box.minX:seed.box.maxX,y:sy>0 ? seed.box.minY:seed.box.maxY)
-                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:anchor,factor:max(0.01,factor),rotation:0,translation:.zero,allowIndependentClipping:false)
+                if seed.wholeStudio,seed.ids.isEmpty {
+                    proposed=try seed.source.emptyStudioTransformed(anchor:anchor,factor:max(0.01,factor),rotation:0,translation:.zero)
+                } else {
+                    proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:anchor,factor:max(0.01,factor),rotation:0,translation:.zero,allowIndependentClipping:false)
+                }
             } else {
-                proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:CGPoint(x:seed.box.midX,y:seed.box.midY),factor:1,rotation:0,translation:CGSize(width:dx,height:dy),allowIndependentClipping:false)
+                let anchor=CGPoint(x:seed.box.midX,y:seed.box.midY)
+                if seed.wholeStudio,seed.ids.isEmpty {
+                    proposed=try seed.source.emptyStudioTransformed(anchor:anchor,factor:1,rotation:0,translation:CGSize(width:dx,height:dy))
+                } else {
+                    proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:anchor,factor:1,rotation:0,translation:CGSize(width:dx,height:dy),allowIndependentClipping:false)
+                }
             }
+            if seed.wholeStudio {_ = try seed.source.studioTransform(after:proposed,ids:seed.ids)}
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             withTransaction(transaction){multiTransformPreview=proposed}
         } catch { /* retain the last legal preview */ }
@@ -8476,7 +8580,7 @@ struct PersonalRoot: View {
             if seed.slotBrowsing,let hit=seed.hit {
                 withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applyDirectSlotCrop(proposed,source:seed.source,id:hit,day:day)})}
             } else if !seed.slotBrowsing {
-                withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day)})}
+                withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day,wholeStudio:seed.wholeStudio)})}
             }
         } else if body && seed.slotBrowsing && !seed.moving {
             let point=CGPoint(x:seed.box.minX+value.location.x/seed.unit,y:seed.box.minY+value.location.y/seed.unit)
@@ -8806,7 +8910,7 @@ struct PersonalRoot: View {
         let group=directImportGroup,inspector=editorSession.editorInspector
         do {
             if forFill {
-                try finishStudioFill(store.stageLayoutPhotos(entries,day:day,cameraAspect:cameraAspect),day:day)
+                try finishStudioFill(store.stageLayoutPhotos(entries,day:day,appending:studioDraft != nil ? stagedLayoutMedia:nil,cameraAspect:cameraAspect),day:day)
                 return true
             }
             let staged=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia,cameraAspect:cameraAspect)
@@ -8915,7 +9019,7 @@ struct PersonalRoot: View {
         let source=store.displayPage(day)
         guard capture.route == .paper(day),editing,editorSession.editorInspector == .studio else{return nil}
         invalidateArrangementImports()
-        let existing=Set(source.studioMediaCandidates.map(\.id))
+        let existing=Set((stagedLayoutMedia?.source ?? source).studioMediaCandidates.map(\.id))
         let keeping=keeping?.intersection(existing)
         do {
             let retainedPackage=package ?? (studioDraft?.recipe==recipe ? studioDraft?.package:nil)
@@ -8925,7 +9029,8 @@ struct PersonalRoot: View {
                 backgroundPreview=try store.previewStudioPackage(retainedPackage)
             } else {backgroundPreview=nil}
             let proposed:PersonalPage
-            proposed=try store.studioProposal(recipe,source:source,keeping:keeping,preserveLamplightGrid:preserveGrid)
+            if let staged=stagedLayoutMedia {proposed=try store.studioStagedProposal(recipe,staged:staged,keeping:keeping)}
+            else {proposed=try store.studioProposal(recipe,source:source,keeping:keeping,preserveLamplightGrid:preserveGrid)}
             studioDraft=StudioDraft(day:day,source:source,proposed:proposed,recipe:recipe,keeping:keeping,package:retainedPackage,importedBackgroundPreview:backgroundPreview,preserveGrid:preserveGrid)
             layoutFailure=nil
             return proposed.offPaperMedia.count
@@ -8985,9 +9090,13 @@ struct PersonalRoot: View {
         do {
             let actual=store.displayPage(day)
             if let draft=studioDraft,draft.day==day,actual != draft.source {
-                let candidates=Set(actual.studioMediaCandidates.map(\.id))
+                let rebased=try stagedLayoutMedia.map{try store.rebaseLayoutStage($0,day:day)}
+                let candidates=Set((rebased?.source ?? actual).studioMediaCandidates.map(\.id))
                 let keeping=draft.keeping?.intersection(candidates)
-                let proposed=try store.studioProposal(draft.recipe,source:actual,keeping:keeping,preserveLamplightGrid:draft.preserveGrid)
+                let proposed:PersonalPage
+                if let rebased {proposed=try store.studioStagedProposal(draft.recipe,staged:rebased,keeping:keeping)}
+                else {proposed=try store.studioProposal(draft.recipe,source:actual,keeping:keeping,preserveLamplightGrid:draft.preserveGrid)}
+                stagedLayoutMedia=rebased
                 studioDraft=StudioDraft(day:day,source:actual,proposed:proposed,recipe:draft.recipe,keeping:keeping,
                     package:draft.package,importedBackgroundPreview:draft.importedBackgroundPreview,preserveGrid:draft.preserveGrid)
                 layoutFailure=nil
@@ -9112,7 +9221,7 @@ struct PersonalRoot: View {
         guard flushDirectParameter(day),pendingDirectSave==nil else{return false}
         // Generic selection, gestures and immediate inspectors must never apply a draft.
         guard applyArrangement || (studioDraft == nil && calendarDraft == nil && layoutDraft == nil && stagedLayoutMedia == nil) else{return false}
-        if stagedLayoutMedia != nil && calendarDraft == nil && layoutDraft == nil {return false}
+        if stagedLayoutMedia != nil && calendarDraft == nil && layoutDraft == nil && studioDraft == nil {return false}
         if let draft=studioDraft {
             guard draft.day==day,store.displayPage(day)==draft.source else {
                 if !refreshArrangementDraft(day) {layoutFailure=MomentL10n.text("Page changed. Start a new preview.")}
@@ -9122,11 +9231,11 @@ struct PersonalRoot: View {
                 if draft.proposed != draft.source || draft.package != nil {
                     // Encode before committing; update the saved-template preference only on success.
                     let importedRecipe=try draft.package.map {try JSONEncoder().encode($0.template)}
-                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source,importedPackage:draft.package,preserveLamplightGrid:draft.preserveGrid)
+                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source,importedPackage:draft.package,preserveLamplightGrid:stagedLayoutMedia == nil && draft.preserveGrid,staged:stagedLayoutMedia)
                     if let importedRecipe {UserDefaults.standard.set(importedRecipe,forKey:MomentTemplate.savedKey)}
                     if draft.proposed != draft.source {revealReplay=reduceMotion ? nil:UUID()}
                 }
-                invalidateArrangementImports();studioDraft=nil;layoutFailure=nil
+                invalidateArrangementImports();studioDraft=nil;stagedLayoutMedia=nil;clearStudioFill();layoutFailure=nil
                 // A committed template is not an active transform group. Release
                 // all previous group selection before the first independent tap.
                 leaveLayoutGroup()

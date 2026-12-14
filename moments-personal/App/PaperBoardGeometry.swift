@@ -342,7 +342,7 @@ enum PaperPairGeometry {
         return 2.5/item.displayScale
     }
 
-    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize,allowIndependentClipping:Bool?=nil,allowIndividualOverflow:Bool=false)throws->PersonalPage {
+    static func transformed(_ source:PersonalPage,ids:Set<UUID>,anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize,allowIndependentClipping:Bool?=nil,allowIndividualOverflow:Bool=false,allowGroupRotation:Bool=false)throws->PersonalPage {
         guard !ids.isEmpty,factor.isFinite,factor>0,radians.isFinite,
               [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite) else{throw PersonalStorageError.invalid}
         let moving=source.items.filter{ids.contains($0.id) && $0.locked != true}
@@ -351,7 +351,7 @@ enum PaperPairGeometry {
         var upper=moving.map{maximumScaleFactor($0)}.min() ?? 1
         let clipText=(allowIndependentClipping ?? true) && ids.count==1 && moving.first?.permitsTextPaperClipping == true
         let clipMedia=(allowIndependentClipping ?? allowIndividualOverflow) && ids.count==1 && moving.first?.supportsAuthoredMediaOverflow == true
-        let angle=ids.count==1 ? rotation(radians):0
+        let angle=(ids.count==1 || allowGroupRotation) ? rotation(radians):0
         if abs(factor-1)<0.000001,angle==0,abs(translation.width)<0.000001,abs(translation.height)<0.000001 {return source}
         // Rotation may change the bounding box. Determine legal scale at the
         // requested angle before applying the common scale and anchor.

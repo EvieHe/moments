@@ -484,13 +484,16 @@ struct PersonalPage: Codable, Equatable {
     var frozenLayout:JournalFrozenLayout?
     var layoutApplied:Bool?
     var studio: MomentTemplate?
+    var studioInstanceTransform:StudioInstanceTransform?
+    var studioForegroundTombstones:Set<UUID>?
     var lamplightGridManaged: Bool?
     var calendarSheet:JournalCalendarRecipe?
     var pageGrade:ArtStudioColorGrade?
     var elementStyleDefaults:[PageElementStyleProperty:Data]?
     var fixedBounds: CGRect? {paperRatio?.extent}
     var paperGeometryValid:Bool {
-        guard studio?.valid ?? true, calendarSheet?.valid ?? true, frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
+        guard studio?.valid ?? true, studioInstanceTransform?.valid ?? true,
+              studioInstanceTransform == nil || studio != nil, calendarSheet?.valid ?? true, frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
         guard let style=compositionPaper else {return true}
         guard style.valid else {return false}
         guard let ratio=paperRatio else {return true}
@@ -535,7 +538,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults, studioInstanceTransform, studioForegroundTombstones }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -545,6 +548,8 @@ struct PersonalPage: Codable, Equatable {
         compositionPaper=try c.decodeIfPresent(CompositionPaperStyle.self,forKey:.compositionPaper)
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
         studio=try c.decodeIfPresent(MomentTemplate.self,forKey:.studio)
+        studioInstanceTransform=try c.decodeIfPresent(StudioInstanceTransform.self,forKey:.studioInstanceTransform)
+        studioForegroundTombstones=try c.decodeIfPresent(Set<UUID>.self,forKey:.studioForegroundTombstones)
         lamplightGridManaged=try c.decodeIfPresent(Bool.self,forKey:.lamplightGridManaged)
         guard studio?.valid ?? true else {throw PersonalStorageError.invalid}
         calendarSheet=try c.decodeIfPresent(JournalCalendarRecipe.self,forKey:.calendarSheet)
@@ -600,6 +605,8 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(compositionPaper,forKey:.compositionPaper)
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
         try c.encodeIfPresent(studio,forKey:.studio)
+        try c.encodeIfPresent(studioInstanceTransform,forKey:.studioInstanceTransform)
+        try c.encodeIfPresent(studioForegroundTombstones,forKey:.studioForegroundTombstones)
         try c.encodeIfPresent(lamplightGridManaged,forKey:.lamplightGridManaged)
         try c.encodeIfPresent(calendarSheet,forKey:.calendarSheet)
         try c.encodeIfPresent(frozenLayout,forKey:.frozenLayout)
@@ -1726,8 +1733,12 @@ final class PersonalStore: ObservableObject {
             if source != nil {
                 var ids:[UUID:UUID]=[:]
                 page.remapDirectLayoutGroups()
+                // Generated foreground IDs are semantic, scoped to a page.
+                // Changing them on copy breaks period rebasing and tombstones.
+                let generatedIDs=page.studioSemanticForegroundIDs
                 for i in page.items.indices {
-                    let old=page.items[i].id,new=UUID()
+                    let old=page.items[i].id
+                    let new=generatedIDs.contains(old) ? old:UUID()
                     ids[old]=new;page.items[i].id=new
                 }
                 for i in page.offPaperMedia.indices {
@@ -1998,10 +2009,21 @@ final class PersonalStore: ObservableObject {
                 if let before=previous[page.items[i].id]?.first,before != page.items[i] {page.items[i].compositionGenerated=nil}
             }
         }
+        if let old=notebook.pages[day],let studio=old.studio,studio==page.studio,studio.editableForeground == true,let paper=old.fixedBounds {
+            let generated=Set(studio.generatedForeground(in:paper).map(\.id))
+            let present=Set(page.items.map(\.id))
+            let removed=Set(old.items.map(\.id)).subtracting(present).intersection(generated)
+            let tombstones=(old.studioForegroundTombstones ?? []).union(removed).subtracting(present.intersection(generated))
+            page.studioForegroundTombstones=tombstones.isEmpty ? nil:tombstones
+        }
+        page.refreshStudioDateOpacity()
         if let old=notebook.pages[day],old.studio != nil {
             let before=Dictionary(grouping:old.items,by:\.id)
             for i in page.items.indices where page.items[i].studioOrnament==true {
-                if let prior=before[page.items[i].id]?.first,prior != page.items[i] {page.items[i].studioInstanceMember=true;page.items[i].studioOrnament=nil}
+                if let prior=before[page.items[i].id]?.first,prior != page.items[i] {
+                    page.items[i].studioInstanceMember=true
+                    if page.studio?.editableForeground != true {page.items[i].studioOrnament=nil}
+                }
             }
         }
         notebook.pages[day] = page.hasContent || page.elementStyleDefaults?.isEmpty == false || PageRef.isCustom(day) ? page : nil
@@ -3138,6 +3160,9 @@ final class PersonalStore: ObservableObject {
         fileprivate var transientStills:[String:Data]=[:]
         fileprivate var transientMovies:[String:Data]=[:]
         fileprivate var transientPreviews:[String:UIImage]=[:]
+        // Explicit assignments belong to a staged transaction, not its preset.
+        fileprivate var studioPreviewRecipe:MomentTemplate?
+        fileprivate var studioPreviewSlots:[UUID:Int]=[:]
         func previewImage(_ key:String)->UIImage? {transientPreviews[key]}
         var source:PersonalPage {
             var page=baseline
@@ -3166,6 +3191,7 @@ final class PersonalStore: ObservableObject {
             layers:previous.layers,paperRatio:current.paperRatio ?? bookPaperRatio(bookRef(day)))
         next.transientStills=previous.transientStills;next.transientMovies=previous.transientMovies
         next.transientPreviews=previous.transientPreviews
+        next.studioPreviewRecipe=previous.studioPreviewRecipe;next.studioPreviewSlots=previous.studioPreviewSlots
         try validateLayoutMedia(next,source:next.source,day:day,in:notebook)
         return next
     }
@@ -3182,6 +3208,7 @@ final class PersonalStore: ObservableObject {
             layers:previous.layers+incoming.layers,paperRatio:previous.paperRatio)
         result.transientStills=stills;result.transientMovies=movies
         result.transientPreviews=previous.transientPreviews.merging(incoming.transientPreviews){old,_ in old}
+        result.studioPreviewRecipe=previous.studioPreviewRecipe;result.studioPreviewSlots=previous.studioPreviewSlots
         return result
     }
 
@@ -3384,10 +3411,10 @@ final class PersonalStore: ObservableObject {
             for property in source.resolvedLocalStyle where property.category.accepts(source) {
                 property.write(property.value(source),to:&next)
             }
-            guard let window=EditorV3Geometry.replacementWindow(source.effectivePhotoCrop,sourceAspect:source.photoAspect ?? 1,targetAspect:slot.logicalAspect) else {
-                throw PersonalStorageError.invalid
-            }
-            next.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+            // Like Studio arrangement, retain the source-space authored crop.
+            // The renderer derives its effective window for the destination
+            // frame. Baking that window into crop loses content on each switch.
+            next.crop=source.crop
             return next
         }
         guard source.isSticker else {throw PersonalStorageError.invalid}
@@ -3528,7 +3555,7 @@ final class PersonalStore: ObservableObject {
         }
         var page=source
         page.items=[]
-        page.studio=nil;page.calendarSheet=recipe
+        page.studio=nil;page.studioInstanceTransform=nil;page.calendarSheet=recipe
         let ink:JournalRGB
         let paperTint:JournalRGB
         switch recipe.kind {
@@ -3719,18 +3746,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func studioAvailableSlots(_ recipe:MomentTemplate, source:PersonalPage) -> [Int] {
-        guard recipe.valid else {return []}
-        let paper=source.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
-        let locked=source.items.filter{ $0.locked == true && $0.hasMedia }
-        return (0..<recipe.capacity).filter { index in
-            let frame=recipe.slot(index).frame
-            let target=CGRect(x:frame.minX*paper.width,y:frame.minY*paper.height,
-                              width:frame.width*paper.width,height:frame.height*paper.height)
-            return !locked.contains {
-                let center=CGPoint(x:$0.at.x*340,y:$0.at.y*340)
-                return target.contains(center)
-            }
-        }
+        source.studioAvailableIndices(for:recipe,usingInstance:false)
     }
 
     private func studioArranged(_ recipe:MomentTemplate,item:PersonalLayer,index:Int,bounds:CGRect,defaults:[PageElementStyleProperty:Data]) throws -> PersonalLayer {
@@ -3756,7 +3772,7 @@ final class PersonalStore: ObservableObject {
         // Includes explicitly stored none/zero; nil does not mean inherit
         // when this individual property is marked as overridden.
         let local=item.resolvedLocalStyle
-        let slot=recipe.slot(index)
+        let slot=recipe.slot(index,in:bounds)
         for property in PageElementStyleProperty.allCases where property.category.accepts(item) {
             if local.contains(property) {
                 property.write(property.value(item),to:&result)
@@ -3790,8 +3806,14 @@ final class PersonalStore: ObservableObject {
     /// Side-effect-free preview. Always recompute from the unmodified page
     /// snapshot, never from the preceding preview's partially filled paper.
     func studioProposal(_ recipe:MomentTemplate, source:PersonalPage, keeping:Set<UUID>?=nil,
-                        preserveLamplightGrid:Bool=false,participating:Set<UUID>?=nil) throws -> PersonalPage {
+                        preserveLamplightGrid:Bool=false,participating:Set<UUID>?=nil,
+                        slotAssignments:[UUID:Int]?=nil) throws -> PersonalPage {
         guard recipe.valid else {throw PersonalStorageError.invalid}
+        if preserveLamplightGrid,keeping==nil,let old=source.studio,
+           old.kind==recipe.kind,old.calendarDefinition?.kind==recipe.calendarDefinition?.kind,
+           old.editableForeground == true,recipe.periodDriven {
+            return try studioPeriodProposal(recipe,old:old,source:source)
+        }
         if preserveLamplightGrid,keeping==nil,let old=source.studio,old.kind==recipe.kind {
             // The month arrows are period navigation, not template application.
             // Preserve all authored objects, background, deleted grid and shelf.
@@ -3819,7 +3841,19 @@ final class PersonalStore: ObservableObject {
             guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
             return next
         }
-        let candidates=source.studioMediaCandidates.filter{participating?.contains($0.id) ?? true}
+        // A theme switch on an existing template owns only its bound media.
+        // A user can explicitly include another item in the selection sheet;
+        // ordinary free additions must otherwise keep their current placement.
+        let allCandidates=source.studioMediaCandidates
+        let scope:Set<UUID>
+        if let participating {scope=participating}
+        else if source.studio != nil {
+            scope=Set(allCandidates.filter{$0.studioSlotIndex != nil || $0.studioInstanceMember == true}.map(\.id))
+                .union(keeping ?? [])
+        } else if source.calendarSheet != nil {
+            scope=Set(allCandidates.filter{$0.calendarSlotDate != nil}.map(\.id)).union(keeping ?? [])
+        } else {scope=Set(allCandidates.map(\.id))}
+        let candidates=allCandidates.filter{scope.contains($0.id)}
         let slots=studioAvailableSlots(recipe,source:source)
         let selected:[PersonalLayer]
         if let keeping {
@@ -3832,13 +3866,31 @@ final class PersonalStore: ObservableObject {
         let selectedIDs=Set(selected.map(\.id))
         var base=source
         let candidateIDs=Set(candidates.map(\.id))
-        let nonparticipants=participating == nil ? []:base.items.filter{$0.studioMedia && !candidateIDs.contains($0.id)}
+        let nonparticipants=base.items.filter{$0.studioMedia && !candidateIDs.contains($0.id)}
         base.items.removeAll(where:\.studioMedia)
+        if base.calendarSheet != nil {
+            // A legacy calendar can explicitly switch to the common template
+            // system. Preserve locked and unrelated authored layers.
+            base.items.removeAll{ $0.locked != true && ($0.isEmptyPhotoFrame && $0.calendarSlotDate != nil || $0.calendarLabelDate != nil || $0.calendarHeaderRole != nil) }
+            base.calendarSheet=nil
+        }
         var next=try recipe.apply(to:base,preserveLamplightGrid:preserveLamplightGrid)
         next.items.append(contentsOf:nonparticipants)
         let bounds=next.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
-        let byID=Dictionary(uniqueKeysWithValues:try zip(slots,selected).map { index,item in
-            (item.id,try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:]))
+        let placement:[(Int,PersonalLayer)]
+        if let slotAssignments {
+            guard Set(slotAssignments.keys)==selectedIDs,
+                  Set(slotAssignments.values).count==selected.count,
+                  Set(slotAssignments.values).isSubset(of:Set(slots)) else{throw PersonalStorageError.invalid}
+            placement=try selected.map { item in
+                guard let index=slotAssignments[item.id] else{throw PersonalStorageError.invalid}
+                return (index,item)
+            }
+        } else {placement=Array(zip(slots,selected))}
+        let byID=Dictionary(uniqueKeysWithValues:try placement.map { index,item in
+            var placed=try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:])
+            placed.calendarSlotDate=nil;placed.calendarGeometryEdited=nil
+            return (item.id,placed)
         })
         let unchanged=Dictionary(uniqueKeysWithValues:next.items.map{($0.id,$0)})
         let originalIDs=Set(source.items.map(\.id))
@@ -3846,17 +3898,170 @@ final class PersonalStore: ObservableObject {
         let restored=selected.filter{!originalIDs.contains($0.id)}.compactMap{byID[$0.id]}
         let ornaments=next.items.filter{!originalIDs.contains($0.id)}
         next.items=next.items.filter(\.isLamplightGrid) + (paperItems+restored+ornaments).filter { !$0.isLamplightGrid }
-        let retainedShelf=source.offPaperMedia.filter{participating != nil && !candidateIDs.contains($0.id)}
+        let retainedShelf=source.offPaperMedia.filter{!candidateIDs.contains($0.id)}
         next.offPaperMedia=candidates.filter{!selectedIDs.contains($0.id)} + retainedShelf
         let allMedia=source.studioMediaCandidates
         next.studioMediaOrder=allMedia.isEmpty ? nil:allMedia.map(\.id)
         if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}
+        next.refreshStudioDateOpacity()
         guard next.fitsPaper,next.paperGeometryValid else {throw PersonalStorageError.paperOverflow}
         return next
     }
 
+    /// Rebase default geometry onto the new period while retaining local edits,
+    /// tombstones, the actual instance transform and unrelated page content.
+    private func studioPeriodProposal(_ recipe:MomentTemplate,old:MomentTemplate,source:PersonalPage)throws->PersonalPage {
+        guard let paper=source.fixedBounds,!source.studioHasLockedMembers else{throw PersonalStorageError.invalid}
+        if let definition=recipe.calendarDefinition {
+            guard definition.slots(in:paper)?.count==recipe.capacity,recipe.capacity>0 else{throw PersonalStorageError.paperOverflow}
+        }
+        let transform=source.studioInstanceTransform ?? StudioInstanceTransform()
+        var next=source
+        next.studio=recipe
+        let oldGenerated=Dictionary(uniqueKeysWithValues:try old.generatedForeground(in:paper).map{($0.id,try transform.applying(to:$0))})
+        let newGenerated=Dictionary(uniqueKeysWithValues:try recipe.generatedForeground(in:paper).map{($0.id,try transform.applying(to:$0))})
+        let existing=Set(source.items.map(\.id))
+        func rebase(_ item:PersonalLayer,from prior:PersonalLayer,to target:PersonalLayer)->PersonalLayer {
+            var value=item
+            value.at=LayerPoint(x:target.at.x+item.at.x-prior.at.x,y:target.at.y+item.at.y-prior.at.y)
+            value.angle=target.angle+item.angle-prior.angle
+            value.scale=min(2.5,max(0.25,target.displayScale*item.displayScale/prior.displayScale))
+            if item.content==prior.content {value.content=target.content}
+            value.calendarLabelDate=target.calendarLabelDate
+            if item.photoFrameWidth==prior.photoFrameWidth {value.photoFrameWidth=target.photoFrameWidth}
+            if item.photoFrameHeight==prior.photoFrameHeight {value.photoFrameHeight=target.photoFrameHeight}
+            // A structural shape/corner adjustment affects inherited slot
+            // appearance, not a photo's explicit local style.
+            if item.photoShape==prior.photoShape && item.photoContour==prior.photoContour {
+                value.photoShape=target.photoShape;value.photoContour=target.photoContour
+            }
+            if item.cornerFraction==prior.cornerFraction {value.cornerFraction=target.cornerFraction}
+            if item.templateStickerBaseEdge==prior.templateStickerBaseEdge {value.templateStickerBaseEdge=target.templateStickerBaseEdge}
+            if item.isLamplightGrid,let newGrid=target.decoration,let oldGrid=prior.decoration {
+                if item.decoration?.width==oldGrid.width {value.decoration?.width=newGrid.width}
+                if item.decoration?.height==oldGrid.height {value.decoration?.height=newGrid.height}
+                value.decoration?.lamplightGridRows=newGrid.lamplightGridRows
+            }
+            return value
+        }
+        var changed:[PersonalLayer]=[],overflow=next.offPaperMedia
+        for item in next.items {
+            if let prior=oldGenerated[item.id] {
+                if let target=newGenerated[item.id] {changed.append(rebase(item,from:prior,to:target))}
+                continue
+            }
+            if let index=item.studioSlotIndex,item.studioMedia {
+                if index>=recipe.capacity {overflow.append(item);continue}
+                if index<old.capacity {
+                    let prior=try transform.applying(to:studioArranged(old,item:item,index:index,bounds:paper,defaults:source.elementStyleDefaults ?? [:]))
+                    let target=try transform.applying(to:studioArranged(recipe,item:item,index:index,bounds:paper,defaults:source.elementStyleDefaults ?? [:]))
+                    changed.append(rebase(item,from:prior,to:target))
+                } else {changed.append(item)}
+                continue
+            }
+            if item.isLamplightGrid,recipe.kind == .lamp {
+                let prior=try transform.applying(to:old.lamplightGrid(in:paper))
+                let target=try transform.applying(to:recipe.lamplightGrid(in:paper))
+                changed.append(rebase(item,from:prior,to:target))
+            } else {changed.append(item)}
+        }
+        // A role which was present in the old definition but is absent on
+        // paper is a tombstone, not permission to regenerate it.
+        for layer in recipe.generatedForeground(in:paper) where oldGenerated[layer.id]==nil && !existing.contains(layer.id) && !(source.studioForegroundTombstones ?? []).contains(layer.id) {
+            changed.append(try transform.applying(to:layer))
+        }
+        next.items=changed
+        var vacant=Set(next.studioVacantIndices)
+        var remaining:[PersonalLayer]=[]
+        for item in overflow {
+            guard let index=item.studioSlotIndex,vacant.contains(index),item.locked != true else{remaining.append(item);continue}
+            let placed=try transform.applying(to:studioArranged(recipe,item:item,index:index,bounds:paper,defaults:source.elementStyleDefaults ?? [:]))
+            var candidate=next;candidate.items.append(placed)
+            // Never cover a locked obstruction, take an explicitly occupied
+            // slot, or reject the whole period just because a shelf item
+            // cannot safely return to the new paper geometry.
+            guard candidate.fitsPaper,candidate.paperGeometryValid else{remaining.append(item);continue}
+            next.items.append(placed);vacant.remove(index)
+        }
+        next.offPaperMedia=remaining
+        if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}
+        next.refreshStudioDateOpacity()
+        guard next.fitsPaper,next.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
+
+    private func studioForegroundMetadata(_ recipe:MomentTemplate,old:MomentTemplate,source:PersonalPage)throws->PersonalPage {
+        guard let paper=source.fixedBounds else{throw PersonalStorageError.invalid}
+        var next=source
+        next.studio=recipe
+        let transform=source.studioInstanceTransform ?? StudioInstanceTransform()
+        let previous=Dictionary(uniqueKeysWithValues:old.generatedForeground(in:paper).map{($0.id,$0)})
+        let generated=Dictionary(uniqueKeysWithValues:recipe.generatedForeground(in:paper).map{($0.id,$0)})
+        next.items=source.items.compactMap { item in
+            guard let prior=previous[item.id],item.locked != true else{return item}
+            guard let value=generated[item.id] else{return nil}
+            var revised=item
+            if revised.content==prior.content {revised.content=value.content}
+            return revised
+        }
+        let existing=Set(next.items.map(\.id))
+        for layer in recipe.generatedForeground(in:paper) where previous[layer.id]==nil && !existing.contains(layer.id) && !(source.studioForegroundTombstones ?? []).contains(layer.id) {
+            next.items.append(try transform.applying(to:layer))
+        }
+        next.refreshStudioDateOpacity()
+        guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
+
+    func studioAdjustedProposal(_ recipe:MomentTemplate,source:PersonalPage)throws->PersonalPage {
+        guard let previous=source.studio,previous.calendarDefinition?.kind==recipe.calendarDefinition?.kind,
+              previous.kind==recipe.kind,recipe.valid else{throw PersonalStorageError.invalid}
+        return try studioPeriodProposal(recipe,old:previous,source:source)
+    }
+
+    /// Keep the preview's existing placements and exact new targets through
+    /// subsequent fills and the final atomic application.
+    func assigningStudioPreviewFill(_ staged:StagedLayoutMedia,preview:PersonalPage,slot:Int?)throws->StagedLayoutMedia {
+        guard let recipe=preview.studio else{throw PersonalStorageError.invalid}
+        try validateLayoutMedia(staged,source:staged.source,day:staged.day,in:notebook)
+        let known=Set(preview.retainedItems.map(\.id))
+        let incoming=staged.layers.filter{!known.contains($0.id)}
+        let vacant=preview.studioVacantIndices
+        let targets=slot.map{vacant.contains($0) ? [$0]:[]} ?? vacant
+        guard !incoming.isEmpty,incoming.count<=targets.count else{throw PersonalStorageError.paperOverflow}
+        var assignments:[UUID:Int]=[:]
+        for item in preview.items where item.studioMedia {
+            if let index=item.studioSlotIndex {assignments[item.id]=index}
+        }
+        for (index,item) in zip(targets,incoming) {assignments[item.id]=index}
+        guard Set(assignments.values).count==assignments.count else{throw PersonalStorageError.invalid}
+        var result=staged
+        result.studioPreviewRecipe=recipe;result.studioPreviewSlots=assignments
+        return result
+    }
+
+    func studioStagedProposal(_ recipe:MomentTemplate,staged:StagedLayoutMedia,keeping:Set<UUID>?=nil)throws->PersonalPage {
+        try validateLayoutMedia(staged,source:staged.source,day:staged.day,in:notebook)
+        return try studioProposalIncludingStage(recipe,staged:staged,keeping:keeping)
+    }
+
+    private func studioProposalIncludingStage(_ recipe:MomentTemplate,staged:StagedLayoutMedia,keeping:Set<UUID>?)throws->PersonalPage {
+        let baseline=staged.baseline
+        let assigned=keeping==nil && staged.studioPreviewRecipe==recipe ? staged.studioPreviewSlots:nil
+        let selected=assigned.map{Set($0.keys)} ?? keeping
+        let eligible=baseline.studioMediaCandidates.filter {item in
+            if baseline.studio != nil {return item.studioSlotIndex != nil || item.studioInstanceMember == true || selected?.contains(item.id)==true}
+            if baseline.calendarSheet != nil {return item.calendarSlotDate != nil || selected?.contains(item.id)==true}
+            return true
+        }
+        let incoming=Set(staged.layers.map(\.id))
+        let scope=Set(eligible.map(\.id)).union(incoming)
+        return try studioProposal(recipe,source:staged.source,keeping:selected,participating:scope,slotAssignments:assigned)
+    }
+
     func applyStudio(_ recipe: MomentTemplate?, day: String, keeping:Set<UUID>?=nil, metadata:Bool=false,
-                     expected:PersonalPage?=nil,importedPackage:StudioPackage?=nil,preserveLamplightGrid:Bool=false) throws {
+                     expected:PersonalPage?=nil,importedPackage:StudioPackage?=nil,preserveLamplightGrid:Bool=false,
+                     staged:StagedLayoutMedia?=nil) throws {
         if let expected,expected != displayPage(day) {throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         if let importedPackage {
@@ -3867,15 +4072,23 @@ final class PersonalStore: ObservableObject {
                 if let key=asset.movie,let movie=importedPackage.movie {movies[key]=movie}
             }
         }
+        if let staged {
+            guard recipe != nil,!metadata,!preserveLamplightGrid else{throw PersonalStorageError.invalid}
+            try validateLayoutMedia(staged,source:staged.source,day:day,in:notebook)
+        }
+        try withDurableLayoutFiles(staged) {
         try withDurableMediaFiles(stills:stills,movies:movies) {
         try write { value in
             var page = Self.openPage(day,in:value)
+            if let staged {try validateLayoutMedia(staged,source:staged.source,day:day,in:value)}
             if let expected,expected != page {throw PersonalStorageError.invalid}
             if let recipe {
                 guard recipe.valid else {throw PersonalStorageError.invalid}
                 if metadata,let previous=page.studio,previous.kind==recipe.kind {
-                    if previous.year != recipe.year || previous.month != recipe.month {
+                    if previous.year != recipe.year || previous.month != recipe.month || previous.calendarDefinition != recipe.calendarDefinition {
                         page=try studioProposal(recipe,source:page,preserveLamplightGrid:true)
+                    } else if previous.editableForeground == true && (previous.caption != recipe.caption || previous.ornaments != recipe.ornaments) {
+                        page=try studioForegroundMetadata(recipe,old:previous,source:page)
                     } else {page.studio=recipe}
                     if recipe.kind == .lamp, let index=page.items.firstIndex(where: \.isLamplightGrid) {
                         page.items[index].decoration?.lamplightGridRows=recipe.rows
@@ -3888,17 +4101,22 @@ final class PersonalStore: ObservableObject {
                             guard (value.paperBackgrounds ?? []).contains(asset) || page.paperBackground==asset else {throw PersonalStorageError.unavailable}
                         }
                     }
-                    page = try studioProposal(recipe,source:page,keeping:keeping,preserveLamplightGrid:preserveLamplightGrid)
+                    if let staged {page=try studioProposalIncludingStage(recipe,staged:staged,keeping:keeping)}
+                    else {page = try studioProposal(recipe,source:page,keeping:keeping,preserveLamplightGrid:preserveLamplightGrid)}
                 }
             } else {
                 page.studio = nil
+                page.studioInstanceTransform=nil
+                page.studioForegroundTombstones=nil
                 page.lamplightGridManaged = nil
                 page.items.removeAll(where: \.isLamplightGrid)
                 for i in page.items.indices {page.items[i].studioOrnament=nil;page.items[i].studioSlotIndex=nil;page.items[i].studioInstanceMember=nil}
                 for i in page.offPaperMedia.indices {page.offPaperMedia[i].studioSlotIndex=nil;page.offPaperMedia[i].studioInstanceMember=nil}
             }
             try Self.save(page,day:day,in:&value)
+            for key in staged?.keys ?? [] {value.stickers[key]?.lastUsed = .now}
             try Self.validateNotebook(value)
+        }
         }
         }
     }
@@ -3928,15 +4146,7 @@ final class PersonalStore: ObservableObject {
 
     /// Explicit fill does not reapply a preset or rearrange existing layers.
     func studioVacantSlots(in page:PersonalPage)->[Int] {
-        guard let recipe=page.studio,let paper=page.fixedBounds else{return []}
-        let current=page.items.filter(\.hasMedia)
-        return studioAvailableSlots(recipe,source:page).filter { index in
-            let frame=recipe.slot(index).frame
-            return !current.contains { item in
-                if let slot=item.studioSlotIndex {return slot==index}
-                return item.directLayoutGroup==nil && frame.contains(CGPoint(x:item.at.x,y:item.at.y*340/paper.height))
-            }
-        }
+        page.studioVacantIndices
     }
 
     /// Explicit template fill never reflows already placed objects, nor changes
@@ -3950,7 +4160,8 @@ final class PersonalStore: ObservableObject {
         let slots=slot.map{vacant.contains($0) ? [$0]:[]} ?? vacant
         guard !staged.layers.isEmpty,staged.layers.count<=slots.count else{throw PersonalStorageError.paperOverflow}
         let placed=try zip(slots,staged.layers).map {index,item in
-            try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
+            let placed=try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
+            return try (page.studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed)
         }
         try withDurableLayoutFiles(staged) {
             try write {value in
@@ -3979,7 +4190,8 @@ final class PersonalStore: ObservableObject {
             let available=studioVacantSlots(in:page)
             guard selected.count<=available.count else {throw PersonalStorageError.paperOverflow}
             for (index, item) in zip(available,selected) {
-                page.items.append(try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:]))
+                let placed=try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
+                page.items.append(try (page.studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed))
             }
             let restored=Set(ids)
             page.offPaperMedia.removeAll{restored.contains($0.id)}
@@ -4167,7 +4379,7 @@ final class PersonalStore: ObservableObject {
             }
             if page.paperColor==studio.color {page.paperColor=nil}
             if page.revealRecipe==studio.motion {page.revealRecipe=nil}
-            page.studio=nil;page.lamplightGridManaged=nil
+            page.studio=nil;page.studioInstanceTransform=nil;page.studioForegroundTombstones=nil;page.lamplightGridManaged=nil
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
         }
@@ -4190,7 +4402,19 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func applySelectionTransform(_ proposed:PersonalPage,source:PersonalPage,ids:Set<UUID>,day:String)throws {
+    func applySelectionTransform(_ proposed:PersonalPage,source:PersonalPage,ids:Set<UUID>,day:String,wholeStudio:Bool=false)throws {
+        if ids.isEmpty,wholeStudio,source.studio != nil {
+            // An empty template still has a logical structure. No placeholder
+            // media or fabricated layer is needed to persist its geometry.
+            _ = try source.studioTransform(after:proposed,ids:ids)
+            try write {value in
+                guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
+                guard proposed != source else{return}
+                try Self.save(proposed,day:day,in:&value)
+                try Self.validateNotebook(value)
+            }
+            return
+        }
         guard !ids.isEmpty,proposed.items.map(\.id)==source.items.map(\.id),proposed.fitsPaper else{throw PersonalStorageError.invalid}
         var allowed=source
         for i in source.items.indices {
@@ -4224,6 +4448,9 @@ final class PersonalStore: ObservableObject {
             guard JournalRecipeGeometry.contains(paper,occupied) else{throw PersonalStorageError.paperOverflow}
         }
         JournalDirectLayout.updateOuterBounds(source:source,proposed:&allowed,ids:ids)
+        if wholeStudio,source.studio != nil,allowed != source {
+            allowed.studioInstanceTransform=try source.studioTransform(after:allowed,ids:ids)
+        }
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
             guard allowed != source else{return}
@@ -5729,9 +5956,11 @@ final class PersonalStore: ObservableObject {
             // Editable exchange is intentionally static and strips movie metadata.
             if var asset=page.paperBackground {asset.movie=nil;page.paperBackground=asset}
             var representative: UUID?
+            let generatedIDs=page.studioSemanticForegroundIDs
             for index in page.items.indices {
-                let id=UUID()
-                if page.items[index].id == page.representative { representative=id }
+                let old=page.items[index].id
+                let id=generatedIDs.contains(old) ? old:UUID()
+                if old == page.representative { representative=id }
                 page.items[index].id=id
                 if !includeSources { page.items[index].sourcePhoto=nil }
                 // Work v1 transfers rendered artwork, not the private undo source.
@@ -5818,9 +6047,11 @@ final class PersonalStore: ObservableObject {
                 var page=record.page
                 if let ratio=next.books?[index].paperRatio, page.paperRatio != ratio {throw PersonalStorageError.invalid}
                 var representative: UUID?
+                let generatedIDs=page.studioSemanticForegroundIDs
                 for i in page.items.indices {
-                    let newID=UUID()
-                    if page.items[i].id==page.representative { representative=newID }
+                    let old=page.items[i].id
+                    let newID=generatedIDs.contains(old) ? old:UUID()
+                    if old==page.representative { representative=newID }
                     page.items[i].id=newID
                 }
                 page.representative=representative
@@ -6002,6 +6233,123 @@ extension PersonalPage {
 
 
 extension PersonalPage {
+    /// Semantic role identifiers are page-local, and must survive copying and
+    /// editable exchange; ordinary layer identifiers remain independently remapped.
+    var studioSemanticForegroundIDs:Set<UUID> {
+        guard let studio,let paper=fixedBounds else{return []}
+        return Set(studio.generatedForeground(in:paper).map(\.id))
+    }
+
+    mutating func refreshStudioDateOpacity() {
+        guard let studio,studio.editableForeground == true,studio.periodDriven,let paper=fixedBounds else{return}
+        let filled=Set(items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
+        let labels=studio.generatedForeground(in:paper).filter{$0.calendarLabelDate != nil}
+        let indices=Dictionary(uniqueKeysWithValues:labels.enumerated().map{($0.element.id,$0.offset)})
+        for i in items.indices {
+            if let index=indices[items[i].id] {
+                let faded=studio.calendarDefinition?.kind.filledOpacity ?? 0.4
+                guard items[i].locked != true,items[i].objectOpacity==nil || items[i].objectOpacity==0.9 || items[i].objectOpacity==faded else{continue}
+                items[i].objectOpacity=filled.contains(index) ? faded:0.9
+            }
+        }
+    }
+    func studioAvailableIndices(for recipe:MomentTemplate,usingInstance:Bool)->[Int] {
+        guard recipe.valid else{return []}
+        let paper=paperRatio?.extent ?? JournalPaperRatio.portrait.extent
+        let transform=usingInstance ? studioInstanceTransform ?? StudioInstanceTransform():StudioInstanceTransform()
+        let locked=items.filter{$0.locked == true && $0.hasMedia}
+        return (0..<recipe.capacity).filter { index in
+            let spec=recipe.slot(index,in:paper)
+            let target=transform.slotBounds(spec,in:paper)
+            return !locked.contains {
+                if usingInstance,$0.studioSlotIndex==index {return true}
+                return target.contains(CGPoint(x:$0.at.x*340,y:$0.at.y*340))
+            }
+        }
+    }
+    var studioVacantIndices:[Int] {
+        guard let recipe=studio,fixedBounds != nil else{return []}
+        let occupied=Set(items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
+        return studioAvailableIndices(for:recipe,usingInstance:true).filter{!occupied.contains($0)}
+    }
+    /// The structural bounds include unoccupied slots, so a template with
+    /// two filled slots does not suddenly grow its group outline on next fill.
+    func studioStructureBounds(transform:StudioInstanceTransform?=nil)->CGRect {
+        guard let recipe=studio,let paper=fixedBounds else{return .null}
+        let actual=transform ?? studioInstanceTransform ?? StudioInstanceTransform()
+        return (0..<recipe.capacity).reduce(CGRect.null){box,index in
+            box.union(actual.slotBounds(recipe.slot(index,in:paper),in:paper))
+        }
+    }
+    var studioHasLockedMembers:Bool {
+        studio != nil && items.contains {
+            $0.locked == true && ($0.studioSlotIndex != nil || $0.studioInstanceMember == true ||
+                                  $0.studioOrnament == true || $0.isLamplightGrid)
+        }
+    }
+    func emptyStudioTransformed(anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize)throws->PersonalPage {
+        guard studio != nil,let paper=fixedBounds,editableTemplateMemberIDs.isEmpty,
+              !studioHasLockedMembers,factor.isFinite,factor>0,radians.isFinite,
+              [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite)
+        else{throw PersonalStorageError.invalid}
+        let current=studioInstanceTransform ?? StudioInstanceTransform()
+        guard current.valid else{throw PersonalStorageError.invalid}
+        let pivot=LayerPoint(x:anchor.x/340,y:anchor.y/340)
+        let turn=PaperPairGeometry.rotation(radians)*180/Double.pi
+        func candidate(_ f:Double,_ shift:CGSize)->StudioInstanceTransform {
+            var delta=StudioInstanceTransform(factor:f,angle:turn)
+            let projected=delta.point(pivot)
+            delta.x=pivot.x-projected.x+shift.width/340
+            delta.y=pivot.y-projected.y+shift.height/340
+            return current.followed(by:delta)
+        }
+        let rotated=studioStructureBounds(transform:candidate(1,.zero))
+        guard !rotated.isNull else{throw PersonalStorageError.invalid}
+        let lower=0.25/current.factor
+        let upper=min(2.5/current.factor,Double(paper.width/max(0.001,rotated.width)),
+                      Double(paper.height/max(0.001,rotated.height)))
+        guard lower<=upper else{throw PersonalStorageError.paperOverflow}
+        let applied=min(upper,max(lower,factor))
+        var transform=candidate(applied,translation)
+        let bounds=studioStructureBounds(transform:transform)
+        transform.x += Double(min(paper.maxX-bounds.maxX,max(paper.minX-bounds.minX,0))/340)
+        transform.y += Double(min(paper.maxY-bounds.maxY,max(paper.minY-bounds.minY,0))/340)
+        var next=self
+        next.studioInstanceTransform=transform == StudioInstanceTransform() ? nil:transform
+        _ = try studioTransform(after:next,ids:[])
+        return next
+    }
+    /// Only an explicit whole-template gesture can update the shared slot
+    /// transform; individual edits and temporary multi-selection do not.
+    func studioTransform(after proposed:PersonalPage,ids:Set<UUID>)throws->StudioInstanceTransform {
+        guard let recipe=studio,let paper=fixedBounds,ids==editableTemplateMemberIDs,
+              !studioHasLockedMembers else{throw PersonalStorageError.invalid}
+        if ids.isEmpty {
+            var allowed=self
+            allowed.studioInstanceTransform=proposed.studioInstanceTransform
+            let next=proposed.studioInstanceTransform ?? StudioInstanceTransform()
+            guard allowed==proposed,next.valid,(0..<recipe.capacity).allSatisfy({
+                JournalRecipeGeometry.contains(paper,next.slotBounds(recipe.slot($0,in:paper),in:paper))
+            }) else{throw PersonalStorageError.invalid}
+            return next
+        }
+        guard let first=items.first(where:{ids.contains($0.id)}),
+              let changed=proposed.items.first(where:{$0.id==first.id}) else{throw PersonalStorageError.invalid}
+        let delta=StudioInstanceTransform.between(first,changed)
+        for old in items where ids.contains(old.id) {
+            guard let new=proposed.items.first(where:{$0.id==old.id}) else{throw PersonalStorageError.invalid}
+            let point=delta.point(old.at)
+            let turn=(new.angle-old.angle-delta.angle)*Double.pi/180
+            guard hypot(point.x-new.at.x,point.y-new.at.y)<0.0001,
+                  abs(old.displayScale*delta.factor-new.displayScale)<0.0001,
+                  abs(sin(turn))<0.0001,cos(turn)>0.9999 else{throw PersonalStorageError.invalid}
+        }
+        let next=(studioInstanceTransform ?? StudioInstanceTransform()).followed(by:delta)
+        guard next.valid,(0..<recipe.capacity).allSatisfy({
+            JournalRecipeGeometry.contains(paper,next.slotBounds(recipe.slot($0,in:paper),in:paper))
+        }) else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
     var editableTemplateMemberIDs:Set<UUID> {
         Set(items.filter{item in
             guard item.locked != true else{return false}
