@@ -1521,6 +1521,17 @@
       "uploaded_at": "2026-12-14T07:33:37Z",
       "ready_at": "2026-12-14T07:37:32Z",
       "evidence": "Authenticated Apple exact-build ready notice; user notified by chat and email. 495 native + 99 UI passed; physical device acceptance is separate."
+    },
+    {
+      "id": "ci-49237057133-frozen-release-superseded",
+      "status": "repair_committed_verification_pending",
+      "failed_run": 49237057133,
+      "job": 151474429355,
+      "failed_source": "897079ca50b3fd862e6dbc74fc655a604bd8b952",
+      "observed": "Archive succeeded 07:54:41Z, upload gate failed 08:07:10Z after same-source CI 49236723782 cancelled by newer integration push; archived work was wasted.",
+      "repair_source": "819c0692467a6cd3d0cb4e4734b613d1553b1e06",
+      "repair": "Use isolated CI concurrency groups and explicit latest-source cancellation preserving active internal diagnostic TestFlight's exact source and run; fail safe if release ownership unavailable. 3 mock scenarios passed.",
+      "next": "Do not cancel current beta 49241087420 / CI 49240943466. Validate on next natural overlap with actual protected old release CI, ordinary obsolete cancellation and exact latest safety gate; retain all original tests and full CI gate. Measure Swift WMO time separately; CAS 81/83 hits still left 16m+ whole-module compile."
     }
   ],
   "integration_ci_handoff": {
