@@ -246,6 +246,32 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertEqual(final.effectivePhotoCrop,placed.effectivePhotoCrop)
     }
 
+    func testSavingPartialFixedTemplateKeepsEveryVacantSlot() throws {
+        let original=MomentTemplate(.summer)
+        var source=try original.apply(to:page(1))
+        let transform=StudioInstanceTransform(x:0.12,y:0.1,factor:0.75,angle:5)
+        let index=try XCTUnwrap(source.items.firstIndex(where:{$0.studioSlotIndex==0}))
+        source.items[index]=try transform.applying(to:source.items[index])
+        source.studioInstanceTransform=transform
+        source.items.append(page(1).items[0])
+        let captured=try MomentTemplate.capture(source)
+        XCTAssertEqual(captured.capacity,4,"Free objects do not replace vacant template slots")
+        XCTAssertEqual(captured.slots.count,4)
+        let paper=try XCTUnwrap(source.fixedBounds)
+        for index in 1..<original.capacity {
+            let base=original.slot(index).frame
+            let expected=transform.point(LayerPoint(x:base.midX,y:base.midY*paper.height/340))
+            XCTAssertEqual(captured.slot(index).frame.midX,expected.x,accuracy:0.0001)
+            XCTAssertEqual(captured.slot(index).frame.midY*paper.height/340,expected.y,accuracy:0.0001)
+            XCTAssertEqual(captured.slot(index).angle,original.slot(index).angle+transform.angle,accuracy:0.0001)
+        }
+        let encoded=try JSONEncoder().encode(captured)
+        XCTAssertFalse(String(decoding:encoded,as:UTF8.self).contains("secret-"))
+        let decoded=try JSONDecoder().decode(MomentTemplate.self,from:encoded)
+        let reused=try decoded.apply(to:page(4))
+        XCTAssertEqual(reused.items.filter{$0.studioSlotIndex != nil}.count,4)
+    }
+
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
         let first = try page.studioBatch(self.page(1).items,fillTemplate:true)
