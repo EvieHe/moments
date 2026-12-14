@@ -405,6 +405,10 @@ struct PersonalRoot: View {
     @GestureState private var offPaperGestureActive=false
     @EditorHeapState private var studioFillBaseline:PersonalPage? = nil
     @State private var studioFillChoice=false
+    @State private var studioSlotEditing=false
+    @State private var studioSlotDragTarget:Int?
+    @EditorHeapState private var studioSlotDragSource:PersonalPage? = nil
+    @GestureState private var studioSlotGestureActive=false
     private var studioFillRemaining:Int? {
         guard let day=studioFillDay,capture.route == .paper(day),let baseline=studioFillBaseline else{return nil}
         let vacant=store.studioVacantSlots(in:studioDraft?.day==day ? studioDraft?.proposed ?? baseline:baseline)
@@ -3834,7 +3838,18 @@ struct PersonalRoot: View {
                 }
             }
         }
+        .onChange(of:studioSlotGestureActive) {was,active in
+            if was && !active {
+                let id=calendarSlotDragID
+                Task { @MainActor in
+                    await Task.yield()
+                    if !studioSlotGestureActive,calendarSlotDragID==id,studioSlotDragSource != nil {clearStudioSlotDrag()}
+                }
+            }
+        }
+        .onChange(of:studioSlotEditing) {_,active in if !active {clearStudioSlotDrag()}}
         .onChange(of:editorSession.editorInspector) { previous,next in
+            if previous == .studio,next != .studio {studioSlotEditing=false;clearStudioSlotDrag()}
             if previous == .pageLayout,next != .pageLayout,editorSession.editorInspector==next,directLayoutGroupSelection != nil {
                 clearDirectGroupInteraction();directLayoutGroupSelection=nil
                 invalidateArrangementImports()
@@ -6336,6 +6351,7 @@ struct PersonalRoot: View {
             invalidateArrangementImports();leaveLayoutGroup()
         }
         clearStudioFill()
+        studioSlotEditing=false;clearStudioSlotDrag()
         clearDirectGroupInteraction();templateGroupSelected=false
         typing=false
         selection=nil
@@ -6461,7 +6477,7 @@ struct PersonalRoot: View {
                             perform {try store.removeStudioTheme(day:day,expected:source)}
                         }
                     } message:{Text(studioText("保留素材、手动内容和已更换的背景。","Keeps media, authored content and any background you replaced."))}
-                StudioPicker(page:store.displayPage(day),previewPage:studioDraft?.proposed,store:store,drawing:$studioDrawing,apply:{value,keeping,metadata in
+                StudioPicker(page:store.displayPage(day),previewPage:studioDraft?.proposed,store:store,drawing:$studioDrawing,slotEditing:$studioSlotEditing,apply:{value,keeping,metadata in
                     guard capture.route == .paper(day),editing else{return}
                     perform {
                         if let value {try store.applyStudio(value,day:day,keeping:keeping,metadata:metadata)}
@@ -8202,7 +8218,12 @@ struct PersonalRoot: View {
         if editing,!paperPinching,editorSession.editorInspector == .studio,
            calendarDraft==nil,selection==nil,studioFillDay==nil,pendingDirectSave==nil {
             let page=directParameterPreview ?? studioDraft?.proposed ?? store.displayPage(day)
-            if page.studio != nil {studioVacantCanvasGuides(day,page:page,board:board,allowFill:directParameterPreview==nil)}
+            if page.studio != nil {
+                studioVacantCanvasGuides(day,page:page,board:board,allowFill:directParameterPreview==nil && !studioSlotEditing)
+                if studioSlotEditing,studioDraft==nil,directParameterPreview==nil {
+                    studioSlotEditCanvas(day,page:page,board:board)
+                }
+            }
         }
         if editing,!paperPinching,let draft=calendarDraft,draft.day==day {
             ForEach(draft.proposed.items.filter{$0.calendarSlotDate != nil && $0.locked != true}) {layer in
@@ -8295,6 +8316,91 @@ struct PersonalRoot: View {
         let zoomStripInset:CGFloat=x>local.maxX-168 ? 56:0
         let y=max(local.minY+inset,min(local.maxY-inset-zoomStripInset,point.y))
         return CGPoint(x:x,y:y)
+    }
+
+    private func clearStudioSlotDrag() {
+        if studioSlotDragSource != nil {calendarSlotDragID=nil;calendarSlotDragOffset = .zero}
+        studioSlotDragTarget=nil;studioSlotDragSource=nil
+    }
+
+    private func studioSlotTarget(at point:LayerPoint,page:PersonalPage,excluding origin:Int)->Int? {
+        guard let recipe=page.studio,let paper=page.fixedBounds else{return nil}
+        let transform=page.studioInstanceTransform ?? StudioInstanceTransform()
+        let local=transform.unproject(point)
+        let x=local.x*340,y=local.y*340
+        return page.studioAvailableIndices(for:recipe,usingInstance:true).filter{$0 != origin}.first {index in
+            let spec=recipe.slot(index,in:paper),frame=spec.frame
+            let center=CGPoint(x:frame.midX*paper.width,y:frame.midY*paper.height)
+            let relative=EditorV3Geometry.rotatedVector(CGPoint(x:x-center.x,y:y-center.y),angle:-spec.angle)
+            return abs(relative.x)<=frame.width*paper.width/2 && abs(relative.y)<=frame.height*paper.height/2
+        }
+    }
+
+    private func completeStudioSlotMove(_ day:String,page:PersonalPage,id:UUID,target:Int) {
+        guard studioSlotEditing,editing,capture.route == .paper(day),
+              editorSession.editorInspector == .studio,studioDraft==nil,
+              !paperTouches.blocked,!paperPinching,store.displayPage(day)==page else{return}
+        do {
+            let next=try store.studioMovedMediaProposal(page,id:id,to:target)
+            if commitDirectSave(day,source:page,preview:next,action:{try store.moveStudioMedia(id,to:target,day:day,expected:page)}) {
+                UISelectionFeedbackGenerator().selectionChanged()
+            }
+        } catch {show(error.localizedDescription)}
+    }
+
+    @ViewBuilder private func studioSlotEditCanvas(_ day:String,page:PersonalPage,board:PaperBoardGeometry)->some View {
+        if let recipe=page.studio,let paper=page.fixedBounds {
+            let transform=page.studioInstanceTransform ?? StudioInstanceTransform()
+            if let target=studioSlotDragTarget {
+                let spec=recipe.slot(target,in:paper),frame=spec.frame
+                let center=transform.point(LayerPoint(x:frame.midX,y:frame.midY*paper.height/340))
+                RoundedRectangle(cornerRadius:4).strokeBorder(theme.ink,lineWidth:2)
+                    .frame(width:frame.width*paper.width*transform.factor*board.unit,
+                           height:frame.height*paper.height*transform.factor*board.unit)
+                    .rotationEffect(.degrees(spec.angle+transform.angle)).position(board.local(center))
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+            ForEach(page.items.filter{$0.studioMedia && $0.studioSlotIndex != nil}) {layer in
+                studioSlotDragControl(layer,day:day,page:page,board:board)
+            }
+            if let id=calendarSlotDragID,studioSlotDragSource==page,
+               let item=page.items.first(where:{$0.id==id}) {
+                directSwapFeedback(item,source:page,board:board)
+            }
+        }
+    }
+
+    private func studioSlotDragControl(_ layer:PersonalLayer,day:String,page:PersonalPage,board:PaperBoardGeometry)->some View {
+        let center=board.local(layer.at),size=layer.rotatedSize(layer.logicalSize())
+        let origin=layer.studioSlotIndex ?? -1
+        return Rectangle().fill(.clear)
+            .frame(width:max(1,size.width*board.unit),height:max(1,size.height*board.unit))
+            .contentShape(Rectangle()).position(center)
+            .gesture(LongPressGesture(minimumDuration:0.35,maximumDistance:8)
+                .sequenced(before:DragGesture(minimumDistance:0,coordinateSpace:.named("personalCapture")))
+                .updating($studioSlotGestureActive){_,active,transaction in active=true;transaction.animation=nil}
+                .onChanged {value in
+                    guard studioSlotEditing,!paperTouches.blocked,!paperPinching,store.displayPage(day)==page,
+                          case .second(true,let drag)=value else{return}
+                    if studioSlotDragSource==nil {
+                        studioSlotDragSource=page;calendarSlotDragID=layer.id
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    }
+                    guard studioSlotDragSource==page,calendarSlotDragID==layer.id else{return}
+                    calendarSlotDragOffset=drag?.translation ?? .zero
+                    let point=board.logical(CGPoint(x:center.x+calendarSlotDragOffset.width,y:center.y+calendarSlotDragOffset.height))
+                    studioSlotDragTarget=studioSlotTarget(at:point,page:page,excluding:origin)
+                }.onEnded {value in
+                    defer {clearStudioSlotDrag()}
+                    guard studioSlotDragSource==page,calendarSlotDragID==layer.id,
+                          case .second(true,let drag?)=value else{return}
+                    let point=board.logical(CGPoint(x:center.x+drag.translation.width,y:center.y+drag.translation.height))
+                    if let target=studioSlotTarget(at:point,page:page,excluding:origin) {
+                        completeStudioSlotMove(day,page:page,id:layer.id,target:target)
+                    }
+                })
+            .accessibilityLabel(studioText("移动模板素材","Move template media")+" "+String(origin+1))
+            .accessibilityIdentifier("studio-swap-media-"+layer.id.uuidString)
     }
 
     @ViewBuilder private func studioVacantCanvasGuides(_ day:String,page:PersonalPage,board:PaperBoardGeometry,
