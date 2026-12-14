@@ -88,9 +88,9 @@
       "next": "Scheduled runtime must independently demonstrate actual reads and receipt write; continue latest active CI and release, no duplicate triggers."
     },
     "dot-ci-supervision": {
-      "observed_at": "2026-12-14T05:16:26.241Z",
+      "observed_at": "2026-12-14T06:12:26.346Z",
       "mode": "scheduled",
-      "head": "607cd78acf2d10a93666e75353499b06c023b3f6",
+      "head": "324d8ddb074ad4b8549a659cd345a30266b362f7",
       "reads": [
         "runbook",
         "delivery-repair",
@@ -98,42 +98,46 @@
         "loop-state",
         "integration HEAD",
         "CI/TestFlight actual jobs",
-        "three scheduled-agent execution results"
+        "three scheduled-agent results"
       ],
-      "action": "Fixed latest native test build's actor isolation without changing the test assertions. Preserved active Release and device evidence on the previous source instead of force-restarting.",
+      "action": "Verified both repaired compiler jobs succeeded on 3a8a6874 (the run was later superseded). Adopted existing material release and exact CI without triggering a duplicate; set release follow-up.",
       "runs": [
         {
-          "id": 49216844071,
-          "source": "5cd637d3ebd24b606980957750a9d1f148a7df0c",
-          "native_job": 151410386787,
-          "native_conclusion": "failure"
+          "id": 49221030366,
+          "source": "3a8a6874ccbcd3c17c4beeddfde5d9a805b66147",
+          "native_job": 151422805107,
+          "arm64_job": 151422739888,
+          "conclusion": "cancelled"
         },
         {
-          "id": 49209792110,
-          "status": "completed",
-          "conclusion": "success",
-          "build": "66.1"
+          "id": 49224288233,
+          "status": "in_progress",
+          "archive_job": 151432950271
+        },
+        {
+          "id": 49224207715,
+          "source": "cfc5d5eddc6a7c98687b829e02f0ac03020557ce",
+          "status": "in_progress"
         }
       ],
-      "error": null,
       "rotation_checks": [
         {
           "role": "agent-3",
-          "scheduled_for": "2026-12-14T04:40:00Z",
-          "completed_without_verified_repo_receipt": true
+          "scheduled_for": "2026-12-14T05:40:00Z",
+          "receipt_commit": "24d39ef8bc0059241963ff01a1a8e3180f17378f"
         },
         {
           "role": "agent-2",
-          "scheduled_for": "2026-12-14T04:20:00Z",
-          "completed_without_verified_repo_receipt": true
+          "scheduled_for": "2026-12-14T05:20:00Z",
+          "full_contract": false
         },
         {
           "role": "agent-1",
-          "scheduled_for": "2026-12-14T05:00:00Z",
-          "completed_without_verified_repo_receipt": true
+          "scheduled_for": "2026-12-14T06:00:00Z",
+          "full_contract": false
         }
       ],
-      "next": "Consume active Release and device evidence; no old rerun. Reuse next approved stable sticker checkpoint, including the test fix, or trigger latest only if no same-source run and parallel erase work is at checkpoint. Recheck next rotation receipt."
+      "next": "Follow current material release exact safety gates and Apple availability; verify original UI failures in 49224207715. Recheck alignment of subsequent rotations."
     },
     "agent-3": {
       "observed_at": "2026-12-14T05:41:00Z",
