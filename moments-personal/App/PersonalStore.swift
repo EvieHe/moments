@@ -2912,11 +2912,16 @@ final class PersonalStore: ObservableObject {
         next.stickerAspect=mediaAspect(next.sticker).map{min(100,max(0.01,$0))}
         next.angle=target.angle
         next.calendarSlotDate=target.calendarSlotDate
+        next.studioSlotIndex=target.studioSlotIndex;next.studioInstanceMember=target.studioInstanceMember
         next.objectOpacity=target.objectOpacity
         let box=target.logicalSize(),natural=next.logicalSize()
         let scale=next.displayScale*Double(min(box.width/max(1,natural.width),box.height/max(1,natural.height)))
-        guard scale.isFinite,scale>=0.25 else{throw PersonalStorageError.paperOverflow}
-        next.scale=min(2.5,scale)
+        guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
+        if scale<0.25 {
+            guard target.studioSlotIndex != nil || target.calendarSlotDate != nil else{throw PersonalStorageError.paperOverflow}
+            next.templateStickerBaseEdge=max(0.5,(next.templateStickerBaseEdge ?? 108.8)*scale/0.25)
+        }
+        next.scale=min(2.5,max(0.25,scale))
         try write {value in
             var page=Self.openPage(day,in:value)
             guard let i=page.items.firstIndex(where:{$0==target}),value.stickers[key]==record else{throw PersonalStorageError.invalid}
@@ -2935,9 +2940,29 @@ final class PersonalStore: ObservableObject {
         try withDurableMediaFiles(stills:[key:data],movies:movies) {
             try write {
                 var page = Self.openPage(day, in: $0)
-                guard let i = page.items.firstIndex(where: { $0.id == objectID && $0.isPhoto && $0.locked != true }) else { throw PersonalStorageError.invalid }
+                guard let i = page.items.firstIndex(where: { $0.id == objectID && ($0.isPhoto || ($0.isSticker && $0.studioSlotIndex != nil)) && $0.locked != true }) else { throw PersonalStorageError.invalid }
                 let original = page.items[i]
                 let aspect = Double(image.size.width / image.size.height)
+                if original.isSticker {
+                    let size=original.logicalSize()
+                    let scale=min(1,min(size.width,size.height)/12)
+                    guard scale>=0.25 else{throw PersonalStorageError.paperOverflow}
+                    var replacement=PersonalLayer(id:original.id,sticker:key,at:original.at,angle:original.angle,kind:.photo)
+                    replacement.scale=scale;replacement.photoAspect=aspect;replacement.photoMovie=movieKey
+                    replacement.photoFrameWidth=size.width/scale;replacement.photoFrameHeight=size.height/scale
+                    replacement.photoRatioLocked=true;replacement.studioSlotIndex=original.studioSlotIndex
+                    replacement.studioInstanceMember=original.studioInstanceMember
+                    replacement.objectOpacity=original.objectOpacity;replacement.shadow=original.shadow
+                    replacement.flippedX=original.flippedX;replacement.flippedY=original.flippedY
+                    if let recipe=page.studio,let index=original.studioSlotIndex,let paper=page.fixedBounds {
+                        let spec=recipe.slot(index,in:paper)
+                        replacement.photoShape=spec.shape;replacement.photoContour=spec.contour;replacement.cornerFraction=spec.corner
+                    }
+                    page.items[i]=replacement
+                    try Self.save(page,day:day,in:&$0)
+                    try Self.validateNotebook($0)
+                    return
+                }
                 var replacement = original
                 replacement.sticker = key
                 replacement.emptyPhotoFrame=nil
