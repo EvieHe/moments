@@ -164,7 +164,11 @@ struct MomentTemplate: Codable, Equatable {
     }
     static func catalog(date:Date=Date())->[Self] {
         Kind.allCases.map{builtIn($0,date:date)} +
-        JournalCalendarRecipe.Kind.allCases.map{Self(calendar:JournalCalendarRecipe(kind:$0,date:date))}
+        JournalCalendarRecipe.Kind.allCases.map{kind in
+            var definition=JournalCalendarRecipe(kind:kind,date:date)
+            definition.weekStartsSunday=true
+            return Self(calendar:definition)
+        }
     }
     var catalogID:String {calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? kind.rawValue}
     var displayTitle:String {calendarDefinition?.kind.rawValue ?? kind.title}
@@ -297,12 +301,17 @@ struct MomentTemplate: Codable, Equatable {
     }
     func apply(to source: PersonalPage, preserveLamplightGrid: Bool = false) throws -> PersonalPage {
         guard valid, source.calendarSheet == nil, source.compositionPaper == nil else {throw PersonalStorageError.invalid}
+        if let definition=calendarDefinition {
+            let paper=(source.paperRatio ?? .portrait).extent
+            guard definition.slots(in:paper)?.count==capacity,capacity>0 else{throw PersonalStorageError.paperOverflow}
+        }
         guard source.items.filter(\.studioMedia).count <= capacity else {throw PersonalStorageError.paperOverflow}
         var next = source
         let ratio = source.paperRatio ?? .portrait
         next.paperRatio = ratio
         next.studio = self
         next.studioInstanceTransform = nil
+        next.studioForegroundTombstones=nil
         next.frozenLayout = nil
         next.paperBackground = background
         next.backgroundFraming = framing
@@ -320,7 +329,8 @@ struct MomentTemplate: Codable, Equatable {
             $0.locked != true && ($0.isLamplightGrid || ($0.studioOrnament == true && ($0.isDecoration || $0.isText)))
         }
         try placeFixed(in:&next,bounds:ratio.extent)
-        next.items.append(contentsOf:generatedForeground(in:ratio.extent))
+        let existing=Set(next.items.map(\.id))
+        next.items.append(contentsOf:generatedForeground(in:ratio.extent).filter{!existing.contains($0.id)})
         next.lamplightGridManaged = kind == .lamp ? true : nil
         if kind == .lamp {
             var authoredGrid = next.items.first(where: { $0.isLamplightGrid && $0.locked != true })
@@ -432,6 +442,22 @@ extension MomentTemplate {
                     let label=weekdays[(i+definition.calendar.firstWeekday-1)%7]
                     text("weekday-\(i)",label,CGPoint(x:safe.midX-width/2+Double(i)*(cw+definition.gapX)+cw/2,y:(generated.map{$0.frame.minY}.min() ?? y+64)-7),cw,7,ink,opacity:0.85,header:"weekday-\(i)")
                 }
+            }
+            if definition.kind == .blue,let first=generated.first {
+                let offset=(definition.calendar.component(.weekday,from:definition.calendar.dateInterval(of:.month,for:definition.date ?? Date())?.start ?? Date())-definition.calendar.firstWeekday+7)%7
+                let rows=(offset+generated.count+6)/7
+                let safeWidth=safe.width*definition.size
+                let edge=first.frame.width
+                let cx=first.frame.midX-Double(offset%7)*safeWidth/7
+                let top=first.frame.minY
+                let lastY=generated.last?.frame.maxY ?? first.frame.maxY
+                let rect=CGRect(x:cx-safeWidth/14,y:top,width:safeWidth,height:max(edge,lastY-top))
+                var layer=PersonalLayer(sticker:"",at:LayerPoint(x:rect.midX/340,y:rect.midY/340),kind:.decoration)
+                layer.id=PersonalPage.stableID("studio-foreground-calendar-grid")
+                var grid=JournalDecoration(kind:.rectangle,width:rect.width,height:rect.height,stroke:0.6,color:ink)
+                grid.lamplightGridRows=rows
+                layer.decoration=grid;layer.objectOpacity=0.48;layer.studioOrnament=true;layer.studioInstanceMember=true
+                result.insert(layer,at:0)
             }
             for (i,slot) in generated.enumerated() {
                 let size=definition.kind == .week ? 9.0:definition.kind == .year ? 8.0:7.0
@@ -655,8 +681,8 @@ struct StudioArtwork: View, Animatable {
             tape.translateBy(x:329,y:226)
             tape.rotate(by:.degrees(-43))
             tape.fill(Path(CGRect(x:-70,y:-17,width:140,height:34)),with:.color(Color(red:0.83,green:0.66,blue:0.43).opacity(0.92)))
-            c.fill(Path(CGRect(x:744,y:427,width:318,height:319)),with:.color(.white))
             guard !artworkOnly else{return}
+            c.fill(Path(CGRect(x:744,y:427,width:318,height:319)),with:.color(.white))
             c.draw(label(recipe.caption,18,ink),in:CGRect(x:756,y:572,width:294,height:138))
             c.draw(Text("The wild places").font(.custom("SnellRoundhand",size:36)).foregroundColor(.white),at:CGPoint(x:884,y:278))
             c.draw(label("“"+recipe.caption+"”",23),in:CGRect(x:142,y:1338,width:298,height:122))
