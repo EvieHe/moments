@@ -57,35 +57,39 @@
   },
   "agent_receipts": {
     "agent-2": {
-      "mode": "manual_inline_validation",
-      "observed_run_updated_at": "2026-12-14T04:07:05Z",
-      "head": "4d88c47a72c17644be62a39c6b67536b120cc2ff",
+      "observed_at": "2026-12-14T06:22:27Z",
+      "mode": "scheduled",
+      "head": "324d8ddb074ad4b8549a659cd345a30266b362f7",
       "reads": [
         "runbook",
         "delivery-repair",
         "ci-results",
         "loop-state",
         "AGENTS.md",
-        "integration HEAD",
-        "CI and TestFlight actual jobs"
+        "PR #9 HEAD",
+        "actual CI/TestFlight jobs",
+        "original daily swipe failure log"
       ],
-      "action": "Validated new cold-start instructions with actual GitHub reads; both latest CI and TestFlight have active jobs; no duplicate run or release created.",
+      "action": "Native and arm64 jobs now succeeded on active CI 49224207715; Release smoke and UI still active. Original daily swipe failure confirmed at line 335, 510 executed with one failure. Preserve active full regression and archive; no duplicate trigger.",
       "runs": [
         {
-          "id": 49209761340,
-          "source": "843a266dc1a3d41a3365f97c9b55087e1df8aa86",
-          "status": "in_progress",
-          "conclusion": null
+          "id": 49224207715,
+          "native_job": 151433036491,
+          "arm64_job": 151439883422,
+          "status": "in_progress"
         },
         {
-          "id": 49209792110,
-          "source": "4d88c47a72c17644be62a39c6b67536b120cc2ff",
-          "status": "in_progress",
-          "conclusion": null
+          "id": 49224288233,
+          "archive_job": 151432950271,
+          "status": "in_progress"
+        },
+        {
+          "id": 49209761340,
+          "failed_job": 151390540040
         }
       ],
       "error": null,
-      "next": "Scheduled runtime must independently demonstrate actual reads and receipt write; continue latest active CI and release, no duplicate triggers."
+      "next": "Read exact daily swipe result from current UI-0 when complete; if failed, fix gesture ownership and retest. Verify Release smoke and Apple eligibility; no full green yet."
     },
     "dot-ci-supervision": {
       "observed_at": "2026-12-14T06:12:26.346Z",
