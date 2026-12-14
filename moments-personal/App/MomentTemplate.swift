@@ -279,7 +279,7 @@ struct MomentTemplate: Codable, Equatable {
             item.studioFixed(at:LayerPoint(x:item.at.x,y:item.at.y*340/bounds.height))
         }
         value.motion = page.revealRecipe ?? .initial
-        value.slots = page.items.filter(\.studioMedia).map { item in
+        func capturedSlot(_ item:PersonalLayer)->Slot {
             let size = item.logicalSize()
             let rect = CGRect(x:item.at.x-size.width/680,y:(item.at.y*340-size.height/2)/bounds.height,width:size.width/340,height:size.height/bounds.height)
             return Slot(frame:rect,angle:item.angle,contour:item.photoContour,shape:item.photoShape,corner:item.cornerFraction,border:item.photoBorderWidth,borderColor:item.photoBorderColor,style:item.photoFrame,
@@ -287,6 +287,28 @@ struct MomentTemplate: Codable, Equatable {
                         shadow:item.shadow,outline:item.edge,outlineWidth:item.edgeWidth,outlineColor:item.customEdge,
                         outlinePattern:item.outlinePattern,whiteEdge:item.isSticker ? item.whiteEdge:nil,
                         filter:item.photoFilter,grade:item.photoGrade,brightness:item.photoBrightness,saturation:item.photoSaturation)
+        }
+        if let definition=page.studio,definition.kind != .lamp {
+            // A partly filled template is still its full structure. Unfilled
+            // slots come from the instance geometry, not from private media.
+            let transform=page.studioInstanceTransform ?? StudioInstanceTransform()
+            value.slots=(0..<definition.capacity).map { index in
+                if let media=page.items.first(where:{$0.studioMedia && $0.studioSlotIndex==index}) {
+                    return capturedSlot(media)
+                }
+                var spec=definition.slot(index)
+                let frame=spec.frame
+                let center=transform.point(LayerPoint(x:frame.midX,y:frame.midY*bounds.height/340))
+                let width=frame.width*transform.factor,height=frame.height*transform.factor
+                spec.frame=CGRect(x:center.x-width/2,y:center.y*340/bounds.height-height/2,
+                                  width:width,height:height)
+                spec.angle=(spec.angle+transform.angle).truncatingRemainder(dividingBy:360)
+                return spec
+            }
+        } else {
+            // Free pages retain the existing capture semantics. Period-driven
+            // templates require their own generated-definition contract.
+            value.slots=page.items.filter(\.studioMedia).map(capturedSlot)
         }
         guard value.valid else {throw PersonalStorageError.invalid}
         return value
