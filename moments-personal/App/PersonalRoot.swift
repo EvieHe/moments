@@ -2211,6 +2211,7 @@ struct PersonalRoot: View {
                 else {
                     GeometryReader { geometry in
                         Color.clear.preference(key:DailyRibbonHostViewport.self,value:geometry.frame(in:.global))
+                            .personalRegion(.dailyRibbonHostViewport)
                     }.allowsHitTesting(false)
                 }
             }
@@ -2433,6 +2434,7 @@ struct PersonalRoot: View {
             playbackAllowed:!settings && !dailyExpanded && capture.route == .home && tab == .time && activeBook == nil && detail == nil && newPageImport == nil && dailyDraft == nil && !workReceive,
             hostViewport:dailyRibbonHostViewport)
             .id(dailyDay)
+            .transition(.identity)
             .padding(.horizontal,4)
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:!dailyExpanded)
     }
