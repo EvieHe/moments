@@ -1596,6 +1596,15 @@
       "repair_source": "0b5fca34f631ffc5cd44fe56ab9313bfe875cf6b",
       "repair": "Linux exact-source admission respects earlier live beta ownership, latest candidate wins when unowned; paired request grace; archive-priority UI admission and max-parallel=2; early native eligibility check on Linux and Mac; abort only exact failed native diagnostic before export, preserve active upload; paired device audit reuse wait bounded. 12 mocked actual script paths passed; eight JS blocks syntax checked. Runbook uses existing delivery_ownership coordinator, no new task.",
       "next": "Preserve current 73.1/CI 49254301983/49254175130, which were frozen before change. On next approved frozen candidate validate real GitHub workflow syntax and Mac start/end timings, exact ownership, all four UI shards/full gate, early failure cancellation and actual signed audit reuse. No speedup claim before measurement."
+    },
+    {
+      "id": "delivery-20261214-cloud-build-efficiency-phase2",
+      "status": "repair_committed_verification_pending",
+      "priority": "P0",
+      "observed": "67.1 and 68.1 reused identical product source but rebuilt; 68.1 took 17m11s. Prior Release build-for-testing 1348s, launch54s, editor tests159.6s; latest native SwiftCompile cumulative1122.376s (9 tasks; not elapsed). DailyHomeRibbon type checker timeout was fixed by 9e72a554, actual Native build 49254175130 success.",
+      "repair_source": "4d34ee9c1e685527a368750bfcc63874f98ca3ea",
+      "repair": "Exact same-source uploaded/green reuse; Linux preflight ASC check; default branch receipt reconciliation and green-upgrade email b97bec50f641fd67fd4a30847db35ae7e9563d46. Stop invalid beta before export and obsolete failed CI only with full/repair descendant; paired device fallback avoids known invalid candidate. Bounded 768 MiB Debug CAS pilot; slow function/expression profiler with actual log summary, Release and Debug optimization unchanged. Two exact-hash Python scripts passed 10 local fixture assertions; six JS callback mock paths passed; embedded JS syntax checked.",
+      "next": "Keep 73.1 exact candidate (CI 49254175130 / TF 49254301983) intact; existing CI UI shards failing, release gate still pending at inspection. Verify next coordinated candidate's real Linux, Native, Release, Archive, full gate and receipt notification. Rank real long type-check hotspots, refactor highest confirmed targets only and compare true elapsed and compiler cache keys/hits; no measured improvement yet. Test exact Apple build visibility/invalid path and no new Mac for same-source green. No hardware or schedule-agent changes."
     }
   ],
   "integration_ci_handoff": {
