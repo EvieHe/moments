@@ -8327,7 +8327,7 @@ struct PersonalRoot: View {
         guard let recipe=page.studio,let paper=page.fixedBounds else{return nil}
         let transform=page.studioInstanceTransform ?? StudioInstanceTransform()
         let local=transform.unproject(point)
-        let x=local.x*340,y=local.y*340
+        let x=CGFloat(local.x)*340,y=CGFloat(local.y)*340
         return page.studioAvailableIndices(for:recipe,usingInstance:true).filter{$0 != origin}.first {index in
             let spec=recipe.slot(index,in:paper),frame=spec.frame
             let center=CGPoint(x:frame.midX*paper.width,y:frame.midY*paper.height)
@@ -8353,10 +8353,11 @@ struct PersonalRoot: View {
             let transform=page.studioInstanceTransform ?? StudioInstanceTransform()
             if let target=studioSlotDragTarget {
                 let spec=recipe.slot(target,in:paper),frame=spec.frame
-                let center=transform.point(LayerPoint(x:frame.midX,y:frame.midY*paper.height/340))
+                let center=transform.point(LayerPoint(x:Double(frame.midX),y:Double(frame.midY)*Double(paper.height)/340))
+                let scale=CGFloat(transform.factor)*board.unit
                 RoundedRectangle(cornerRadius:4).strokeBorder(theme.ink,lineWidth:2)
-                    .frame(width:frame.width*paper.width*transform.factor*board.unit,
-                           height:frame.height*paper.height*transform.factor*board.unit)
+                    .frame(width:frame.width*paper.width*scale,
+                           height:frame.height*paper.height*scale)
                     .rotationEffect(.degrees(spec.angle+transform.angle)).position(board.local(center))
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -8409,10 +8410,11 @@ struct PersonalRoot: View {
             let geometry=transform ?? page.studioInstanceTransform ?? StudioInstanceTransform()
             ForEach(page.studioVacantIndices,id:\.self) {index in
                 let spec=recipe.slot(index,in:paper),frame=spec.frame
-                let center=geometry.point(LayerPoint(x:frame.midX,y:frame.midY*paper.height/340))
+                let center=geometry.point(LayerPoint(x:Double(frame.midX),y:Double(frame.midY)*Double(paper.height)/340))
                 let position=board.local(center)
-                let width=frame.width*paper.width*geometry.factor*board.unit
-                let height=frame.height*paper.height*geometry.factor*board.unit
+                let scale=CGFloat(geometry.factor)*board.unit
+                let width=frame.width*paper.width*scale
+                let height=frame.height*paper.height*scale
                 RoundedRectangle(cornerRadius:3)
                     .strokeBorder(theme.ink.opacity(0.30),style:StrokeStyle(lineWidth:1,dash:[3,3]))
                     .frame(width:width,height:height).rotationEffect(.degrees(spec.angle+geometry.angle))
