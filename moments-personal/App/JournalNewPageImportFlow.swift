@@ -371,6 +371,12 @@ struct JournalNewPageImportFlow:View {
     @State private var directlyIngest=false
     @State private var preparedSubjects:[Int:[JournalLayoutPreparedMedia]]=[:]
     @State private var subjectSelection=JournalSubjectReviewSelection()
+    @State private var dynamicSubjects:[Int:DynamicStickerSession]=[:]
+    @State private var motionResults:[JournalSubjectReviewID:JournalLayoutPreparedMedia]=[:]
+    @State private var failedMotion:Set<JournalSubjectReviewID>=[]
+    @State private var trackingSubjects=false
+    @State private var trackedCount=0
+    @State private var trackingTotal=0
     @State private var subjectFailures:[Int]=[]
     @State private var subjectPreviews:[JournalSubjectReviewID:CGImage]=[:]
     @State private var originalSubjectSet:[Int:PickedPaperBackground]=[:]
@@ -401,13 +407,17 @@ struct JournalNewPageImportFlow:View {
     private var selectedSubjectIDs:[JournalSubjectReviewID] {subjectSelection.ordered}
     private var selectedSubjectMedia:[JournalLayoutPreparedMedia] {
         selectedSubjectIDs.compactMap {id in
+            if let result=motionResults[id] {return result}
             guard let items=preparedSubjects[id.source],items.indices.contains(id.ordinal) else{return nil}
             return items[id.ordinal]
         }
     }
-    private var preparedSubjectBytes:[Int] {preparedSubjects.values.flatMap{$0.map(\.byteCount)}}
+    private var preparedSubjectBytes:[Int] {preparedSubjects.values.flatMap{$0.map(\.byteCount)}+motionResults.values.map(\.byteCount)}
     private var subjectTiles:[JournalSubjectReviewTile] {
         subjectSelection.available.sorted().compactMap {id in
+            if dynamicSubjects[id.source] != nil {
+                return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:true,original:false)
+            }
             guard let items=preparedSubjects[id.source],items.indices.contains(id.ordinal) else{return nil}
             let item=items[id.ordinal]
             let motion:Bool,original:Bool
@@ -483,7 +493,13 @@ struct JournalNewPageImportFlow:View {
                 }
             }
         }
-        .onDisappear {if !camera && !preparingShot && subjectEdit==nil {token=UUID();task?.cancel();task=nil}}
+        .onDisappear {
+            if !camera && !preparingShot && subjectEdit==nil {
+                token=UUID();task?.cancel();task=nil
+                for session in dynamicSubjects.values {session.cancel()}
+                dynamicSubjects=[:];motionResults=[:];trackingSubjects=false
+            }
+        }
         .onChange(of:stickerIDs) {_,_ in syncTemplatePickOrder()}
         .onChange(of:scenePhase) {_,phase in
             if phase == .background && task != nil {stopPreparing()}
@@ -957,20 +973,30 @@ struct JournalNewPageImportFlow:View {
         if previous != next {
             let loaded=ordered.entries,thumbnails=templateThumbnails
             let prepared=preparedSubjects,previews=subjectPreviews,selection=subjectSelection
-            resetPreparedSelection()
+            let sessions=dynamicSubjects,results=motionResults
+            resetPreparedSelection(preservingMotion:true)
+            for (index,session) in sessions {
+                if !previous.indices.contains(index) || !next.contains(previous[index]) {session.cancel()}
+            }
             // Retain immutable prepared inputs when a user returns to the
             // picker to add or remove another item; only new inputs load.
             for (index,key) in next.enumerated() {
                 guard let oldIndex=previous.firstIndex(of:key),let item=loaded[oldIndex],
                       ordered.insert(item,at:index) else{continue}
                 templateThumbnails[index]=thumbnails[oldIndex]
-                if let results=prepared[oldIndex] {
-                    preparedSubjects[index]=results
-                    subjectSelection.replace(source:index,count:results.count)
-                    for ordinal in results.indices {
+                let candidateCount:Int
+                if let items=prepared[oldIndex] {
+                    preparedSubjects[index]=items;candidateCount=items.count
+                } else if let session=sessions[oldIndex] {
+                    dynamicSubjects[index]=session;candidateCount=session.reviewCandidates.count
+                } else {candidateCount=0}
+                if candidateCount>0 {
+                    subjectSelection.replace(source:index,count:candidateCount)
+                    for ordinal in 0..<candidateCount {
                         let oldID=JournalSubjectReviewID(source:oldIndex,ordinal:ordinal)
                         let newID=JournalSubjectReviewID(source:index,ordinal:ordinal)
                         subjectPreviews[newID]=previews[oldID]
+                        motionResults[newID]=results[oldID]
                         if !selection.selected.contains(oldID) {subjectSelection.toggle(newID,limit:subjectLimit)}
                     }
                 }
@@ -1004,23 +1030,32 @@ struct JournalNewPageImportFlow:View {
         frozenSources=sourceOrder.compactMap{source[$0]}
     }
 
-    private func resetPreparedSelection() {
-        ordered = .init();missing=[];frozenProviders=[];frozenShots=[];frozenSources=[]
+    private func clearSubjectResults(preservingMotion:Bool=false) {
+        if !preservingMotion {for session in dynamicSubjects.values {session.cancel()}}
+        dynamicSubjects=[:];motionResults=[:];failedMotion=[];trackingSubjects=false
         preparedSubjects=[:];subjectSelection = .init();subjectFailures=[];subjectPreviews=[:];originalSubjectSet=[:]
+    }
+    private func resetPreparedSelection(preservingMotion:Bool=false) {
+        ordered = .init();missing=[];frozenProviders=[];frozenShots=[];frozenSources=[]
+        clearSubjectResults(preservingMotion:preservingMotion)
         templateThumbnails=[:]
     }
 
     private func stopPreparing() {
         if inCreation || reviewingExistingSubjects {
             token=UUID();task?.cancel();task=nil
+            if trackingSubjects {
+                for session in dynamicSubjects.values where session.working {session.stopTracking()}
+                trackingSubjects=false
+            }
             errorMessage=nil;loadError=false;saveError=false
         } else {cancelLoad()}
     }
 
     private func loadCreation(_ action:JournalCreationPurpose,previewOnly:Bool=false) {
         guard !busy,!finished,capacity.canContinue else{return}
-        if directlyIngest != (action == .readySticker) || (!purpose.extracts && action.extracts) {
-            preparedSubjects=[:];subjectSelection = .init();subjectFailures=[];subjectPreviews=[:];originalSubjectSet=[:]
+        if directlyIngest != (action == .readySticker) {
+            clearSubjectResults()
         }
         purpose=action;directlyIngest=action == .readySticker
         if action.extracts && creationScreen != .subjects {pushCreation(.subjects)}
@@ -1076,7 +1111,7 @@ struct JournalNewPageImportFlow:View {
     private func showSubjects() {
         if inCreation && creationScreen != .subjects {pushCreation(.subjects)}
         originalSubjectSet=ordered.entries
-        let pending=originalSubjectSet.keys.sorted().filter{preparedSubjects[$0]==nil}
+        let pending=originalSubjectSet.keys.sorted().filter{preparedSubjects[$0]==nil && dynamicSubjects[$0]==nil}
         prepareSubjects(pending)
     }
 
@@ -1089,6 +1124,21 @@ struct JournalNewPageImportFlow:View {
             for index in indices {
                 guard !Task.isCancelled,token==epoch,let item=source[index] else{return}
                 do {
+                    if !asIs,item.movie != nil {
+                        let session=try await DynamicStickerSession.reviewSource(item)
+                        guard !Task.isCancelled,token==epoch else{session.cancel();return}
+                        dynamicSubjects[index]?.cancel()
+                        dynamicSubjects[index]=session
+                        let choices=session.reviewCandidates
+                        subjectSelection.replace(source:index,count:choices.count)
+                        for (ordinal,candidate) in choices.enumerated() {
+                            let bytes=try? Data(contentsOf:candidate.url,options:.mappedIfSafe)
+                            subjectPreviews[JournalSubjectReviewID(source:index,ordinal:ordinal)]=bytes.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)}
+                        }
+                        subjectFailures.removeAll{$0==index}
+                        progress+=1
+                        continue
+                    }
                     let media:[JournalLayoutPreparedMedia]
                     if asIs {
                         media=[.sticker(try await Self.prepareSubject(item,importTransparentSticker:true))]
@@ -1155,6 +1205,9 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func installSubjects(_ items:[JournalLayoutPreparedMedia],source:Int) {
+        dynamicSubjects[source]?.cancel();dynamicSubjects[source]=nil
+        motionResults=motionResults.filter{$0.key.source != source}
+        failedMotion=failedMotion.filter{$0.source != source}
         preparedSubjects[source]=items
         subjectSelection.replace(source:source,count:items.count)
         subjectPreviews=subjectPreviews.filter{$0.key.source != source}
@@ -1170,8 +1223,12 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func confirmSubjects() {
+        let ids=selectedSubjectIDs
+        guard !busy,!finished,scenePhase == .active,!ids.isEmpty,ids.count<=subjectLimit else{return}
+        let unresolved=ids.filter{dynamicSubjects[$0.source] != nil && motionResults[$0]==nil}
+        if !unresolved.isEmpty {trackSelectedSubjects(unresolved);return}
         let selected=selectedSubjectMedia
-        guard !busy,!finished,scenePhase == .active,!selected.isEmpty,selected.count<=subjectLimit else{return}
+        guard selected.count==ids.count else{return}
         if inCreation {submitCreation(creationSubmission());return}
         guard let onSubjectSelection else{return}
         committing=true;errorMessage=nil;saveError=false
@@ -1182,6 +1239,32 @@ struct JournalNewPageImportFlow:View {
             guard token==epoch,!finished,scenePhase == .active else{return}
             do {try onSubjectSelection(selected);finished=true;close()}
             catch {saveError=true;errorMessage=error.localizedDescription}
+        }
+    }
+
+    private func trackSelectedSubjects(_ ids:[JournalSubjectReviewID]) {
+        let epoch=UUID()
+        token=epoch;trackingSubjects=true;trackedCount=0;trackingTotal=ids.count
+        failedMotion.subtract(ids)
+        task=Task { @MainActor in
+            defer {if token==epoch {task=nil;trackingSubjects=false}}
+            for id in ids {
+                guard !Task.isCancelled,token==epoch,let session=dynamicSubjects[id.source] else{return}
+                do {
+                    let result=try await session.trackReviewCandidate(id.ordinal)
+                    guard !Task.isCancelled,token==epoch else{return}
+                    let media=JournalLayoutPreparedMedia.sticker(.motion(result))
+                    guard JournalImportBudget.fits(adding:media.byteCount,occupied:preparedSubjectBytes) else{throw PersonalStorageError.invalid}
+                    motionResults[id]=media
+                } catch {
+                    guard !Task.isCancelled,token==epoch else{return}
+                    failedMotion.insert(id)
+                }
+                trackedCount+=1
+            }
+            guard !Task.isCancelled,token==epoch else{return}
+            task=nil;trackingSubjects=false
+            if failedMotion.isDisjoint(with:subjectSelection.selected) {confirmSubjects()}
         }
     }
 
@@ -1201,21 +1284,26 @@ struct JournalNewPageImportFlow:View {
                 if subjectLimit>1,!subjectSelection.available.isEmpty {
                     Button(subjectSelection.selected == subjectSelection.available ? studioText("取消全选","Deselect all"):studioText("全选","Select all")) {
                         subjectSelection.toggleAll()
-                    }.font(.subheadline.weight(.medium)).frame(minHeight:44).disabled(committing)
+                    }.font(.subheadline.weight(.medium)).frame(minHeight:44).disabled(committing || trackingSubjects)
                 }
             }.padding(.horizontal,16)
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     JournalSubjectReviewGrid(tiles:subjectTiles,selected:subjectSelection.selected,toggle:{id in
-                        guard !committing else{return}
+                        guard !committing,!trackingSubjects else{return}
                         subjectSelection.toggle(id,limit:subjectLimit)
                         UISelectionFeedbackGenerator().selectionChanged()
                     })
                     if busy && !committing {
                         HStack(spacing:8) {
                             ProgressView().controlSize(.small)
-                            Text(studioText("正在提取主体","Extracting subjects")).font(.caption).foregroundStyle(.secondary)
+                            Text(trackingSubjects ? studioText("正在生成动态贴纸","Creating dynamic stickers")+" "+String(trackedCount)+"/"+String(trackingTotal):studioText("正在提取主体","Extracting subjects"))
+                                .font(.caption).foregroundStyle(.secondary)
                         }.frame(maxWidth:.infinity,minHeight:44)
+                    }
+                    if !failedMotion.isDisjoint(with:subjectSelection.selected) {
+                        Text(studioText("部分动态主体跟踪失败，可取消选择或再次确认重试。","Some moving subjects could not be tracked. Deselect them or confirm again to retry."))
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     if !busy && subjectTiles.isEmpty && subjectFailures.isEmpty && missing.isEmpty {
                         Text(studioText("未找到可分离主体","No separate subjects found")).font(.subheadline).foregroundStyle(.secondary)
@@ -1387,7 +1475,7 @@ struct JournalNewPageImportFlow:View {
     }
     private func dismissFlow() {
         guard !committing else{return}
-        cancelLoad();preparingShot=false;permission=false;close()
+        cancelLoad();clearSubjectResults();preparingShot=false;permission=false;close()
     }
     private func openCamera() {
         guard !permission,!camera,!preparingShot,!busy,capacity.remaining>0 else{return}

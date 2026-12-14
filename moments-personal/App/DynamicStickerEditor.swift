@@ -56,6 +56,46 @@ struct DynamicStickerResult {
         source=nil;candidates=[];selected=nil;result=nil
         duration=0;progress=0;selectionSampleTime=0
     }
+    /// Interrupt generation without discarding the confirmed source-frame candidates.
+    func stopTracking() {
+        task?.cancel();task=nil;working=false;result=nil;progress=0
+    }
+
+    static func reviewSource(_ picked:PickedPaperBackground,acceptsLongVideo:Bool=true) async throws -> DynamicStickerSession {
+        let session=DynamicStickerSession()
+        session.acceptsLongVideo=acceptsLongVideo
+        var retained=false
+        defer {if !retained {session.cancel()}}
+        session.load(picked)
+        try await session.waitForReview()
+        if session.candidates.isEmpty && session.duration>0.4 {
+            session.seek(session.duration*0.25)
+            try await session.waitForReview()
+        }
+        guard !session.candidates.isEmpty else{throw JournalLiftError.noSubjects}
+        retained=true
+        return session
+    }
+
+    var reviewCandidates:[Candidate] {candidates.sorted{$0.id<$1.id}}
+    func trackReviewCandidate(_ ordinal:Int) async throws -> DynamicStickerResult {
+        try Task.checkCancellation()
+        let choices=reviewCandidates
+        guard !working,choices.indices.contains(ordinal) else{throw JournalLiftError.noSubjects}
+        selected=choices[ordinal].id;generate(length:3)
+        try await waitForReview()
+        guard let result else{throw JournalLiftError.noSubjects}
+        // The caller owns the frozen result; do not retain a second generated
+        // animation in a session that only needs the original candidate frame.
+        self.result=nil
+        return result
+    }
+
+    private func waitForReview() async throws {
+        while working {try Task.checkCancellation();try await Task.sleep(for:.milliseconds(30))}
+        try Task.checkCancellation()
+    }
+
     func load(_ provider:NSItemProvider) {
         cancel();candidates=[];selected=nil;source=nil;result=nil;error=nil
         working=true
