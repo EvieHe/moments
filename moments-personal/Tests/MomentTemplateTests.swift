@@ -22,6 +22,69 @@ final class MomentTemplateTests: XCTestCase {
         }
         return page
     }
+    func testBlueCalendarGridIncludesFullCellsAndStableDateAnchors() throws {
+        let paper=JournalPaperRatio.portrait.extent
+        for (month,rows) in [(2,4),(4,5),(5,6)] {
+            let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:month,day:1,hour:12)))
+            var definition=JournalCalendarRecipe(kind:.blue,date:date)
+            definition.weekStartsSunday=true
+            for gap in [0.0,6.0,12.0] {
+                definition.gapX=gap;definition.gapY=gap
+                let grid=try XCTUnwrap(definition.monthGrid(in:paper))
+                XCTAssertEqual(grid.rows,rows)
+                let slots=try XCTUnwrap(definition.slots(in:paper))
+                let recipe=MomentTemplate(calendar:definition)
+                let layer=try XCTUnwrap(recipe.generatedForeground(in:paper).first(where:\.isLamplightGrid))
+                XCTAssertEqual(layer.decoration?.lamplightGridRows,rows)
+                XCTAssertEqual(layer.at.x,grid.rect.midX/340,accuracy:0.0001)
+                XCTAssertEqual(layer.at.y,grid.rect.midY/340,accuracy:0.0001)
+                for (index,slot) in slots.enumerated() {
+                    let ordinal=grid.offset+index
+                    XCTAssertEqual(slot.labelCenter.x,grid.rect.minX+Double(ordinal%7)*grid.rect.width/7+7,accuracy:0.0001)
+                    XCTAssertEqual(slot.labelCenter.y,grid.rect.minY+Double(ordinal/7)*grid.rect.height/Double(rows)+7,accuracy:0.0001)
+                }
+            }
+        }
+    }
+
+    func testPortablePeriodTemplateKeepsTransformAndDeletedRolesWithoutPrivateContent() throws {
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:1,day:1,hour:12)))
+        let recipe=MomentTemplate(calendar:JournalCalendarRecipe(kind:.blue,date:date))
+        var source=try recipe.apply(to:page(1))
+        let transform=StudioInstanceTransform(x:0.1,y:0.1,factor:0.8,angle:0)
+        source.items=try source.items.map{try transform.applying(to:$0)}
+        source.studioInstanceTransform=transform
+        let deleted=PersonalPage.stableID("studio-foreground-date-0")
+        let grid=PersonalPage.stableID("studio-foreground-calendar-grid")
+        source.items.removeAll{$0.id==deleted || $0.id==grid}
+        source.studioForegroundTombstones=[deleted,grid]
+        var authored=PersonalLayer(sticker:"",at:.center,kind:.text)
+        authored.content="Private authored text"
+        source.items.append(authored)
+        let captured=try MomentTemplate.capture(source,includeBackground:false,includeAuthored:false)
+        XCTAssertEqual(captured.initialTransform,transform)
+        XCTAssertEqual(captured.hiddenForegroundRoles,[deleted,grid])
+        let encoded=try JSONEncoder().encode(captured)
+        XCTAssertFalse(String(decoding:encoded,as:UTF8.self).contains("Private authored text"))
+        XCTAssertFalse(String(decoding:encoded,as:UTF8.self).contains("secret-0"))
+        let decoded=try JSONDecoder().decode(MomentTemplate.self,from:encoded)
+        let next=try XCTUnwrap(decoded.shiftedPeriod(1))
+        var applied=try next.apply(to:page(1))
+        applied.refreshStudioDateOpacity()
+        XCTAssertEqual(applied.studioInstanceTransform,transform)
+        XCTAssertFalse(applied.items.contains{$0.id==deleted || $0.id==grid})
+        let retained=try XCTUnwrap(applied.items.first{$0.id==PersonalPage.stableID("studio-foreground-date-1")})
+        XCTAssertEqual(retained.objectOpacity,0.9)
+        let slot=next.slot(0)
+        let paper=try XCTUnwrap(applied.fixedBounds)
+        let expected=transform.point(LayerPoint(x:slot.frame.midX,y:slot.frame.midY*paper.height/340))
+        let media=try XCTUnwrap(applied.items.first{$0.studioSlotIndex==0})
+        XCTAssertEqual(media.at.x,expected.x,accuracy:0.0001)
+        XCTAssertEqual(media.at.y,expected.y,accuracy:0.0001)
+        let including=try MomentTemplate.capture(source,includeBackground:false,includeAuthored:true)
+        XCTAssertTrue(including.fixed?.contains{$0.content=="Private authored text"}==true)
+    }
+
     func testCalendarOrdinalAndSixRows() throws {
         var recipe = MomentTemplate(.lamp)
         recipe.year=2026
