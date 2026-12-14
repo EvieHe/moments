@@ -35,10 +35,10 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  # Latest-only across all CI modes on the sole product branch.
-  # Keep PR gates and legacy branches isolated.
-  group: moments-personal-${{ github.ref }}-v2-${{ github.ref == 'refs/heads/integration/ios-v1' && 'latest' || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair-only]')) && 'diagnostic' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration') }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/integration/ios-v1' || (!((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full'))) }}
+  # Integration cancellations are decided by latest-source after checking live beta ownership.
+  # Per-run groups prevent automatic cancellation before that check; PR/legacy stay isolated.
+  group: moments-personal-${{ github.ref }}-v2-${{ github.ref == 'refs/heads/integration/ios-v1' && format('protected-v3-{0}', github.run_id) || ((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'repair') && 'repair' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]') || github.event_name == 'workflow_dispatch' && inputs.mode == 'full') && 'release' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:focus]') || github.event_name == 'workflow_dispatch' && (inputs.mode == 'checkpoint' || inputs.mode == 'auto')) && 'checkpoint' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:repair-only]')) && 'diagnostic' || github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'focus' || inputs.mode == 'build') && 'diagnostic' || 'iteration') }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/integration/ios-v1' && (!((github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:full]')) || (github.event_name == 'workflow_dispatch' && inputs.mode == 'full'))) }}
 
 jobs:
   latest-source:
@@ -58,15 +58,53 @@ jobs:
             const branch = 'integration/ios-v1';
             const active = new Set(['queued', 'in_progress', 'pending', 'waiting', 'requested']);
             const {data: current} = await github.rest.actions.getWorkflowRun({...repo, run_id: context.runId});
-            // Include runs from the retired per-mode concurrency groups.
-            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
-              ...repo, workflow_id: current.workflow_id, branch, per_page: 100
-            });
+            // Never cancel a frozen CI while an actual internal beta needs its exact evidence.
+            // List only active runs, including retired concurrency groups.
+            const listActive = async workflow_id => (await Promise.all([...active].map(status =>
+              github.paginate(github.rest.actions.listWorkflowRuns, {
+                ...repo, workflow_id, branch, status, per_page: 100
+              })))).flat().filter(run => active.has(run.status) &&
+                run.head_branch === branch && ['push','workflow_dispatch'].includes(run.event) &&
+                run.head_repository?.full_name?.toLowerCase() === (repo.owner+'/'+repo.repo).toLowerCase());
+            const runs = await listActive(current.workflow_id);
+            const protectedRuns = new Set();
+            let ownershipKnown = true;
+            try {
+              const releases = await listActive('moments-testflight.yml');
+              for (const release of releases) {
+                if (release.event !== 'push') continue;
+                const message = release.head_commit?.message;
+                if (message && (!message.includes('[testflight:internal-diagnostic]') ||
+                                message.includes('[testflight:external]'))) continue;
+                const {data: file} = await github.rest.repos.getContent({
+                  ...repo, path:'moments-personal/TestFlightRequest.txt', ref:release.head_sha
+                });
+                if (Array.isArray(file) || file.encoding !== 'base64' || typeof file.content !== 'string')
+                  throw new Error('Cannot inspect frozen release request '+release.id);
+                const prefix = 'MOMENTS_RELEASE_V1 ';
+                const line = Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/).filter(s=>s.startsWith(prefix)).at(-1);
+                if (!line) throw new Error('Missing frozen release manifest '+release.id);
+                const request = JSON.parse(line.slice(prefix.length));
+                const paired = runs.find(run => run.id === request.ci_run && run.head_sha === request.source);
+                if (request.stage === 'repair-diagnostic' && paired) {
+                  protectedRuns.add(paired.id);
+                  core.info('Preserve frozen CI '+paired.id+' for active beta '+release.id);
+                }
+              }
+            } catch (error) {
+              // If ownership cannot be proven, do not destroy expensive in-flight evidence.
+              ownershipKnown = false;
+              core.warning('Could not inspect live beta ownership; skip obsolete-run cancellation this round: '+error.message);
+            }
             for (const run of runs) {
-              if (!active.has(run.status) || run.id === current.id || run.run_number >= current.run_number ||
-                  !['push', 'workflow_dispatch'].includes(run.event) ||
-                  run.head_branch !== branch ||
-                  run.head_repository?.full_name?.toLowerCase() !== (repo.owner + '/' + repo.repo).toLowerCase()) continue;
+              if (run.id === current.id || run.run_number >= current.run_number) continue;
+              if (!ownershipKnown || protectedRuns.has(run.id)) continue;
+              // Briefly protect explicit paired CI before the agent appends its release request.
+              const age = Date.now()-Date.parse(run.created_at);
+              if (age>=0 && age<120000 && run.head_commit?.message?.includes('[ci:paired-release]')) {
+                core.info('Preserve just-started paired CI '+run.id+' during release-request grace period');
+                continue;
+              }
               try {
                 await github.rest.actions.cancelWorkflowRun({...repo, run_id: run.id});
                 core.info('Cancellation requested for obsolete CI ' + run.id + ' (' + run.head_sha + ')');
@@ -76,7 +114,7 @@ jobs:
                 core.info('Obsolete CI ' + run.id + ' already ended: ' + fresh.status);
               }
             }
-            // Latest-only cancels obsolete runs; wait on Linux before ordinary native work.
+            // Wait on Linux before ordinary native work; release-owned runs may finish in parallel.
             const message=context.payload.head_commit?.message||'';
             if (context.eventName==='push' && !/\[ci:(full|repair|focus|repair-only|build|paired-release)\]/.test(message)) {
               core.info('Ordinary push: 90-second native coalescing window.');
