@@ -1511,13 +1511,21 @@ struct PersonalRoot: View {
     private var photoImportOverlay: AnyView {
             if let review=batchSubjectReview {
                 return AnyView(JournalLegacySubjectReviewDrawer(review:review,toggle:{id in
+                    guard batchSubjectReview?.saving != true,batchSubjectDecision==nil else{return}
                     batchSubjectReview?.selection.toggle(id,limit:Int.max)
                     UISelectionFeedbackGenerator().selectionChanged()
-                },toggleAll:{batchSubjectReview?.selection.toggleAll()},confirm:{
+                },toggleAll:{
+                    if batchSubjectReview?.saving != true && batchSubjectDecision==nil {batchSubjectReview?.selection.toggleAll()}
+                },confirm:{
                     guard let current=batchSubjectReview,current.ready,!current.selection.selected.isEmpty,
                           batchSubjectDecision==nil else{return}
                     batchSubjectDecision=current.selection.selected
-                },retry:{if batchSubjectReview?.ready==true && batchSubjectDecision==nil {batchSubjectRetry=true}},cancel:{batchTask?.cancel()})
+                    batchSubjectReview?.ready=false
+                },retry:{
+                    if batchSubjectReview?.ready==true && batchSubjectDecision==nil {
+                        batchSubjectRetry=true;batchSubjectReview?.ready=false
+                    }
+                },cancel:{batchTask?.cancel()})
                     .tint(theme.ink).transition(.move(edge:.bottom).combined(with:.opacity)))
             } else if let draft=dailyDraft {
                 return AnyView(DailyCapturePreview(draft:draft,ink:theme.ink,paper:ivory,message:batchImportMessage,
@@ -9811,6 +9819,9 @@ struct PersonalRoot: View {
         }
         let paperRevision:UInt64? = dailyDraftID==nil && libraryTarget==nil ? store.manifestRevision:nil
         let batchEpoch=arrangementEpoch
+        // Freeze real source geometry before the review replaces its preview.
+        let recordedPhotoIndex=dailyPhotoIndex
+        let recordedPhotoFrame=dailySourceFrames[recordedPhotoIndex]
         batchImportMessage = nil
         batchCompleted = 0
         batchTotal = count
@@ -9896,31 +9907,59 @@ struct PersonalRoot: View {
                 break
                 }
                 sources.sort{($0.photoIndex ?? 0)<($1.photoIndex ?? 0)}
-                try Task.checkCancellation()
-                guard let chosen=batchSubjectDecision,!chosen.isEmpty,scenePhase == .active,
-                      !privacyEnabled || unlocked else{return}
-                let detectedSourceCount=sources.count
-                sources=sources.compactMap {source in
-                    guard let index=source.photoIndex else{return nil}
-                    return source.selectingSubjects(Set(chosen.filter{$0.source==index}.map(\.ordinal)))
+                let detectedSources=sources,detectedSourceCount=sources.count
+                let existing=dailyDraftID == nil ? Set<UUID>():Set(store.dailyRecords(day).map(\.id))
+                var savedReceipt:PersonalStore.BatchReceipt?
+                while savedReceipt==nil {
+                    try Task.checkCancellation()
+                    guard let chosen=batchSubjectDecision,!chosen.isEmpty,scenePhase == .active,
+                          !privacyEnabled || unlocked else{return}
+                    sources=detectedSources.compactMap {source in
+                        guard let index=source.photoIndex else{return nil}
+                        return source.selectingSubjects(Set(chosen.filter{$0.source==index}.map(\.ordinal)))
+                    }
+                    guard !sources.isEmpty else{return}
+                    if let dailyDraftID {
+                        guard capture.route == .home,dailyDraft?.id==dailyDraftID else{return}
+                    } else if let libraryTarget {
+                        guard capture.route == .home,tab == .library,validCollectionScope(collectionID)==libraryTarget.scope else{return}
+                    } else if let sourceID {
+                        guard capture.route == .photo,capture.origin==day,capture.source?.id==sourceID else{return}
+                    } else {guard capture.route == .paper(day) else{return}}
+                    if dailyDraftID==nil && libraryTarget==nil {
+                        guard arrangementEpoch==batchEpoch,paperRevision==store.manifestRevision else{throw PersonalStorageError.unavailable}
+                    }
+                    batchSubjectReview?.ready=false;batchSubjectReview?.saving=true
+                    batchSubjectReview?.saveMessage=nil
+                    batchProgress = MomentL10n.text("Adding stickers…")
+                    do {
+                        if dailyDraftID != nil {
+                            savedReceipt=try await store.collectExtractedBatch(sources,day:day,workspace:workspace,
+                                collection:nil,recordDaily:true)
+                        } else if let libraryTarget {
+                            savedReceipt=try await store.collectExtractedBatch(sources,day:day,workspace:workspace,
+                                collection:libraryTarget.collection,assignDefault:libraryTarget.assignDefault)
+                        } else {
+                            store.beginHistory()
+                            savedReceipt=try await store.placeExtractedBatch(sources,day:day,workspace:workspace,expectedRevision:paperRevision)
+                        }
+                    } catch is CancellationError {throw CancellationError()}
+                    catch {
+                        guard !Task.isCancelled,scenePhase == .active else{throw error}
+                        batchSubjectDecision=nil
+                        batchSubjectReview?.saving=false;batchSubjectReview?.ready=true
+                        batchSubjectReview?.saveMessage=studioText("保存失败，可再次确认重试。","Could not save. Confirm again to retry.")
+                        while batchSubjectDecision==nil {
+                            try Task.checkCancellation()
+                            try await Task.sleep(for:.milliseconds(40))
+                        }
+                    }
                 }
-                guard !sources.isEmpty else{return}
-                if let dailyDraftID {
-                    guard capture.route == .home,dailyDraft?.id==dailyDraftID else{return}
-                } else if let libraryTarget {
-                    guard capture.route == .home,tab == .library,validCollectionScope(collectionID)==libraryTarget.scope else{return}
-                } else if let sourceID {
-                    guard capture.route == .photo,capture.origin==day,capture.source?.id==sourceID else{return}
-                } else {guard capture.route == .paper(day) else{return}}
+                guard let result=savedReceipt else{return}
                 withAnimation(JournalMotion.local(reduced:reduceMotion)) {batchSubjectReview=nil}
                 batchSubjectDecision=nil
-                batchProgress = MomentL10n.text("Adding stickers…")
                 if let dailyDraftID {
-                    let existing=Set(store.dailyRecords(day).map(\.id))
-                    let photoFrame=dailySourceFrames[dailyPhotoIndex]
-                    let index=dailyPhotoIndex
-                    let result = try await store.collectExtractedBatch(sources, day: day, workspace: workspace,
-                        collection: nil, recordDaily: true)
+                    let photoFrame=recordedPhotoFrame,index=recordedPhotoIndex
                     guard let completedDraft=dailyDraft,completedDraft.id==dailyDraftID else {return}
                     let unfinished=completedDraft.retryDraft(indices:recovery.retryIndices)
                     if !reduceMotion,scenePhase == .active,let photoFrame,photoFrame.width>0,photoFrame.height>0 {
@@ -9978,18 +10017,13 @@ struct PersonalRoot: View {
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     return
                 }
-                if let libraryTarget {
-                    let result=try await store.collectExtractedBatch(sources,day:day,workspace:workspace,
-                        collection:libraryTarget.collection,assignDefault:libraryTarget.assignDefault)
+                if libraryTarget != nil {
                     let skipped=count-detectedSourceCount
                     show(MomentL10n.format("Saved %lld stickers · %lld new",Int64(result.processed),Int64(result.collected)) +
                          (skipped>0 ? " · " + MomentL10n.format("%lld without subjects",Int64(skipped)) : ""))
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     return
                 }
-                guard arrangementEpoch==batchEpoch,paperRevision==store.manifestRevision else{throw PersonalStorageError.unavailable}
-                store.beginHistory()
-                let result = try await store.placeExtractedBatch(sources, day: day, workspace: workspace,expectedRevision:paperRevision)
                 if sourceID != nil { capture.closePhoto() }
                 batchSelection = nil
                 batchImportMessage = nil

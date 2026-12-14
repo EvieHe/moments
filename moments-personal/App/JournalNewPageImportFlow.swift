@@ -229,6 +229,8 @@ struct JournalLegacySubjectReview {
     let total:Int
     var unavailable=0
     var ready=false
+    var saving=false
+    var saveMessage:String?
 }
 
 struct JournalLegacySubjectReviewDrawer:View {
@@ -265,15 +267,21 @@ struct JournalLegacySubjectReviewDrawer:View {
                     ScrollView {
                         VStack(spacing:12) {
                             JournalSubjectReviewGrid(tiles:review.tiles,selected:review.selection.selected,toggle:toggle)
-                            if !review.ready {
+                            if review.saving {
+                                ProgressView()
+                                Text(studioText("正在保存","Saving")).font(.caption).foregroundStyle(.secondary)
+                            } else if !review.ready {
                                 ProgressView(value:Double(review.completed),total:Double(max(1,review.total)))
                                 Text(studioText("正在提取主体","Extracting subjects")+" "+String(review.completed)+"/"+String(review.total))
                                     .font(.caption).foregroundStyle(.secondary)
                             }
+                            if let message=review.saveMessage {
+                                Text(message).font(.caption).foregroundStyle(.secondary)
+                            }
                             if review.unavailable>0 {
                                 Text(studioText("未能提取的素材","Items without subjects")+" "+String(review.unavailable))
                                     .font(.caption).foregroundStyle(.secondary)
-                                if review.ready {
+                                if review.ready && review.saveMessage==nil {
                                     Button(studioText("重试失败项","Retry unavailable items"),action:retry).frame(minHeight:44)
                                 }
                             }
@@ -681,6 +689,8 @@ struct JournalNewPageImportFlow:View {
             .accessibilityIdentifier("import-next")
     }
     private var creationDetents:Set<PresentationDetent> {
+        // Reuse the same sheet; review is a compact, scrollable drawer.
+        if reviewingSubjects {return [.fraction(0.64)]}
         guard inCreation,step==0,!busy else{return [.large]}
         switch creationScreen {
         case .entry,.journal,.reuse,.collected:return [.medium]

@@ -596,6 +596,7 @@ struct DynamicStickerBatchEditor:View {
                     }
                 }
         }
+        .presentationDetents([.fraction(0.64),.large])
         .sheet(isPresented:$picker) {
             LiveForegroundPicker(limit:6) {providers in
                 picker=false
