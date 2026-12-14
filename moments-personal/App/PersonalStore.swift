@@ -3890,6 +3890,9 @@ final class PersonalStore: ObservableObject {
     /// tombstones, the actual instance transform and unrelated page content.
     private func studioPeriodProposal(_ recipe:MomentTemplate,old:MomentTemplate,source:PersonalPage)throws->PersonalPage {
         guard let paper=source.fixedBounds,!source.studioHasLockedMembers else{throw PersonalStorageError.invalid}
+        if let definition=recipe.calendarDefinition {
+            guard definition.slots(in:paper)?.count==recipe.capacity,recipe.capacity>0 else{throw PersonalStorageError.paperOverflow}
+        }
         let transform=source.studioInstanceTransform ?? StudioInstanceTransform()
         var next=source
         next.studio=recipe
@@ -3928,10 +3931,10 @@ final class PersonalStore: ObservableObject {
                 } else {changed.append(item)}
                 continue
             }
-            if item.isLamplightGrid {
-                var grid=item
-                grid.decoration?.lamplightGridRows=recipe.rows
-                changed.append(grid)
+            if item.isLamplightGrid,recipe.kind == .lamp {
+                let prior=try transform.applying(to:old.lamplightGrid(in:paper))
+                let target=try transform.applying(to:recipe.lamplightGrid(in:paper))
+                changed.append(rebase(item,from:prior,to:target))
             } else {changed.append(item)}
         }
         // A role which was present in the old definition but is absent on
@@ -3952,6 +3955,35 @@ final class PersonalStore: ObservableObject {
         next.refreshStudioDateOpacity()
         guard next.fitsPaper,next.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
         return next
+    }
+
+    private func studioForegroundMetadata(_ recipe:MomentTemplate,old:MomentTemplate,source:PersonalPage)throws->PersonalPage {
+        guard let paper=source.fixedBounds else{throw PersonalStorageError.invalid}
+        var next=source
+        next.studio=recipe
+        let transform=source.studioInstanceTransform ?? StudioInstanceTransform()
+        let previous=Dictionary(uniqueKeysWithValues:old.generatedForeground(in:paper).map{($0.id,$0)})
+        let generated=Dictionary(uniqueKeysWithValues:recipe.generatedForeground(in:paper).map{($0.id,$0)})
+        next.items=source.items.compactMap { item in
+            guard let prior=previous[item.id],item.locked != true else{return item}
+            guard let value=generated[item.id] else{return nil}
+            var revised=item
+            if revised.content==prior.content {revised.content=value.content}
+            return revised
+        }
+        let existing=Set(next.items.map(\.id))
+        for layer in recipe.generatedForeground(in:paper) where previous[layer.id]==nil && !existing.contains(layer.id) && !(source.studioForegroundTombstones ?? []).contains(layer.id) {
+            next.items.append(try transform.applying(to:layer))
+        }
+        next.refreshStudioDateOpacity()
+        guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
+
+    func studioAdjustedProposal(_ recipe:MomentTemplate,source:PersonalPage)throws->PersonalPage {
+        guard let previous=source.studio,previous.calendarDefinition?.kind==recipe.calendarDefinition?.kind,
+              previous.kind==recipe.kind,recipe.valid else{throw PersonalStorageError.invalid}
+        return try studioPeriodProposal(recipe,old:previous,source:source)
     }
 
     func studioStagedProposal(_ recipe:MomentTemplate,staged:StagedLayoutMedia,keeping:Set<UUID>?=nil)throws->PersonalPage {
@@ -3999,6 +4031,8 @@ final class PersonalStore: ObservableObject {
                 if metadata,let previous=page.studio,previous.kind==recipe.kind {
                     if previous.year != recipe.year || previous.month != recipe.month || previous.calendarDefinition != recipe.calendarDefinition {
                         page=try studioProposal(recipe,source:page,preserveLamplightGrid:true)
+                    } else if previous.editableForeground == true && (previous.caption != recipe.caption || previous.ornaments != recipe.ornaments) {
+                        page=try studioForegroundMetadata(recipe,old:previous,source:page)
                     } else {page.studio=recipe}
                     if recipe.kind == .lamp, let index=page.items.firstIndex(where: \.isLamplightGrid) {
                         page.items[index].decoration?.lamplightGridRows=recipe.rows
