@@ -5865,7 +5865,7 @@ struct PersonalRoot: View {
             get:{ placementActions?.id == target.id },
             set:{ if !$0 && placementActions?.id == target.id { placementActions = nil } }
         ),titleVisibility:.hidden) {
-            if layer.isPhoto {
+            if layer.locked != true && (layer.isPhoto || (layer.isSticker && layer.studioSlotIndex != nil)) {
                 Button("Photo"){beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
                 Button("Live Photo"){beginLivePhotoImport(replacing:layer.id)}
             }
@@ -6398,7 +6398,14 @@ struct PersonalRoot: View {
         guard (preview ?? source).studio != nil else{chooseStudioTool(.media,day:day);return}
         let vacant=store.studioVacantSlots(in:preview ?? source)
         guard !vacant.isEmpty,slot.map(vacant.contains) ?? true else {
-            show(studioText("模板已满，可从内容工具继续添加。","Template slots are full. Add independent media from Content."));return
+            if slot==nil && preview==nil {
+                clearStudioFill()
+                chooseStudioTool(.media,day:day)
+                show(studioText("没有可填空位，继续自由添加。","No available slots. Add independent media instead."))
+            } else {
+                show(studioText("没有可填空位，请选择其他位置或先使用模板。","No available slot. Choose another slot or use the template first."))
+            }
+            return
         }
         invalidateArrangementImports()
         studioFillDay=day;studioFillBaseline=source;studioFillSlot=slot;studioFillChoice=true
@@ -7680,7 +7687,7 @@ struct PersonalRoot: View {
         guard case .paper(let day)=capture.route,editing,livePhotoImportTask==nil,!livePhotoImportOpen,livePhotoImportSession==nil,
               (layoutDraftOnly || commitEditorProposal(day)),finishInline(day) else{return}
         if let replacing {
-            guard let target=store.displayPage(day).items.first(where:{$0.id==replacing && $0.isPhoto && $0.locked != true}) else{return}
+            guard let target=store.displayPage(day).items.first(where:{$0.id==replacing && ($0.isPhoto || ($0.isSticker && $0.studioSlotIndex != nil)) && $0.locked != true}) else{return}
             livePhotoReplacement=target
         } else {livePhotoReplacement=nil}
         if !layoutDraftOnly {clearStudioFill();directImportGroup=nil}
@@ -11161,7 +11168,7 @@ struct PersonalRoot: View {
         guard capture.route == .paper(day),!camera,!gallery,!cameraPermissionInFlight,
               !loadingPhoto,batchTask==nil,editorSession.cropOriginal==nil,
               (layoutDraftOnly || commitEditorProposal(day)),finishInline(day) else {return}
-        if let replacing, !store.displayPage(day).items.contains(where:{$0.id==replacing && $0.isPhoto}) {return}
+        if let replacing, !store.displayPage(day).items.contains(where:{$0.id==replacing && ($0.isPhoto || ($0.isSticker && $0.studioSlotIndex != nil)) && $0.locked != true}) {return}
         if !layoutDraftOnly {clearStudioFill();directImportGroup=nil}
         layoutExternalImportDay=layoutDraftOnly ? day:nil
         layoutImportEpoch=layoutDraftOnly ? arrangementEpoch:nil
