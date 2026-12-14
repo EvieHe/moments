@@ -635,8 +635,11 @@ struct PaperRasterMovie:View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var frame:UIImage?
+    @State private var frameURL:URL?
     @State private var session:UUID?
     @Environment(\.journalMotionLoad) private var motionLoad
+    @Environment(\.notebookPlaybackScope) private var notebookPlayback
+    private func continuityKey(_ url:URL)->String? {notebookPlayback?.key("movie|"+url.absoluteString)}
     private struct Playback:Equatable {
         let url:URL
         let active:Bool
@@ -645,8 +648,9 @@ struct PaperRasterMovie:View {
     }
     var body:some View {
         let playback=Playback(url:url,active:scenePhase == .active && !reduced,maxPixel:maxPixel,fps:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24))
+        let retained=continuityKey(url).flatMap { notebookPlayback?.continuity.lastFrame($0)?.image }
         Group {
-            if playback.active,let frame {Image(uiImage:frame).resizable().scaledToFill()}
+            if playback.active,let current=(frameURL==url ? frame:nil) ?? retained {Image(uiImage:current).resizable().scaledToFill()}
             else {Color.clear}
         }
         .task(id:playback) { await display(playback) }
@@ -655,9 +659,13 @@ struct PaperRasterMovie:View {
 
     private func display(_ playback:Playback) async {
         let token=UUID()
-        session=token;frame=nil
+        session=token
+        let scope=notebookPlayback
+        let sharedKey=continuityKey(playback.url)
+        if frameURL != playback.url {frame=nil;frameURL=playback.url}
+        if let scope,let sharedKey,let cached=scope.continuity.lastFrame(sharedKey) {frame=cached.image}
         defer {
-            if session==token {session=nil;frame=nil}
+            if session==token {session=nil;frame=nil;frameURL=nil}
         }
         guard playback.active else{return}
         let span=JournalTrace.begin("LivePaperPlayback")
@@ -689,6 +697,13 @@ struct PaperRasterMovie:View {
                 }
             }
             defer {loop.cancel();player.pause();item.remove(output);player.replaceCurrentItem(with:nil)}
+            if let scope,let sharedKey {
+                let phase=scope.continuity.elapsed(sharedKey).truncatingRemainder(dividingBy:duration)
+                if phase>0.025 {
+                    _=await player.seek(to:CMTime(seconds:phase,preferredTimescale:600),toleranceBefore:.zero,toleranceAfter:.zero)
+                    try Task.checkCancellation()
+                }
+            }
             player.play()
             let clock=ContinuousClock()
             let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.fps))
@@ -703,7 +718,9 @@ struct PaperRasterMovie:View {
                     try Task.checkCancellation()
                     if session==token {
                         if frame==nil {JournalTrace.event("LivePaperFirstFrame")}
-                        frame=UIImage(cgImage:image)
+                        let rendered=UIImage(cgImage:image)
+                        frame=rendered;frameURL=playback.url
+                        if let scope,let sharedKey {scope.continuity.remember(rendered,frame:playback.url.absoluteString,for:sharedKey)}
                     }
                 }
                 // Conversion time is part of the frame interval; don't add a

@@ -227,3 +227,63 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
         }
     }
 }
+
+
+/// Playback continuity belongs to a browsing session, not a particular SwiftUI
+/// renderer. Browse, flight and reader share an epoch and a bounded last-frame
+/// cache. Offscreen surfaces still cancel decoding; no background player pool.
+@MainActor
+final class NotebookPlaybackContinuity {
+    private var epochs:[String:TimeInterval]=[:]
+    private var recent:[String]=[]
+    private var frameKeys:[String:String]=[:]
+    private let images=NSCache<NSString,UIImage>()
+
+    init() {
+        images.countLimit=64
+        images.totalCostLimit=32*1024*1024
+    }
+    func elapsed(_ key:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval {
+        touch(key)
+        if let start=epochs[key] {return max(0,now-start)}
+        epochs[key]=now
+        return 0
+    }
+    func lastFrame(_ key:String)->(image:UIImage,key:String)? {
+        guard let image=images.object(forKey:key as NSString),let frame=frameKeys[key] else{return nil}
+        return (image,frame)
+    }
+    func remember(_ image:UIImage,frame:String,for key:String) {
+        touch(key)
+        frameKeys[key]=frame
+        let cost=(image.cgImage.map { $0.bytesPerRow*$0.height }) ?? 0
+        images.setObject(image,forKey:key as NSString,cost:cost)
+    }
+    private func touch(_ key:String) {
+        if let index=recent.firstIndex(of:key) {recent.remove(at:index)}
+        recent.append(key)
+        if recent.count>96 {
+            let old=recent.removeFirst()
+            epochs.removeValue(forKey:old);frameKeys.removeValue(forKey:old)
+            images.removeObject(forKey:old as NSString)
+        }
+    }
+    func reset() {
+        epochs.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
+    }
+}
+
+struct NotebookPlaybackScope {
+    let continuity:NotebookPlaybackContinuity
+    let page:String
+    func key(_ asset:String)->String {page+"|"+asset}
+}
+private struct NotebookPlaybackScopeKey:EnvironmentKey {
+    static let defaultValue:NotebookPlaybackScope?=nil
+}
+extension EnvironmentValues {
+    var notebookPlaybackScope:NotebookPlaybackScope? {
+        get {self[NotebookPlaybackScopeKey.self]}
+        set {self[NotebookPlaybackScopeKey.self]=newValue}
+    }
+}

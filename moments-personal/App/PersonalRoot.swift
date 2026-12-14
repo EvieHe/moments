@@ -627,6 +627,10 @@ struct PersonalRoot: View {
     @State private var recoveryMessage: String?
     @State private var currentCover: String?
     @State private var notebookPagerMotion = NotebookPagerMotion()
+    @State private var notebookPlaybackContinuity = NotebookPlaybackContinuity()
+    private func notebookPlaybackScope(_ day:String)->NotebookPlaybackScope {
+        NotebookPlaybackScope(continuity:notebookPlaybackContinuity,page:day)
+    }
     @State private var notebookReaderSession = false
     @State private var notebookReaderViewport: CGRect?
     @State private var notebookReaderCollapsing = false
@@ -973,8 +977,9 @@ struct PersonalRoot: View {
             }
             if let day = mountedPaperDay {
                 StartupDeferredView { AnyView(paper(day)) }.id(day)
+                    .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(day):nil)
                     .blur(radius: capture.route == .photo && !reduceTransparency ? 16 : 0)
-                    .opacity(coverFlight != nil ? 0 : (capture.route == .photo && reduceTransparency ? 0 : 1))
+                    .opacity(capture.route == .photo && reduceTransparency ? 0 : 1)
                     .allowsHitTesting(capture.route != .photo && (coverFlight == nil || notebookReaderCollapsing))
                     .accessibilityHidden(capture.route == .photo || coverFlight != nil)
             }
@@ -998,6 +1003,7 @@ struct PersonalRoot: View {
                         JournalCoverFlight(day: flight.origin.day, page: flight.page, theme: flight.theme, store: store,
                                            source: flight.origin.rect,
                                            destination: flight.readerRect, progress: coverProgress)
+                            .environment(\.notebookPlaybackScope,notebookPlaybackScope(flight.origin.day))
                     }
                 }
                 .allowsHitTesting(false).accessibilityHidden(true).zIndex(6)
@@ -1010,7 +1016,8 @@ struct PersonalRoot: View {
                         notebookCoverArt(flight.origin.ref)
                     } paper: {
                         if let key=flight.page, store.canOpen(key) {
-                            JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,fullPage:true)
+                            JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
+                                .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
                                 .clipShape(RoundedRectangle(cornerRadius:5))
                         } else { Color.clear }
                     }
@@ -2959,6 +2966,7 @@ struct PersonalRoot: View {
 
     private func enterBook(_ ref: NotebookRef, source: CGRect? = nil) {
         guard homeNotebookFlight == nil else { return }
+        notebookPlaybackContinuity.reset()
         calendarScrollMemory.remember()
         tab = .time
         activeBook = ref
@@ -3398,8 +3406,9 @@ struct PersonalRoot: View {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                fullPage:true,revealPhase:.immediate,playBackground:currentCover==day && !bookMorphing && !reduceMotion && capture.route == .home,
+                fullPage:true,revealPhase:.immediate,playBackground:currentCover==day && !bookMorphing && !reduceMotion && capture.route == .home && coverFlight==nil && homeNotebookFlight==nil,
                 playbackSurface:.notebookPager)
+                .environment(\.notebookPlaybackScope,notebookPlaybackScope(day))
                 .id(day)
                 .frame(width:size.width,height:size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 5))
@@ -3985,9 +3994,12 @@ struct PersonalRoot: View {
             let fitViewport = EditorV3Geometry.workspaceFitViewport(reference)
             VStack(spacing: 0) {
                 StartupDeferredView { paperHeader(day,page:page,activePaper:activePaper) }
+                    .opacity(coverFlight == nil ? 1 : Double(min(1,max(0,(coverProgress-0.55)/0.45))))
                 StartupDeferredView { AnyView(paperViewport(day,page:page,activePaper:activePaper,fitViewport:fitViewport)) }
+                    .opacity(coverFlight == nil ? 1 : 0)
                     .allowsHitTesting(pendingDirectSave==nil)
                 StartupDeferredView { AnyView(paperFooter(day,page:page,activePaper:activePaper)) }
+                    .opacity(coverFlight == nil ? 1 : Double(min(1,max(0,(coverProgress-0.55)/0.45))))
             }
             .animation(JournalMotion.panel(reduced:reduceMotion),value:editorSession.editorInspector != nil)
             // Panel height transitions, not brush/slider edits, animate.
@@ -4167,7 +4179,8 @@ struct PersonalRoot: View {
         let page = store.displayPage(key)
         let extent = page.compositionExtent()
         let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:fitViewport)/max(1,extent.width))
-        return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate)
+        return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate,playBackground:notebookReaderSession,playForeground:notebookReaderSession,playbackSurface:.readingPage)
+            .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(key):nil)
             .background { Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit) }
             .journalGrade(page.pageGrade)
             .frame(maxWidth:.infinity,alignment:.top)
@@ -4351,7 +4364,10 @@ struct PersonalRoot: View {
                         }
                     } else {
                         HStack(spacing: 0) {
-                            Button { store.beginHistory(); editing = true } label: {
+                            Button {
+                                if notebookReaderSession {beginNotebookReaderEdit(day)}
+                                else {store.beginHistory(); editing = true}
+                            } label: {
                                 MomentIcon("pencil", size: 20).frame(width: 44, height: 44)
                             }.accessibilityLabel("Edit journal")
                             tool("square.and.arrow.up", "Share journal") { exportJournal(day, pdf: false) }
@@ -5675,7 +5691,9 @@ struct PersonalRoot: View {
             // tap after editing must resolve against the saved paper.
             return .immediate
         }
-        return .reveal
+        // A notebook transition already presented the completed sheet.
+        // Never start its authored arrival recipe again on a reader remount.
+        return notebookReaderSession ? .immediate:.reveal
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
@@ -5700,7 +5718,8 @@ struct PersonalRoot: View {
             if layer.isPhoto, let image {
                 Button {
                     guard !paperTouches.blocked,!paperPinching else { return }
-                    readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)
+                    if notebookReaderSession {beginNotebookReaderEdit(day)}
+                    else {readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)}
                 } label: {
                     PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day))
                         .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
@@ -5709,9 +5728,17 @@ struct PersonalRoot: View {
                 .frame(width: logical.width * unit, height: logical.height * unit)
                 .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
                 .position(board.local(layer.at))
-                .accessibilityLabel("View original photo")
+                .accessibilityLabel(notebookReaderSession ? "Edit journal":"View original photo")
+                .contextMenu {
+                    if notebookReaderSession {
+                        Button("View original photo") { readingPhoto=JournalReadingPhoto(id:layer.sticker,image:image) }
+                    }
+                }
+                .accessibilityAction(named:Text("View original photo")) {
+                    readingPhoto=JournalReadingPhoto(id:layer.sticker,image:image)
+                }
             } else {
-                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil)
+                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && coverFlight==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && coverFlight==nil)
                     .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
@@ -8363,7 +8390,7 @@ struct PersonalRoot: View {
         }
     }
     private func motionURL(_ layer:PersonalLayer,day:String)->URL? {
-        guard capture.route == .paper(day),!reduceMotion,!paperPinching,readerTurn==nil,capture.held==nil,
+        guard capture.route == .paper(day),!reduceMotion,!paperPinching,readerTurn==nil,coverFlight==nil,capture.held==nil,
               !editing || (editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && editorSession.cropOriginal?.id != layer.id),
               layer.motionPaused != true,let key=layer.photoMovie else{return nil}
         return store.paperMovieURL(key)
