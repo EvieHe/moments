@@ -6994,6 +6994,10 @@ struct PersonalRoot: View {
                     editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中整体","Select layout group")) {requestAutoLayout(day)}
                         .accessibilityIdentifier("editor-layout-selected")
                 }
+                // Keep the existing More menu visible when photo tools overflow the dock.
+                if layer.isPhoto && !isTyping {
+                    StartupDeferredView {photoMoreMenu(layer,day:day,page:page)}
+                }
                 if layer.locked == true {
                     editorDockButton("lock.open", "Unlock", "Unlock") {
                         var next = layer; next.locked = false; commitEditorStyle(next, day: day)
@@ -7051,9 +7055,8 @@ struct PersonalRoot: View {
                     editorDockButton("rectangle.3.group","Layout","Layout") {requestAutoLayout(day)}
                         .accessibilityIdentifier("editor-layout-selected")
                 }
-                if !isTyping {
-                    if layer.isPhoto {StartupDeferredView {photoMoreMenu(layer,day:day,page:page)}}
-                    else {StartupDeferredView {AnyView(editorDirectActions(layer,day:day,page:page))}}
+                if !isTyping && !layer.isPhoto {
+                    StartupDeferredView {AnyView(editorDirectActions(layer,day:day,page:page))}
                 }
             } else {
                 StudioBookmarks(active:activeStudioTool,theme:theme,offPaperCount:page.offPaperMedia.count,
