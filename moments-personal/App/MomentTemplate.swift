@@ -260,8 +260,18 @@ struct MomentTemplate: Codable, Equatable {
         return Set(names.map{PersonalPage.stableID("studio-foreground-"+$0)})
     }
     var valid: Bool {
-        extrasValid && (foregroundOverrides.map{Set($0.keys).isSubset(of:Self.portableForegroundRoleIDs) && $0.values.allSatisfy(\.valid)} ?? true) && (lampMediaSettings.map{$0.valid && kind == .lamp && calendarDefinition == nil} ?? true) && (hiddenForegroundRoles?.isSubset(of:Self.portableForegroundRoleIDs) ?? true) && (initialTransform.map{$0.valid && periodDriven} ?? true) && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
-        (motion.stagger.map { (0...0.2).contains($0) } ?? true) && slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
+        guard extrasValid,
+              hiddenForegroundRoles?.isSubset(of:Self.portableForegroundRoleIDs) ?? true,
+              initialTransform.map({$0.valid && periodDriven}) ?? true,
+              lampMediaSettings.map({$0.valid && kind == .lamp && calendarDefinition == nil}) ?? true,
+              calendarDefinition?.valid ?? true else{return false}
+        if let overrides=foregroundOverrides {
+            guard Set(overrides.keys).isSubset(of:Self.portableForegroundRoleIDs),
+                  overrides.allSatisfy({$0.key==$0.value.style.id && $0.value.valid}) else{return false}
+        }
+        return (1...9999).contains(year) && (1...12).contains(month) && caption.count<=300 &&
+            (motion.stagger.map{(0...0.2).contains($0)} ?? true) && slots.count<=100 &&
+            slots.allSatisfy(\.valid) && (color?.valid ?? true)
     }
     var first: Date { Self.calendar.date(from: DateComponents(year: year,month: month,day: 1,hour: 12)) ?? .distantPast }
     var offset: Int { Self.calendar.component(.weekday,from:first)-1 }
