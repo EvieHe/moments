@@ -4189,6 +4189,18 @@ final class PersonalStore: ObservableObject {
     }
 
     func applySelectionTransform(_ proposed:PersonalPage,source:PersonalPage,ids:Set<UUID>,day:String,wholeStudio:Bool=false)throws {
+        if ids.isEmpty,wholeStudio,source.studio != nil {
+            // An empty template still has a logical structure. No placeholder
+            // media or fabricated layer is needed to persist its geometry.
+            _ = try source.studioTransform(after:proposed,ids:ids)
+            try write {value in
+                guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
+                guard proposed != source else{return}
+                try Self.save(proposed,day:day,in:&value)
+                try Self.validateNotebook(value)
+            }
+            return
+        }
         guard !ids.isEmpty,proposed.items.map(\.id)==source.items.map(\.id),proposed.fitsPaper else{throw PersonalStorageError.invalid}
         var allowed=source
         for i in source.items.indices {
@@ -6031,12 +6043,59 @@ extension PersonalPage {
             box.union(actual.slotBounds(recipe.slot(index),in:paper))
         }
     }
+    var studioHasLockedMembers:Bool {
+        studio != nil && items.contains {
+            $0.locked == true && ($0.studioSlotIndex != nil || $0.studioInstanceMember == true ||
+                                  $0.studioOrnament == true || $0.isLamplightGrid)
+        }
+    }
+    func emptyStudioTransformed(anchor:CGPoint,factor:Double,rotation radians:Double,translation:CGSize)throws->PersonalPage {
+        guard studio != nil,let paper=fixedBounds,editableTemplateMemberIDs.isEmpty,
+              !studioHasLockedMembers,factor.isFinite,factor>0,radians.isFinite,
+              [anchor.x,anchor.y,translation.width,translation.height].allSatisfy(\.isFinite)
+        else{throw PersonalStorageError.invalid}
+        let current=studioInstanceTransform ?? StudioInstanceTransform()
+        guard current.valid else{throw PersonalStorageError.invalid}
+        let pivot=LayerPoint(x:anchor.x/340,y:anchor.y/340)
+        let turn=PaperPairGeometry.rotation(radians)*180/Double.pi
+        func candidate(_ f:Double,_ shift:CGSize)->StudioInstanceTransform {
+            var delta=StudioInstanceTransform(factor:f,angle:turn)
+            let projected=delta.point(pivot)
+            delta.x=pivot.x-projected.x+shift.width/340
+            delta.y=pivot.y-projected.y+shift.height/340
+            return current.followed(by:delta)
+        }
+        let rotated=studioStructureBounds(transform:candidate(1,.zero))
+        guard !rotated.isNull else{throw PersonalStorageError.invalid}
+        let lower=0.25/current.factor
+        let upper=min(2.5/current.factor,Double(paper.width/max(0.001,rotated.width)),
+                      Double(paper.height/max(0.001,rotated.height)))
+        guard lower<=upper else{throw PersonalStorageError.paperOverflow}
+        let applied=min(upper,max(lower,factor))
+        var transform=candidate(applied,translation)
+        let bounds=studioStructureBounds(transform:transform)
+        transform.x += Double(min(paper.maxX-bounds.maxX,max(paper.minX-bounds.minX,0))/340)
+        transform.y += Double(min(paper.maxY-bounds.maxY,max(paper.minY-bounds.minY,0))/340)
+        var next=self
+        next.studioInstanceTransform=transform == StudioInstanceTransform() ? nil:transform
+        _ = try studioTransform(after:next,ids:[])
+        return next
+    }
     /// Only an explicit whole-template gesture can update the shared slot
     /// transform; individual edits and temporary multi-selection do not.
     func studioTransform(after proposed:PersonalPage,ids:Set<UUID>)throws->StudioInstanceTransform {
         guard let recipe=studio,let paper=fixedBounds,ids==editableTemplateMemberIDs,
-              !items.contains(where:{$0.locked == true && ($0.studioSlotIndex != nil || $0.studioInstanceMember == true || $0.studioOrnament == true || $0.isLamplightGrid)}),
-              let first=items.first(where:{ids.contains($0.id)}),
+              !studioHasLockedMembers else{throw PersonalStorageError.invalid}
+        if ids.isEmpty {
+            var allowed=self
+            allowed.studioInstanceTransform=proposed.studioInstanceTransform
+            let next=proposed.studioInstanceTransform ?? StudioInstanceTransform()
+            guard allowed==proposed,next.valid,(0..<recipe.capacity).allSatisfy({
+                JournalRecipeGeometry.contains(paper,next.slotBounds(recipe.slot($0),in:paper))
+            }) else{throw PersonalStorageError.invalid}
+            return next
+        }
+        guard let first=items.first(where:{ids.contains($0.id)}),
               let changed=proposed.items.first(where:{$0.id==first.id}) else{throw PersonalStorageError.invalid}
         let delta=StudioInstanceTransform.between(first,changed)
         for old in items where ids.contains(old.id) {
