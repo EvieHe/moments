@@ -20,7 +20,10 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     private func revealDailyAction(_ app:XCUIApplication,_ identifier:String) {
         let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
-        let button=app.buttons[identifier]
+        if identifier == "daily-open-collection",app.buttons["daily-back"].exists {return}
+        let button=identifier == "daily-open-collection" ?
+            app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-")).firstMatch :
+            app.buttons[identifier]
         XCTAssertTrue(browse.waitForExistence(timeout:5))
         XCTAssertTrue(button.waitForExistence(timeout:5))
         func visible()->Bool {
@@ -40,9 +43,17 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     private func openSelectedDailyJournal(_ app:XCUIApplication) {
         XCTAssertFalse(app.buttons["journal-done"].exists,"Selecting a date must not open or create a journal")
-        revealDailyAction(app,"daily-banner-options")
-        let action=app.buttons["daily-open-journal"]
-        XCTAssertTrue(action.waitForExistence(timeout:5));XCTAssertTrue(action.isHittable);action.tap()
+        let cards=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-"))
+        if app.buttons["daily-back"].exists || cards.firstMatch.exists {
+            revealDailyAction(app,"daily-open-collection")
+            app.buttons["daily-collection-options"].tap()
+            let action=app.buttons["daily-open-journal"]
+            XCTAssertTrue(action.waitForExistence(timeout:5));XCTAssertTrue(action.isHittable);action.tap()
+        } else {
+            revealDailyAction(app,"daily-add-empty")
+            let action=app.buttons["creation-open-journal"]
+            XCTAssertTrue(action.waitForExistence(timeout:5));XCTAssertTrue(action.isHittable);action.tap()
+        }
     }
 
     // Text-only creation uses the explicit journal action, not global +.
@@ -313,21 +324,34 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal() {
+    func testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal() throws {
         let run=UUID().uuidString
-        let app=app(run:run)
+        let fixture=try mixedJournalBackup()
+        var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(root["notebook"] as? [String:Any])
+        let pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        let diary=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        let items=try XCTUnwrap(diary["items"] as? [[String:Any]])
+        let sticker=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="sticker"})?["sticker"] as? String)
+        let photo=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="photo"})?["sticker"] as? String)
+        notebook["pages"]=[String:Any]()
+        notebook["dailyStickers"]=[["id":UUID().uuidString,"day":fixture.day,"asset":sticker,
+                                    "source":photo,"recorded":1000,"metadata":[:]]]
+        root["notebook"]=notebook;root["version"]=4
+        let app=app(run:run,backup:try JSONSerialization.data(withJSONObject:root))
+        app.buttons["day-"+fixture.day].tap()
         revealDailyAction(app,"daily-open-collection")
         let back=app.buttons["daily-back"]
         let count=app.staticTexts["daily-record-count"]
         XCTAssertTrue(back.waitForExistence(timeout:5))
         XCTAssertTrue(count.waitForExistence(timeout:5))
-        XCTAssertTrue(count.label.hasSuffix("· 0"))
-        XCTAssertFalse(app.buttons["daily-generate"].exists)
+        XCTAssertTrue(count.label.hasSuffix("· 1"))
         let initial=count.label
         let previous=app.buttons["Previous week"]
         XCTAssertTrue(previous.isHittable);previous.tap()
         let changed=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in count.label != initial && count.label.hasSuffix("· 0")},object:nil)
         XCTAssertEqual(XCTWaiter.wait(for:[changed],timeout:8),.completed)
+        XCTAssertFalse(app.buttons["daily-generate"].exists)
         let previousCount=count.label
         let pagerStart=app.coordinate(withNormalizedOffset:CGVector(dx:0.72,dy:0.52))
         pagerStart.press(forDuration:0.05,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.24,dy:0.52)))
@@ -340,11 +364,16 @@ final class PersonalNavigationTests: XCTestCase {
         let frame=app.frame
         let start=app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:2,dy:frame.height*0.5))
         start.press(forDuration:0.05,thenDragTo:start.withOffset(CGVector(dx:frame.width*0.72,dy:0)))
-        XCTAssertTrue(app.buttons["daily-open-collection"].waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["daily-add-empty"].waitForExistence(timeout:8))
         XCTAssertFalse(back.exists)
-        revealDailyAction(app,"daily-open-collection")
-        XCTAssertTrue(count.waitForExistence(timeout:5))
-        XCTAssertEqual(count.label,previousCount)
+        // Returning from the collection preserves its selected empty day,
+        // even though the redundant expand button is no longer present.
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX");formatter.calendar=Calendar(identifier:.gregorian)
+        formatter.dateFormat="yyyy-MM-dd"
+        let selected=try XCTUnwrap(formatter.calendar.date(byAdding:.day,value:-7,to:try XCTUnwrap(formatter.date(from:fixture.day))))
+        XCTAssertTrue(app.scrollViews["daily-ribbon-"+formatter.string(from:selected)].exists)
+        XCTAssertFalse(app.buttons["daily-open-collection"].exists)
         app.terminate()
         let restored=self.app(run:run)
         openLibrary(restored,section:"Journals")
@@ -393,9 +422,11 @@ final class PersonalNavigationTests: XCTestCase {
         }
         XCTAssertTrue(ribbonVisible(), app.debugDescription)
 
-        XCTAssertEqual(app.buttons["daily-open-collection"].value as? String,"5",
-                       "The validated backup must restore all five unique daily records")
         let cards = strip.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-"))
+        let first=cards.firstMatch
+        XCTAssertTrue(first.exists)
+        XCTAssertLessThanOrEqual(first.frame.minX-strip.frame.minX,18,"The first sticker must not begin in the middle")
+        XCTAssertFalse(app.buttons["daily-open-collection"].exists)
         // Native virtualization can keep offscreen cards out of the accessibility
         // tree. Record accessible IDs reached by actual swipes rather than
         // trusting a counter which could still hide the final two records.
@@ -409,7 +440,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(seen,Set(recordIDs.map{"daily-ribbon-record-"+$0}))
         XCTAssertTrue(strip.exists,"Same-day scroll must not leave the selected date")
         XCTAssertFalse(app.buttons["daily-open-journal"].exists,"No persistent journal button below the ribbon")
-        XCTAssertTrue(app.buttons["daily-banner-options"].exists)
+        XCTAssertFalse(app.buttons["daily-banner-options"].exists)
+        XCTAssertTrue(app.buttons["journal-settings"].exists)
 
         let dayFormatter=DateFormatter()
         dayFormatter.calendar=Calendar(identifier:.gregorian)
