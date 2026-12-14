@@ -9,7 +9,8 @@ struct JournalCalendarRecipe: Codable, Equatable {
         var titleFont:String {
             switch self {case .quiet:"SouthParadise";case .blue:"OfficeTypeWritter";case .week:"GamaHand";case .year:"SilenceRocken"}
         }
-        var filledOpacity:Double {self == .week ? 0.65:0.4}
+        var emptyOpacity:Double {self == .year ? 0.85:0.9}
+        var filledOpacity:Double {self == .year ? 0.85:self == .week ? 0.65:0.4}
         var defaultSize:Double {switch self {case .quiet:0.82;case .blue:0.84;case .week:0.9;case .year:0.88}}
     }
     var kind:Kind
@@ -123,66 +124,68 @@ struct JournalCalendarRecipe: Codable, Equatable {
               let start=calendar.dateInterval(of:.month,for:date)?.start,
               let range=calendar.range(of:.day,in:.month,for:date) else{return nil}
         let safe=safeRect(in:paper)
-        let top=safe.minY+min(72,safe.height*0.2)
-        let available=CGRect(x:safe.minX,y:top,width:safe.width,height:safe.maxY-top)
-        let width=available.width*size,height=available.height*size
-        let y=kind == .blue ? available.maxY-height:available.midY-height/2
         let offset=(calendar.component(.weekday,from:start)-calendar.firstWeekday+7)%7
         let rows=(offset+range.count+6)/7
-        let rect=CGRect(x:available.midX-width/2-gapX/2,y:y+14-gapY/2,
-                        width:width+gapX,height:height-14+gapY)
-        guard rect.width>0,rect.height>0,rows>0 else{return nil}
+        let bottom=kind == .blue ? min(safe.maxY,paper.maxY-58*paper.height/453.333):safe.maxY
+        let preferredTop=paper.minY+129*paper.height/453.333
+        let minimumTop=kind == .blue ? safe.minY+min(150,safe.height*0.44):max(safe.minY+70,preferredTop)
+        let heightBudget=min(safe.height*size,bottom-minimumTop)
+        let edge=min((safe.width*size-6*gapX)/7,(heightBudget-Double(rows-1)*gapY)/Double(rows))
+        guard edge>=1,edge.isFinite else{return nil}
+        let contentHeight=Double(rows)*edge+Double(rows-1)*gapY
+        let top=kind == .blue ? bottom-contentHeight:minimumTop
+        let width=7*(edge+gapX),height=Double(rows)*(edge+gapY)
+        let rect=CGRect(x:safe.midX-width/2,y:top-gapY/2,width:width,height:height)
         return (rect,rows,offset)
     }
 
-    /// Logical 340-point paper geometry. Empty and filled slots have exactly
-    /// the same label anchor. Dates are never shifted to make room for media.
+    /// Reproduce the approved r6 geometry at portrait size; constrain the
+    /// same proportions and actual inter-frame gaps on other paper ratios.
     func slots(in paper:CGRect)->[Slot]? {
         guard valid,let date,paper.width>0,paper.height>0 else{return nil}
         let safe=safeRect(in:paper)
-        let top=safe.minY+min(72,safe.height*0.2)
-        let available=CGRect(x:safe.minX,y:top,width:safe.width,height:safe.maxY-top)
-        guard available.width>0,available.height>0 else{return nil}
-        let width=available.width*size,height=available.height*size
-        let y=kind == .blue ? available.maxY-height:available.midY-height/2
-        let target=CGRect(x:available.midX-width/2,y:y,width:width,height:height)
         var slots:[Slot]=[]
         if kind == .year {
-            let cw=(target.width-2*gapX)/3,ch=(target.height-3*gapY)/4
-            guard cw>0,ch>12 else{return nil}
+            let top=max(safe.minY+65,paper.minY+108*paper.height/453.333)
+            let budget=min(safe.height*size,safe.maxY-top)
+            let h=min((safe.width*size-2*gapX)/4,(budget-3*(19+gapY))/4)
+            let w=h*4/3
+            guard w>0,h>0 else{return nil}
+            let x0=safe.midX-(3*w+2*gapX)/2
             for index in 0..<12 {
-                let x=target.minX+Double(index%3)*(cw+gapX),y=target.minY+Double(index/3)*(ch+gapY)
-                let h=min(ch-12,cw*0.75),w=h*4/3
-                let frame=CGRect(x:x+(cw-w)/2,y:y,width:w,height:h)
-                let monthDate=calendar.date(from:DateComponents(year:year,month:index+1,day:1,hour:12))!
-                slots.append(Slot(key:String(key(monthDate).prefix(7)),label:formatter("MMM").string(from:monthDate).uppercased(),frame:frame,labelCenter:CGPoint(x:x+cw/2,y:y+h+6)))
+                let x=x0+Double(index%3)*(w+gapX),y=top+Double(index/3)*(h+19+gapY)
+                let frame=CGRect(x:x,y:y,width:w,height:h)
+                guard let monthDate=calendar.date(from:DateComponents(year:year,month:index+1,day:1,hour:12)) else{return nil}
+                slots.append(Slot(key:String(key(monthDate).prefix(7)),label:formatter("MMM").string(from:monthDate).uppercased(),frame:frame,labelCenter:CGPoint(x:x+w/2,y:y-6)))
             }
         } else if kind == .week {
             guard let start=calendar.dateInterval(of:.weekOfYear,for:date)?.start else{return nil}
-            let ch=(target.height-6*gapY)/7
-            let w=min(target.width*0.58,ch*4/3),h=w*0.75
+            let top=max(safe.minY+62,paper.minY+99*paper.height/453.333)
+            let budget=min(safe.height*size,safe.maxY-top)
+            let h=min(39*size/0.9,(budget-6*gapY)/7,(safe.width*size-64-gapX)*0.75)
+            let w=h*4/3
             guard h>0,w>0 else{return nil}
+            let x0=safe.midX-(64+gapX+w)/2
             for index in 0..<7 {
                 guard let d=calendar.date(byAdding:.day,value:index,to:start) else{return nil}
-                let cy=target.minY+Double(index)*(ch+gapY)+ch/2
-                let frame=CGRect(x:target.maxX-w,y:cy-h/2,width:w,height:h)
-                slots.append(Slot(key:key(d),label:formatter("EEE dd").string(from:d).uppercased(),frame:frame,labelCenter:CGPoint(x:target.minX+(target.width-w-gapX)/2,y:cy)))
+                let cy=top+Double(index)*(h+gapY)+h/2
+                let frame=CGRect(x:x0+64+gapX,y:cy-h/2,width:w,height:h)
+                slots.append(Slot(key:key(d),label:formatter("EEE  dd").string(from:d).uppercased(),frame:frame,labelCenter:CGPoint(x:x0+32,y:cy+3)))
             }
         } else {
-            guard let start=calendar.dateInterval(of:.month,for:date)?.start,let range=calendar.range(of:.day,in:.month,for:date) else{return nil}
-            let offset=(calendar.component(.weekday,from:start)-calendar.firstWeekday+7)%7
-            let rows=(offset+range.count+6)/7
-            let cw=(target.width-6*gapX)/7
-            let ch=(target.height-14-Double(rows-1)*gapY)/Double(rows)
-            let edge=min(cw,ch)
+            guard let start=calendar.dateInterval(of:.month,for:date)?.start,
+                  let range=calendar.range(of:.day,in:.month,for:date),
+                  let grid=monthGrid(in:paper) else{return nil}
+            let stepX=grid.rect.width/7,stepY=grid.rect.height/Double(grid.rows)
+            let edge=min(stepX-gapX,stepY-gapY)
             guard edge>0 else{return nil}
             for index in 0..<range.count {
                 guard let d=calendar.date(byAdding:.day,value:index,to:start) else{return nil}
-                let cell=index+offset
-                let cx=target.minX+Double(cell%7)*(cw+gapX)+cw/2
-                let cy=target.minY+14+Double(cell/7)*(ch+gapY)+ch/2
+                let cell=index+grid.offset
+                let cx=grid.rect.minX+(Double(cell%7)+0.5)*stepX
+                let cy=grid.rect.minY+(Double(cell/7)+0.5)*stepY
                 let frame=CGRect(x:cx-edge/2,y:cy-edge/2,width:edge,height:edge)
-                let anchor=kind == .blue ? CGPoint(x:cx-(cw+gapX)/2+7,y:cy-(ch+gapY)/2+7):CGPoint(x:cx,y:cy+3)
+                let anchor=kind == .blue ? CGPoint(x:grid.rect.minX+Double(cell%7)*stepX+7,y:grid.rect.minY+Double(cell/7)*stepY+7):CGPoint(x:cx,y:cy+3)
                 slots.append(Slot(key:key(d),label:String(index+1),frame:frame,labelCenter:anchor))
             }
         }
