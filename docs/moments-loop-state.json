@@ -54,5 +54,38 @@
     "status": "requested",
     "lease_until": "2026-12-13T04:25:00Z",
     "scope": "private feedback refresh only"
+  },
+  "agent_receipts": {
+    "agent-2": {
+      "mode": "manual_inline_validation",
+      "observed_run_updated_at": "2026-12-14T04:07:05Z",
+      "head": "4d88c47a72c17644be62a39c6b67536b120cc2ff",
+      "reads": [
+        "runbook",
+        "delivery-repair",
+        "ci-results",
+        "loop-state",
+        "AGENTS.md",
+        "integration HEAD",
+        "CI and TestFlight actual jobs"
+      ],
+      "action": "Validated new cold-start instructions with actual GitHub reads; both latest CI and TestFlight have active jobs; no duplicate run or release created.",
+      "runs": [
+        {
+          "id": 49209761340,
+          "source": "843a266dc1a3d41a3365f97c9b55087e1df8aa86",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 49209792110,
+          "source": "4d88c47a72c17644be62a39c6b67536b120cc2ff",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ],
+      "error": null,
+      "next": "Scheduled runtime must independently demonstrate actual reads and receipt write; continue latest active CI and release, no duplicate triggers."
+    }
   }
 }
