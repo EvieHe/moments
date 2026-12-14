@@ -45,7 +45,7 @@ jobs:
     name: Supersede obsolete CI and coalesce ordinary pushes
     if: github.ref == 'refs/heads/integration/ios-v1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 110
     permissions:
       actions: write
       contents: read
@@ -54,72 +54,92 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            const repo = context.repo;
-            const branch = 'integration/ios-v1';
-            const active = new Set(['queued', 'in_progress', 'pending', 'waiting', 'requested']);
-            const {data: current} = await github.rest.actions.getWorkflowRun({...repo, run_id: context.runId});
-            // Never cancel a frozen CI while an actual internal beta needs its exact evidence.
-            // List only active runs, including retired concurrency groups.
-            const listActive = async workflow_id => (await Promise.all([...active].map(status =>
-              github.paginate(github.rest.actions.listWorkflowRuns, {
-                ...repo, workflow_id, branch, status, per_page: 100
-              })))).flat().filter(run => active.has(run.status) &&
-                run.head_branch === branch && ['push','workflow_dispatch'].includes(run.event) &&
-                run.head_repository?.full_name?.toLowerCase() === (repo.owner+'/'+repo.repo).toLowerCase());
-            const runs = await listActive(current.workflow_id);
-            const protectedRuns = new Set();
-            let ownershipKnown = true;
-            try {
-              const releases = await listActive('moments-testflight.yml');
-              for (const release of releases) {
-                if (release.event !== 'push') continue;
-                const message = release.head_commit?.message;
-                if (message && (!message.includes('[testflight:internal-diagnostic]') ||
-                                message.includes('[testflight:external]'))) continue;
-                const {data: file} = await github.rest.repos.getContent({
-                  ...repo, path:'moments-personal/TestFlightRequest.txt', ref:release.head_sha
-                });
-                if (Array.isArray(file) || file.encoding !== 'base64' || typeof file.content !== 'string')
-                  throw new Error('Cannot inspect frozen release request '+release.id);
-                const prefix = 'MOMENTS_RELEASE_V1 ';
-                const line = Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/).filter(s=>s.startsWith(prefix)).at(-1);
-                if (!line) throw new Error('Missing frozen release manifest '+release.id);
-                const request = JSON.parse(line.slice(prefix.length));
-                const paired = runs.find(run => run.id === request.ci_run && run.head_sha === request.source);
-                if (request.stage === 'repair-diagnostic' && paired) {
-                  protectedRuns.add(paired.id);
-                  core.info('Preserve frozen CI '+paired.id+' for active beta '+release.id);
-                }
+            const repo=context.repo, branch='integration/ios-v1';
+            const active=new Set(['queued','in_progress','pending','waiting','requested']);
+            const {data:current}=await github.rest.actions.getWorkflowRun({...repo,run_id:context.runId});
+            const valid=run=>run.head_branch===branch && ['push','workflow_dispatch'].includes(run.event) &&
+              run.head_repository?.full_name?.toLowerCase()===(repo.owner+'/'+repo.repo).toLowerCase();
+            const listActive=async workflow_id=>(await Promise.all([...active].map(status=>
+              github.paginate(github.rest.actions.listWorkflowRuns,{...repo,workflow_id,branch,status,per_page:100}))))
+              .flat().filter(run=>active.has(run.status)&&valid(run));
+            const releaseOwners=async()=>{
+              const releases=await listActive('moments-testflight.yml'), owners=[];
+              for(const release of releases){
+                if(release.event!=='push')continue;
+                const message=release.head_commit?.message;
+                if(message&&(!message.includes('[testflight:internal-diagnostic]')||message.includes('[testflight:external]')))continue;
+                const {data:file}=await github.rest.repos.getContent({...repo,path:'moments-personal/TestFlightRequest.txt',ref:release.head_sha});
+                if(Array.isArray(file)||file.encoding!=='base64'||typeof file.content!=='string')throw Error('Invalid frozen request '+release.id);
+                const prefix='MOMENTS_RELEASE_V1 ';
+                const line=Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/).filter(s=>s.startsWith(prefix)).at(-1);
+                if(!line)throw Error('Missing frozen manifest '+release.id);
+                const request=JSON.parse(line.slice(prefix.length));
+                if(!/^[0-9a-f]{40}$/.test(request.source??'')||!Number.isSafeInteger(request.ci_run)||
+                    !['repair-diagnostic','first_green'].includes(request.stage))throw Error('Invalid frozen identity '+release.id);
+                owners.push({release,request});
               }
-            } catch (error) {
-              // If ownership cannot be proven, do not destroy expensive in-flight evidence.
-              ownershipKnown = false;
-              core.warning('Could not inspect live beta ownership; skip obsolete-run cancellation this round: '+error.message);
+              return owners;
+            };
+            const owns=(owners,run)=>owners.some(({request})=>request.stage==='repair-diagnostic'&&request.ci_run===run.id&&request.source===run.head_sha);
+            const grace=run=>run.head_commit?.message?.includes('[ci:paired-release]')&&Date.now()-Date.parse(run.created_at)<120000;
+            const cancel=async run=>{
+              try{await github.rest.actions.cancelWorkflowRun({...repo,run_id:run.id});}
+              catch(error){const {data:fresh}=await github.rest.actions.getWorkflowRun({...repo,run_id:run.id});if(active.has(fresh.status))throw error;}
+              core.info('Cancellation requested for obsolete CI '+run.id+' ('+run.head_sha+')');
+            };
+            const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+            const message=context.payload.head_commit?.message||'';
+            if(context.eventName==='push'&&!/\[ci:(full|repair|focus|repair-only|build|paired-release)\]/.test(message)){
+              core.info('Ordinary push: 90-second native coalescing window.');await sleep(90000);
             }
-            for (const run of runs) {
-              if (run.id === current.id || run.run_number >= current.run_number) continue;
-              if (!ownershipKnown || protectedRuns.has(run.id)) continue;
-              // Briefly protect explicit paired CI before the agent appends its release request.
-              const age = Date.now()-Date.parse(run.created_at);
-              if (age>=0 && age<120000 && run.head_commit?.message?.includes('[ci:paired-release]')) {
-                core.info('Preserve just-started paired CI '+run.id+' during release-request grace period');
+            const started=Date.now(),deadline=started+100*60*1000;
+            let last='';
+            while(Date.now()<deadline){
+              const runs=await listActive(current.workflow_id);
+              let owners;
+              try{owners=await releaseOwners();}
+              catch(error){
+                core.warning('Release ownership unavailable; retry Linux admission: '+error.message);
+                await sleep(60000);continue;
+              }
+              const own=owns(owners,current);
+              const newer=runs.some(run=>run.run_number>current.run_number);
+              if(newer&&!own&&!grace(current)){
+                await cancel(current);throw Error('Superseded before native runner admission');
+              }
+              for(const run of runs){
+                if(run.id===current.id||run.run_number>=current.run_number)continue;
+                if(owns(owners,run)){core.info('Preserve frozen CI '+run.id+' for active beta');continue;}
+                if(grace(run))continue;
+                await cancel(run);
+              }
+              const ownRelease=owners.filter(({request})=>request.ci_run===current.id&&request.source===current.head_sha)
+                .sort((a,b)=>a.release.run_number-b.release.run_number)[0]?.release;
+              const older=owners.filter(({release,request})=>{
+                if(request.ci_run===current.id)return false;
+                const paired=runs.find(r=>r.id===request.ci_run&&r.head_sha===request.source);
+                return ownRelease?release.run_number<ownRelease.run_number:
+                  (paired?paired.run_number<current.run_number:Date.parse(release.created_at)<Date.parse(current.created_at));
+              });
+              const earlierGrace=runs.some(r=>r.run_number<current.run_number&&grace(r)&&!owns(owners,r));
+              const awaitingPair=message.includes('[ci:paired-release]')&&!own&&Date.now()-started<120000;
+              if(older.length||(!own&&(awaitingPair||earlierGrace))){
+                const reason=older.length?'Earlier beta owns native admission: '+older.map(x=>x.release.id).join(','):'Awaiting paired frozen release request';
+                if(reason!==last){core.info(reason);last=reason;}
+                // Poll only known blocker IDs, avoiding repeated wide API scans.
+                if(older.length){
+                  while(Date.now()<deadline){
+                    await sleep(30000);
+                    const states=await Promise.all(older.map(({release})=>github.rest.actions.getWorkflowRun({...repo,run_id:release.id})));
+                    if(states.some(x=>!active.has(x.data.status)))break;
+                  }
+                }else await sleep(20000);
                 continue;
               }
-              try {
-                await github.rest.actions.cancelWorkflowRun({...repo, run_id: run.id});
-                core.info('Cancellation requested for obsolete CI ' + run.id + ' (' + run.head_sha + ')');
-              } catch (error) {
-                const {data: fresh} = await github.rest.actions.getWorkflowRun({...repo, run_id: run.id});
-                if (active.has(fresh.status)) throw error;
-                core.info('Obsolete CI ' + run.id + ' already ended: ' + fresh.status);
-              }
+              core.info('Native admission granted to exact candidate '+current.head_sha+' after '+Math.round((Date.now()-started)/1000)+'s; paired='+own);
+              return;
             }
-            // Wait on Linux before ordinary native work; release-owned runs may finish in parallel.
-            const message=context.payload.head_commit?.message||'';
-            if (context.eventName==='push' && !/\[ci:(full|repair|focus|repair-only|build|paired-release)\]/.test(message)) {
-              core.info('Ordinary push: 90-second native coalescing window.');
-              await new Promise(resolve=>setTimeout(resolve,90000));
-            }
+            throw Error('Native admission timed out waiting for prior beta or reliable ownership; do not occupy Mac runners');
 
   draft-diagnostic-notice:
     name: Draft integration — push diagnostics only (not merge acceptance)
@@ -456,7 +476,7 @@ jobs:
     needs: latest-source
     if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:paired-release]')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 70
     outputs:
       reused: ${{ steps.find.outputs.reused }}
       release_run: ${{ steps.find.outputs.release_run }}
@@ -466,7 +486,7 @@ jobs:
         uses: actions/github-script@v8
         with:
           script: |
-            const repo=context.repo, start=Date.now(), deadline=start+25*60*1000;
+            const repo=context.repo, start=Date.now(), deadline=start+60*60*1000;
             const {data: workflow}=await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-testflight.yml'});
             core.setOutput('reused','false');
             while (Date.now()<deadline) {
@@ -490,7 +510,7 @@ jobs:
                   core.setOutput('reused','true'); core.setOutput('release_run',String(run.id));
                   core.info('Exact signed arm64 archive audit reused: '+run.id); return;
                 }
-                if (matches.length===1 && matches[0].steps?.some(s=>s.name==='Archive, sign and audit exact candidate' && s.conclusion==='failure')) {
+                if (run.status==='completed' || (matches.length===1 && matches[0].steps?.some(s=>s.name==='Archive, sign and audit exact candidate' && ['failure','cancelled'].includes(s.conclusion)))) {
                   core.info('Paired archive failed; compile device independently.'); return;
                 }
               }
@@ -576,15 +596,94 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  tests:
-    name: Test (${{ matrix.suite }})
+  abort-invalid-beta:
+    name: Stop beta with failed exact native compilation
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'failure' && github.ref == 'refs/heads/integration/ios-v1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const repo=context.repo,branch='integration/ios-v1';
+            const {data:ci}=await github.rest.actions.getWorkflowRun({...repo,run_id:context.runId});
+            const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...repo,run_id:ci.id,attempt_number:ci.run_attempt,per_page:100});
+            const native=jobs.filter(j=>j.name==='Native build (once)');
+            if(native.length!==1||native[0].conclusion!=='failure')return;
+            const active=new Set(['queued','in_progress','pending','waiting','requested']);
+            const releases=(await Promise.all([...active].map(status=>github.paginate(github.rest.actions.listWorkflowRuns,{
+              ...repo,workflow_id:'moments-testflight.yml',branch,event:'push',status,per_page:100})))).flat();
+            for(const release of releases){
+              if(!active.has(release.status)||release.head_branch!==branch||
+                release.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase()||
+                !release.head_commit?.message?.includes('[testflight:internal-diagnostic]'))continue;
+              const {data:file}=await github.rest.repos.getContent({...repo,path:'moments-personal/TestFlightRequest.txt',ref:release.head_sha});
+              if(Array.isArray(file)||file.encoding!=='base64')continue;
+              const prefix='MOMENTS_RELEASE_V1 ';
+              const line=Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/).filter(s=>s.startsWith(prefix)).at(-1);
+              if(!line)continue;
+              const req=JSON.parse(line.slice(prefix.length));
+              if(req.stage!=='repair-diagnostic'||req.source!==ci.head_sha||req.ci_run!==ci.id)continue;
+              const rjobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...repo,run_id:release.id,attempt_number:release.run_attempt,per_page:100});
+              const beta=rjobs.filter(j=>j.name==='Archive and upload TestFlight beta');
+              if(beta.length>1)continue;
+              const job=beta[0],exportStep=job?.steps?.find(s=>s.name==='Verify, export and upload exact audited archive');
+              if(job?.status==='completed'||(exportStep&&exportStep.status!=='queued'&&exportStep.status!=='pending'))continue;
+              const {data:fresh}=await github.rest.actions.getWorkflowRun({...repo,run_id:release.id});
+              if(!active.has(fresh.status)||fresh.run_attempt!==release.run_attempt)continue;
+              try{await github.rest.actions.cancelWorkflowRun({...repo,run_id:release.id});}
+              catch(error){const {data:latest}=await github.rest.actions.getWorkflowRun({...repo,run_id:release.id});if(active.has(latest.status))throw error;}
+              core.info('Cancelled invalid pre-upload beta '+release.id+' after exact Native failure '+ci.id);
+            }
+
+  ui-admission:
+    name: Reserve Mac capacity for TestFlight before UI shards
     needs: build
     if: needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair')
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            if(context.ref!=='refs/heads/integration/ios-v1')return;
+            const repo=context.repo,branch='integration/ios-v1';
+            const active=new Set(['queued','in_progress','pending','waiting','requested']);
+            const start=Date.now(),deadline=start+90*60*1000;
+            while(Date.now()<deadline){
+              const runs=(await Promise.all([...active].map(status=>github.paginate(github.rest.actions.listWorkflowRuns,{
+                ...repo,workflow_id:'moments-testflight.yml',branch,event:'push',status,per_page:100})))).flat();
+              let waiting=false;
+              for(const release of runs){
+                if(!active.has(release.status)||release.head_branch!==branch||
+                  release.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase()||
+                  !release.head_commit?.message?.includes('[testflight:internal-diagnostic]'))continue;
+                const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{
+                  ...repo,run_id:release.id,attempt_number:release.run_attempt,per_page:100});
+                const archive=jobs.filter(j=>j.name==='Archive and upload TestFlight beta');
+                if(archive.length!==1||!['in_progress','completed'].includes(archive[0].status)){
+                  waiting=true;core.info('Defer UI until archive runner admitted: '+release.id);
+                }
+              }
+              if(!waiting){core.info('UI admitted; Archive has first claim on runner capacity.');return;}
+              await new Promise(resolve=>setTimeout(resolve,45000));
+            }
+            throw Error('UI admission timed out; full gate cannot pass without all shards');
+
+  tests:
+    name: Test (${{ matrix.suite }})
+    needs: [build, ui-admission]
+    if: needs.ui-admission.result == 'success' && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair')
     runs-on: macos-latest
     # Keep time for simulator teardown and uploading result evidence after a slow shard.
     timeout-minutes: 35
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         suite: ${{ fromJSON(needs.build.outputs.suites) }}
     defaults:
