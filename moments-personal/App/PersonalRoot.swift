@@ -82,6 +82,7 @@ struct PersonalRoot: View {
     @State private var dailyRibbonTailDay: String?
     @State private var dailyRibbonAnchor: UUID?
     @State private var dailyRibbonFocusID: UUID?
+    @State private var dailyJournalAfterCreation: String?
     @State private var dailyRibbonTouches = InteractionTouchGate()
     @State private var dailyExpanded = false
     @EditorHeapState private var dailyDraft: DailyCaptureDraft? = nil
@@ -11228,7 +11229,10 @@ struct PersonalRoot: View {
         },requiresNotebook:request.creation==nil && !request.collectsStickers && !request.recordsDaily,
            mixed:true,limit:(request.creation == .collection || request.creation == .dailyRecord || request.collectsStickers || request.recordsDaily) ? 30:12,
            photosOnly:request.collectsStickers || request.recordsDaily,
-           onCreation:{submission in try commitCreation(submission,request:request)}).tint(theme.ink)
+           onCreation:{submission in try commitCreation(submission,request:request)},
+           onOpenDailyJournal:request.creation == .date ? {
+               dailyJournalAfterCreation=request.day;newPageImport=nil
+           }:nil).tint(theme.ink)
     }
 
     private func commitCreation(_ submission:JournalCreationSubmission,request:JournalImportRequest)throws->[String] {
@@ -11274,6 +11278,11 @@ struct PersonalRoot: View {
     }
 
     private func finishNewPageImport() {
+        if let day=dailyJournalAfterCreation {
+            dailyJournalAfterCreation=nil
+            guard capture.route == .home,store.canOpen(day) else{return}
+            open(day);return
+        }
         if let draft=importedDailyReceipt {
             importedDailyReceipt=nil
             guard capture.route == .home,tab == .time,activeBook==nil else{return}
