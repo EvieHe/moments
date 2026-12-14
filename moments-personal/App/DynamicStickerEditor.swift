@@ -533,6 +533,7 @@ struct DynamicStickerBatchEditor:View {
     @State private var tracking=false
     @State private var message:String?
     @State private var manualIndex:Int?
+    @State private var manualCandidate:JournalSubjectReviewID?
     @State private var manualCommitted=false
 
     var body:some View {
@@ -567,21 +568,20 @@ struct DynamicStickerBatchEditor:View {
                                 .frame(minHeight:44).disabled(task != nil)
                         }
                         ForEach(failedTracks.intersection(selection.selected).sorted(),id:\.self) {id in
-                            VStack(alignment:.leading,spacing:4) {
-                                Text(studioText("主体","Subject")+" "+String(id.source+1)+"-"+String(id.ordinal+1)+" · "+studioText("跟踪失败","Tracking failed"))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                Button(studioText("转为静态贴纸","Use still sticker")) {useStatic(id)}
-                                    .frame(minHeight:44).disabled(task != nil)
-                            }
+                            JournalSubjectTrackRecovery(id:id,disabled:task != nil,still:{useStatic(id)},retry:{
+                                track([id],submitWhenReady:false)
+                            },manual:{
+                                manualIndex=id.source;manualCandidate=id;manual=true
+                            })
                         }
                         if let message {Text(message).font(.caption).foregroundStyle(.secondary)}
                         if task == nil && tiles.isEmpty && inputs.isEmpty {
                             Button(studioText("选择实况照片","Choose Live Photos")) {picker=true}.frame(minHeight:44)
                         }
-                        if task == nil && (tiles.isEmpty || !failedSources.isEmpty || !failedTracks.isEmpty) {
+                        if task == nil && (tiles.isEmpty || !failedSources.isEmpty) {
                             Button(studioText("手动选择主体","Choose subject manually")) {
-                                manualIndex=failedSources.sorted().first(where:{sourceCache[$0] != nil}) ?? failedTracks.sorted().first?.source
-                                manual=true
+                                manualIndex=failedSources.sorted().first(where:{sourceCache[$0] != nil})
+                                manualCandidate=nil;manual=true
                             }.frame(minHeight:44)
                         }
                     }.padding(.horizontal,16).padding(.vertical,8)
@@ -620,8 +620,17 @@ struct DynamicStickerBatchEditor:View {
         .sheet(isPresented:$manual,onDismiss:{if manualCommitted {dismiss()}}) {
             DynamicStickerEditor(initialSource:manualIndex.flatMap{sourceCache[$0]}) {result in
                 guard let index=manualIndex else {try save([.sticker(.motion(result))]);manualCommitted=true;return}
-                let id=JournalSubjectReviewID(source:index,ordinal:0)
                 let media=JournalLayoutPreparedMedia.sticker(.motion(result))
+                if let id=manualCandidate {
+                    guard failedTracks.contains(id),JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(Array(results.values)+[media])) else{throw PersonalStorageError.invalid}
+                    results[id]=media;failedTracks.remove(id)
+                    let preview=result.frames.first.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)}
+                    if let position=tiles.firstIndex(where:{$0.id==id}) {
+                        tiles[position]=JournalSubjectReviewTile(id:id,preview:preview,motion:true,original:false)
+                    }
+                    return
+                }
+                let id=JournalSubjectReviewID(source:index,ordinal:0)
                 let other=Array(results.filter{$0.key.source != index}.values)
                 guard JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(other+[media])) else{throw PersonalStorageError.invalid}
                 sessions[index]?.cancel();sessions[index]=nil
@@ -736,6 +745,11 @@ struct DynamicStickerBatchEditor:View {
             catch {message=error.localizedDescription}
             return
         }
+        track(unresolved,submitWhenReady:true)
+    }
+
+    private func track(_ unresolved:[JournalSubjectReviewID],submitWhenReady:Bool) {
+        guard task==nil,!unresolved.isEmpty else{return}
         let epoch=UUID();token=epoch;tracking=true;completed=0;count=unresolved.count;message=nil
         failedTracks.subtract(unresolved)
         task=Task { @MainActor in
@@ -757,7 +771,7 @@ struct DynamicStickerBatchEditor:View {
             }
             guard !Task.isCancelled,token==epoch else{return}
             task=nil;tracking=false
-            if failedTracks.isDisjoint(with:selection.selected) {confirm()}
+            if submitWhenReady,failedTracks.isDisjoint(with:selection.selected) {confirm()}
         }
     }
 }

@@ -2947,6 +2947,12 @@ final class PersonalStore: ObservableObject {
         next.calendarSlotDate=target.calendarSlotDate
         next.studioSlotIndex=target.studioSlotIndex;next.studioInstanceMember=target.studioInstanceMember
         next.directLayoutGroup=target.directLayoutGroup
+        next.directLayoutChoice=target.directLayoutChoice
+        next.directLayoutOrder=target.directLayoutOrder
+        next.directLayoutGap=target.directLayoutGap;next.directLayoutMargin=target.directLayoutMargin
+        next.directLayoutSlotFit=target.directLayoutSlotFit
+        next.directLayoutGroupContain=target.directLayoutGroupContain
+        next.directLayoutContainOverride=target.directLayoutContainOverride
         next.objectOpacity=target.objectOpacity
         let box=target.logicalSize(),natural=next.logicalSize()
         let scale=next.displayScale*Double(min(box.width/max(1,natural.width),box.height/max(1,natural.height)))

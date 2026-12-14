@@ -185,39 +185,112 @@ struct JournalSubjectReviewGrid:View {
     let tiles:[JournalSubjectReviewTile]
     let selected:Set<JournalSubjectReviewID>
     let toggle:(JournalSubjectReviewID)->Void
+    private let columns=Array(repeating:GridItem(.flexible(minimum:44),spacing:8),count:4)
     var body:some View {
-        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:4),spacing:8) {
+        LazyVGrid(columns:columns,spacing:8) {
             ForEach(tiles) {tile in
-                let chosen=selected.contains(tile.id)
-                Button {toggle(tile.id)} label:{
-                    Color.clear.aspectRatio(1,contentMode:.fit)
-                        .overlay {
-                            if let preview=tile.preview {
-                                Image(decorative:preview,scale:1).resizable().scaledToFit().padding(7)
-                            } else {Image(systemName:"photo").foregroundStyle(.secondary)}
-                        }
-                        .background(Color.secondary.opacity(0.06),in:RoundedRectangle(cornerRadius:10))
-                        .overlay(alignment:.topTrailing) {
-                            Image(systemName:chosen ? "checkmark.circle.fill":"circle")
-                                .font(.system(size:18,weight:.medium))
-                                .foregroundStyle(chosen ? Color.accentColor:Color.secondary)
-                                .background(.background,in:Circle()).padding(4)
-                        }
-                        .overlay(alignment:.bottomLeading) {
-                            if tile.failed || tile.motion || tile.original {
-                                Image(systemName:tile.failed ? "exclamationmark.circle":(tile.motion ? "livephoto":"photo"))
-                                    .foregroundStyle(tile.failed ? Color.orange:Color.primary)
-                                    .font(.caption2).padding(4).background(.regularMaterial,in:Circle()).padding(3)
-                            }
-                        }
-                        .opacity(chosen ? 1:0.58)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityLabel(studioText("主体","Subject")+" "+String(tile.id.source+1)+"-"+String(tile.id.ordinal+1)+(tile.failed ? " · "+studioText("跟踪失败","Tracking failed"):""))
-                    .accessibilityAddTraits(chosen ? .isSelected:[])
-                    .accessibilityIdentifier("subject-review-\(tile.id.source)-\(tile.id.ordinal)")
+                JournalSubjectReviewCell(tile:tile,chosen:selected.contains(tile.id)) {toggle(tile.id)}
             }
         }
+    }
+}
+
+private struct JournalSubjectReviewCell:View {
+    let tile:JournalSubjectReviewTile
+    let chosen:Bool
+    let toggle:()->Void
+    private var label:String {
+        let name=studioText("主体","Subject")
+        let number="\(tile.id.source+1)-\(tile.id.ordinal+1)"
+        let status=tile.failed ? studioText("跟踪失败","Tracking failed"):""
+        return [name,number,status].filter{!$0.isEmpty}.joined(separator:" ")
+    }
+    private var mediaSymbol:String {
+        if tile.failed {return "exclamationmark.circle"}
+        return tile.motion ? "livephoto":"photo"
+    }
+    var body:some View {
+        Button(action:toggle) {
+            Color.clear.aspectRatio(1,contentMode:.fit)
+                .overlay { artwork }
+                .background(Color.secondary.opacity(0.06),in:RoundedRectangle(cornerRadius:10))
+                .overlay(alignment:.topTrailing) { checkmark }
+                .overlay(alignment:.bottomLeading) { mediaBadge }
+                .opacity(chosen ? 1:0.58)
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(chosen ? .isSelected:[])
+            .accessibilityIdentifier("subject-review-\(tile.id.source)-\(tile.id.ordinal)")
+    }
+    @ViewBuilder private var artwork:some View {
+        if let preview=tile.preview {
+            Image(decorative:preview,scale:1).resizable().scaledToFit().padding(7)
+        } else {Image(systemName:"photo").foregroundStyle(.secondary)}
+    }
+    private var checkmark:some View {
+        Image(systemName:chosen ? "checkmark.circle.fill":"circle")
+            .font(.system(size:18,weight:.medium))
+            .foregroundStyle(chosen ? Color.accentColor:Color.secondary)
+            .background(Color(uiColor:.systemBackground),in:Circle()).padding(4)
+    }
+    @ViewBuilder private var mediaBadge:some View {
+        if tile.failed || tile.motion || tile.original {
+            Image(systemName:mediaSymbol)
+                .foregroundStyle(tile.failed ? Color.orange:Color.primary)
+                .font(.caption2).padding(4).background(.regularMaterial,in:Circle()).padding(3)
+        }
+    }
+}
+
+struct JournalSubjectReviewHeader:View {
+    let found:Int
+    let selected:Int
+    let allSelected:Bool
+    let showToggle:Bool
+    let disabled:Bool
+    let toggle:()->Void
+    private var summary:String {
+        let foundText=studioText("已识别","Found")
+        let selectedText=studioText("已选","Selected")
+        return "\(foundText) \(found) · \(selectedText) \(selected)"
+    }
+    var body:some View {
+        HStack {
+            Text(summary).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            Spacer(minLength:8)
+            if showToggle {
+                Button(allSelected ? studioText("取消全选","Deselect all"):studioText("全选","Select all"),action:toggle)
+                    .font(.subheadline.weight(.medium)).frame(minHeight:44).disabled(disabled)
+            }
+        }.padding(.horizontal,16)
+    }
+}
+
+struct JournalSubjectTrackRecovery:View {
+    let id:JournalSubjectReviewID
+    let disabled:Bool
+    let still:()->Void
+    let retry:()->Void
+    let manual:()->Void
+    private var title:String {
+        let subject=studioText("主体","Subject")
+        let failure=studioText("跟踪失败","Tracking failed")
+        return "\(subject) \(id.source+1)-\(id.ordinal+1) · \(failure)"
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:12) {actions}
+                VStack(alignment:.leading,spacing:0) {actions}
+            }
+        }.disabled(disabled)
+    }
+    @ViewBuilder private var actions:some View {
+        Button(studioText("转为静态贴纸","Use still sticker"),action:still).frame(minHeight:44)
+        Button(studioText("重试","Retry"),action:retry).frame(minHeight:44)
+        Button(studioText("调整主体","Adjust subject"),action:manual).frame(minHeight:44)
     }
 }
 
@@ -247,60 +320,65 @@ struct JournalLegacySubjectReviewDrawer:View {
         GeometryReader {geometry in
             ZStack(alignment:.bottom) {
                 Color.black.opacity(0.14).ignoresSafeArea()
-                VStack(spacing:0) {
-                    Capsule().fill(Color.secondary.opacity(0.35)).frame(width:32,height:4).padding(.top,9)
-                    HStack {
-                        Button(action:cancel) {Image(systemName:"xmark").frame(width:44,height:44)}
-                            .accessibilityLabel(MomentL10n.text("Cancel"))
-                        Spacer()
-                        Text(studioText("贴纸预览","Preview stickers")).font(.headline)
-                        Spacer()
-                        Color.clear.frame(width:44,height:44)
-                    }.padding(.horizontal,12)
-                    HStack {
-                        Text(studioText("已识别","Found")+" "+String(review.tiles.count)+" · "+studioText("已选","Selected")+" "+String(review.selection.selected.count))
-                            .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                        Spacer()
-                        if !review.tiles.isEmpty {
-                            Button(review.selection.selected == review.selection.available ? studioText("取消全选","Deselect all"):studioText("全选","Select all"),action:toggleAll)
-                                .font(.subheadline).frame(minHeight:44)
-                        }
-                    }.padding(.horizontal,16)
-                    ScrollView {
-                        VStack(spacing:12) {
-                            JournalSubjectReviewGrid(tiles:review.tiles,selected:review.selection.selected,toggle:toggle)
-                            if review.saving {
-                                ProgressView()
-                                Text(studioText("正在保存","Saving")).font(.caption).foregroundStyle(.secondary)
-                            } else if !review.ready {
-                                ProgressView(value:Double(review.completed),total:Double(max(1,review.total)))
-                                Text(studioText("正在提取主体","Extracting subjects")+" "+String(review.completed)+"/"+String(review.total))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            if let message=review.saveMessage {
-                                Text(message).font(.caption).foregroundStyle(.secondary)
-                            }
-                            if review.unavailable>0 {
-                                Text(studioText("未能提取的素材","Items without subjects")+" "+String(review.unavailable))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if review.ready && review.saveMessage==nil {
-                                    Button(studioText("重试失败项","Retry unavailable items"),action:retry).frame(minHeight:44)
-                                }
-                            }
-                        }.padding(.horizontal,16).padding(.vertical,8)
-                    }.scrollIndicators(.hidden)
-                    Button(action:confirm) {
-                        Text(review.title+" ("+String(review.selection.selected.count)+")")
-                            .font(.body.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44)
-                    }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
-                        .disabled(!review.ready || review.selection.selected.isEmpty)
-                        .accessibilityIdentifier("subject-review-confirm")
-                        .padding(.horizontal,16).padding(.vertical,12)
-                }.frame(height:min(max(280,geometry.size.height*0.58),geometry.size.height))
+                content
+                    .frame(height:min(max(280,geometry.size.height*0.58),geometry.size.height))
                     .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:22))
                     .accessibilityElement(children:.contain)
             }
         }
+    }
+    private var content:some View {
+        VStack(spacing:0) {
+            Capsule().fill(Color.secondary.opacity(0.35)).frame(width:32,height:4).padding(.top,9)
+            titleBar
+            JournalSubjectReviewHeader(found:review.tiles.count,selected:review.selection.selected.count,
+                allSelected:review.selection.selected==review.selection.available,showToggle:!review.tiles.isEmpty,
+                disabled:review.saving,toggle:toggleAll)
+            ScrollView {
+                VStack(spacing:12) {
+                    JournalSubjectReviewGrid(tiles:review.tiles,selected:review.selection.selected,toggle:toggle)
+                    status
+                }.padding(.horizontal,16).padding(.vertical,8)
+            }.scrollIndicators(.hidden)
+            footer
+        }
+    }
+    private var titleBar:some View {
+        HStack {
+            Button(action:cancel) {Image(systemName:"xmark").frame(width:44,height:44)}
+                .accessibilityLabel(MomentL10n.text("Cancel"))
+            Spacer()
+            Text(studioText("贴纸预览","Preview stickers")).font(.headline)
+            Spacer()
+            Color.clear.frame(width:44,height:44)
+        }.padding(.horizontal,12)
+    }
+    @ViewBuilder private var status:some View {
+        if review.saving {
+            ProgressView()
+            Text(studioText("正在保存","Saving")).font(.caption).foregroundStyle(.secondary)
+        } else if !review.ready {
+            ProgressView(value:Double(review.completed),total:Double(max(1,review.total)))
+            Text(studioText("正在提取主体","Extracting subjects")+" \(review.completed)/\(review.total)")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        if let message=review.saveMessage {Text(message).font(.caption).foregroundStyle(.secondary)}
+        if review.unavailable>0 {
+            Text(studioText("未能提取的素材","Items without subjects")+" \(review.unavailable)")
+                .font(.caption).foregroundStyle(.secondary)
+            if review.ready && review.saveMessage==nil {
+                Button(studioText("重试失败项","Retry unavailable items"),action:retry).frame(minHeight:44)
+            }
+        }
+    }
+    private var footer:some View {
+        Button(action:confirm) {
+            Text("\(review.title) (\(review.selection.selected.count))")
+                .font(.body.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44)
+        }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
+            .disabled(!review.ready || review.selection.selected.isEmpty)
+            .accessibilityIdentifier("subject-review-confirm")
+            .padding(.horizontal,16).padding(.vertical,12)
     }
 }
 
@@ -410,7 +488,8 @@ struct JournalNewPageImportFlow:View {
         let index:Int
         let source:PickedPaperBackground
         let epoch:UUID
-        var id:Int {index}
+        var candidate:JournalSubjectReviewID?=nil
+        var id:String {"\(index)-\(candidate?.ordinal ?? -1)"}
     }
     @State private var subjectEdit:SubjectEdit?
     @State private var loadingTemplatePreview=false
@@ -445,9 +524,10 @@ struct JournalNewPageImportFlow:View {
     private func reviewFits(_ adding:[JournalLayoutPreparedMedia],replacingSource:Int?=nil)->Bool {
         let retained:[JournalLayoutPreparedMedia]
         if let replacingSource {
-            retained=preparedSubjects.filter{$0.key != replacingSource}.values.flatMap{$0}
-                +motionResults.filter{$0.key.source != replacingSource}.values.map{$0}
-                +ordered.entries.values.map{.photo($0)}
+            var items:[JournalLayoutPreparedMedia]=preparedSubjects.filter{$0.key != replacingSource}.values.flatMap{$0}
+            items.append(contentsOf:motionResults.filter{$0.key.source != replacingSource}.values)
+            items.append(contentsOf:ordered.entries.values.map{JournalLayoutPreparedMedia.photo($0)})
+            retained=items
         } else {retained=retainedReviewMedia}
         return JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(retained+adding))
     }
@@ -1248,6 +1328,15 @@ struct JournalNewPageImportFlow:View {
         guard scenePhase == .active,edit.epoch==token,reviewingSubjects,
               originalSubjectSet[edit.index] != nil else{throw PersonalStorageError.invalid}
         let media=JournalLayoutPreparedMedia.sticker(subject)
+        if let id=edit.candidate {
+            guard failedMotion.contains(id),reviewFits([media]) else{throw PersonalStorageError.invalid}
+            motionResults[id]=media
+            if case .motion(let result)=subject,let bytes=result.frames.first {
+                subjectPreviews[id]=JournalImportPreview.thumbnail(bytes,maxPixel:256)
+            }
+            failedMotion.remove(id)
+            return
+        }
         guard reviewFits([media],replacingSource:edit.index) else{throw PersonalStorageError.invalid}
         installSubjects([media],source:edit.index)
         subjectFailures.removeAll{$0==edit.index}
@@ -1300,7 +1389,7 @@ struct JournalNewPageImportFlow:View {
         } catch {errorMessage=error.localizedDescription}
     }
 
-    private func trackSelectedSubjects(_ ids:[JournalSubjectReviewID]) {
+    private func trackSelectedSubjects(_ ids:[JournalSubjectReviewID],submitWhenReady:Bool=true) {
         let epoch=UUID()
         token=epoch;trackingSubjects=true;trackedCount=0;trackingTotal=ids.count
         failedMotion.subtract(ids)
@@ -1322,7 +1411,7 @@ struct JournalNewPageImportFlow:View {
             }
             guard !Task.isCancelled,token==epoch else{return}
             task=nil;trackingSubjects=false
-            if failedMotion.isDisjoint(with:subjectSelection.selected) {confirmSubjects()}
+            if submitWhenReady,failedMotion.isDisjoint(with:subjectSelection.selected) {confirmSubjects()}
         }
     }
 
@@ -1335,16 +1424,9 @@ struct JournalNewPageImportFlow:View {
 
     private var subjectPreview:some View {
         VStack(spacing:0) {
-            HStack {
-                Text(studioText("已识别","Found")+" "+String(subjectSelection.available.count)+" · "+studioText("已选","Selected")+" "+String(selectedSubjectIDs.count))
-                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                Spacer()
-                if subjectLimit>1,!subjectSelection.available.isEmpty {
-                    Button(subjectSelection.selected == subjectSelection.available ? studioText("取消全选","Deselect all"):studioText("全选","Select all")) {
-                        subjectSelection.toggleAll()
-                    }.font(.subheadline.weight(.medium)).frame(minHeight:44).disabled(committing || trackingSubjects)
-                }
-            }.padding(.horizontal,16)
+            JournalSubjectReviewHeader(found:subjectSelection.available.count,selected:selectedSubjectIDs.count,
+                allSelected:subjectSelection.selected==subjectSelection.available,showToggle:subjectLimit>1 && !subjectSelection.available.isEmpty,
+                disabled:committing || trackingSubjects,toggle:{subjectSelection.toggleAll()})
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     JournalSubjectReviewGrid(tiles:subjectTiles,selected:subjectSelection.selected,toggle:{id in
@@ -1352,81 +1434,94 @@ struct JournalNewPageImportFlow:View {
                         subjectSelection.toggle(id,limit:subjectLimit)
                         UISelectionFeedbackGenerator().selectionChanged()
                     })
-                    if busy && !committing {
-                        HStack(spacing:8) {
-                            ProgressView().controlSize(.small)
-                            Text(trackingSubjects ? studioText("正在生成动态贴纸","Creating dynamic stickers")+" "+String(trackedCount)+"/"+String(trackingTotal):studioText("正在提取主体","Extracting subjects"))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }.frame(maxWidth:.infinity,minHeight:44)
-                    }
-                    ForEach(failedMotion.intersection(subjectSelection.selected).sorted(),id:\.self) {id in
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(studioText("主体","Subject")+" "+String(id.source+1)+"-"+String(id.ordinal+1)+" · "+studioText("跟踪失败","Tracking failed"))
-                                .font(.caption).foregroundStyle(.secondary)
-                            HStack {
-                                Button(studioText("转为静态贴纸","Use still sticker")) {useStaticSubject(id)}
-                                Spacer(minLength:8)
-                                Button(studioText("重试","Retry")) {trackSelectedSubjects([id])}
-                            }.font(.subheadline).frame(minHeight:44).disabled(busy)
-                        }
-                    }
-                    if !busy && subjectTiles.isEmpty && subjectFailures.isEmpty && missing.isEmpty {
-                        Text(studioText("未找到可分离主体","No separate subjects found")).font(.subheadline).foregroundStyle(.secondary)
-                            .frame(maxWidth:.infinity,minHeight:80)
-                    }
-                    ForEach(subjectFailures.sorted(),id:\.self) {index in
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(studioText("素材","Item")+" "+String(index+1)+" · "+studioText("未能提取主体","Extraction failed"))
-                                .font(.caption).foregroundStyle(.secondary)
-                            if !directlyIngest,let original=originalSubjectSet[index] {
-                                Button(studioText("手动选择","Choose subject")) {
-                                    subjectEdit=SubjectEdit(index:index,source:original,epoch:token)
-                                }.frame(minHeight:44).disabled(busy)
-                            }
-                            if inCreation,purpose == .extract,let original=originalSubjectSet[index] {
-                                Button(studioText("使用原图","Use original")) {
-                                    let media=JournalLayoutPreparedMedia.photo(original)
-                                    guard reviewFits([media]) else{
-                                        errorMessage=studioText("素材超出处理容量","Import capacity exceeded");return
-                                    }
-                                    installSubjects([media],source:index);subjectFailures.removeAll{$0==index}
-                                }.frame(minHeight:44).disabled(busy)
-                            }
-                        }
-                    }
-                    if !subjectFailures.isEmpty {
-                        Button(MomentL10n.text("Retry")) {prepareSubjects(subjectFailures.sorted())}.frame(minHeight:44).disabled(busy)
-                        if directlyIngest {
-                            Button(studioText("提取失败项的主体","Extract subjects from failed items")) {
-                                directlyIngest=false;prepareSubjects(subjectFailures.sorted())
-                            }.frame(minHeight:44).disabled(busy)
-                        }
-                    }
-                    if !missing.isEmpty {
-                        Button(studioText("重试未加载素材","Retry unavailable items")) {startLoad(indices:missing)}
-                            .frame(minHeight:44).disabled(busy)
-                    }
+                    subjectReviewStatus
+                    subjectRecovery
                 }.padding(.horizontal,16).padding(.vertical,8)
             }.scrollIndicators(.hidden)
-            VStack(spacing:8) {
-                if inCreation && purpose == .extract {
-                    targetChip.disabled(busy)
-                    Toggle(studioText("同时收藏贴纸","Also collect stickers"),isOn:$alsoCollect).frame(minHeight:44).disabled(committing)
-                }
-                if selectedSubjectIDs.count>subjectLimit {
-                    Text(studioText("最多选择","Select up to")+" "+String(subjectLimit))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Button(action:confirmSubjects) {
-                    HStack {
-                        if committing {ProgressView().tint(.white)}
-                        Text(subjectActionTitle+" ("+String(selectedSubjectIDs.count)+")").font(.body.weight(.semibold))
-                    }.frame(maxWidth:.infinity,minHeight:44)
-                }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
-                    .disabled(busy || selectedSubjectIDs.isEmpty || selectedSubjectIDs.count>subjectLimit)
-                    .accessibilityIdentifier("subject-review-confirm")
-            }.padding(.horizontal,16).padding(.vertical,12).background(.regularMaterial)
-        }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(uiColor:.systemBackground))
+            subjectReviewFooter
+        }
+    }
+
+    @ViewBuilder private var subjectReviewStatus:some View {
+        if busy && !committing {
+            HStack(spacing:8) {
+                ProgressView().controlSize(.small)
+                Text(subjectProgressText).font(.caption).foregroundStyle(.secondary)
+            }.frame(maxWidth:.infinity,minHeight:44)
+        }
+        if !busy && subjectTiles.isEmpty && subjectFailures.isEmpty && missing.isEmpty {
+            Text(studioText("未找到可分离主体","No separate subjects found")).font(.subheadline).foregroundStyle(.secondary)
+                .frame(maxWidth:.infinity,minHeight:80)
+        }
+    }
+    private var subjectProgressText:String {
+        guard trackingSubjects else{return studioText("正在提取主体","Extracting subjects")}
+        return studioText("正在生成动态贴纸","Creating dynamic stickers")+" \(trackedCount)/\(trackingTotal)"
+    }
+    @ViewBuilder private var subjectRecovery:some View {
+        ForEach(failedMotion.intersection(subjectSelection.selected).sorted(),id:\.self) {id in
+            JournalSubjectTrackRecovery(id:id,disabled:busy,still:{useStaticSubject(id)},
+                retry:{trackSelectedSubjects([id],submitWhenReady:false)},manual:{
+                    if let source=originalSubjectSet[id.source] {
+                        subjectEdit=SubjectEdit(index:id.source,source:source,epoch:token,candidate:id)
+                    }
+                })
+        }
+        ForEach(subjectFailures.sorted(),id:\.self) {index in
+            sourceRecovery(index)
+        }
+        if !subjectFailures.isEmpty {
+            Button(MomentL10n.text("Retry")) {prepareSubjects(subjectFailures.sorted())}.frame(minHeight:44).disabled(busy)
+            if directlyIngest {
+                Button(studioText("提取失败项的主体","Extract subjects from failed items")) {
+                    directlyIngest=false;prepareSubjects(subjectFailures.sorted())
+                }.frame(minHeight:44).disabled(busy)
+            }
+        }
+        if !missing.isEmpty {
+            Button(studioText("重试未加载素材","Retry unavailable items")) {startLoad(indices:missing)}
+                .frame(minHeight:44).disabled(busy)
+        }
+    }
+    private func sourceRecovery(_ index:Int)->some View {
+        VStack(alignment:.leading,spacing:4) {
+            Text(studioText("素材","Item")+" \(index+1) · "+studioText("未能提取主体","Extraction failed"))
+                .font(.caption).foregroundStyle(.secondary)
+            if !directlyIngest,let original=originalSubjectSet[index] {
+                Button(studioText("手动选择","Choose subject")) {
+                    subjectEdit=SubjectEdit(index:index,source:original,epoch:token)
+                }.frame(minHeight:44).disabled(busy)
+            }
+            if inCreation,purpose == .extract,let original=originalSubjectSet[index] {
+                Button(studioText("使用原图","Use original")) {
+                    let media=JournalLayoutPreparedMedia.photo(original)
+                    guard reviewFits([media]) else{
+                        errorMessage=studioText("素材超出处理容量","Import capacity exceeded");return
+                    }
+                    installSubjects([media],source:index);subjectFailures.removeAll{$0==index}
+                }.frame(minHeight:44).disabled(busy)
+            }
+        }
+    }
+    private var subjectReviewFooter:some View {
+        VStack(spacing:8) {
+            if inCreation && purpose == .extract {
+                targetChip.disabled(busy)
+                Toggle(studioText("同时收藏贴纸","Also collect stickers"),isOn:$alsoCollect).frame(minHeight:44).disabled(committing)
+            }
+            if selectedSubjectIDs.count>subjectLimit {
+                Text(studioText("最多选择","Select up to")+" \(subjectLimit)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Button(action:confirmSubjects) {
+                HStack {
+                    if committing {ProgressView().tint(.white)}
+                    Text("\(subjectActionTitle) (\(selectedSubjectIDs.count))").font(.body.weight(.semibold))
+                }.frame(maxWidth:.infinity,minHeight:44)
+            }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
+                .disabled(busy || selectedSubjectIDs.isEmpty || selectedSubjectIDs.count>subjectLimit)
+                .accessibilityIdentifier("subject-review-confirm")
+        }.padding(.horizontal,16).padding(.vertical,12).background(.regularMaterial)
     }
 
     private func navigate(_ next:Int) {

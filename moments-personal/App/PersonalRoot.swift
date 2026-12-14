@@ -5903,6 +5903,7 @@ struct PersonalRoot: View {
             if layer.locked != true && (layer.isPhoto || (layer.isSticker && layer.studioSlotIndex != nil)) {
                 Button("Photo"){beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
                 Button("Live Photo"){beginLivePhotoImport(replacing:layer.id)}
+                Button(studioText("提取贴纸替换","Replace with extracted sticker")) {beginLivePhotoImport(replacing:layer.id,mixed:true,extract:true)}
             }
             if !layer.isDecoration {
                 Button(MomentL10n.text("Stickers")) {

@@ -580,6 +580,46 @@ final class MomentTemplateTests: XCTestCase {
     }
 
     @MainActor
+    func testReviewedStickerTemplateStageIsZeroWriteAndReplacementKeepsSlot() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Reviewed stickers",finish:.fine)
+        let source=store.displayPage(day),recipe=MomentTemplate(.summer)
+        let empty=try store.studioProposal(recipe,source:source)
+        func png(_ color:UIColor,whole:Bool)throws->Data {
+            try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image {context in
+                color.setFill()
+                context.fill(whole ? CGRect(x:0,y:0,width:120,height:80):CGRect(x:20,y:10,width:80,height:60))
+            }.pngData())
+        }
+        let original=try png(.white,whole:true)
+        let cutout=try png(.red,whole:false)
+        let key=PersonalStore.digest(cutout)
+        let media=JournalLayoutPreparedMedia.sticker(.still(original:original,cutout:cutout))
+        let stage=try store.stageReviewedLayoutMedia([media],day:day)
+        let assigned=try store.assigningStudioPreviewFill(stage,preview:empty,slot:3)
+        let preview=try store.studioStagedProposal(recipe,staged:assigned)
+        let first=try XCTUnwrap(preview.items.first(where:{$0.studioSlotIndex==3 && $0.isSticker}))
+        XCTAssertEqual(first.sticker,key)
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertNil(store.bytes(key),"Staging must not create durable media")
+        try store.applyStudio(recipe,day:day,expected:source,staged:assigned)
+        let saved=store.displayPage(day)
+        XCTAssertEqual(store.bytes(key),cutout)
+        let target=try XCTUnwrap(saved.items.first(where:{$0.id==first.id}))
+        let other=try png(.blue,whole:false)
+        let replacement=JournalLayoutPreparedMedia.sticker(.still(original:original,cutout:other))
+        try store.replaceWithReviewedSticker(replacement,target:target,day:day,expected:saved)
+        let replaced=try XCTUnwrap(store.displayPage(day).items.first(where:{$0.id==target.id}))
+        XCTAssertEqual(replaced.studioSlotIndex,3)
+        XCTAssertEqual(replaced.at,target.at)
+        XCTAssertEqual(replaced.sticker,PersonalStore.digest(other))
+        XCTAssertThrowsError(try store.replaceWithReviewedSticker(media,target:target,day:day,expected:saved))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
+    }
+
+    @MainActor
     func testStagedTemplateFillKeepsExplicitSlotsThroughApplication() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}
