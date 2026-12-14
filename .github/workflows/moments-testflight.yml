@@ -250,7 +250,7 @@ jobs:
     # Alternate official hosted image; macos-15 includes Xcode 26.3.
     # This is not a higher account concurrency quota.
     runs-on: macos-15
-    timeout-minutes: 85
+    timeout-minutes: 105
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       # The iteration loop never performs external distribution.
@@ -564,7 +564,7 @@ jobs:
             const repo = context.repo, id = Number(process.env.CI_RUN), attempt = Number(process.env.CI_ATTEMPT);
             const {data: workflow} = await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-personal.yml'});
             const required = asyncDiagnostic ? ['Native build (once)'] : ['Native build (once)','Release cold-start smoke'];
-            const deadline = Date.now()+45*60*1000;
+            const deadline = Date.now()+60*60*1000;
             while (Date.now()<deadline) {
               const {data: run} = await github.rest.actions.getWorkflowRun({...repo,run_id:id});
               if (run.workflow_id !== workflow.id || run.head_sha !== process.env.SOURCE ||

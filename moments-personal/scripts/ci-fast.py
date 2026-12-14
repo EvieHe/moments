@@ -132,6 +132,7 @@ def main():
     run(["python3", P+"scripts/ci-result-report.py", "--self-check"])
     run(["python3", P+"scripts/ci-cache-fingerprint.py", "--self-check"])
     run(["python3", P+"scripts/ci-compile-profile.py", "--self-check"])
+    run(["python3", P+"scripts/ci-phase-budget.py", "--self-check"])
     run(["python3", P+"scripts/asc-reuse-upload.py", "--self-check"])
     paths, full = changes()
     selected = selection(paths,full)

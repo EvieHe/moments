@@ -20,6 +20,8 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+# Each expensive phase has its own deadline; never consume startup/UI budget in Swift compilation.
+budget() { python3 scripts/ci-phase-budget.py "$@"; }
 command -v xcodegen >/dev/null || brew install xcodegen
 xcodegen generate
 RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
@@ -29,7 +31,7 @@ if [[ -z "$DEVICE" || "$DEVICE" == null ]]; then
 fi
 [[ -n "$RUNTIME" && "$RUNTIME" != null && -n "$DEVICE" && "$DEVICE" != null ]]
 UDID="$(xcrun simctl create Moments-Release-Smoke "$DEVICE" "$RUNTIME")"
-xcrun simctl boot "$UDID"
+budget 120 xcrun simctl boot "$UDID"
 # Compile the optimized app and UI-only runner once using the same destination
 # and settings for both smoke phases. No unit bundle or @testable import.
 phase_start=$SECONDS
@@ -38,20 +40,20 @@ BUILD_ARGS=(-project MomentsPersonal.xcodeproj -scheme MomentsPersonalReleaseSmo
   -derivedDataPath "$BUILD" ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO
   ENABLE_TESTABILITY=NO SWIFT_ACTIVE_COMPILATION_CONDITIONS="$FIXTURE_FLAGS"
   -parallel-testing-enabled NO)
-xcodebuild "${BUILD_ARGS[@]}" ${CACHE_FLAGS[@]+"${CACHE_FLAGS[@]}"} -showBuildTimingSummary build-for-testing \
+budget 3000 xcodebuild "${BUILD_ARGS[@]}" ${CACHE_FLAGS[@]+"${CACHE_FLAGS[@]}"} -showBuildTimingSummary build-for-testing \
   2>&1 | tee "$ROOT/MomentsReleaseSmoke-build.log"
 echo "Release smoke timing: optimized app and UI runner build-for-testing $((SECONDS-phase_start)) seconds"
 phase_start=$SECONDS
 APP="$BUILD/Build/Products/Release-iphonesimulator/MomentsPersonal.app"
 test -d "$APP"
-xcrun simctl bootstatus "$UDID" -b
-xcrun simctl install "$UDID" "$APP"
-DATA="$(xcrun simctl get_app_container "$UDID" "$BUNDLE" data)"
+budget 120 xcrun simctl bootstatus "$UDID" -b
+budget 90 xcrun simctl install "$UDID" "$APP"
+DATA="$(budget 30 xcrun simctl get_app_container "$UDID" "$BUNDLE" data)"
 MARKER="$DATA/tmp/Moments-release-ready"
 for attempt in 1 2 3; do
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
   rm -f "$MARKER"
-  launched="$(SIMCTL_CHILD_MOMENTS_RELEASE_SMOKE=1 xcrun simctl launch "$UDID" "$BUNDLE")"
+  launched="$(SIMCTL_CHILD_MOMENTS_RELEASE_SMOKE=1 budget 30 xcrun simctl launch "$UDID" "$BUNDLE")"
   echo "$launched"
   pid="${launched##*: }"
   [[ "$pid" =~ ^[0-9]+$ ]]
@@ -83,7 +85,7 @@ xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
 echo "Release smoke timing: simulator install and three cold starts $((SECONDS-phase_start)) seconds"
 phase_start=$SECONDS
 # Use the exact binaries just exercised above; do not implicitly build again.
-xcodebuild "${BUILD_ARGS[@]}" \
+budget 720 xcodebuild "${BUILD_ARGS[@]}" \
   -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testKitPhotoLayoutSeparateFromStickerTemplates \
   -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testAppliedMultiLayoutRestoresIndividualPhotoAndStickerEditing \
   -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testPhotoReaderPreviewAndStyleCancelPreserveOriginal \
