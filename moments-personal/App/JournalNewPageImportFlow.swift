@@ -170,6 +170,8 @@ struct JournalNewPageImportFlow:View {
         case provider(JournalImportSelection),camera(PickedPaperBackground)
     }
     @State private var sourceOrder:[CreationSourceKey]=[]
+    private enum TemplatePick:Hashable {case original(CreationSourceKey),sticker(String)}
+    @State private var templatePickOrder:[TemplatePick]=[]
     @State private var frozenSources:[CreationSource]=[]
     @State private var destination:NotebookRef?
     @State private var newBook:JournalBook?
@@ -182,7 +184,10 @@ struct JournalNewPageImportFlow:View {
     @State private var token=UUID()
     @State private var finished=false
     private var count:Int {providers.count+shots.count}
-    private var itemLimit:Int {templateFillAlbum ? max(count,min(limit,max(0,(recipe?.capacity ?? 12)-stickerIDs.count))):limit}
+    private var itemLimit:Int {
+        guard inCreation,purpose == .template,let recipe,creationScreens.contains(.templatePreview) else{return limit}
+        return max(count,min(100,max(0,recipe.capacity-stickerIDs.count)))
+    }
     private var capacity:JournalImportCapacity {JournalImportCapacity(limit:itemLimit,library:providers.count,captured:shots.count)}
     @State private var targetUnavailable=false
     @State private var reselectLoaded=false
@@ -300,6 +305,7 @@ struct JournalNewPageImportFlow:View {
             }
         }
         .onDisappear {if !camera && !preparingShot && subjectEdit==nil {token=UUID();task?.cancel();task=nil}}
+        .onChange(of:stickerIDs) {_,_ in syncTemplatePickOrder()}
         .onChange(of:scenePhase) {_,phase in
             if phase == .background && task != nil {stopPreparing()}
         }
@@ -728,22 +734,25 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func creationTemplateMedia(_ recipe:MomentTemplate)->some View {
-        let previews=templateThumbnails.sorted{$0.key<$1.key}.map(\.value)
-        let visibleCount=min(recipe.capacity,previews.count+stickerIDs.count)
+        let sorted=templateThumbnails.sorted{$0.key<$1.key}
+        let previews=sorted.map(\.value)
+        let order=templatePermutation(originalIndices:sorted.map(\.key),stickers:stickerIDs)
+        let visibleCount=min(recipe.capacity,order.count)
         return GeometryReader { proxy in
             ForEach(0..<visibleCount,id:\.self) { index in
                 let paper=store.bookPaperRatio(creationRef).extent
                 let spec=recipe.slot(index,in:paper)
+                let mediaIndex=order[index]
                 let slot=spec.frame
                 let transform=recipe.initialTransform ?? StudioInstanceTransform()
                 let center=transform.point(LayerPoint(x:slot.midX,y:slot.midY*paper.height/340))
                 let width=slot.width*proxy.size.width*transform.factor
                 let height=slot.height*proxy.size.height*transform.factor
                 Group {
-                    if previews.indices.contains(index) {
-                        Image(decorative:previews[index],scale:1).resizable().scaledToFill()
-                    } else if stickerIDs.indices.contains(index-previews.count) {
-                        CollectionStickerArtwork(store:store,id:stickerIDs[index-previews.count],tier:.small)
+                    if previews.indices.contains(mediaIndex) {
+                        Image(decorative:previews[mediaIndex],scale:1).resizable().scaledToFill()
+                    } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
+                        CollectionStickerArtwork(store:store,id:stickerIDs[mediaIndex-previews.count],tier:.small)
                     }
                 }.frame(width:width,height:height).clipped()
                     .clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
@@ -796,6 +805,23 @@ struct JournalNewPageImportFlow:View {
         let old=sourceOrder.filter{live.contains($0)}
         let seen=Set(old)
         sourceOrder=old+keys.filter{!seen.contains($0)}
+        syncTemplatePickOrder()
+    }
+
+    private var liveTemplatePicks:[TemplatePick] {
+        sourceOrder.map{.original($0)}+stickerIDs.map{.sticker($0)}
+    }
+    private func syncTemplatePickOrder() {
+        let live=liveTemplatePicks,available=Set(live)
+        let kept=templatePickOrder.filter{available.contains($0)}
+        templatePickOrder=kept+live.filter{!kept.contains($0)}
+    }
+    private func templatePermutation(originalIndices:[Int],stickers:[String])->[Int] {
+        let keys=originalIndices.compactMap{sourceOrder.indices.contains($0) ? TemplatePick.original(sourceOrder[$0]):nil}+stickers.map{.sticker($0)}
+        let count=originalIndices.count+stickers.count
+        guard keys.count==count,Set(keys).count==count else{return Array(0..<count)}
+        let kept=templatePickOrder.filter{keys.contains($0)}
+        return (kept+keys.filter{!kept.contains($0)}).compactMap{keys.firstIndex(of:$0)}
     }
 
     private func freezeCreationSources() {
@@ -839,7 +865,8 @@ struct JournalNewPageImportFlow:View {
             baseline:existingBaseline,originals:originals,stickers:includeSelection ? stickerIDs:[],
             extracted:action.extracts ? preparedSubjects.sorted{$0.key<$1.key}.map(\.value):[],
             template:action == .template ? recipe:nil,alsoCollect:action == .extract && alsoCollect,
-            dailyMetadata:action == .daily ? preparedSubjects.keys.sorted().map{originalSubjectSet[$0]?.importMetadata}:[])
+            dailyMetadata:action == .daily ? preparedSubjects.keys.sorted().map{originalSubjectSet[$0]?.importMetadata}:[],
+            mediaOrder:action == .template && includeSelection ? templatePermutation(originalIndices:originals.isEmpty ? []:ordered.entries.keys.sorted(),stickers:stickerIDs):nil)
     }
 
     private func submitCreation(_ submission:JournalCreationSubmission) {
