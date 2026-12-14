@@ -484,13 +484,15 @@ struct PersonalPage: Codable, Equatable {
     var frozenLayout:JournalFrozenLayout?
     var layoutApplied:Bool?
     var studio: MomentTemplate?
+    var studioInstanceTransform:StudioInstanceTransform?
     var lamplightGridManaged: Bool?
     var calendarSheet:JournalCalendarRecipe?
     var pageGrade:ArtStudioColorGrade?
     var elementStyleDefaults:[PageElementStyleProperty:Data]?
     var fixedBounds: CGRect? {paperRatio?.extent}
     var paperGeometryValid:Bool {
-        guard studio?.valid ?? true, calendarSheet?.valid ?? true, frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
+        guard studio?.valid ?? true, studioInstanceTransform?.valid ?? true,
+              studioInstanceTransform == nil || studio != nil, calendarSheet?.valid ?? true, frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
         guard let style=compositionPaper else {return true}
         guard style.valid else {return false}
         guard let ratio=paperRatio else {return true}
@@ -535,7 +537,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults, studioInstanceTransform }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -545,6 +547,7 @@ struct PersonalPage: Codable, Equatable {
         compositionPaper=try c.decodeIfPresent(CompositionPaperStyle.self,forKey:.compositionPaper)
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
         studio=try c.decodeIfPresent(MomentTemplate.self,forKey:.studio)
+        studioInstanceTransform=try c.decodeIfPresent(StudioInstanceTransform.self,forKey:.studioInstanceTransform)
         lamplightGridManaged=try c.decodeIfPresent(Bool.self,forKey:.lamplightGridManaged)
         guard studio?.valid ?? true else {throw PersonalStorageError.invalid}
         calendarSheet=try c.decodeIfPresent(JournalCalendarRecipe.self,forKey:.calendarSheet)
@@ -600,6 +603,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(compositionPaper,forKey:.compositionPaper)
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
         try c.encodeIfPresent(studio,forKey:.studio)
+        try c.encodeIfPresent(studioInstanceTransform,forKey:.studioInstanceTransform)
         try c.encodeIfPresent(lamplightGridManaged,forKey:.lamplightGridManaged)
         try c.encodeIfPresent(calendarSheet,forKey:.calendarSheet)
         try c.encodeIfPresent(frozenLayout,forKey:.frozenLayout)
@@ -3528,7 +3532,7 @@ final class PersonalStore: ObservableObject {
         }
         var page=source
         page.items=[]
-        page.studio=nil;page.calendarSheet=recipe
+        page.studio=nil;page.studioInstanceTransform=nil;page.calendarSheet=recipe
         let ink:JournalRGB
         let paperTint:JournalRGB
         switch recipe.kind {
@@ -3719,18 +3723,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func studioAvailableSlots(_ recipe:MomentTemplate, source:PersonalPage) -> [Int] {
-        guard recipe.valid else {return []}
-        let paper=source.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
-        let locked=source.items.filter{ $0.locked == true && $0.hasMedia }
-        return (0..<recipe.capacity).filter { index in
-            let frame=recipe.slot(index).frame
-            let target=CGRect(x:frame.minX*paper.width,y:frame.minY*paper.height,
-                              width:frame.width*paper.width,height:frame.height*paper.height)
-            return !locked.contains {
-                let center=CGPoint(x:$0.at.x*340,y:$0.at.y*340)
-                return target.contains(center)
-            }
-        }
+        source.studioAvailableIndices(for:recipe,usingInstance:false)
     }
 
     private func studioArranged(_ recipe:MomentTemplate,item:PersonalLayer,index:Int,bounds:CGRect,defaults:[PageElementStyleProperty:Data]) throws -> PersonalLayer {
@@ -3902,6 +3895,7 @@ final class PersonalStore: ObservableObject {
                 }
             } else {
                 page.studio = nil
+                page.studioInstanceTransform=nil
                 page.lamplightGridManaged = nil
                 page.items.removeAll(where: \.isLamplightGrid)
                 for i in page.items.indices {page.items[i].studioOrnament=nil;page.items[i].studioSlotIndex=nil;page.items[i].studioInstanceMember=nil}
@@ -3938,12 +3932,7 @@ final class PersonalStore: ObservableObject {
 
     /// Explicit fill does not reapply a preset or rearrange existing layers.
     func studioVacantSlots(in page:PersonalPage)->[Int] {
-        guard let recipe=page.studio,page.fixedBounds != nil else{return []}
-        // Explicit binding, not the object's current location, owns a slot.
-        // Ordinary free imports can overlap a template without consuming it.
-        // Locked obstacles remain protected by studioAvailableSlots.
-        let occupied=Set(page.items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
-        return studioAvailableSlots(recipe,source:page).filter{!occupied.contains($0)}
+        page.studioVacantIndices
     }
 
     /// Explicit template fill never reflows already placed objects, nor changes
@@ -3957,7 +3946,8 @@ final class PersonalStore: ObservableObject {
         let slots=slot.map{vacant.contains($0) ? [$0]:[]} ?? vacant
         guard !staged.layers.isEmpty,staged.layers.count<=slots.count else{throw PersonalStorageError.paperOverflow}
         let placed=try zip(slots,staged.layers).map {index,item in
-            try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
+            let placed=try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
+            return try (page.studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed)
         }
         try withDurableLayoutFiles(staged) {
             try write {value in
@@ -3986,7 +3976,8 @@ final class PersonalStore: ObservableObject {
             let available=studioVacantSlots(in:page)
             guard selected.count<=available.count else {throw PersonalStorageError.paperOverflow}
             for (index, item) in zip(available,selected) {
-                page.items.append(try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:]))
+                let placed=try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
+                page.items.append(try (page.studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed))
             }
             let restored=Set(ids)
             page.offPaperMedia.removeAll{restored.contains($0.id)}
@@ -4174,7 +4165,7 @@ final class PersonalStore: ObservableObject {
             }
             if page.paperColor==studio.color {page.paperColor=nil}
             if page.revealRecipe==studio.motion {page.revealRecipe=nil}
-            page.studio=nil;page.lamplightGridManaged=nil
+            page.studio=nil;page.studioInstanceTransform=nil;page.lamplightGridManaged=nil
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
         }
@@ -4197,7 +4188,7 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func applySelectionTransform(_ proposed:PersonalPage,source:PersonalPage,ids:Set<UUID>,day:String)throws {
+    func applySelectionTransform(_ proposed:PersonalPage,source:PersonalPage,ids:Set<UUID>,day:String,wholeStudio:Bool=false)throws {
         guard !ids.isEmpty,proposed.items.map(\.id)==source.items.map(\.id),proposed.fitsPaper else{throw PersonalStorageError.invalid}
         var allowed=source
         for i in source.items.indices {
@@ -4231,6 +4222,9 @@ final class PersonalStore: ObservableObject {
             guard JournalRecipeGeometry.contains(paper,occupied) else{throw PersonalStorageError.paperOverflow}
         }
         JournalDirectLayout.updateOuterBounds(source:source,proposed:&allowed,ids:ids)
+        if wholeStudio,source.studio != nil,allowed != source {
+            allowed.studioInstanceTransform=try source.studioTransform(after:allowed,ids:ids)
+        }
         try write {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
             guard allowed != source else{return}
@@ -6009,6 +6003,45 @@ extension PersonalPage {
 
 
 extension PersonalPage {
+    func studioAvailableIndices(for recipe:MomentTemplate,usingInstance:Bool)->[Int] {
+        guard recipe.valid else{return []}
+        let paper=paperRatio?.extent ?? JournalPaperRatio.portrait.extent
+        let transform=usingInstance ? studioInstanceTransform ?? StudioInstanceTransform():StudioInstanceTransform()
+        let locked=items.filter{$0.locked == true && $0.hasMedia}
+        return (0..<recipe.capacity).filter { index in
+            let spec=recipe.slot(index)
+            let target=transform.slotBounds(spec,in:paper)
+            return !locked.contains {
+                if usingInstance,$0.studioSlotIndex==index {return true}
+                return target.contains(CGPoint(x:$0.at.x*340,y:$0.at.y*340))
+            }
+        }
+    }
+    var studioVacantIndices:[Int] {
+        guard let recipe=studio,fixedBounds != nil else{return []}
+        let occupied=Set(items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
+        return studioAvailableIndices(for:recipe,usingInstance:true).filter{!occupied.contains($0)}
+    }
+    /// Only an explicit whole-template gesture can update the shared slot
+    /// transform; individual edits and temporary multi-selection do not.
+    func studioTransform(after proposed:PersonalPage,ids:Set<UUID>)throws->StudioInstanceTransform {
+        guard let recipe=studio,let paper=fixedBounds,ids==editableTemplateMemberIDs,
+              !items.contains(where:{$0.locked == true && ($0.studioSlotIndex != nil || $0.studioInstanceMember == true || $0.studioOrnament == true || $0.isLamplightGrid)}),
+              let first=items.first(where:{ids.contains($0.id)}),
+              let changed=proposed.items.first(where:{$0.id==first.id}) else{throw PersonalStorageError.invalid}
+        let delta=StudioInstanceTransform.between(first,changed)
+        for old in items where ids.contains(old.id) {
+            guard let new=proposed.items.first(where:{$0.id==old.id}) else{throw PersonalStorageError.invalid}
+            let point=delta.point(old.at)
+            guard hypot(point.x-new.at.x,point.y-new.at.y)<0.0001,
+                  abs(old.displayScale*delta.factor-new.displayScale)<0.0001 else{throw PersonalStorageError.invalid}
+        }
+        let next=(studioInstanceTransform ?? StudioInstanceTransform()).followed(by:delta)
+        guard next.valid,(0..<recipe.capacity).allSatisfy({
+            JournalRecipeGeometry.contains(paper,next.slotBounds(recipe.slot($0),in:paper))
+        }) else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
     var editableTemplateMemberIDs:Set<UUID> {
         Set(items.filter{item in
             guard item.locked != true else{return false}
