@@ -455,7 +455,7 @@ extension MomentTemplate {
             text("caption",caption,design(903,641),294*u,18*u,dark)
             text("heading","The wild places",design(884,278),340*u,36*u,white,font:"SnellRoundhand")
             text("quote","“"+caption+"”",design(291,1399),298*u,23*u,dark)
-            text("mantra","Today’s mood: blooming like wildflowers.\\nRemember: you’re allowed to grow softly.\\nToday’s mantra: progress > perfection.",design(925,1220),600*u,23*u,dark)
+            text("mantra","Today’s mood: blooming like wildflowers.\nRemember: you’re allowed to grow softly.\nToday’s mantra: progress > perfection.",design(925,1220),600*u,23*u,dark)
         case .coast:
             text("caption",caption,design(1042,1270),304*u,32*u,dark,font:"ChalkboardSE-Regular",angle:-16)
         }
@@ -520,6 +520,38 @@ extension PersonalPage {
 extension MomentTemplate {
     static let defaultKey = "moments.studio.default.v1"
     static let savedKey = "moments.studio.saved.v1"
+    static let libraryKey = "moments.studio.library.v2"
+}
+
+/// Independent portable definitions. The old single saved preset is read
+/// only until a library is first written; deleting the last preset must not
+/// resurrect the legacy value.
+struct StudioSavedPreset:Codable,Equatable,Identifiable {
+    var id=UUID()
+    var name:String
+    var recipe:MomentTemplate
+    var valid:Bool {!name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && name.count<=60 && recipe.valid}
+    static func library(_ data:Data,legacy:Data)->[Self] {
+        if !data.isEmpty {
+            guard let values=try? JSONDecoder().decode([Self].self,from:data),
+                  values.count<=100,Set(values.map(\.id)).count==values.count else{return []}
+            return values.filter(\.valid)
+        }
+        if let value=try? JSONDecoder().decode(MomentTemplate.self,from:legacy),value.valid {
+            return [Self(id:PersonalPage.stableID("studio-saved-legacy"),name:value.displayTitle,recipe:value)]
+        }
+        return []
+    }
+    static func encoded(_ values:[Self])throws->Data {
+        guard values.count<=100,Set(values.map(\.id)).count==values.count,values.allSatisfy(\.valid) else{throw PersonalStorageError.invalid}
+        return try JSONEncoder().encode(values)
+    }
+    static func remember(_ recipe:MomentTemplate)throws {
+        let defaults=UserDefaults.standard
+        var values=library(defaults.data(forKey:MomentTemplate.libraryKey) ?? Data(),legacy:defaults.data(forKey:MomentTemplate.savedKey) ?? Data())
+        if !values.contains(where:{$0.recipe==recipe}) {values.append(Self(name:recipe.displayTitle,recipe:recipe))}
+        defaults.set(try encoded(values),forKey:MomentTemplate.libraryKey)
+    }
 }
 
 struct StudioArtwork: View, Animatable {
