@@ -2011,8 +2011,10 @@ final class PersonalStore: ObservableObject {
         }
         if let old=notebook.pages[day],let studio=old.studio,studio==page.studio,studio.editableForeground == true,let paper=old.fixedBounds {
             let generated=Set(studio.generatedForeground(in:paper).map(\.id))
-            let removed=Set(old.items.map(\.id)).subtracting(page.items.map(\.id)).intersection(generated)
-            if !removed.isEmpty {page.studioForegroundTombstones=(old.studioForegroundTombstones ?? []).union(removed)}
+            let present=Set(page.items.map(\.id))
+            let removed=Set(old.items.map(\.id)).subtracting(present).intersection(generated)
+            let tombstones=(old.studioForegroundTombstones ?? []).union(removed).subtracting(present.intersection(generated))
+            page.studioForegroundTombstones=tombstones.isEmpty ? nil:tombstones
         }
         page.refreshStudioDateOpacity()
         if let old=notebook.pages[day],old.studio != nil {
