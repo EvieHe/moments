@@ -1735,9 +1735,7 @@ final class PersonalStore: ObservableObject {
                 page.remapDirectLayoutGroups()
                 // Generated foreground IDs are semantic, scoped to a page.
                 // Changing them on copy breaks period rebasing and tombstones.
-                let generatedIDs=Set(page.studio.flatMap { recipe in
-                    page.fixedBounds.map { recipe.generatedForeground(in:$0).map(\.id) }
-                } ?? [])
+                let generatedIDs=page.studioSemanticForegroundIDs
                 for i in page.items.indices {
                     let old=page.items[i].id
                     let new=generatedIDs.contains(old) ? old:UUID()
@@ -5906,9 +5904,11 @@ final class PersonalStore: ObservableObject {
             // Editable exchange is intentionally static and strips movie metadata.
             if var asset=page.paperBackground {asset.movie=nil;page.paperBackground=asset}
             var representative: UUID?
+            let generatedIDs=page.studioSemanticForegroundIDs
             for index in page.items.indices {
-                let id=UUID()
-                if page.items[index].id == page.representative { representative=id }
+                let old=page.items[index].id
+                let id=generatedIDs.contains(old) ? old:UUID()
+                if old == page.representative { representative=id }
                 page.items[index].id=id
                 if !includeSources { page.items[index].sourcePhoto=nil }
                 // Work v1 transfers rendered artwork, not the private undo source.
@@ -5995,9 +5995,11 @@ final class PersonalStore: ObservableObject {
                 var page=record.page
                 if let ratio=next.books?[index].paperRatio, page.paperRatio != ratio {throw PersonalStorageError.invalid}
                 var representative: UUID?
+                let generatedIDs=page.studioSemanticForegroundIDs
                 for i in page.items.indices {
-                    let newID=UUID()
-                    if page.items[i].id==page.representative { representative=newID }
+                    let old=page.items[i].id
+                    let newID=generatedIDs.contains(old) ? old:UUID()
+                    if old==page.representative { representative=newID }
                     page.items[i].id=newID
                 }
                 page.representative=representative
@@ -6179,6 +6181,13 @@ extension PersonalPage {
 
 
 extension PersonalPage {
+    /// Semantic role identifiers are page-local, and must survive copying and
+    /// editable exchange; ordinary layer identifiers remain independently remapped.
+    var studioSemanticForegroundIDs:Set<UUID> {
+        guard let studio,let paper=fixedBounds else{return []}
+        return Set(studio.generatedForeground(in:paper).map(\.id))
+    }
+
     mutating func refreshStudioDateOpacity() {
         guard let studio,studio.editableForeground == true,studio.periodDriven,let paper=fixedBounds else{return}
         let filled=Set(items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
