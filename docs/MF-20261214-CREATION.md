@@ -344,3 +344,8 @@ flowchart TD
 - 专项候选 `4134b3d` 的 [ui-0 原始日志](https://github.com/EvieHe/moments/actions/runs/49149913918/job/151196254458) 显示 `JournalImportExperienceTests` 18/18 通过，真实系统相册选图后直接建立独立 Diary 页的 UI 用例也已通过。同一 Job 的全量单测及 UI 有其他失败，Job 最终取消。以上均为实际子用例证据，32 个完整验收门禁的实证通过数保持 0。
 - 专项候选的 [Release 冷启动](https://github.com/EvieHe/moments/actions/runs/49149913918/job/151196254489) 完成三次冷启动，随后在满纸布局单图二次点按取消选中用例失败，因此该发包门禁未通过。
 - 集成分支已前进至 `1e1364881e7685a8014a87a44659105aada715d9`，包含本专项及后续的手势、模板可编辑视图、历史、排版控点和文字修复。[最新全量 CI 49174717543](https://github.com/EvieHe/moments/actions/runs/49174717543) 的模拟器 Native build 和 iPhoneOS Release arm64 已通过，Release 冷启动及四个测试分组仍在跑。暂无这个候选的个人 TestFlight 请求或 Apple 可安装证据。
+
+### 2026-12-14 紧急修复 · 提取贴纸误收录整张照片
+
+- V06、V24 补充：仅「导入透明贴纸」允许直接使用已带透明背景的静态素材。「提取贴纸」始终执行主体分离。识别蒙版覆盖整幅或超过 99% 时，不收录原图，沿用重试和手选主体。
+- 修复 `8457763`，含两项新增原生回归的候选 `b20ad33ff7d7270705e2eb6114495e9de7cc2d17`。覆盖整幅／近整幅蒙版门槛，以及透明素材直导和主体提取的独立路由。提交时已完成 Swift 语法解析及差异检查，[同源原生与 Release 检查](https://github.com/EvieHe/moments/actions/runs/49188380591) 已触发。原始反馈照片、真机交互、Apple 处理及个人 TestFlight 可安装状态均待实证。
