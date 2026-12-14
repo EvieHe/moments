@@ -65,45 +65,26 @@ enum DailyRibbonGeometry {
         let opacity:Double
         let y:CGFloat
     }
-    // Central cells retain their native stride. Only the edges recede.
+    // A single native tile recedes continuously. Never create an overflow
+    // copy, translate it back into the viewport or compress the x stride.
     static func depth(center:CGFloat, viewport:CGFloat, cellWidth:CGFloat)->Depth {
-        let zone=min(viewport*0.24,max(12,cellWidth*0.64))
-        let distance=min(center,viewport-center)
-        let t=smooth((zone-distance)/max(1,zone))
-        // Opacity follows the entire center-to-edge distance, independently
-        // of the edge-only compression. Keep the ordinary rail brighter than
-        // any overflow poster (maximum opacity 0.44).
-        let fade = smooth(focusDistance(center:center,viewport:viewport))
-        return Depth(scale:1-0.56*t,opacity:Double(1-0.55*fade),y:7*t)
-    }
-    struct StackDepth:Equatable {
-        let edgeDistance:CGFloat
-        let scale:CGFloat
-        let opacity:Double
-        let y:CGFloat
-    }
-    // Neighbor/overflow posters enter and leave at zero opacity. Stable
-    // record identities and continuous fractional distance avoid index jumps.
-    static func stackDepth(outward:CGFloat,stride:CGFloat)->StackDepth? {
-        guard outward.isFinite,stride.isFinite,stride>0 else{return nil}
-        let d=outward/stride
-        guard d>0,d<3 else{return nil}
-        // Visible near silhouette, distinct depth layers, fully inside the
-        // viewport. Only the farthest layer approaches zero opacity.
-        let opacity=0.44*smooth(d/0.35)*(1-smooth((d-0.9)/2.1))
-        return StackDepth(edgeDistance:26-5*d,scale:0.78-0.13*d,opacity:Double(opacity),y:3+5*d)
+        let d=focusDistance(center:center,viewport:viewport)
+        // Keep the artwork silhouette crisp; fully fade at the physical edge.
+        let fade=smooth(d)
+        return Depth(scale:1-0.65*fade,opacity:Double(1-fade),y:18*fade)
     }
     static let edgeInset:CGFloat=36
-    static func stackSize(cellWidth:CGFloat,depth:StackDepth)->CGFloat {
-        max(0,min(46,cellWidth*depth.scale,2*(depth.edgeDistance-2)))
+    static func contentWidth(count:Int,cellWidth:CGFloat,spacing:CGFloat)->CGFloat {
+        CGFloat(count)*cellWidth+CGFloat(max(0,count-1))*spacing
     }
-    static func adjacentCenter(direction:Int,first:CGFloat,count:Int,stride:CGFloat,
-                               viewport:CGFloat,leading:CGFloat,contentWidth:CGFloat)->CGFloat {
-        // At the natural limit, place the nearest populated day's preview
-        // at a visible depth. Short days must also reveal their next day.
-        if direction<0 {return min(first-stride,leading-stride*0.55)}
-        let endOffset=max(0,contentWidth-viewport)
-        return max(first+CGFloat(count)*stride,viewport+stride*0.55+leading+endOffset)
+    static func centeredInset(count:Int,cellWidth:CGFloat,spacing:CGFloat,viewport:CGFloat,inset:CGFloat)->CGFloat {
+        max(inset,(viewport-contentWidth(count:count,cellWidth:cellWidth,spacing:spacing))/2)
+    }
+    // The adjacent day has a real row, not a collapsed overflow stack.
+    // At rest only its closest record peeks into the side gutter.
+    static func neighborTranslation(direction:Int,first:CGFloat,last:CGFloat,viewport:CGFloat,cellWidth:CGFloat)->CGFloat {
+        let peek=min(28,max(12,cellWidth*0.42))
+        return direction<0 ? peek-last : viewport-peek-first
     }
     static func rowHeight(viewport:CGFloat,density:Double,spacing:CGFloat,inset:CGFloat)->CGFloat {
         let cell=cellWidth(viewport:max(1,viewport-2*inset),density:density,spacing:spacing)
@@ -295,60 +276,9 @@ struct DailyHomeRibbon: View {
     private let inset: CGFloat = DailyRibbonGeometry.edgeInset
     private var gap: CGFloat { CGFloat(min(20, max(4, spacing))) }
 
-    @AppStorage("moments.sticker.list.backdrop") private var backdrop=StickerListBackdrop.paper.rawValue
     private var availableDays:[String] { (store.notebook.dailyStickers ?? []).map(\.day) }
     private func neighbor(_ direction:Int)->String? {
         DailyRibbonGeometry.nearestDay(day,direction:direction,available:availableDays,today:PersonalDay.today)
-    }
-    private struct EdgePoster:Identifiable {
-        let record:DailyStickerRecord
-        let depth:DailyRibbonGeometry.StackDepth
-        var id:UUID {record.id}
-    }
-    private func stackRecords(_ direction:Int,width:CGFloat,cellWidth:CGFloat)->[EdgePoster] {
-        let stride=max(1,cellWidth+gap)
-        let base=contentLeading+inset+cellWidth/2
-        let boundary:CGFloat=direction<0 ? 0:width
-        var candidates:[(DailyStickerRecord,CGFloat)]=[]
-        // Only a bounded index range near this edge, even with 1000 records.
-        guard base.isFinite,width.isFinite,stride.isFinite else{return []}
-        let logical=(boundary-base)/stride
-        let bounded=min(CGFloat(records.count+4),max(-4,logical))
-        let pivot=Int(direction<0 ? floor(bounded):ceil(bounded))
-        for delta in 0..<3 {
-            let i=pivot+direction*delta
-            if records.indices.contains(i) {candidates.append((records[i],base+CGFloat(i)*stride))}
-        }
-        if let key=neighbor(direction) {
-            let values=store.dailyRecords(key)
-            let adjacent=direction<0 ? Array(values.suffix(3).reversed()):Array(values.prefix(3))
-            let contentWidth=CGFloat(records.count)*cellWidth+CGFloat(max(0,records.count-1))*gap+2*inset
-            let adjacentBase=DailyRibbonGeometry.adjacentCenter(direction:direction,first:base,count:records.count,
-                stride:stride,viewport:width,leading:contentLeading,contentWidth:contentWidth)
-            for (i,record) in adjacent.enumerated() {
-                let center=adjacentBase+CGFloat(direction*i)*stride
-                candidates.append((record,center))
-            }
-        }
-        let posters=candidates.compactMap {record,center -> EdgePoster? in
-            DailyRibbonGeometry.stackDepth(outward:CGFloat(direction)*(center-boundary),stride:stride).map{EdgePoster(record:record,depth:$0)}
-        }.sorted{$0.depth.edgeDistance>$1.depth.edgeDistance}
-        return Array(posters.prefix(3).reversed())
-    }
-    private func edgeStack(_ direction:Int,width:CGFloat,cellWidth:CGFloat)->some View {
-        let values=stackRecords(direction,width:width,cellWidth:cellWidth)
-        let progress=min(1,abs(edgeShift)/max(1,width))
-        let visibility=edgeDirection==direction ? 1-DailyRibbonGeometry.smooth(progress*3):1
-        return ZStack {
-            ForEach(values) {poster in
-                let size=DailyRibbonGeometry.stackSize(cellWidth:cellWidth,depth:poster.depth)
-                CollectionStickerArtwork(store:store,id:poster.record.asset,tier:.small,surfaceBackdrop:false)
-                    .padding(1).frame(width:size,height:size)
-                    .opacity(poster.depth.opacity*Double(visibility))
-                    .position(x:direction<0 ? poster.depth.edgeDistance:width-poster.depth.edgeDistance,
-                              y:rowHeight/2+poster.depth.y)
-            }
-        }.frame(width:width,height:rowHeight).allowsHitTesting(false).accessibilityHidden(true)
     }
     private func clearEdge() {
         edgeClock.cancel();edgeEpoch=UUID();edgeDirection=nil;edgeShift=0;lastEdgeOffset=0
@@ -373,7 +303,9 @@ struct DailyHomeRibbon: View {
             return
         }
         guard let direction,let key=neighbor(direction) else {
-            edgeShift=0;lastEdgeOffset=0
+            // At the true beginning/end the native bounce owns the gesture.
+            // Never leave a stale transition or a blocked presentation behind.
+            edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgePreviewRecords=[]
             return
         }
         if edgeDirection != direction {edgePreviewRecords=store.dailyRecords(key)}
@@ -434,24 +366,34 @@ struct DailyHomeRibbon: View {
     private func previewRow(_ direction:Int,values:[DailyStickerRecord],translation:CGFloat,width:CGFloat,cellWidth:CGFloat)->some View {
         let count=DailyRibbonGeometry.windowCount(viewport:width,cellWidth:cellWidth,spacing:gap,inset:inset)
         let visible=direction<0 ? Array(values.suffix(count)):Array(values.prefix(count))
-        let contentWidth=CGFloat(visible.count)*cellWidth+CGFloat(max(0,visible.count-1))*gap+2*inset
-        let scrollable=contentWidth>width+1
-        let leading=direction<0 && scrollable ? width-contentWidth+inset:inset
-        return HStack(spacing:gap) {
-            if visible.isEmpty {
-                Image(systemName:"plus").font(.system(size:20,weight:.light)).foregroundStyle(ink.opacity(0.54))
-                    .frame(maxWidth:.infinity)
-            } else {
-                ForEach(Array(visible.enumerated()),id:\.element.id) {index,record in
-                    let center=leading+CGFloat(index)*(cellWidth+gap)+cellWidth/2+translation
-                    let pose=DailyRibbonGeometry.depth(center:center,viewport:width,cellWidth:cellWidth)
-                    StickerGridArtwork(store:store,asset:record.asset,tier:cellWidth>=115 ? .medium:.small,surfaceBackdrop:false)
-                        .frame(width:cellWidth,height:rowHeight-8)
-                        .scaleEffect(pose.scale).opacity(pose.opacity).offset(y:pose.y)
-                }
+        let total=DailyRibbonGeometry.contentWidth(count:visible.count,cellWidth:cellWidth,spacing:gap)
+        let pad=DailyRibbonGeometry.centeredInset(count:visible.count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset)
+        let leading=direction<0 && total+2*inset>width ? width-total-inset:pad
+        return ZStack {
+            ForEach(Array(visible.enumerated()),id:\.element.id) {index,record in
+                let center=leading+CGFloat(index)*(cellWidth+gap)+cellWidth/2+translation
+                let pose=DailyRibbonGeometry.depth(center:center,viewport:width,cellWidth:cellWidth)
+                StickerGridArtwork(store:store,asset:record.asset,tier:cellWidth>=115 ? .medium:.small,surfaceBackdrop:false)
+                    .frame(width:cellWidth,height:rowHeight-8)
+                    .scaleEffect(pose.scale).opacity(pose.opacity)
+                    .position(x:center,y:rowHeight/2+pose.y)
             }
-        }.padding(.horizontal,inset).frame(width:width,height:rowHeight,alignment:direction<0 && scrollable ? .trailing:.leading)
-            .clipped().allowsHitTesting(false).accessibilityHidden(true)
+        }.frame(width:width,height:rowHeight).allowsHitTesting(false).accessibilityHidden(true)
+    }
+    private func neighborRow(_ direction:Int,width:CGFloat,cellWidth:CGFloat)->some View {
+        let values=neighbor(direction).map{store.dailyRecords($0)} ?? []
+        let count=min(values.count,DailyRibbonGeometry.windowCount(viewport:width,cellWidth:cellWidth,spacing:gap,inset:inset))
+        let total=DailyRibbonGeometry.contentWidth(count:count,cellWidth:cellWidth,spacing:gap)
+        let pad=DailyRibbonGeometry.centeredInset(count:count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset)
+        let first=(direction<0 && total+2*inset>width ? width-total-inset:pad)+cellWidth/2
+        let last=first+CGFloat(max(0,count-1))*(cellWidth+gap)
+        let rest=DailyRibbonGeometry.neighborTranslation(direction:direction,first:first,last:last,viewport:width,cellWidth:cellWidth)
+        let extent=max(0,DailyRibbonGeometry.contentWidth(count:records.count,cellWidth:cellWidth,spacing:gap)+2*inset-width)
+        let approach=direction<0 ? contentLeading:contentLeading+extent
+        let progress=edgeDirection==direction ? min(1,abs(edgeShift)/max(1,width)):0
+        let translation=edgeDirection==direction ? rest*(1-progress) : rest+approach+edgeShift
+        return previewRow(direction,values:values,translation:translation,width:width,cellWidth:cellWidth)
+            .opacity(handoff?.day==day ? 0:1)
     }
     var body: some View {
         GeometryReader { geometry in
@@ -469,19 +411,10 @@ struct DailyHomeRibbon: View {
     // Separate the rail, gesture and lifecycle generic expressions for Swift's type checker.
     private func ribbonRail(width: CGFloat, cellWidth: CGFloat, scrollable: Bool, geometry: GeometryProxy) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius:10)
-                .fill((StickerListBackdrop(rawValue:backdrop) ?? .paper).color)
-                .allowsHitTesting(false).accessibilityHidden(true)
-            // Overflow posters are behind every ordinary rail/preview cell,
-            // but above the shared backdrop. Within each stack, the nearest
-            // poster is drawn last. Keep these decorative siblings hit-test free.
-            edgeStack(-1,width:width,cellWidth:cellWidth)
-            edgeStack(1,width:width,cellWidth:cellWidth)
-            if let direction=edgeDirection,!reduceMotion {
-                let translation=CGFloat(direction)*width+edgeShift+lastEdgeOffset
-                previewRow(direction,values:edgePreviewRecords,translation:translation,width:width,cellWidth:cellWidth)
-                    .offset(x:translation)
-            }
+            // No independent background card and no overflow stack.
+            Color.clear
+            neighborRow(-1,width:width,cellWidth:cellWidth)
+            neighborRow(1,width:width,cellWidth:cellWidth)
             nativeRail(width:width,cellWidth:cellWidth,scrollable:scrollable,geometry:geometry)
             if let pending=handoff,pending.day==day {
                 previewRow(pending.direction,values:pending.records,translation:0,width:width,cellWidth:cellWidth)
@@ -511,7 +444,7 @@ struct DailyHomeRibbon: View {
                         }
                     }
                     .scrollTargetLayout()
-                    .padding(.horizontal, inset)
+                    .padding(.horizontal, DailyRibbonGeometry.centeredInset(count:records.count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset))
                 }
             }
             .background {
@@ -535,7 +468,7 @@ struct DailyHomeRibbon: View {
         .scrollBounceBehavior(.always, axes: .horizontal)
         .coordinateSpace(name: "dailyRibbonViewport")
         .scrollPosition(id: scrollAnchor, anchor: .center)
-        .scrollTargetBehavior(DailyRibbonSnap(cellWidth: cellWidth, spacing: gap, inset: inset,
+        .scrollTargetBehavior(DailyRibbonSnap(cellWidth: cellWidth, spacing: gap, inset: DailyRibbonGeometry.centeredInset(count:records.count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset),
             enabled: scrollable && !pinching))
         .scrollDisabled(pinching)
         .contentShape(Rectangle())
@@ -554,7 +487,7 @@ struct DailyHomeRibbon: View {
                     pinchEpoch=UUID()
                     pinchStart = density
                     pinchAnchor.clear()
-                    pinchAnchor.begin(at:point.x,stride:cellWidth+gap,inset:inset)
+                    pinchAnchor.begin(at:point.x,stride:cellWidth+gap,inset:DailyRibbonGeometry.centeredInset(count:records.count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset))
                     pinching = true
                 }, changed: { scale, translation in
                     guard pinching else{return}
@@ -562,7 +495,7 @@ struct DailyHomeRibbon: View {
                     pinchDensity=next
                     let nextWidth=DailyRibbonGeometry.cellWidth(viewport:max(1,width-2*inset),density:next,spacing:gap)
                     let expected=max(width,CGFloat(records.count)*nextWidth+CGFloat(max(0,records.count-1))*gap+2*inset)
-                    pinchAnchor.update(stride:nextWidth+gap,expected:expected,inset:inset,translation:translation.width)
+                    pinchAnchor.update(stride:nextWidth+gap,expected:expected,inset:DailyRibbonGeometry.centeredInset(count:records.count,cellWidth:nextWidth,spacing:gap,viewport:width,inset:inset),translation:translation.width)
                 }, ended: { _, _, cancelled in
                     if !cancelled, let next = pinchDensity { density = next }
                     if cancelled {
@@ -623,10 +556,10 @@ struct DailyHomeRibbon: View {
                 // Keep the same rendered neighbor until the new native target
                 // has actually laid out; avoid an uncovered scroll reset.
                 guard let pending=handoff,pending.day==day else{return}
-                do {try await Task.sleep(for:.milliseconds(250))} catch{return}
-                guard handoff?.day==pending.day else{return}
+                await Task.yield()
+                guard !Task.isCancelled,handoff?.day==pending.day else{return}
                 scrollAnchor.wrappedValue=pending.target
-                do {try await Task.sleep(for:.milliseconds(450))} catch{return}
+                do {try await Task.sleep(for:.milliseconds(180))} catch{return}
                 // Fail safe rather than leave an inert overlay indefinitely.
                 if handoff?.day==pending.day {handoff=nil}
             }
@@ -677,7 +610,7 @@ struct DailyHomeRibbon: View {
             }
     }
     private func tile(_ record: DailyStickerRecord, width: CGFloat, viewport: CGFloat, focused: Bool) -> some View {
-        let animateFocus = !reduceMotion && focused && !pinching
+        let animateFocus = !reduceMotion && focused
         return Button {
             guard !touches.blocked, !pinching, !edgeSettling, !dragging,handoff==nil else { return }
             if let focusRecord { focusRecord(record.id) } else { openCollection() }
@@ -774,6 +707,7 @@ private struct DailyHomePanObserver: UIViewRepresentable {
             guard found !== scroll else { return }
             disconnect()
             scroll = found
+            found?.alwaysBounceHorizontal=true
             found?.panGestureRecognizer.addTarget(self, action: #selector(observePan(_:)))
             // Real UIKit offset includes inertial motion and programmatic
             // resets, unlike a lazy stack's reported layout geometry.
