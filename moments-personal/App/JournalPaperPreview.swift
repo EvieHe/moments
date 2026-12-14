@@ -80,6 +80,7 @@ struct JournalStaticCanvas: View {
     var playForeground=false
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     var sampleTime:Double?=nil
+    @Environment(\.notebookStickerMotion) private var notebookStickerMotion
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -143,6 +144,8 @@ struct JournalStaticCanvas: View {
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:order))
             .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
+            .rotationEffect(.degrees(notebookStickerMotion.rotation(item,order:order)))
+            .offset(notebookStickerMotion.offset(item,order:order))
             .position(board.local(item.at))
     }
 }

@@ -3,6 +3,41 @@ import SwiftUI
 @testable import MomentsPersonal
 
 final class JournalMotionTests: XCTestCase {
+    func testNotebookSpringRetainsInertiaThenSettlesAndRespectsBound() {
+        var spring = NotebookStickerSpring()
+        for _ in 0..<24 { spring.step(scrollVelocity: 850,dt:1.0/120.0) }
+        XCTAssertGreaterThan(abs(spring.displacement), 3)
+        spring.step(scrollVelocity:0,dt:1.0/120.0)
+        XCTAssertGreaterThan(abs(spring.displacement), 2)
+        for _ in 0..<20 { spring.step(scrollVelocity:-850,dt:1.0/120.0) }
+        XCTAssertGreaterThan(spring.displacement,0)
+        for _ in 0..<240 {
+            spring.step(scrollVelocity:0,dt:1.0/120.0)
+            XCTAssertLessThanOrEqual(abs(spring.displacement),10)
+        }
+        XCTAssertEqual(spring.displacement,0)
+        XCTAssertEqual(spring.velocity,0)
+    }
+    func testNotebookMixedPaperSizesAndReaderReturnIntent() {
+        for ratio: CGFloat in [0.75,9.0/16.0,1,0.3] {
+            let size = NotebookBrowseGeometry.paperSize(in:CGSize(width:390,height:575),extent:CGSize(width:ratio*100,height:100))
+            XCTAssertEqual(size.width/size.height,ratio,accuracy:0.0001)
+            XCTAssertLessThanOrEqual(size.width,351)
+            XCTAssertLessThanOrEqual(size.height,559)
+        }
+        XCTAssertTrue(NotebookBrowseGeometry.readerReturn(translation:CGSize(width:12,height:-110),projected:CGSize(width:12,height:-150)))
+        XCTAssertFalse(NotebookBrowseGeometry.readerReturn(translation:CGSize(width:100,height:-95),projected:CGSize(width:100,height:-180)))
+        XCTAssertFalse(NotebookBrowseGeometry.readerReturn(translation:CGSize(width:4,height:-20),projected:CGSize(width:4,height:-300)))
+    }
+    func testNotebookStickerMotionKeepsPhotosAndTextFixed() {
+        let photo = PersonalLayer(sticker:"photo",at:.center,kind:.photo)
+        let sticker = PersonalLayer(sticker:"sticker",at:.center,kind:.sticker)
+        let motion = NotebookStickerMotion(displacement:8)
+        XCTAssertEqual(motion.offset(photo,order:0),.zero)
+        XCTAssertNotEqual(motion.offset(sticker,order:0),.zero)
+        XCTAssertEqual(NotebookStickerMotion.zero.offset(sticker,order:0),.zero)
+    }
+
     func testNewMotionFollowsLayerOrderButLegacyReadingOrderDecodes() throws {
         let right = PersonalLayer(sticker:"right",at:LayerPoint(x:0.8,y:0.4),kind:.photo)
         let left = PersonalLayer(sticker:"left",at:LayerPoint(x:0.2,y:0.4),kind:.photo)

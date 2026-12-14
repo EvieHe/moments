@@ -626,6 +626,9 @@ struct PersonalRoot: View {
     @State private var restoreDeletedDate = Date()
     @State private var recoveryMessage: String?
     @State private var currentCover: String?
+    @State private var notebookPagerMotion = NotebookPagerMotion()
+    @State private var notebookReaderSession = false
+    @State private var notebookReaderViewport: CGRect?
     @State private var coverOrigin: CoverOrigin?
     @State private var coverFlight: CoverFlight?
     @State private var coverProgress: CGFloat = 0
@@ -3011,22 +3014,40 @@ struct PersonalRoot: View {
             ScrollViewReader { proxy in
                 Group {
                     if density == 1 {
-                        let size = JournalBrowseContent.coverSize(geometry.size)
+                        let stride = NotebookBrowseGeometry.stride(geometry.size.width)
                         ScrollView(.horizontal) {
                             LazyHStack(spacing: 0) {
-                                ForEach(keys, id: \.self) { key in
-                                    journalCover(key,size:size).contextMenu {
-                                        if !bookMorphing && !bookTouches.blocked { pageActions(key) }
-                                    }
+                                ForEach(Array(keys.enumerated()), id: \.element) { index,key in
+                                    NotebookPagerCard(motion:notebookPagerMotion,index:index,width:geometry.size.width,reduced:reduceMotion) {
+                                        let extent = store.displayPage(key).compositionExtent()
+                                        let size = NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height))
+                                        journalCover(key,size:size) {
+                                            guard !bookTouches.blocked, !bookMorphing, !notebookPagerMotion.sample.moving else { return }
+                                            if currentCover != key || abs(notebookPagerMotion.sample.position - CGFloat(index)) > 0.12 {
+                                                withAnimation(reduceMotion ? nil : .easeOut(duration:0.28)) {
+                                                    currentCover = key
+                                                    proxy.scrollTo(key,anchor:.center)
+                                                }
+                                            } else { openCover(key) }
+                                        }
+                                        .contextMenu {
+                                            if !bookMorphing && !bookTouches.blocked { pageActions(key) }
+                                        }
                                         .background { notebookFrame(key) }
-                                        .frame(width: geometry.size.width)
-                                        .journalPageScrollMotion(enabled: !reduceMotion && !bookMorphing)
-                                        .id(key)
+                                    }.id(key)
                                 }
                             }.scrollTargetLayout().padding(.vertical, 8)
-                        }.scrollTargetBehavior(.paging)
-                            .scrollPosition(id: bookScrollBinding(density), anchor: .center)
-                            .scrollIndicators(.hidden).personalRegion(.coverViewport)
+                                .background {
+                                    CaptureScrollProbe(tracksLayout:true) { scroll in
+                                        notebookPagerMotion.connect(scroll,stride:stride,reduced:reduceMotion)
+                                    }
+                                }
+                        }
+                        .contentMargins(.horizontal,max(0,(geometry.size.width-stride)/2),for:.scrollContent)
+                        .scrollTargetBehavior(.viewAligned)
+                        .scrollPosition(id: bookScrollBinding(density), anchor: .center)
+                        .scrollIndicators(.hidden).personalRegion(.coverViewport)
+                        .onDisappear { notebookPagerMotion.stop() }
                     } else {
                         ScrollView {
                             let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: density)
@@ -3244,19 +3265,16 @@ struct PersonalRoot: View {
         }.presentationDetents([.medium, .large])
     }
 
-    private func journalCover(_ day: String, size: CGSize) -> some View {
-        Button {
-            guard !bookTouches.blocked else { return }
-            openCover(day)
-        } label: {
+    private func journalCover(_ day: String, size: CGSize, activate: @escaping () -> Void) -> some View {
+        Button(action:activate) {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                fullPage:true,revealPhase:reduceMotion || currentCover != day ? .immediate:.arrival,playBackground:currentCover==day && !bookMorphing && !reduceMotion && capture.route == .home,
+                fullPage:true,revealPhase:.immediate,playBackground:currentCover==day && !bookMorphing && !reduceMotion && capture.route == .home,
                 playbackSurface:.notebookPager)
                 .id(day)
-                .frame(width:min(size.width,size.height*340/(store.displayPage(day).paperRatio ?? .portrait).height), height:min(size.height,size.width*(store.displayPage(day).paperRatio ?? .portrait).height/340))
-                .clipShape(RoundedRectangle(cornerRadius: 22))
+                .frame(width:size.width,height:size.height)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
                 .shadow(color: .black.opacity(0.065), radius: 8, y: 3)
         }
         .buttonStyle(CalendarTapOnlyStyle())
@@ -3971,6 +3989,10 @@ struct PersonalRoot: View {
             .onEnded { value in
                 guard !readerTurnSettling else {return}
                 guard canTurnReaderPage(day) else { resetReaderTurn(); return }
+                if notebookReaderSession && NotebookBrowseGeometry.readerReturn(translation:value.translation,projected:value.predictedEndTranslation) && readerPageIntent != true {
+                    leaveNotebookReader(day)
+                    return
+                }
                 let width = capture.frames[.viewport]?.width ?? 340
                 let edge = JournalMotion.edgeProgress(startX: value.startLocation.x, translation: value.translation, width: width)
                 if value.startLocation.x <= 28 && value.translation.width > 0 {
@@ -5141,6 +5163,7 @@ struct PersonalRoot: View {
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
+                        else if notebookReaderSession && !editing { beginNotebookReaderEdit(day) }
                         else if editing && !paperPinching && inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) {clearPaperTapSelection()}
                     }
                     .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
@@ -5741,6 +5764,7 @@ struct PersonalRoot: View {
             else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
         }
         let handleSingleTap = {
+            if notebookReaderSession && !editing { beginNotebookReaderEdit(day); return }
             guard editing,!paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true,
                   transformOwner==nil,!objectGestureActive,!objectHandleActive else{return}
             selectDirectObject(layer.id,day:day)
@@ -11107,7 +11131,10 @@ struct PersonalRoot: View {
         if !reduceMotion, let source, let viewport, JournalMotion.usableCover(source, viewport: viewport) {
             origin = CoverOrigin(day: day, rect: source, viewport: viewport)
         } else { origin = nil }
-        open(day)
+        // Existing unfinished drafts keep their established recovery route.
+        open(day,edit:false)
+        notebookReaderSession = !editing
+        notebookReaderViewport = viewport
         // Browsing identity is independent of the optional cover animation.
         currentCover = day
         if let origin {
@@ -11134,6 +11161,9 @@ struct PersonalRoot: View {
 
     private func open(_ day: String, edit: Bool = true) {
         guard store.canOpen(day) else { show(MomentL10n.text("This page is unavailable.")); return }
+        let continuingNotebookReader = !edit && notebookReaderSession && activeBook == store.bookRef(day)
+        notebookReaderSession = continuingNotebookReader
+        if !continuingNotebookReader { notebookReaderViewport = nil }
         libraryImportTarget=nil;globalCaptureDay = nil
         if capture.route == .home && tab == .time && activeBook == nil { calendarScrollMemory.remember() }
         if !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
@@ -11155,6 +11185,10 @@ struct PersonalRoot: View {
     }
 
     private func leavePaper(_ day: String) {
+        if notebookReaderSession && !editing && capture.held == nil {
+            leaveNotebookReader(day)
+            return
+        }
         guard !promptBeforeDraftExit(day,{leavePaper(day)}) else{return}
         if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
         guard commitEditorProposal(day), finishInline(day) else { return }
@@ -11186,6 +11220,34 @@ struct PersonalRoot: View {
         }
     }
 
+    private func leaveNotebookReader(_ day: String) {
+        guard capture.route == .paper(day), activeBook != nil else { return }
+        resetReaderTurn()
+        let valid = bookKeys.contains(day) ? day : bookKeys.first
+        if let valid { perform { try store.rememberPage(valid) } }
+        currentCover = valid
+        bookFocusRequest = valid.map { NotebookFocusRequest(key:$0,density:bookDensity) }
+        notebookFrameCache.values = [:]
+        let viewport = notebookReaderViewport
+        let origin = viewport.flatMap { frame -> CoverOrigin? in
+            guard valid == day else { return nil }
+            let extent = store.displayPage(day).compositionExtent()
+            let size = NotebookBrowseGeometry.paperSize(in:frame.size,extent:CGSize(width:extent.width,height:extent.height))
+            return CoverOrigin(day:day,rect:CGRect(x:frame.midX-size.width/2,y:frame.midY-size.height/2,width:size.width,height:size.height),viewport:frame)
+        }
+        notebookReaderSession = false; notebookReaderViewport = nil; coverOrigin = nil
+        capture.reset()
+        if let origin { startCoverFlight(origin,opening:false) }
+    }
+
+    private func beginNotebookReaderEdit(_ day: String) {
+        guard notebookReaderSession, capture.route == .paper(day), !editing, !paperTouches.blocked,
+              !paperPinching, capture.held == nil, !readerDragActive, !readerTurnSettling,
+              displayedPaperZoom <= 1.001, coverFlight == nil else { return }
+        store.beginHistory()
+        editing = true
+    }
+
     private func finishPaper(_ day: String) {
         guard !promptBeforeDraftExit(day,{finishPaper(day)}) else{return}
         if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
@@ -11195,7 +11257,7 @@ struct PersonalRoot: View {
         }
         // Custom book pages return to their selected cover. Keep the existing
         // daily reading-mode Done behavior and direct library/search routes.
-        if PageRef.isCustom(day), activeBook != nil, !returnToSearch {
+        if PageRef.isCustom(day), activeBook != nil, !returnToSearch, !notebookReaderSession {
             leavePaper(day)
             return
         }
