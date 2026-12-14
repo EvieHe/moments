@@ -1188,9 +1188,9 @@ struct PersonalRoot: View {
                 if capture.held != nil || capture.isTracking { capture.cancel() }
                 if case .paper(let day) = capture.route {
                     _ = flushDirectParameter(day)
-                    if editorSession.inspectorDay==day,editorSession.inspectorProposal?.isText == true,
+                    if editorSession.inspectorDay==day,(editorSession.inspectorProposal?.isText == true || editorSession.editorInspector == .stickerErase),
                        !editorSession.inspectorFailed {
-                        if editorSession.editorInspector == .textErase {editorSession.discardProposal()}
+                        if editorSession.editorInspector?.isErase == true {editorSession.discardProposal()}
                         else {_ = commitEditorProposal(day)}
                     }
                     _ = finishInline(day)
@@ -1906,7 +1906,7 @@ struct PersonalRoot: View {
             .offset(y:enteredHome || reduceMotion ? 0:12)
             .onAppear {
                 if store.consumeTextMaskRecoveryNotice() {
-                    show(studioText("部分擦除笔迹已损坏，文字和其他内容已保留。", "Some eraser strokes were damaged. Your text and other content were kept."))
+                    show(studioText("部分擦除笔迹已损坏，原始素材和其他内容已保留。", "Some eraser strokes were damaged. Your original artwork and other content were kept."))
                 }
             })
     }
@@ -4897,7 +4897,7 @@ struct PersonalRoot: View {
         }
         // A body drag has priority on the artwork itself; toggling the native
         // scroll recognizer mid-sequence can cancel its active gesture.
-        .scrollDisabled(editorSession.editorInspector == .textErase || framingPaper || (transformOwner != nil && objectMoveSession == nil) || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil)
+        .scrollDisabled(editorSession.editorInspector?.isErase == true || framingPaper || (transformOwner != nil && objectMoveSession == nil) || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil)
         .scrollDismissesKeyboard(inlineText != nil || typing ? .never : .interactively)
         .task(id: day) {
             // Visible paper items load independently first. Only a bounded
@@ -4909,7 +4909,7 @@ struct PersonalRoot: View {
 
     private func beginPaperPair(_ day:String,board:PaperBoardGeometry,a:CGPoint,b:CGPoint) {
         guard flushDirectParameter(day),pendingDirectSave==nil else{return}
-        let erasing=editorSession.editorInspector == .textErase
+        let erasing=editorSession.editorInspector?.isErase == true
         if erasing && !editorSession.inspectorFailed {editorSession.discardProposal()}
         let mode=selectionModeBeforeTouch
         let pendingGroup=multiTransformPreview
@@ -5198,8 +5198,9 @@ struct PersonalRoot: View {
               if editing && pageStyleDraft?.hasChanges != true && pageStyleSaveTask == nil && editorSession.cropOriginal == nil {
                   detachedSelectionChrome(page:page,day:day,size:size,board:board,mediaOnly:!graded && page.fixedBounds == nil).zIndex(9_993)
               }
-                if editing && editorSession.editorInspector == .textErase,
-                   let target=store.displayPage(day).items.first(where:{$0.id==selection && $0.isText && $0.locked != true}) {
+                if editing && editorSession.editorInspector?.isErase == true,
+                   let target=store.displayPage(day).items.first(where:{$0.id==selection && $0.locked != true &&
+                       ($0.isText && editorSession.editorInspector == .textErase || $0.isSticker && editorSession.editorInspector == .stickerErase)}) {
                     textEraseOverlay(target,day:day,board:board).zIndex(10_008)
                 }
                 arrangementCanvasControls(day,board:board).zIndex(10_009)
@@ -5679,7 +5680,7 @@ struct PersonalRoot: View {
         if comparingPhotoID==layer.id && layer.isPhoto {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
-        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && layer.isText && selection==layer.id && editorSession.editorInspector == .textErase)
+        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && selection==layer.id && editorSession.editorInspector?.isErase == true)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             // Movie/cutout renderers are intentionally non-interactive. A stable
@@ -5701,7 +5702,7 @@ struct PersonalRoot: View {
             // siblings so their higher-priority gestures remain independent.
             .highPriorityGesture(transform, including: editing && layer.locked != true ? .all : .none)
             .overlay {
-                if chosen && !detachedChrome && editorSession.editorInspector != .textErase {
+                if chosen && !detachedChrome && editorSession.editorInspector?.isErase != true {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
                         style: StrokeStyle(lineWidth: 0.85, dash: layer.isText ? [4, 3] : [])).allowsHitTesting(false)
                     if layer.locked != true && !paperPinching {
@@ -5750,7 +5751,7 @@ struct PersonalRoot: View {
             .onLongPressGesture(minimumDuration:0.4) {
                 guard editing,layer.isPrimary,selection != layer.id,!(layer.content ?? "").isEmpty,
                       inlineText==nil,!typing,!paperTouches.blocked,!paperPinching,!objectGestureActive,
-                      !objectHandleActive,editorSession.editorInspector != .textErase else{return}
+                      !objectHandleActive,editorSession.editorInspector?.isErase != true else{return}
                 selectDirectObject(layer.id,day:day)
             }
             )
@@ -5789,7 +5790,7 @@ struct PersonalRoot: View {
         ForEach(page.items,id:\.id){layer in
             let multi=paperMultiSelection != nil
             let chosen=multi ? paperMultiSelection?.contains(layer.id)==true : selection==layer.id
-            if chosen && editorSession.editorInspector != .textErase && (!mediaOnly || layer.isPhoto || layer.isSticker) && (!multi || layer.locked != true) && layer.id != inlineText?.id && !(layer.isPrimary && typing) {
+            if chosen && editorSession.editorInspector?.isErase != true && (!mediaOnly || layer.isPhoto || layer.isSticker) && (!multi || layer.locked != true) && layer.id != inlineText?.id && !(layer.isPrimary && typing) {
                 let aspect=layer.photoAspect ?? layer.stickerAspect ?? 1
                 let logical=layer.logicalSize(aspect:aspect)
                 let center=board.local(layer.at)
@@ -5935,7 +5936,7 @@ struct PersonalRoot: View {
             let anchor = CGPoint(x: root.x + center.x, y: root.y + center.y)
             let handleSize=proxy.size
             if layer.isText {
-                if textInspectorOpen && editorSession.editorInspector != .textErase {
+                if textInspectorOpen && editorSession.editorInspector?.isErase != true {
                     let xPad=max(0,(54-handleSize.width)/2)
                     let yPad=max(0,(54-handleSize.height)/2)
                     textActionHandle("xmark",label:"Delete") {
@@ -6047,7 +6048,7 @@ struct PersonalRoot: View {
 
     private func canTransformText(_ id:UUID,day:String)->Bool {
         editing && capture.route == .paper(day) && selection==id && textInspectorOpen &&
-        editorSession.editorInspector != .textErase && inlineText==nil && !paperTouches.blocked &&
+        editorSession.editorInspector?.isErase != true && inlineText==nil && !paperTouches.blocked &&
         !paperPinching && transformOwner==nil && editorSession.inspectorProposal==nil && pendingDirectSave==nil
     }
 
@@ -6725,17 +6726,18 @@ struct PersonalRoot: View {
     }
 
     private func textEraseOverlay(_ target:PersonalLayer,day:String,board:PaperBoardGeometry)->some View {
-        JournalTextEraseSurface(target:target,center:board.local(target.at),unit:board.unit,
+        let section:EditorV3Section=target.isSticker ? .stickerErase:.textErase
+        return JournalTextEraseSurface(target:target,center:board.local(target.at),unit:board.unit,
             diameter:textBrushDiameter,hardness:textBrushHardness,restore:textBrushRestore,
             ownsBrushInput: !paperTouches.blocked && !paperPinching,
-            canDraw:{canEditTextInspector(target.id,day:day,section:.textErase) && !paperTouches.blocked && !paperPinching},
+            canDraw:{canEditTextInspector(target.id,day:day,section:section) && !paperTouches.blocked && !paperPinching},
             preview:{value in
-                guard canEditTextInspector(target.id,day:day,section:.textErase) else{return}
+                guard canEditTextInspector(target.id,day:day,section:section) else{return}
                 stageEditorStyle(value,day:day,expected:target)
             },
-            finish:{if canEditTextInspector(target.id,day:day,section:.textErase) {_ = commitEditorProposal(day)}},
+            finish:{if canEditTextInspector(target.id,day:day,section:section) {_ = commitEditorProposal(day)}},
             cancel:{
-                if canEditTextInspector(target.id,day:day,section:.textErase),
+                if canEditTextInspector(target.id,day:day,section:section),
                    editorSession.inspectorProposal?.id==target.id {editorSession.discardProposal()}
             },
             limit:{show(studioText("笔迹已达上限，可撤销或恢复全部后继续","Brush limit reached. Undo or restore all to continue."))})
@@ -6751,9 +6753,9 @@ struct PersonalRoot: View {
                 }.pickerStyle(.segmented).accessibilityLabel(studioText("笔刷模式","Brush mode"))
                 Button(studioText("恢复全部","Restore all")) {
                     guard commitEditorProposal(day),var current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
-                    let previous=current;current.textMask=nil
+                    let previous=current;current.eraserHistory=nil
                     _=commitEditorStyle(current,day:day,expected:previous)
-                }.font(.caption).frame(minHeight:44).disabled(layer.textMask?.isEmpty != false)
+                }.font(.caption).frame(minHeight:44).disabled(layer.eraserHistory?.isEmpty != false)
             }
             HStack {
                 Text(studioText("尺寸","Size")).font(.caption).frame(minWidth:48,alignment:.leading)
@@ -6794,8 +6796,9 @@ struct PersonalRoot: View {
 
     private func paperInspectorContent(_ section:EditorV3Section,day:String,page:PersonalPage,selected:PersonalLayer?,surface:EditorV3Surface)->AnyView {
         AnyView(Group {
-            if section == .textErase,let layer=selected,layer.isText {
-                EditorV3Panel(title:"Text eraser",surface:surface,close:{closeEditorInspector(day)},confirmClose:true,cancel:textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
+            if section.isErase,let layer=selected,layer.locked != true,
+               (layer.isText && section == .textErase || layer.isSticker && section == .stickerErase) {
+                EditorV3Panel(title:layer.isSticker ? studioText("橡皮擦","Eraser"):"Text eraser",surface:surface,close:{closeEditorInspector(day)},confirmClose:true,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
                     if editorSession.inspectorFailed {textSaveRecovery(day)}
                     textEraseControls(layer,day:day)
                         .disabled(editorSession.inspectorFailed)
@@ -6960,6 +6963,7 @@ struct PersonalRoot: View {
                     editorDockButton("checkmark.circle","Select","Select decorations") {enterPaperMulti(day)}
                         .accessibilityIdentifier("editor-decoration-select")
                 } else if layer.isSticker {
+                    editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)
                     editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
                     editorPrecisionButton(layer)
                     // A primary transform belongs next to Outline, not
@@ -6975,7 +6979,7 @@ struct PersonalRoot: View {
                     editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
                     editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:layer.id) }
                         .accessibilityIdentifier("editor-sticker-art")
-                    editorDockButton("eraser","Refine","Refine sticker") {
+                    editorDockButton("wand.and.stars","Refine","Refine sticker") {
                         guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
                         refineDay=day;refineLayer=current
                     }.accessibilityIdentifier("editor-sticker-refine")
@@ -9394,7 +9398,7 @@ struct PersonalRoot: View {
         // A text checkmark means keep edits. A failed save must remain
         // recoverable in the inspector; only explicit Discard can abandon it.
         if editorSession.inspectorFailed {
-            if textInspectorOpen,let proposal=editorSession.inspectorProposal,proposal.isText {
+            if let proposal=editorSession.inspectorProposal,(textInspectorOpen && proposal.isText || editorSession.editorInspector == .stickerErase && proposal.isSticker) {
                 guard commitEditorProposal(day) else{return}
             } else {
                 editorSession.discardProposal()

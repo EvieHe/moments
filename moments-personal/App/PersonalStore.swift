@@ -146,6 +146,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var verticalText:Bool?
     var reverseTextColumns:Bool?
     var textMask:[JournalTextMaskStroke]?
+    var stickerMask:[JournalTextMaskStroke]?
     var customInk: JournalRGB?
     var highlight: JournalRGB?
     var textBackground: JournalRGB?
@@ -268,7 +269,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         if calendarSlotDate != nil || calendarLabelDate != nil || calendarHeaderRole != nil {return true}
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
         if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
-        return refinement != nil || textAppearance != nil || textMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
+        return refinement != nil || textAppearance != nil || textMask != nil || stickerMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
     }
     var editorPropertiesValid:Bool {
         guard authoredPaperOverflow != true || supportsAuthoredMediaOverflow,
@@ -290,6 +291,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               letterSpacing.map({$0.isFinite && abs($0)<=(explicitTextLines == true ? 36:5)}) ?? true,
               lineSpacing.map({$0.isFinite && abs($0)<=(explicitTextLines == true ? 90:36)}) ?? true,
               textMask.map({isText && JournalTextMaskStroke.validHistory($0)}) ?? true,
+              stickerMask.map({isSticker && JournalTextMaskStroke.validHistory($0)}) ?? true,
               decorationMotion.map({isDecoration && $0.valid}) ?? true,
               decorationFreeRatio == nil || supportsDecorationRatio else{return false}
         guard calendarHeaderRole.map({isText && ["title","subtitle","weekday-0","weekday-1","weekday-2","weekday-3","weekday-4","weekday-5","weekday-6"].contains($0)}) ?? true else{return false}
@@ -1473,14 +1475,17 @@ final class PersonalStore: ObservableObject {
                 for collection in ["items", "layers"] {
                     guard var items = page[collection] as? [[String: Any]] else { continue }
                     for index in items.indices {
-                        guard items[index]["kind"] as? String == PaperObjectKind.text.rawValue,
-                              let rawMask = items[index]["textMask"], !(rawMask is NSNull) else { continue }
-                        if let array = rawMask as? [Any],
-                           let encoded = try? JSONSerialization.data(withJSONObject: array),
-                           let strokes = try? decoder.decode([JournalTextMaskStroke].self, from: encoded),
-                           JournalTextMaskStroke.validHistory(strokes) { continue }
-                        items[index].removeValue(forKey: "textMask")
-                        recovered = true
+                        for field in ["textMask","stickerMask"] {
+                            guard let rawMask=items[index][field],!(rawMask is NSNull) else{continue}
+                            let kind=items[index]["kind"] as? String
+                            let compatible = field == "textMask" ? kind == PaperObjectKind.text.rawValue : (kind == nil || kind == PaperObjectKind.sticker.rawValue)
+                            if compatible,let array=rawMask as? [Any],
+                               let encoded=try? JSONSerialization.data(withJSONObject:array),
+                               let strokes=try? decoder.decode([JournalTextMaskStroke].self,from:encoded),
+                               JournalTextMaskStroke.validHistory(strokes) {continue}
+                            items[index].removeValue(forKey:field)
+                            recovered=true
+                        }
                     }
                     page[collection] = items
                 }
@@ -6171,6 +6176,7 @@ final class PersonalStore: ObservableObject {
                       item.explicitTextLines != true || item.isText,
                       item.verticalText != true || (item.isText && item.explicitTextLines == true && item.templateCompactText != true && item.compositionTextCurve == nil),
                       item.textMask.map({item.isText && JournalTextMaskStroke.validHistory($0)}) ?? true,
+                       item.stickerMask.map({item.isSticker && JournalTextMaskStroke.validHistory($0)}) ?? true,
                       item.decorationMotion.map({item.isDecoration && $0.valid}) ?? true,
                       item.decorationFreeRatio == nil || item.supportsDecorationRatio,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,

@@ -730,6 +730,29 @@ struct JournalTextAlphaMask:View {
     }
 }
 
+extension PersonalLayer {
+    var eraserHistory:[JournalTextMaskStroke]? {
+        get {isSticker ? stickerMask : textMask}
+        set {if isSticker {stickerMask=newValue} else {textMask=newValue}}
+    }
+    func eraserFactor(unit:CGFloat)->CGFloat {
+        if isSticker {
+            let size=logicalSize()
+            return unit*max(size.width,size.height)/108.8
+        }
+        return unit*displayScale
+    }
+    func eraserLocalPoint(_ point:CGPoint,center:CGPoint,unit:CGFloat)->LayerPoint {
+        let factor=max(0.001,eraserFactor(unit:unit))
+        let radians=angle*Double.pi/180
+        let x=(point.x-center.x)/factor,y=(point.y-center.y)/factor
+        let localX=x*cos(radians)+y*sin(radians)
+        let localY = -x*sin(radians)+y*cos(radians)
+        return LayerPoint(x:isSticker && flippedX == true ? -localX:localX,
+                          y:isSticker && flippedY == true ? -localY:localY)
+    }
+}
+
 struct JournalTextMaskModifier:ViewModifier {
     let layer:PersonalLayer
     let unit:CGFloat
@@ -737,10 +760,11 @@ struct JournalTextMaskModifier:ViewModifier {
     @ViewBuilder func body(content:Content)->some View {
         let size=layer.logicalSize()
         let canvas=CGSize(width:size.width*unit,height:size.height*unit)
-        let factor=unit*layer.displayScale
-        if let strokes=layer.textMask,!strokes.isEmpty,
+        let factor=layer.eraserFactor(unit:unit)
+        if let strokes=layer.eraserHistory,!strokes.isEmpty,
            strokes.last?.restoresEntireCanvas(size:canvas,factor:factor) != true {
-            content.mask(JournalTextAlphaMask(strokes:strokes,factor:factor,cacheHistory:cacheHistory))
+            content.mask(JournalTextAlphaMask(strokes:strokes,factor:factor,cacheHistory:cacheHistory)
+                .scaleEffect(x:layer.isSticker && layer.flippedX == true ? -1:1,y:layer.isSticker && layer.flippedY == true ? -1:1))
         } else {content}
     }
 }
@@ -769,10 +793,7 @@ struct JournalTextEraseSurface:View {
     @GestureState private var tracking=false
 
     private func local(_ point:CGPoint)->LayerPoint {
-        let factor=max(0.001,unit*target.displayScale)
-        let angle=target.angle*Double.pi/180
-        let x=(point.x-center.x)/factor,y=(point.y-center.y)/factor
-        return LayerPoint(x:x*cos(angle)+y*sin(angle),y:-x*sin(angle)+y*cos(angle))
+        target.eraserLocalPoint(point,center:center,unit:unit)
     }
     private func clear() {
         active=nil;baseline=nil;cursor=nil
@@ -806,19 +827,19 @@ struct JournalTextEraseSurface:View {
                     guard !rejectedGesture else { return }
                     guard canDraw() else { reject(); return }
                     if baseline==nil {
-                        let history=target.textMask ?? []
+                        let history=target.eraserHistory ?? []
                         guard JournalTextMaskStroke.canStart(history) else {
                             rejectedGesture=true;limit();return
                         }
                         strokePointLimit=JournalTextMaskStroke.remainingPoints(history)
                         baseline=target
-                        active=JournalTextMaskStroke(points:[],radius:max(0.1,min(500,diameter/(2*max(0.001,unit*target.displayScale)))),hardness:hardness,restore:restore)
+                        active=JournalTextMaskStroke(points:[],radius:max(0.1,min(500,diameter/(2*max(0.001,target.eraserFactor(unit:unit))))),hardness:hardness,restore:restore)
                     }
                     guard let baseline,var stroke=active else{return}
                     cursor=value.location
                     guard stroke.append(local(value.location),pointLimit:strokePointLimit) else{return}
                     active=stroke
-                    var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
+                    var next=baseline;next.eraserHistory=(baseline.eraserHistory ?? [])+[stroke]
                     preview(next)
                 }.onEnded { value in
                     if let baseline,var stroke=active {
@@ -826,7 +847,7 @@ struct JournalTextEraseSurface:View {
                             let appended = stroke.append(local(value.location),force:true,pointLimit:strokePointLimit)
                             if stroke.valid {
                                 if appended {
-                                    var next=baseline;next.textMask=(baseline.textMask ?? [])+[stroke]
+                                    var next=baseline;next.eraserHistory=(baseline.eraserHistory ?? [])+[stroke]
                                     preview(next)
                                 }
                                 finish()
@@ -850,7 +871,7 @@ struct JournalTextEraseSurface:View {
                 }
             }
             .onDisappear {if active != nil {cancel()};clear()}
-            .accessibilityLabel("Text eraser canvas")
-            .accessibilityIdentifier("text-eraser-canvas")
+            .accessibilityLabel(target.isSticker ? "Sticker eraser canvas":"Text eraser canvas")
+            .accessibilityIdentifier(target.isSticker ? "sticker-eraser-canvas":"text-eraser-canvas")
     }
 }

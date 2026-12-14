@@ -5,6 +5,45 @@ import UIKit
 @MainActor
 final class PersonalStoreTests: XCTestCase {
 
+    func testStickerEraserIsInstanceLocalAndSurvivesTransformAndUndo() throws {
+        let root=directory(), day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let image=UIGraphicsImageRenderer(size:CGSize(width:60,height:40)).image{ ctx in
+            UIColor.red.setFill();ctx.fill(CGRect(x:0,y:0,width:60,height:40))
+        }
+        let data=try XCTUnwrap(image.pngData())
+        let prepared=JournalLayoutPreparedMedia.sticker(.still(original:data,cutout:data))
+        let ids=try store.collectCreationStickers([prepared],scope:nil,day:day)
+        let key=try XCTUnwrap(ids.first)
+        let result=try store.createImportedPage([],in:.diary,automatic:false,stickerIDs:[key,key])
+        let pageKey=result.key
+        let baseline=store.displayPage(pageKey)
+        let target=try XCTUnwrap(baseline.items.first)
+        let stroke=JournalTextMaskStroke(points:[.init(x:12,y:0)],radius:10,hardness:1,restore:false)
+        var edited=target;edited.stickerMask=[stroke]
+        store.beginHistory()
+        try store.update(edited,day:pageKey,expected:target)
+        let masked=store.displayPage(pageKey)
+        XCTAssertEqual(masked.items.first?.stickerMask,[stroke])
+        XCTAssertNil(masked.items.last?.stickerMask)
+        XCTAssertEqual(store.bytes(key),data)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(pageKey),baseline)
+        try store.redoEdit()
+        let current=try XCTUnwrap(store.displayPage(pageKey).items.first)
+        var transformed=current;transformed.scale=1.5;transformed.angle=90;transformed.flippedX=true
+        let point=transformed.eraserLocalPoint(CGPoint(x:0,y:18),center:.zero,unit:1)
+        XCTAssertEqual(point.x,-12,accuracy:0.001)
+        XCTAssertEqual(point.y,0,accuracy:0.001)
+        try store.update(transformed,day:pageKey,expected:current)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(pageKey).items.first?.stickerMask,[stroke])
+        var restored=try XCTUnwrap(store.displayPage(pageKey).items.first)
+        let previous=restored;restored.eraserHistory=nil
+        try store.update(restored,day:pageKey,expected:previous)
+        XCTAssertNil(store.displayPage(pageKey).items.first?.stickerMask)
+    }
+
     func testErasedTextSurvivesStyleTransformUndoColdOpenAndBackup() throws {
         let root = directory(), restoredRoot = directory(), day = PersonalDay.today
         defer {

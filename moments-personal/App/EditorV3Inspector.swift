@@ -3,7 +3,8 @@ import UIKit
 
 enum EditorV3Section: String, Hashable {
     case font = "Font", color = "Color", style = "Style", layout = "Layout"
-    case textErase = "Text eraser", textPreset = "Text presets"
+    case textErase = "Text eraser", textPreset = "Text presets", stickerErase = "Sticker eraser"
+    var isErase:Bool {self == .textErase || self == .stickerErase}
     case studio = "Presets"
     case pageStyle = "Page style", pageLayout = "Page layout", pageMotion = "Page motion"
     case outline = "Outline", effect = "Effect", flip = "Flip"
@@ -429,7 +430,7 @@ struct EditorV3Inspector: View {
     var body: some View {
         VStack(spacing: 3) {
             switch section {
-            case .textErase: EmptyView()
+            case .textErase,.stickerErase: EmptyView()
             case .textPreset: textPresetStrip
             case .font: textFontControls
             case .color:

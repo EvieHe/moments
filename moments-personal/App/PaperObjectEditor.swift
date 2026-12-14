@@ -39,6 +39,7 @@ struct PaperObjectArt: View {
     var body: some View {
         switch layer.objectKind {
         case .sticker:
+            Group {
             if let image {
                 if let motion=layer.dynamicSticker,let dynamicStore,layer.sticker==motion.frames.first,!rasterGrade,layer.motionPaused != true {
                     JournalDynamicStickerFrame(motion:motion,store:dynamicStore,still:image,layer:layer,unit:unit)
@@ -53,6 +54,8 @@ struct PaperObjectArt: View {
                     .opacity(layer.displayOpacity)
                 } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
+            }
+            .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
         case .photo:
             if layer.isEmptyPhotoFrame && !showCalendarSlots {
                 Color.clear
