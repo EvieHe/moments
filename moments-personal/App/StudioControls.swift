@@ -110,32 +110,92 @@ struct StudioCatalogTabs:View {
 struct StudioTemplatePeriodBar:View {
     let recipe:MomentTemplate
     let change:(MomentTemplate)->Void
+    @State private var choosing=false
     var body:some View {
         HStack {
             Button {if let next=recipe.shiftedPeriod(-1) {change(next)}} label:{
                 Image(systemName:"chevron.left").frame(width:44,height:44)
             }.accessibilityLabel(studioText("上一期","Previous period"))
             Spacer(minLength:0)
-            Menu {
-                Button(studioText("当前期间","Current period")) {change(recipe.settingPeriod(.now))}
-                if recipe.calendarDefinition?.kind != .week && recipe.calendarDefinition?.kind != .year {
-                    ForEach(1...12,id:\.self) {month in
-                        Button(MomentTemplate.calendar.monthSymbols[month-1]) {
-                            let calendar=recipe.calendarDefinition?.calendar ?? MomentTemplate.calendar
-                            let year=recipe.calendarDefinition?.year ?? recipe.year
-                            if let date=calendar.date(from:DateComponents(year:year,month:month,day:1,hour:12)) {change(recipe.settingPeriod(date))}
-                        }
-                    }
-                }
-            } label:{
-                Text(recipe.periodTitle).font(.caption.weight(.medium)).monospacedDigit().multilineTextAlignment(.center)
-                    .frame(minHeight:44)
-            }
+            Button {choosing=true} label:{
+                HStack(spacing:4) {
+                    Text(recipe.periodTitle).font(.caption.weight(.medium)).monospacedDigit().multilineTextAlignment(.center)
+                    Image(systemName:"chevron.down").font(.caption2)
+                }.frame(minHeight:44)
+            }.accessibilityIdentifier("studio-period-select")
             Spacer(minLength:0)
             Button {if let next=recipe.shiftedPeriod(1) {change(next)}} label:{
                 Image(systemName:"chevron.right").frame(width:44,height:44)
             }.accessibilityLabel(studioText("下一期","Next period"))
         }.buttonStyle(.plain)
+        .sheet(isPresented:$choosing) {
+            StudioPeriodQuickPicker(recipe:recipe,change:change)
+                .presentationDetents([.medium,.large])
+        }
+    }
+}
+
+private struct StudioPeriodQuickPicker:View {
+    let recipe:MomentTemplate
+    let change:(MomentTemplate)->Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var date:Date
+    @State private var year:Int
+    @State private var month:Int
+    private var calendar:Calendar {recipe.calendarDefinition?.calendar ?? MomentTemplate.calendar}
+    private var kind:JournalCalendarRecipe.Kind? {recipe.calendarDefinition?.kind}
+    init(recipe:MomentTemplate,change:@escaping(MomentTemplate)->Void) {
+        self.recipe=recipe;self.change=change
+        let cal=recipe.calendarDefinition?.calendar ?? MomentTemplate.calendar
+        let initial=recipe.calendarDefinition?.date ?? recipe.first
+        _date=State(initialValue:initial)
+        _year=State(initialValue:cal.component(.year,from:initial))
+        _month=State(initialValue:cal.component(.month,from:initial))
+    }
+    private var target:MomentTemplate? {
+        let nextDate:Date?
+        if kind == .week {nextDate=date}
+        else {nextDate=calendar.date(from:DateComponents(year:year,month:kind == .year ? 1:month,day:1,hour:12))}
+        guard let nextDate else{return nil}
+        let next=recipe.settingPeriod(nextDate)
+        return next.valid ? next:nil
+    }
+    var body:some View {
+        NavigationStack {
+            VStack(spacing:10) {
+                if kind == .week {
+                    DatePicker(studioText("选择一周中的任意一天","Choose a day in the week"),selection:$date,displayedComponents:.date)
+                        .datePickerStyle(.graphical)
+                        .environment(\.calendar,calendar).environment(\.timeZone,calendar.timeZone)
+                } else {
+                    HStack(spacing:0) {
+                        Picker(studioText("年","Year"),selection:$year) {
+                            ForEach(min(1900,year)...max(2200,year),id:\.self){value in Text(String(value)).tag(value)}
+                        }.pickerStyle(.wheel)
+                        if kind != .year {
+                            Picker(studioText("月","Month"),selection:$month) {
+                                ForEach(1...12,id:\.self){value in Text(calendar.monthSymbols[value-1]).tag(value)}
+                            }.pickerStyle(.wheel)
+                        }
+                    }
+                }
+                if let target {Text(target.periodTitle).font(.subheadline.weight(.medium)).monospacedDigit()}
+                Button(studioText("当前期间","Current period")) {
+                    let next=recipe.settingPeriod(.now)
+                    if next.valid {change(next);dismiss()}
+                }.frame(minHeight:44)
+                Spacer(minLength:0)
+            }.padding(.horizontal,16)
+            .navigationTitle(studioText("选择期间","Choose period")).navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement:.cancellationAction){Button(studioText("取消","Cancel")){dismiss()}}
+                ToolbarItem(placement:.confirmationAction){
+                    Button(studioText("确定","Done")) {
+                        if let target {change(target);dismiss()}
+                    }.disabled(target==nil)
+                }
+            }
+        }
     }
 }
 
