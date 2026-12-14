@@ -117,6 +117,17 @@ struct MomentTemplate: Codable, Equatable {
     }
     // Optional period-driven definition; old preset packages decode unchanged.
     var calendarDefinition:JournalCalendarRecipe?
+    // Lamplight is a fixed artwork with a regular date grid. Adjust media
+    // inside the cells, not the title, date anchors or decorative grid.
+    struct LampMediaSettings:Codable,Equatable {
+        var gapX:Double=0
+        var gapY:Double=0
+        var shape:JournalRecipeGeometry.Shape?
+        var corner:Double?
+        var valid:Bool {(0...20).contains(gapX) && (0...20).contains(gapY) && (corner.map{(0...0.5).contains($0)} ?? true)}
+    }
+    var lampMediaSettings:LampMediaSettings?
+    var supportsStructureAdjustment:Bool {calendarDefinition != nil || kind == .lamp}
     // Saved period-driven presets retain their composition without freezing a month's slots.
     var initialTransform:StudioInstanceTransform?
     // Only deterministic generated role IDs, never page or media identities.
@@ -215,7 +226,7 @@ struct MomentTemplate: Codable, Equatable {
         return Set(names.map{PersonalPage.stableID("studio-foreground-"+$0)})
     }
     var valid: Bool {
-        extrasValid && (hiddenForegroundRoles?.isSubset(of:Self.portableForegroundRoleIDs) ?? true) && (initialTransform.map{$0.valid && periodDriven} ?? true) && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
+        extrasValid && (lampMediaSettings.map{$0.valid && kind == .lamp && calendarDefinition == nil} ?? true) && (hiddenForegroundRoles?.isSubset(of:Self.portableForegroundRoleIDs) ?? true) && (initialTransform.map{$0.valid && periodDriven} ?? true) && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
         (motion.stagger.map { (0...0.2).contains($0) } ?? true) && slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
     }
     var first: Date { Self.calendar.date(from: DateComponents(year: year,month: month,day: 1,hour: 12)) ?? .distantPast }
@@ -256,7 +267,23 @@ struct MomentTemplate: Codable, Equatable {
             let edge: [(Double,Double)] = [(55,0),(39,143),(59,251),(40,308),(78,388),(82,440),(101,507),(135,551),(139,590),(155,625),(190,649),(217,688),(262,695),(328,721),(500,729),(562,750),(616,760),(735,785),(799,767),(848,743),(932,751),(1000,737),(1098,694),(1140,684),(1174,652),(1196,586),(1234,574),(1290,525),(1290,0)]
             contour = JournalPhotoContour(kind:.custom,points:edge.map { .init(x:$0.0/1290,y:$0.1/785) })
         }
-        return Slot(frame:CGRect(x:box.minX/1290,y:box.minY/1720,width:box.width/1290,height:box.height/1720),contour:contour)
+        var result=Slot(frame:CGRect(x:box.minX/1290,y:box.minY/1720,width:box.width/1290,height:box.height/1720),contour:contour)
+        if kind == .lamp,let settings=lampMediaSettings {
+            let f=result.frame
+            let dx=min(f.width*0.35,settings.gapX/(2*paper.width))
+            let dy=min(f.height*0.35,settings.gapY/(2*paper.height))
+            var frame=f.insetBy(dx:dx,dy:dy)
+            if let shape=settings.shape,shape != .natural {
+                if shape == .circle || shape == .square || shape == .star {
+                    let edge=min(frame.width*paper.width,frame.height*paper.height)
+                    frame=CGRect(x:frame.midX-edge/(2*paper.width),y:frame.midY-edge/(2*paper.height),width:edge/paper.width,height:edge/paper.height)
+                }
+                result.shape=shape == .circle ? .circle:shape == .star ? .star:shape == .square ? .square:.original
+                result.corner=shape == .rounded ? settings.corner ?? 0.15:0
+            }
+            result.frame=frame
+        }
+        return result
     }
     func arranged(_ item: PersonalLayer, index: Int, in bounds: CGRect) throws -> PersonalLayer {
         guard index < capacity else {throw PersonalStorageError.paperOverflow}
