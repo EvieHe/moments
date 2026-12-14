@@ -157,6 +157,16 @@ struct MomentTemplate: Codable, Equatable {
         case .year:color=JournalRGB(r:0.945,g:0.929,b:0.898)
         }
     }
+    static func builtIn(_ kind:Kind,date:Date=Date())->Self {
+        var value=Self(kind,date:date)
+        value.editableForeground=true
+        return value
+    }
+    static func catalog(date:Date=Date())->[Self] {
+        Kind.allCases.map{builtIn($0,date:date)} +
+        JournalCalendarRecipe.Kind.allCases.map{Self(calendar:JournalCalendarRecipe(kind:$0,date:date))}
+    }
+    var catalogID:String {calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? kind.rawValue}
     var displayTitle:String {calendarDefinition?.kind.rawValue ?? kind.title}
     var periodDriven:Bool {calendarDefinition != nil || kind == .lamp}
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
@@ -259,11 +269,7 @@ struct MomentTemplate: Codable, Equatable {
         var next = source
         let ratio = source.paperRatio ?? .portrait
         next.paperRatio = ratio
-        var applied=self
-        // Only newly applied definitions materialize foreground. Historical pages
-        // retain their original drawing until the user explicitly applies a preset.
-        applied.editableForeground=true
-        next.studio = applied
+        next.studio = self
         next.studioInstanceTransform = nil
         next.frozenLayout = nil
         next.paperBackground = background
@@ -282,7 +288,7 @@ struct MomentTemplate: Codable, Equatable {
             $0.locked != true && ($0.isLamplightGrid || ($0.studioOrnament == true && ($0.isDecoration || $0.isText)))
         }
         try placeFixed(in:&next,bounds:ratio.extent)
-        next.items.append(contentsOf:applied.generatedForeground(in:ratio.extent))
+        next.items.append(contentsOf:generatedForeground(in:ratio.extent))
         next.lamplightGridManaged = kind == .lamp ? true : nil
         if kind == .lamp {
             var authoredGrid = next.items.first(where: { $0.isLamplightGrid && $0.locked != true })
@@ -311,8 +317,13 @@ struct MomentTemplate: Codable, Equatable {
         value.framing=page.backgroundFraming
         if value.background != nil {value.color=nil}
         if value.kind == .lamp { value.lamplightGridIncluded = page.items.contains(where: \.isLamplightGrid) }
+        let generated=Set(value.generatedForeground(in:bounds).map(\.id))
         value.fixed=page.items.compactMap { item in
-            item.studioFixed(at:LayerPoint(x:item.at.x,y:item.at.y*340/bounds.height))
+            // Generated labels are represented by their recipe, never embedded
+            // twice with instance IDs. A fixed layer is independent authored art.
+            guard !generated.contains(item.id) else{return nil}
+            if page.studio != nil && item.studioOrnament != true && !item.isLamplightGrid {return nil}
+            return item.studioFixed(at:LayerPoint(x:item.at.x,y:item.at.y*340/bounds.height))
         }
         value.motion = page.revealRecipe ?? .initial
         func capturedSlot(_ item:PersonalLayer)->Slot {
@@ -332,7 +343,7 @@ struct MomentTemplate: Codable, Equatable {
                 if let media=page.items.first(where:{$0.studioMedia && $0.studioSlotIndex==index}) {
                     return capturedSlot(media)
                 }
-                var spec=definition.slot(index)
+                var spec=definition.slot(index,in:bounds)
                 let frame=spec.frame
                 let center=transform.point(LayerPoint(x:frame.midX,y:frame.midY*bounds.height/340))
                 let width=frame.width*transform.factor,height=frame.height*transform.factor
@@ -484,6 +495,7 @@ struct StudioArtwork: View, Animatable {
     var foreground = false
     var progress: CGFloat = 1
     var drawLamplightGrid = true
+    var previewGeneratedText = false
     var animatableData:CGFloat {
         get {progress}
         set {progress=newValue}
@@ -495,6 +507,19 @@ struct StudioArtwork: View, Animatable {
             if foreground {
                 if drawLamplightGrid && recipe.showsLamplightGrid { drawGrid(&context) }
                 if recipe.ornaments && recipe.calendarDefinition == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
+                if previewGeneratedText && recipe.editableForeground == true {
+                    let paper=JournalPaperRatio.portrait.extent
+                    let u=1290/paper.width
+                    for layer in recipe.generatedForeground(in:paper) where layer.isText {
+                        var label=context
+                        label.translateBy(x:layer.at.x*1290,y:layer.at.y*340/paper.height*1720)
+                        label.rotate(by:.degrees(layer.angle))
+                        let size=(layer.fontSize ?? 11)*layer.displayScale*u
+                        let font=layer.fontPostScriptName.map{Font.custom($0,size:size)} ?? Font.system(size:size,design:.serif)
+                        let value=Text(verbatim:layer.content ?? "").font(font).foregroundColor((layer.customInk?.color ?? .white).opacity(layer.displayOpacity))
+                        label.draw(value,at:.zero)
+                    }
+                }
                 for stroke in recipe.strokes ?? [] {
                     var line=Path()
                     line.addLines(stroke.points.map {CGPoint(x:$0.x*1290,y:$0.y*1720)})
@@ -507,6 +532,7 @@ struct StudioArtwork: View, Animatable {
                 case .coast: colors = [Color(red:0.97,green:0.94,blue:0.87),Color(red:0.95,green:0.92,blue:0.85)]
                 case .lamp: colors = [Color(red:0.13,green:0.07,blue:0.03),Color(red:0.52,green:0.33,blue:0.16),Color(red:0.35,green:0.26,blue:0.19)]
                 }
+                if let color=recipe.color {context.fill(Path(paper),with:.color(color.color));return}
                 context.fill(Path(paper),with:.linearGradient(Gradient(colors:colors),startPoint:.zero,endPoint:CGPoint(x:0,y:1720)))
                 if recipe.kind == .lamp {lamp(&context)}
                 else {
