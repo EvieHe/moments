@@ -261,6 +261,9 @@ final class MF20261211CalendarTests:XCTestCase {
         for (index,item) in added.enumerated() {
             let assigned=try XCTUnwrap(page.items.first{$0.id==item.id})
             XCTAssertEqual(assigned.calendarSlotDate,slots[index].key)
+            XCTAssertLessThanOrEqual(assigned.logicalSize().width,slots[index].frame.width+0.001)
+            XCTAssertLessThanOrEqual(assigned.logicalSize().height,slots[index].frame.height+0.001)
+            XCTAssertGreaterThanOrEqual(assigned.displayScale,0.25)
             let sequence=try XCTUnwrap(assigned.dynamicSticker)
             XCTAssertEqual(sequence.frames.count,2)
             XCTAssertEqual(store.bytes(sequence.frames[0]),index==0 ? framesA[0]:framesB[0])

@@ -3688,8 +3688,17 @@ final class PersonalStore: ObservableObject {
         let base=natural.logicalSize()
         let target=slot.logicalSize()
         let fit=min(target.width/max(1,base.width),target.height/max(1,base.height))
-        guard fit.isFinite,fit>=0.25 else{throw PersonalStorageError.paperOverflow}
-        next.scale=min(source.displayScale,fit)
+        // Free import now starts at 40% of paper width; narrow calendar slots
+        // can require an effective scale below the legacy 0.25 floor. Rebase
+        // the instance edge instead of rejecting valid media or clipping it.
+        guard fit.isFinite,fit>0 else{throw PersonalStorageError.paperOverflow}
+        let fitted=min(source.displayScale,fit)
+        if fitted<0.25 {
+            let edge=(natural.templateStickerBaseEdge ?? 108.8)*fitted/0.25
+            guard (JournalFreeStickerImport.minimumStoredEdge...JournalFreeStickerImport.maximumStoredEdge).contains(edge) else{throw PersonalStorageError.paperOverflow}
+            next.templateStickerBaseEdge=edge
+            next.scale=0.25
+        } else {next.scale=fitted}
         return next
     }
 

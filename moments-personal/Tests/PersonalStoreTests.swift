@@ -136,8 +136,14 @@ final class PersonalStoreTests: XCTestCase {
         let current=try XCTUnwrap(store.displayPage(pageKey).items.first)
         var transformed=current;transformed.scale=1.5;transformed.angle=90;transformed.flippedX=true
         let point=transformed.eraserLocalPoint(CGPoint(x:0,y:18),center:.zero,unit:1)
-        XCTAssertEqual(point.x,-12,accuracy:0.001)
+        // A new free sticker occupies 40% of the 340-point paper, not the
+        // historical 32%. Mask coordinates remain in the 108.8-point basis.
+        XCTAssertEqual(target.logicalSize().width,136,accuracy:0.001)
+        XCTAssertEqual(point.x,-9.6,accuracy:0.001)
         XCTAssertEqual(point.y,0,accuracy:0.001)
+        let roundTrip=JournalEraserFeedback.point(point,target:transformed,center:.zero,unit:1)
+        XCTAssertEqual(roundTrip.x,0,accuracy:0.001)
+        XCTAssertEqual(roundTrip.y,18,accuracy:0.001)
         try store.update(transformed,day:pageKey,expected:current)
         XCTAssertEqual(PersonalStore(root:root).displayPage(pageKey).items.first?.stickerMask,[stroke])
         var restored=try XCTUnwrap(store.displayPage(pageKey).items.first)
@@ -2811,7 +2817,8 @@ final class PersonalStoreTests: XCTestCase {
         let data = try XCTUnwrap(bitmap.pngData())
         let receipt = try store.place(data, original: nil, day: day, at: .center)
         XCTAssertEqual(try XCTUnwrap(receipt.layer.stickerAspect), 3, accuracy: 0.001)
-        XCTAssertEqual(receipt.layer.logicalSize().height, 108.8 / 3, accuracy: 0.001)
+        XCTAssertEqual(receipt.layer.logicalSize().width, 136, accuracy: 0.001)
+        XCTAssertEqual(receipt.layer.logicalSize().height, 136.0 / 3, accuracy: 0.001)
         let reopened = PersonalStore(root: root)
         XCTAssertNil(reopened.cachedPaperImage(receipt.layer.sticker))
         let loaded = await reopened.paperImage(receipt.layer.sticker)

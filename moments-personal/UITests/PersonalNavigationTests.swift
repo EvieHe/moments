@@ -1439,8 +1439,9 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     func testSettingsShowsInstalledAndVerifiedHistoricalBuildNotes() {
         let app=app(run:UUID().uuidString,language:"en")
-        app.buttons["More"].tap()
-        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["journal-settings"].waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["journal-settings"].isHittable)
+        app.buttons["journal-settings"].tap()
         let notes=app.buttons["settings-release-notes"]
         XCTAssertTrue(notes.waitForExistence(timeout:5))
         notes.tap()
@@ -1453,8 +1454,9 @@ final class PersonalNavigationTests: XCTestCase {
     func testThemePersistsAndCancelPhotoSourceKeepsEditorOpen() {
         let run = UUID().uuidString
         let first = app(run: run)
-        first.buttons["More"].tap()
-        first.buttons["Settings"].tap()
+        XCTAssertTrue(first.buttons["journal-settings"].waitForExistence(timeout:5))
+        XCTAssertTrue(first.buttons["journal-settings"].isHittable)
+        first.buttons["journal-settings"].tap()
         let moss = first.segmentedControls.buttons["Moss"].firstMatch
         XCTAssertTrue(moss.waitForExistence(timeout: 5))
         moss.tap()
@@ -1462,8 +1464,9 @@ final class PersonalNavigationTests: XCTestCase {
         first.terminate()
 
         let reopened = app(run: run)
-        reopened.buttons["More"].tap()
-        reopened.buttons["Settings"].tap()
+        XCTAssertTrue(reopened.buttons["journal-settings"].waitForExistence(timeout:5))
+        XCTAssertTrue(reopened.buttons["journal-settings"].isHittable)
+        reopened.buttons["journal-settings"].tap()
         XCTAssertTrue(reopened.segmentedControls.buttons["Moss"].firstMatch.isSelected)
         captureScreenshot(reopened, name: "Settings-moss")
         reopened.navigationBars["Settings"].buttons["Done"].tap()
