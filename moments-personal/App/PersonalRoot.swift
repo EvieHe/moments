@@ -104,11 +104,6 @@ struct PersonalRoot: View {
     @State private var dailyDestinationAfterDismiss:UUID?
     @State private var dailyRemoveConfirm = false
     @AppStorage("moments.daily.smart") private var dailySmart = false
-    @AppStorage("moments.sticker.list.edge") private var listEdgeWidth=2.2
-    @AppStorage("moments.sticker.list.shadow") private var listShadow=true
-    @AppStorage("moments.sticker.list.backdrop") private var listBackdrop=StickerListBackdrop.clear.rawValue
-    @AppStorage("moments.sticker.ribbon.density") private var ribbonDensity=4.5
-    @AppStorage("moments.sticker.ribbon.spacing") private var ribbonSpacing=10.0
     @AppStorage("moments.daily.collection.time") private var dailyCollectionTime = true
     @AppStorage("moments.daily.collection.place") private var dailyCollectionPlace = true
     @State private var libraryImportTarget:LibraryImportTarget?
@@ -10814,6 +10809,12 @@ struct PersonalRoot: View {
         }.presentationDetents([.medium, .large])
     }
 
+    private var stickerSettingsPreviewAssets: [String] {
+        var seen = Set<String>()
+        return (store.dailyRecords(dailyDay).map(\.asset) + store.notebook.stickers.keys.sorted())
+            .filter { seen.insert($0).inserted }.prefix(3).map { $0 }
+    }
+
     private var settingsView: some View {
         NavigationStack {
             Form {
@@ -10847,28 +10848,7 @@ struct PersonalRoot: View {
                         .accessibilityLabel("Theme preview")
                 }
                 Section(MomentL10n.text("Stickers")) {
-                    VStack(alignment:.leading) {
-                        Text(MomentL10n.text("Width"))
-                        Slider(value:$listEdgeWidth,in:1...4,step:0.2)
-                    }
-                    Toggle(MomentL10n.text("Shadow"),isOn:$listShadow)
-                    VStack(alignment:.leading) {
-                        Text(MomentL10n.text("Grid size"))
-                        Slider(value:$ribbonDensity,in:2...6,step:0.5)
-                    }
-                    VStack(alignment:.leading) {
-                        Text(MomentL10n.text("Spacing"))
-                        Slider(value:$ribbonSpacing,in:4...20,step:1)
-                    }
-                    Picker(MomentL10n.text("Background"),selection:$listBackdrop) {
-                        ForEach(StickerListBackdrop.allCases) {value in
-                            Text(MomentL10n.text(value.rawValue)).tag(value.rawValue)
-                        }
-                    }
-                    Button(MomentL10n.text("Restore default")) {
-                        listEdgeWidth=2.2;listShadow=true;listBackdrop=StickerListBackdrop.clear.rawValue
-                        ribbonDensity=4.5;ribbonSpacing=10
-                    }
+                    StickerListSettings(store:store,previewAssets:stickerSettingsPreviewAssets)
                 }
                 Section("Default paper") {
                     Picker("Paper", selection: Binding(
