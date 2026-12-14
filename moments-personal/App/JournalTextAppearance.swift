@@ -772,6 +772,119 @@ struct JournalTextMaskModifier:ViewModifier {
     }
 }
 
+/// Brush feedback is transient screen geometry, not a second mask or history.
+enum JournalEraserFeedback {
+    static func point(_ point:LayerPoint,target:PersonalLayer,center:CGPoint,unit:CGFloat)->CGPoint {
+        let factor=max(0.001,target.eraserFactor(unit:unit))
+        let x=point.x*(target.isSticker && target.flippedX == true ? -1:1)
+        let y=point.y*(target.isSticker && target.flippedY == true ? -1:1)
+        let a=target.angle * .pi / 180
+        return CGPoint(x:center.x+factor*(x*cos(a)-y*sin(a)),
+                       y:center.y+factor*(x*sin(a)+y*cos(a)))
+    }
+    static func lensFrame(visible:CGRect,cursor:CGPoint)->CGRect {
+        let side=min(108,min(visible.width,visible.height)*0.44)
+        guard side>=44 else{return .zero}
+        let left=CGRect(x:visible.minX+8,y:visible.minY+8,width:side,height:side)
+        let right=CGRect(x:visible.maxX-side-8,y:left.minY,width:side,height:side)
+        return left.insetBy(dx:-20,dy:-20).contains(cursor) ? right:left
+    }
+}
+
+/// One bounded in-memory snapshot per physical stroke, before feedback is
+/// painted. Capture the actual hosting window (never another scene), clipped
+/// to the visible paper. No image is written to the store or exported.
+@MainActor private final class JournalEraserCaptureSource:ObservableObject {
+    weak var view:UIView?
+    struct Sample {
+        let image:UIImage
+        let localRect:CGRect
+    }
+    func capture()->Sample? {
+        guard let view,let window=view.window,!view.bounds.isEmpty else{return nil}
+        var visible=view.convert(view.bounds,to:window).intersection(window.bounds)
+        var ancestor=view.superview
+        while let parent=ancestor {
+            if parent.clipsToBounds {visible=visible.intersection(parent.convert(parent.bounds,to:window))}
+            ancestor=parent.superview
+        }
+        guard !visible.isNull,visible.width>=44,visible.height>=44 else{return nil}
+        let local=view.convert(visible,from:window)
+        guard local.width>0,local.height>0 else{return nil}
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=min(window.screen.scale,2)
+        format.opaque=true
+        var success=false
+        let image=UIGraphicsImageRenderer(size:visible.size,format:format).image { context in
+            context.cgContext.translateBy(x:-visible.minX,y:-visible.minY)
+            success=window.drawHierarchy(in:window.bounds,afterScreenUpdates:false)
+        }
+        return success ? Sample(image:image,localRect:local):nil
+    }
+}
+
+private struct JournalEraserCaptureProbe:UIViewRepresentable {
+    let source:JournalEraserCaptureSource
+    func makeUIView(context:Context)->UIView {
+        let view=UIView()
+        view.isUserInteractionEnabled=false
+        view.backgroundColor = .clear
+        source.view=view
+        return view
+    }
+    func updateUIView(_ uiView:UIView,context:Context) {source.view=uiView}
+}
+
+private struct JournalEraserTrail:View {
+    let points:[CGPoint]
+    let diameter:CGFloat
+    let restore:Bool
+    var body:some View {
+        Canvas { context,_ in
+            guard let first=points.first else{return}
+            let color=restore ? Color(red:0.32,green:0.66,blue:0.48):Color(red:0.96,green:0.48,blue:0.27)
+            var path=Path()
+            path.move(to:first)
+            for point in points.dropFirst(){path.addLine(to:point)}
+            if points.count==1 {
+                context.fill(Path(ellipseIn:CGRect(x:first.x-diameter/2,y:first.y-diameter/2,width:diameter,height:diameter)),with:.color(color.opacity(0.55)))
+            } else {
+                context.stroke(path,with:.color(color.opacity(0.55)),style:StrokeStyle(lineWidth:diameter,lineCap:.round,lineJoin:.round))
+            }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct JournalEraserLens:View {
+    let sample:JournalEraserCaptureSource.Sample
+    let cursor:CGPoint
+    let points:[CGPoint]
+    let diameter:CGFloat
+    let restore:Bool
+    let frame:CGRect
+    var body:some View {
+        let zoom:CGFloat=3
+        let side=frame.width
+        let origin=CGPoint(x:side/2-cursor.x*zoom,y:side/2-cursor.y*zoom)
+        let local=sample.localRect
+        ZStack {
+            Color(uiColor:.systemBackground)
+            Image(uiImage:sample.image).resizable()
+                .frame(width:local.width*zoom,height:local.height*zoom)
+                .position(x:origin.x+local.midX*zoom,y:origin.y+local.midY*zoom)
+            JournalEraserTrail(points:points.map{CGPoint(x:origin.x+$0.x*zoom,y:origin.y+$0.y*zoom)},diameter:diameter*zoom,restore:restore)
+            Circle().fill(.white).frame(width:6,height:6)
+            Circle().strokeBorder(.white,lineWidth:1).frame(width:diameter*zoom,height:diameter*zoom)
+        }
+        .frame(width:side,height:side)
+        .clipShape(RoundedRectangle(cornerRadius:9))
+        .overlay {RoundedRectangle(cornerRadius:9).strokeBorder(.white.opacity(0.9),lineWidth:1)}
+        .shadow(color:.black.opacity(0.15),radius:4,y:2)
+        .position(x:frame.midX,y:frame.midY)
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 /// Interactive brush overlay lives above the entire paper but only sends
 /// local alpha operations for the specified immutable target.
 struct JournalTextEraseSurface:View {
@@ -782,6 +895,7 @@ struct JournalTextEraseSurface:View {
     let hardness:Double
     let restore:Bool
     let ownsBrushInput: Bool
+    var showsSizePreview=false
     let canDraw:()->Bool
     let preview:(PersonalLayer)->Void
     let finish:()->Void
@@ -790,6 +904,8 @@ struct JournalTextEraseSurface:View {
     @State private var active:JournalTextMaskStroke?
     @State private var baseline:PersonalLayer?
     @State private var cursor:CGPoint?
+    @StateObject private var captureSource=JournalEraserCaptureSource()
+    @State private var sample:JournalEraserCaptureSource.Sample?
     @State private var strokePointLimit=JournalTextMaskStroke.maxPoints
     @State private var rejectedGesture=false
     @State private var gestureID: UUID?
@@ -799,7 +915,7 @@ struct JournalTextEraseSurface:View {
         target.eraserLocalPoint(point,center:center,unit:unit)
     }
     private func clear() {
-        active=nil;baseline=nil;cursor=nil
+        active=nil;baseline=nil;cursor=nil;sample=nil
         strokePointLimit=JournalTextMaskStroke.maxPoints;rejectedGesture=false
         gestureID = nil
     }
@@ -808,18 +924,42 @@ struct JournalTextEraseSurface:View {
         active = nil
         baseline = nil
         cursor = nil
+        sample = nil
         rejectedGesture = true
+    }
+    private var feedbackPoints:[CGPoint] {
+        (active?.points ?? []).map {JournalEraserFeedback.point($0,target:baseline ?? target,center:center,unit:unit)}
+    }
+    private var feedbackDiameter:CGFloat {
+        guard let active else{return diameter}
+        return active.radius*2*max(0.001,(baseline ?? target).eraserFactor(unit:unit))
+    }
+    private func brushRing(_ diameter:CGFloat,tip:Bool)->some View {
+        Circle().fill(.white.opacity(0.08))
+            .overlay {Circle().strokeBorder(.white,lineWidth:1.5)}
+            .overlay {Circle().strokeBorder(.black.opacity(0.5),lineWidth:0.5).padding(2)}
+            .overlay {if hardness<0.98 {Circle().strokeBorder(.white.opacity(0.65),style:StrokeStyle(lineWidth:0.8,dash:[2,2])).padding(diameter*(1-hardness)/2)}}
+            .overlay {if tip {Circle().fill(.white).frame(width:min(6,diameter/2),height:min(6,diameter/2))}}
+            .frame(width:diameter,height:diameter).allowsHitTesting(false)
     }
     var body:some View {
         Rectangle().fill(.clear).contentShape(Rectangle())
+            .background {JournalEraserCaptureProbe(source:captureSource).allowsHitTesting(false)}
             .overlay {
-                if let cursor {
-                    Circle().fill(.white.opacity(0.08))
-                        .overlay {Circle().strokeBorder(.white,lineWidth:1.5)}
-                        .overlay {Circle().strokeBorder(.black.opacity(0.5),lineWidth:0.5).padding(2)}
-                        .overlay {if hardness<0.98 {Circle().strokeBorder(.white.opacity(0.65),style:StrokeStyle(lineWidth:0.8,dash:[2,2])).padding(diameter*(1-hardness)/2)}}
-                        .frame(width:diameter,height:diameter).position(cursor).allowsHitTesting(false)
-                }
+                GeometryReader { geometry in
+                    if let cursor,active != nil {
+                        JournalEraserTrail(points:feedbackPoints,diameter:feedbackDiameter,restore:active?.restore ?? restore)
+                        brushRing(feedbackDiameter,tip:true).position(cursor)
+                        if let sample {
+                            let frame=JournalEraserFeedback.lensFrame(visible:sample.localRect,cursor:cursor)
+                            if !frame.isEmpty {
+                                JournalEraserLens(sample:sample,cursor:cursor,points:feedbackPoints,diameter:feedbackDiameter,restore:active?.restore ?? restore,frame:frame)
+                            }
+                        }
+                    } else if showsSizePreview {
+                        brushRing(diameter,tip:false).position(x:geometry.size.width/2,y:geometry.size.height/2)
+                    }
+                }.allowsHitTesting(false).accessibilityHidden(true)
             }
             .highPriorityGesture(DragGesture(minimumDistance:0,coordinateSpace:.local)
                 .updating($tracking){_,state,transaction in state=true;transaction.animation=nil}
@@ -836,23 +976,20 @@ struct JournalTextEraseSurface:View {
                         }
                         strokePointLimit=JournalTextMaskStroke.remainingPoints(history)
                         baseline=target
+                        sample=captureSource.capture()
                         active=JournalTextMaskStroke(points:[],radius:max(0.1,min(500,diameter/(2*max(0.001,target.eraserFactor(unit:unit))))),hardness:hardness,restore:restore)
                     }
-                    guard let baseline,var stroke=active else{return}
+                    guard baseline != nil,var stroke=active else{return}
                     cursor=value.location
                     guard stroke.append(local(value.location),pointLimit:strokePointLimit) else{return}
                     active=stroke
-                    var next=baseline;next.eraserHistory=(baseline.eraserHistory ?? [])+[stroke]
-                    preview(next)
                 }.onEnded { value in
                     if let baseline,var stroke=active {
                         if canDraw(){
-                            let appended = stroke.append(local(value.location),force:true,pointLimit:strokePointLimit)
+                            _ = stroke.append(local(value.location),force:true,pointLimit:strokePointLimit)
                             if stroke.valid {
-                                if appended {
-                                    var next=baseline;next.eraserHistory=(baseline.eraserHistory ?? [])+[stroke]
-                                    preview(next)
-                                }
+                                var next=baseline;next.eraserHistory=(baseline.eraserHistory ?? [])+[stroke]
+                                preview(next)
                                 finish()
                             } else {cancel()}
                         }else{cancel()}
