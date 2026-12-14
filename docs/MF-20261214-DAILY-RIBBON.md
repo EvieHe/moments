@@ -73,3 +73,12 @@
 - 第二轮候选 e068299 的 native build #49252846488 / job 151527157227 实际失败：DailyHomeRibbon.swift:417，Swift 编译器无法在合理时间内完成复杂 View 表达式类型推导。不是 Apple 上传错误；对应旧 TestFlight #49252941413 已取消。
 - 已有修复 [9e72a55](https://github.com/EvieHe/moments/commit/9e72a5545f32cefc62fe09c5ae43c42fd2a5be99)：将轨道、手势面、生命周期拆成独立 opaque View helper。审查 diff 未见删除批准交互、动效或测试，用户路径/步骤/UI 无设计变更；尚需真实原生编译证实。修复前代码不能视作已通过。
 - 最新同源全量 [CI #49254175130](https://github.com/EvieHe/moments/actions/runs/49254175130)：Linux fast/plan 已成功；native build 及 Release cold-start 正在运行；配对归档审计在途。发布元数据提交 f540af2 的 [TestFlight #49254301983](https://github.com/EvieHe/moments/actions/runs/49254301983) 已通过 Apple preflight，正在 Archive/sign/audit exact source 9e72a55。未确认上传或安装资格，保留现有任务，避免重复占用 Mac。f540af2 的普通 CI 绿灯为发布元数据跳过，不能充当 native 绿灯。D01–D08 原生/视觉验收仍未闭环。
+
+## r3 · 用户确认的 Depth Rail 收藏轨道（2026-12-14）
+覆盖 r1/r2 中与以下行为冲突的条款；其余 D01–D08 不变。
+- B01 中央清晰、同日贴纸原比例、互不重叠、保持自然间距；只有边缘进入纵深堆叠，最多三层，远处透明度 10–25%，无卡片底框/新增入口/额外文案。
+- B02 左右边缘保留已浏览同日贴纸及最近有素材的相邻日期的弱化轮廓；原生滚动坐标驱动缩放、透明度和位置。远景不抢占取贴/点击命中、无动态解码。反向展开、缓慢拖动、取消、末端自然阻尼。
+- B03 横向跨日跳过无贴纸日，显式点日历空日仍保留添加；不越今天、不循环。快速惯性不吞掉长列表，跨日遵循起始边缘意图。日期与月份同步，固定外壳，下面 Notebooks 不跳（≤1pt）。无闪白/瞬移为实际运行验收项。
+- B04 默认暖灰纸面为整个轨道的背景而非单贴纸矩形；原有列表背景设置复用，保留用户明确配置。默认轮廓暖白 2pt、薄暖灰外缘、阴影 18%/5pt/y3；设置内预览/恢复默认一致，原始素材/手帐内容不受影响。
+- B05 保留 native ScrollView 的惯性、吸附、懒加载、日内长按取贴、点击、双指密度及动态播放上限。候选 UPCarouselFlowLayout / StackedItemsCarousel 作为布局算法参考（MIT），不直接引入 UIKit host 破坏 SwiftUI preference 命中链及 iOS17 兼容。实际组件运行兼容性尚未证明；本实现依赖系统滚动而非另造手势引擎。
+- B06 测试 0/1/2/5/10/30/100 张、间隔空日、跨月/年、连续拖动、反向、打断、边界、动态素材、后台恢复及设置。验证真实异形贴纸原生截图和录屏、几何、性能；未执行不得称完成。个人 TF 优先，全量 CI 并行，按既有安全门禁。
