@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T08:53:19.941Z",
+  "updated_at": "2026-12-14T09:10:23.880Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1531,7 +1531,15 @@
       "observed": "Archive succeeded 07:54:41Z, upload gate failed 08:07:10Z after same-source CI 49236723782 cancelled by newer integration push; archived work was wasted.",
       "repair_source": "819c0692467a6cd3d0cb4e4734b613d1553b1e06",
       "repair": "Use isolated CI concurrency groups and explicit latest-source cancellation preserving active internal diagnostic TestFlight's exact source and run; fail safe if release ownership unavailable. 3 mock scenarios passed.",
-      "next": "Do not cancel current beta 49241087420 / CI 49240943466. Validate on next natural overlap with actual protected old release CI, ordinary obsolete cancellation and exact latest safety gate; retain all original tests and full CI gate. Measure Swift WMO time separately; CAS 81/83 hits still left 16m+ whole-module compile."
+      "next": "Do not cancel current beta 49241087420 / CI 49240943466. Validate on next natural overlap with actual protected old release CI, ordinary obsolete cancellation and exact latest safety gate; retain all original tests and full CI gate. Measure Swift WMO time separately; CAS 81/83 hits still left 16m+ whole-module compile.",
+      "overlap_verification": {
+        "new_ci": 49250413235,
+        "supersede_job": 151518775798,
+        "protected_ci": 49242540110,
+        "protected_release": 49242806970,
+        "cancelled_obsolete_ci": 49240943466,
+        "observed": "Actual run preserved active frozen CI and cancelled obsolete CI. Exact later upload outcome still pending."
+      }
     },
     {
       "id": "delivery-20261214-risk-scoped-async-callback",
