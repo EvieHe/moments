@@ -8198,6 +8198,11 @@ struct PersonalRoot: View {
                 }
             }
         }
+        if editing,!paperPinching,editorSession.editorInspector == .studio,
+           studioDraft==nil,calendarDraft==nil,selection==nil,studioFillDay==nil {
+            let page=store.displayPage(day)
+            if page.studio != nil {studioVacantCanvasGuides(day,page:page,board:board,allowFill:true)}
+        }
         if editing,!paperPinching,let draft=calendarDraft,draft.day==day {
             ForEach(draft.proposed.items.filter{$0.calendarSlotDate != nil && $0.locked != true}) {layer in
                 calendarDraftSlotControl(layer,day:day,board:board)
@@ -8291,6 +8296,36 @@ struct PersonalRoot: View {
         return CGPoint(x:x,y:y)
     }
 
+    @ViewBuilder private func studioVacantCanvasGuides(_ day:String,page:PersonalPage,board:PaperBoardGeometry,
+                                                        transform:StudioInstanceTransform?=nil,allowFill:Bool) -> some View {
+        if let recipe=page.studio,let paper=page.fixedBounds {
+            let geometry=transform ?? page.studioInstanceTransform ?? StudioInstanceTransform()
+            ForEach(page.studioVacantIndices,id:\.self) {index in
+                let spec=recipe.slot(index),frame=spec.frame
+                let center=geometry.point(LayerPoint(x:frame.midX,y:frame.midY*paper.height/340))
+                let position=board.local(center)
+                let width=frame.width*paper.width*geometry.factor*board.unit
+                let height=frame.height*paper.height*geometry.factor*board.unit
+                RoundedRectangle(cornerRadius:3)
+                    .strokeBorder(theme.ink.opacity(0.30),style:StrokeStyle(lineWidth:1,dash:[3,3]))
+                    .frame(width:width,height:height).rotationEffect(.degrees(spec.angle+geometry.angle))
+                    .position(position).allowsHitTesting(false).accessibilityHidden(true)
+                // Keep real artwork's hit priority. The existing list of
+                // slot buttons remains a precise alternative for tiny cells.
+                if allowFill,directGroupHit(CGPoint(x:center.x*340,y:center.y*340),page:page)==nil {
+                    let hit=min(44,max(1,min(width,height)))
+                    Button {beginStudioFill(day,slot:index)} label:{
+                        Image(systemName:"plus").font(.system(size:min(14,max(7,hit*0.38)),weight:.medium))
+                            .foregroundStyle(theme.ink.opacity(0.70))
+                            .frame(width:hit,height:hit).contentShape(Rectangle())
+                    }.buttonStyle(.plain).position(position)
+                        .accessibilityLabel(studioText("填充空位","Fill slot")+" "+String(index+1))
+                        .accessibilityIdentifier("studio-canvas-slot-"+String(index))
+                }
+            }
+        }
+    }
+
     @ViewBuilder private func directGroupCanvas(_ day:String,source:PersonalPage,ids:Set<UUID>,board:PaperBoardGeometry)->some View {
         let preview=directParameterPreview ?? multiTransformPreview ?? source
         let sourceMembers=source.items.filter{ids.contains($0.id)}
@@ -8304,6 +8339,7 @@ struct PersonalRoot: View {
         let baseBox=wholeStudio ? originalBox.union(source.studioStructureBounds()):originalBox
         let hitBox=directGroupGesture.flatMap{$0.slotBrowsing ? nil:$0.box} ?? baseBox
         if !actual.isNull,!hitBox.isNull {
+            if wholeStudio {studioVacantCanvasGuides(day,page:source,board:board,transform:slotTransform,allowFill:false)}
             let origin=board.local(LayerPoint(x:Double(hitBox.minX/340),y:Double(hitBox.minY/340)))
             let visibleOrigin=board.local(LayerPoint(x:Double(actual.minX/340),y:Double(actual.minY/340)))
             let w=hitBox.width*board.unit,h=hitBox.height*board.unit
