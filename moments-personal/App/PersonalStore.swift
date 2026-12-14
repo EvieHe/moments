@@ -3158,6 +3158,9 @@ final class PersonalStore: ObservableObject {
         fileprivate var transientStills:[String:Data]=[:]
         fileprivate var transientMovies:[String:Data]=[:]
         fileprivate var transientPreviews:[String:UIImage]=[:]
+        // Explicit assignments belong to a staged transaction, not its preset.
+        fileprivate var studioPreviewRecipe:MomentTemplate?
+        fileprivate var studioPreviewSlots:[UUID:Int]=[:]
         func previewImage(_ key:String)->UIImage? {transientPreviews[key]}
         var source:PersonalPage {
             var page=baseline
@@ -3186,6 +3189,7 @@ final class PersonalStore: ObservableObject {
             layers:previous.layers,paperRatio:current.paperRatio ?? bookPaperRatio(bookRef(day)))
         next.transientStills=previous.transientStills;next.transientMovies=previous.transientMovies
         next.transientPreviews=previous.transientPreviews
+        next.studioPreviewRecipe=previous.studioPreviewRecipe;next.studioPreviewSlots=previous.studioPreviewSlots
         try validateLayoutMedia(next,source:next.source,day:day,in:notebook)
         return next
     }
@@ -3202,6 +3206,7 @@ final class PersonalStore: ObservableObject {
             layers:previous.layers+incoming.layers,paperRatio:previous.paperRatio)
         result.transientStills=stills;result.transientMovies=movies
         result.transientPreviews=previous.transientPreviews.merging(incoming.transientPreviews){old,_ in old}
+        result.studioPreviewRecipe=previous.studioPreviewRecipe;result.studioPreviewSlots=previous.studioPreviewSlots
         return result
     }
 
@@ -3799,7 +3804,8 @@ final class PersonalStore: ObservableObject {
     /// Side-effect-free preview. Always recompute from the unmodified page
     /// snapshot, never from the preceding preview's partially filled paper.
     func studioProposal(_ recipe:MomentTemplate, source:PersonalPage, keeping:Set<UUID>?=nil,
-                        preserveLamplightGrid:Bool=false,participating:Set<UUID>?=nil) throws -> PersonalPage {
+                        preserveLamplightGrid:Bool=false,participating:Set<UUID>?=nil,
+                        slotAssignments:[UUID:Int]?=nil) throws -> PersonalPage {
         guard recipe.valid else {throw PersonalStorageError.invalid}
         if preserveLamplightGrid,keeping==nil,let old=source.studio,
            old.kind==recipe.kind,old.calendarDefinition?.kind==recipe.calendarDefinition?.kind,
@@ -3869,7 +3875,17 @@ final class PersonalStore: ObservableObject {
         var next=try recipe.apply(to:base,preserveLamplightGrid:preserveLamplightGrid)
         next.items.append(contentsOf:nonparticipants)
         let bounds=next.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
-        let byID=Dictionary(uniqueKeysWithValues:try zip(slots,selected).map { index,item in
+        let placement:[(Int,PersonalLayer)]
+        if let slotAssignments {
+            guard Set(slotAssignments.keys)==selectedIDs,
+                  Set(slotAssignments.values).count==selected.count,
+                  Set(slotAssignments.values).isSubset(of:Set(slots)) else{throw PersonalStorageError.invalid}
+            placement=try selected.map { item in
+                guard let index=slotAssignments[item.id] else{throw PersonalStorageError.invalid}
+                return (index,item)
+            }
+        } else {placement=Array(zip(slots,selected))}
+        let byID=Dictionary(uniqueKeysWithValues:try placement.map { index,item in
             var placed=try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:])
             placed.calendarSlotDate=nil;placed.calendarGeometryEdited=nil
             return (item.id,placed)
@@ -4001,6 +4017,27 @@ final class PersonalStore: ObservableObject {
         return try studioPeriodProposal(recipe,old:previous,source:source)
     }
 
+    /// Keep the preview's existing placements and exact new targets through
+    /// subsequent fills and the final atomic application.
+    func assigningStudioPreviewFill(_ staged:StagedLayoutMedia,preview:PersonalPage,slot:Int?)throws->StagedLayoutMedia {
+        guard let recipe=preview.studio else{throw PersonalStorageError.invalid}
+        try validateLayoutMedia(staged,source:staged.source,day:staged.day,in:notebook)
+        let known=Set(preview.retainedItems.map(\.id))
+        let incoming=staged.layers.filter{!known.contains($0.id)}
+        let vacant=preview.studioVacantIndices
+        let targets=slot.map{vacant.contains($0) ? [$0]:[]} ?? vacant
+        guard !incoming.isEmpty,incoming.count<=targets.count else{throw PersonalStorageError.paperOverflow}
+        var assignments:[UUID:Int]=[:]
+        for item in preview.items where item.studioMedia {
+            if let index=item.studioSlotIndex {assignments[item.id]=index}
+        }
+        for (index,item) in zip(targets,incoming) {assignments[item.id]=index}
+        guard Set(assignments.values).count==assignments.count else{throw PersonalStorageError.invalid}
+        var result=staged
+        result.studioPreviewRecipe=recipe;result.studioPreviewSlots=assignments
+        return result
+    }
+
     func studioStagedProposal(_ recipe:MomentTemplate,staged:StagedLayoutMedia,keeping:Set<UUID>?=nil)throws->PersonalPage {
         try validateLayoutMedia(staged,source:staged.source,day:staged.day,in:notebook)
         return try studioProposalIncludingStage(recipe,staged:staged,keeping:keeping)
@@ -4008,14 +4045,16 @@ final class PersonalStore: ObservableObject {
 
     private func studioProposalIncludingStage(_ recipe:MomentTemplate,staged:StagedLayoutMedia,keeping:Set<UUID>?)throws->PersonalPage {
         let baseline=staged.baseline
+        let assigned=keeping==nil && staged.studioPreviewRecipe==recipe ? staged.studioPreviewSlots:nil
+        let selected=assigned.map{Set($0.keys)} ?? keeping
         let eligible=baseline.studioMediaCandidates.filter {item in
-            if baseline.studio != nil {return item.studioSlotIndex != nil || item.studioInstanceMember == true || keeping?.contains(item.id)==true}
-            if baseline.calendarSheet != nil {return item.calendarSlotDate != nil || keeping?.contains(item.id)==true}
+            if baseline.studio != nil {return item.studioSlotIndex != nil || item.studioInstanceMember == true || selected?.contains(item.id)==true}
+            if baseline.calendarSheet != nil {return item.calendarSlotDate != nil || selected?.contains(item.id)==true}
             return true
         }
         let incoming=Set(staged.layers.map(\.id))
         let scope=Set(eligible.map(\.id)).union(incoming)
-        return try studioProposal(recipe,source:staged.source,keeping:keeping,participating:scope)
+        return try studioProposal(recipe,source:staged.source,keeping:selected,participating:scope,slotAssignments:assigned)
     }
 
     func applyStudio(_ recipe: MomentTemplate?, day: String, keeping:Set<UUID>?=nil, metadata:Bool=false,
