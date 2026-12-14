@@ -169,7 +169,7 @@ struct StudioPicker: View {
             let ls=(l<count ? 1:0,abs(l-count),lhs.offset)
             let rs=(r<count ? 1:0,abs(r-count),rhs.offset)
             return ls<rs
-        }.map(\.element)
+        }.map{$0.element}
     }
     private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil,package:StudioPackage?=nil,preserveGrid:Bool=false) {
         drawing=false
@@ -183,6 +183,7 @@ struct StudioPicker: View {
     var adjustStructure: (MomentTemplate,Bool) -> Bool = {_,_ in false}
     var cancelAdjustment: () -> Void = {}
     var removeTheme: () -> Void = {}
+    var slot: (Int) -> Void = {_ in}
     let error: (String) -> Void
     @AppStorage(MomentTemplate.savedKey) private var saved = Data()
     @AppStorage(MomentTemplate.libraryKey) private var libraryData = Data()
@@ -224,14 +225,16 @@ struct StudioPicker: View {
                             Image(systemName:drawing ? "checkmark":"pencil.tip").frame(width:44,height:44)
                         }.accessibilityLabel(Text(studioText("手绘","Draw")))
                     }
-                    Button(action:media) {
-                        if page.studio != nil && selectedTemplate == nil {
-                            let count=store.studioVacantSlots(in:page).count
-                            Text(studioText("填充素材 \(count)","Fill media \(count)"))
-                        } else if let previewPage,let definition=previewPage.studio {
-                            Text(studioText("填充 \(definition.capacity-previewPage.studioVacantIndices.count)/\(definition.capacity)","Fill \(definition.capacity-previewPage.studioVacantIndices.count)/\(definition.capacity)"))
-                        } else {Text(studioText("选择素材  ›","Add media  ›"))}
-                    }.accessibilityIdentifier("studio-choose-media")
+                    if let current=page.studio,selectedTemplate==nil {
+                        Text(studioText("已填充","Filled")+" \(page.items.filter{$0.hasMedia && $0.studioSlotIndex != nil}.count)/\(current.capacity)")
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    } else {
+                        Button(action:media) {
+                            if let previewPage,let definition=previewPage.studio {
+                                Text(studioText("填充 \(definition.capacity-previewPage.studioVacantIndices.count)/\(definition.capacity)","Fill \(definition.capacity-previewPage.studioVacantIndices.count)/\(definition.capacity)"))
+                            } else {Text(studioText("选择素材  ›","Add media  ›"))}
+                        }.accessibilityIdentifier("studio-choose-media")
+                    }
                 }.frame(minHeight:44)
                 if browsing {
                 StudioCatalogTabs(category:$category)
@@ -282,7 +285,7 @@ struct StudioPicker: View {
                             Button {browsingLibrary.toggle();showingAdjustment=false} label:{
                                 Label(browsingLibrary ? studioText("收起模板","Close library"):studioText("换模板","Change template"),systemImage:"square.grid.2x2")
                             }.accessibilityIdentifier("studio-change-template")
-                            Button(action:media) {Label(studioText("填充","Fill"),systemImage:"plus.rectangle")}
+                            Button(action:media) {Label(studioText("填充","Fill"),systemImage:"plus.rectangle")}.accessibilityIdentifier("studio-choose-media")
                             Button(action:selectGroup) {Label(studioText("整体","Group"),systemImage:"viewfinder")}
                                 .accessibilityIdentifier("template-group-select")
                             if current.calendarDefinition != nil {
@@ -309,6 +312,21 @@ struct StudioPicker: View {
                     if current.periodDriven {StudioTemplatePeriodBar(recipe:current){apply($0,nil,true)}}
                     if showingAdjustment,current.calendarDefinition != nil {
                         StudioStructureControls(recipe:current,change:adjustStructure,cancel:cancelAdjustment)
+                    }
+                }
+                if let target=previewPage ?? (selectedTemplate==nil ? page:nil),target.studio != nil {
+                    let vacant=store.studioVacantSlots(in:target)
+                    if !vacant.isEmpty {
+                        ScrollView(.horizontal,showsIndicators:false) {
+                            HStack(spacing:8) {
+                                ForEach(vacant,id:\.self) {index in
+                                    Button {slot(index)} label:{
+                                        Label(studioText("空位 ","Slot ")+String(index+1),systemImage:"plus.rectangle")
+                                            .font(.caption).frame(minHeight:44)
+                                    }.buttonStyle(.bordered).accessibilityIdentifier("studio-fill-slot-"+String(index))
+                                }
+                            }
+                        }.scrollBounceBehavior(.basedOnSize)
                     }
                 }
             }.font(.subheadline).buttonStyle(.plain)
