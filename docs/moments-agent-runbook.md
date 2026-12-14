@@ -46,9 +46,9 @@
 实际触发验证后同轮简报（手动与定时 Agent 均适用）：按 AGENTS.md「每次改动的用户体验影响」对本轮每项改动逐项必报路径变化、步骤/选择增减与必要性、UI/文案/动效调性及验证依据；同类改动可合并但不得漏项，无变化明确说明，未验证单列。复用原报告，不新增审批。其余内容：修订/候选 SHA，代码实现/实际自测/产品符合分别分子分母及百分比，三维通过/总数与缺口，CI/TestFlight 真实状态、证据、必要风险与最小真机验收步骤。无需等全量/Apple，不夸大完成；实质变化再补差异，不重复刷屏。发布通知按第5节。
 
 ## 5. 内部发布约束（以当前 workflow 为准）
-**必要稳定性门禁**：重复真机栈溢出后，诊断包可先开始 Archive，但上传前必须核当前精确 source SHA、正确 workflow/分支/run attempt 的 Native build (once)、Release cold-start smoke（原三次冷启动及排版/重入/单多选断言）成功，以及实际待上传签名 arm64 Archive 的栈帧、隐私清单、签名/profile 审计成功。paired CI 可复用该实际设备审计，否则独立 arm64 编译；首次绿包仍严格核全量门禁。失败/取消/证据不完整不上传，不重发已知坏包，不删测试降断言。启动故障以真机首业务帧查相邻路由/挂载/恢复，现有 owner 协调，不双修，真实设备复验才关闭（含 tf-54.1-editor-stack-root，以台账为准）。
+**必要稳定性门禁（个人内测分级）**：用户批准普通低风险改动先发包、Release 冒烟及全量 CI 异步收尾。所有包必须通过实际签名 ARM64 Archive 的栈帧、隐私、签名/profile 审计及当前精确 source/workflow/run attempt 的 Native build (once)。普通诊断包可选 verification=async、baseline_ci_run=已通过全量 CI 的实际祖先 Run ID，并以 [ci:full] [ci:paired-release] 启动对应全量 CI；preflight 独立核实完整祖先证据、全部累计 diff 的保守视觉文件白名单。符合才用 diagnostic-async，Archive 与 Native 成功后上传，不等仍在途的 Release cold-start smoke；已知失败、取消、缺失或不合资格证据不得上传。涉及启动、PersonalRoot/公共编辑器、持久化/迁移、数据安全、路由、导入导出、工具链/workflow 或未知改动自动回退 strict diagnostic（上传前 Native 与原三次冷启动及三项关键编辑断言成功）；首轮策略变更须正常严格验证形成新全绿基线。白名单覆盖率有限，后续扩大必须基于独立安全评估和真实 CI。首次绿包、正式合并和外部分发门禁不变；不得发布已知坏包、删测试、降断言、用旧 SHA 冒充当前验证。异步安全测试若失败，立即登记 P0，通知用户暂停使用风险版本，修复并精确回归；同源全量首次通过按原策略补发绿包。真实设备故障须设备复验才关闭。
 
-**发布请求**：任何 Agent 可成为当次唯一提交者。当前产品分支 `moments-personal/TestFlightRequest.txt` 按 expected HEAD 非 force 追加 MOMENTS_RELEASE_V1 JSON（batch,source,ci_state,ci_run,stage,modules），提交 [testflight:internal-diagnostic]；禁止 external。冻结 source 是请求祖先，产品树与关键 workflow 一致；并发变动则重新冻结核验。诊断 stage=repair-diagnostic，ci_state=pending/failed/not_run，ci_run 为实际同源有效 Run ID（允许在途）；预检后直接归档，上传前核必要安全门禁。全量首次通过补发 stage=first_green、ci_state=passed，核真实完整门禁。按批次+源码+阶段去重，纯请求不触发 CI；同源在途/成功复用，Apple 处理中不重复上传。用户要求最新替换用 [replace-queued-beta] 并回读；普通请求不取消有效 archive/upload，不因中间提交反复发包。
+**发布请求**：任何 Agent 可成为当次唯一提交者。当前产品分支 `moments-personal/TestFlightRequest.txt` 按 expected HEAD 非 force 追加 MOMENTS_RELEASE_V1 JSON（batch,source,ci_state,ci_run,stage,modules），提交 [testflight:internal-diagnostic]；禁止 external。冻结 source 是请求祖先，产品树与关键 workflow 一致；并发变动则重新冻结核验。诊断 stage=repair-diagnostic，ci_state=pending/failed/not_run，ci_run 为实际同源有效 Run ID（允许在途）；预检后直接归档，上传前核必要安全门禁；普通低风险且已核实全绿祖先时可附 verification=async、baseline_ci_run=真实 Run ID，最终分级由 workflow 判定。邮件标注异步安全验证未确认；绝不把上传成功当 CI 或 Apple 可装通过。全量首次通过补发 stage=first_green、ci_state=passed，核真实完整门禁。按批次+源码+阶段去重，纯请求不触发 CI；同源在途/成功复用，Apple 处理中不重复上传。用户要求最新替换用 [replace-queued-beta] 并回读；普通请求不取消有效 archive/upload，不因中间提交反复发包。
 
 **签名**：仅用既有 APPLE_CERTIFICATE_P12_BASE64、APPLE_CERTIFICATE_PASSWORD、APPLE_PROVISIONING_PROFILE_BASE64 和 ASC 原凭据；云 Mac 临时钥匙串，核证书私钥/团队/有效期/profile/com.eviehe.moments.ios，Manual Signing、验证、上传、清理保留失败退出码。不得自动创建/撤销证书、改变 Bundle ID 或要求重复配置；缺资源先查复用，确需授权只通知一次，解除后重试对应环节。检查真实 preflight/archive/export/upload 日志及版本，通知 self-check/绿色 job 不等上传；虚假成功纠正并修门禁。SMTP/合规/分组故障单独恢复，不重复打包，不擅填合规声明。
 
@@ -62,6 +62,9 @@
 - 故障以现有台账 CAS 记录 owner、lease_until、last_action、next、候选 SHA/Run ID，默认20分钟可续租；冲突回读合并。读源码、修复、提交、触发精准回归；只有对应精确用例实际通过才关闭，真机故障须实际设备复验。无真实成果/过期接手；工具失败记错误、已试替代方案、下一动作，不能仅查询或报告。
 - Dot 每次核 loop-state、ci-results、delivery-repair、三个轮值任务实际结果及 Actions，推动缺失环节，不建重复台账。工具发现不算执行；连续两轮无实际读取或实质核查列 P0 Loop 执行故障，查真实错误/权限，接管或唤醒一位空闲 Agent。轮值回执在 loop-state 的 agent_receipts 按角色原地覆盖：时间、实际读取/动作、SHA/Run、错误、下一步；无任务须有核查证据，禁止用 completed 代替交付。连续三轮真实批准→可装且真机可用→验收/反馈入队、无催接超期、至少一次同源全量绿，才考虑降频；复发恢复监督。
 - 记录候选冻结、CI/发布请求、Runner 排队、准备/缓存、simulator/build/smoke、Archive/签名、上传、Apple 可装与通知的真实耗时。目标：快速 CI 2–4分钟、精准回归3–5分钟、TestFlight 请求至上传5–10分钟（排队/Apple 单计，不保证）。超时、重复取消/构建、漏通知、漏采或认领异常列 P0 交付效率故障入现有台账，查首失效 step、修复并对比实测；不加轮询/超时掩盖。首次反馈批次记录采集/去重数量/达标或到期/认领/提交/CI/可装，验证闭环。
+
+### 事件回执与 Work 交接
+main 的 Moments CI delivery receipt 监听 CI 与 TestFlight workflow_run completed；以 run/attempt/source 去重 CAS 写 moments-ci-results.json 的 receipts / release_receipts，保留安全 job 状态、上传证据及 CI 关联，Apple 可装必须另核。任何 Worker/Work/轮值任务开工先消费精确新回执，异步安全失败优先，避免按钟点反复全量扫描；回调写入不等于启动 Work。若 Work 有已配置的父任务完成回调，结束前以真实 parent callback 返回 task/batch、source SHA、CI/TestFlight Run、实际结论及下一动作，并先持久化到既有台账；没有授权回调入口时仅写持久回执，由现有三班和 Dot 兜底。不得杜撰已唤醒 Work，不创建重复循环。Work 可接手独立复杂开发，现有 Agent 优先执行确定性故障/回执处理，租约内避免双修。回执未经实际动作核验不能标完成。
 
 ### 各状态的一轮最低交付
 | 状态 | 最终答复前实做 |
