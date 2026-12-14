@@ -407,7 +407,7 @@ struct PersonalRoot: View {
     @State private var studioFillChoice=false
     private var studioFillRemaining:Int? {
         guard let day=studioFillDay,capture.route == .paper(day),let baseline=studioFillBaseline else{return nil}
-        let vacant=store.studioVacantSlots(in:baseline)
+        let vacant=store.studioVacantSlots(in:studioDraft?.day==day ? studioDraft?.proposed ?? baseline:baseline)
         if let studioFillSlot {return vacant.contains(studioFillSlot) ? 1:0}
         return vacant.count
     }
@@ -3653,7 +3653,7 @@ struct PersonalRoot: View {
                             let keys=orderedLibraryKeys(items)
                             if layoutAfterPicker {
                                 if studioFillDay==day {
-                                    let staged=try store.stageLayoutMedia(keys,day:day)
+                                    let staged=try store.stageLayoutMedia(keys,day:day,appending:studioDraft != nil ? stagedLayoutMedia:nil)
                                     try finishStudioFill(staged,day:day)
                                     layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=false;palette=false
                                     return
@@ -6374,10 +6374,13 @@ struct PersonalRoot: View {
     }
 
     private func beginStudioFill(_ day:String,slot:Int?=nil) {
-        guard !promptBeforeDraftExit(day,{beginStudioFill(day,slot:slot)}),commitEditorProposal(day),finishInline(day) else{return}
         let source=store.displayPage(day)
-        guard source.studio != nil else{chooseStudioTool(.media,day:day);return}
-        let vacant=store.studioVacantSlots(in:source)
+        let preview=studioDraft.flatMap{$0.day==day && $0.source==source ? $0.proposed:nil}
+        if preview == nil {
+            guard !promptBeforeDraftExit(day,{beginStudioFill(day,slot:slot)}),commitEditorProposal(day),finishInline(day) else{return}
+        }
+        guard (preview ?? source).studio != nil else{chooseStudioTool(.media,day:day);return}
+        let vacant=store.studioVacantSlots(in:preview ?? source)
         guard !vacant.isEmpty,slot.map(vacant.contains) ?? true else {
             show(studioText("模板已满，可从内容工具继续添加。","Template slots are full. Add independent media from Content."));return
         }
@@ -6388,7 +6391,16 @@ struct PersonalRoot: View {
     private func finishStudioFill(_ staged:PersonalStore.StagedLayoutMedia,day:String)throws {
         guard studioFillDay==day,let expected=studioFillBaseline,expected==staged.baseline,
               store.displayPage(day)==expected else{throw PersonalStorageError.invalid}
-        _=try store.fillStudioFromStage(staged,day:day,slot:studioFillSlot)
+        if let draft=studioDraft,draft.day==day,draft.source==expected {
+            // The source selector supplies additional preview media without
+            // applying the theme or writing resources to the notebook.
+            let proposed=try store.studioStagedProposal(draft.recipe,staged:staged)
+            stagedLayoutMedia=staged
+            studioDraft=StudioDraft(day:day,source:expected,proposed:proposed,recipe:draft.recipe,keeping:nil,
+                package:draft.package,importedBackgroundPreview:draft.importedBackgroundPreview,preserveGrid:false)
+        } else {
+            _=try store.fillStudioFromStage(staged,day:day,slot:studioFillSlot)
+        }
         clearStudioFill()
         selection=nil;editorSession.editorInspector = .studio
         show(MomentL10n.text("Photos added."))
@@ -6445,11 +6457,6 @@ struct PersonalRoot: View {
         } else {
             EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true) {
                 HStack(spacing:12) {
-                    Button(studioText("日历模板","Calendar templates")) {
-                        guard !promptBeforeDraftExit(day,{calendarLayoutDay=day}) else{return}
-                        calendarLayoutDay=day
-                    }.disabled(source.paperRatio==nil || source.studio != nil || source.compositionPaper != nil)
-                        .frame(minHeight:44).accessibilityIdentifier("template-calendar")
                     if source.studio != nil {
                         Button(studioText("整体编辑","Edit template group")){selectTemplateGroup(day)}
                             .frame(minHeight:44)
@@ -6472,7 +6479,7 @@ struct PersonalRoot: View {
                 if source.studio != nil && studioDraft==nil {
                     StartupDeferredView {AnyView(studioVacantSlotButtons(day,page:source))}
                 }
-                StudioPicker(page:store.displayPage(day),store:store,drawing:$studioDrawing,apply:{value,keeping,metadata in
+                StudioPicker(page:store.displayPage(day),previewPage:studioDraft?.proposed,store:store,drawing:$studioDrawing,apply:{value,keeping,metadata in
                     guard capture.route == .paper(day),editing else{return}
                     perform {
                         if let value {try store.applyStudio(value,day:day,keeping:keeping,metadata:metadata)}
@@ -6491,7 +6498,7 @@ struct PersonalRoot: View {
                     studioDrawing=false
                     return true
                 },discardPreview:{
-                    invalidateArrangementImports();studioDraft=nil;layoutFailure=nil
+                    invalidateArrangementImports();studioDraft=nil;stagedLayoutMedia=nil;clearStudioFill();layoutFailure=nil
                 },media:{beginStudioFill(day)},error:{show($0)})
                 .frame(maxHeight:.infinity)
                 layoutRecovery(day)
@@ -8301,7 +8308,7 @@ struct PersonalRoot: View {
         if let recipe=page.studio,let paper=page.fixedBounds {
             let geometry=transform ?? page.studioInstanceTransform ?? StudioInstanceTransform()
             ForEach(page.studioVacantIndices,id:\.self) {index in
-                let spec=recipe.slot(index),frame=spec.frame
+                let spec=recipe.slot(index,in:paper),frame=spec.frame
                 let center=geometry.point(LayerPoint(x:frame.midX,y:frame.midY*paper.height/340))
                 let position=board.local(center)
                 let width=frame.width*paper.width*geometry.factor*board.unit
@@ -8902,7 +8909,7 @@ struct PersonalRoot: View {
         let group=directImportGroup,inspector=editorSession.editorInspector
         do {
             if forFill {
-                try finishStudioFill(store.stageLayoutPhotos(entries,day:day,cameraAspect:cameraAspect),day:day)
+                try finishStudioFill(store.stageLayoutPhotos(entries,day:day,appending:studioDraft != nil ? stagedLayoutMedia:nil,cameraAspect:cameraAspect),day:day)
                 return true
             }
             let staged=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia,cameraAspect:cameraAspect)
@@ -9011,7 +9018,7 @@ struct PersonalRoot: View {
         let source=store.displayPage(day)
         guard capture.route == .paper(day),editing,editorSession.editorInspector == .studio else{return nil}
         invalidateArrangementImports()
-        let existing=Set(source.studioMediaCandidates.map(\.id))
+        let existing=Set((stagedLayoutMedia?.source ?? source).studioMediaCandidates.map(\.id))
         let keeping=keeping?.intersection(existing)
         do {
             let retainedPackage=package ?? (studioDraft?.recipe==recipe ? studioDraft?.package:nil)
@@ -9021,7 +9028,8 @@ struct PersonalRoot: View {
                 backgroundPreview=try store.previewStudioPackage(retainedPackage)
             } else {backgroundPreview=nil}
             let proposed:PersonalPage
-            proposed=try store.studioProposal(recipe,source:source,keeping:keeping,preserveLamplightGrid:preserveGrid)
+            if let staged=stagedLayoutMedia {proposed=try store.studioStagedProposal(recipe,staged:staged,keeping:keeping)}
+            else {proposed=try store.studioProposal(recipe,source:source,keeping:keeping,preserveLamplightGrid:preserveGrid)}
             studioDraft=StudioDraft(day:day,source:source,proposed:proposed,recipe:recipe,keeping:keeping,package:retainedPackage,importedBackgroundPreview:backgroundPreview,preserveGrid:preserveGrid)
             layoutFailure=nil
             return proposed.offPaperMedia.count
@@ -9081,9 +9089,13 @@ struct PersonalRoot: View {
         do {
             let actual=store.displayPage(day)
             if let draft=studioDraft,draft.day==day,actual != draft.source {
-                let candidates=Set(actual.studioMediaCandidates.map(\.id))
+                let rebased=try stagedLayoutMedia.map{try store.rebaseLayoutStage($0,day:day)}
+                let candidates=Set((rebased?.source ?? actual).studioMediaCandidates.map(\.id))
                 let keeping=draft.keeping?.intersection(candidates)
-                let proposed=try store.studioProposal(draft.recipe,source:actual,keeping:keeping,preserveLamplightGrid:draft.preserveGrid)
+                let proposed:PersonalPage
+                if let rebased {proposed=try store.studioStagedProposal(draft.recipe,staged:rebased,keeping:keeping)}
+                else {proposed=try store.studioProposal(draft.recipe,source:actual,keeping:keeping,preserveLamplightGrid:draft.preserveGrid)}
+                stagedLayoutMedia=rebased
                 studioDraft=StudioDraft(day:day,source:actual,proposed:proposed,recipe:draft.recipe,keeping:keeping,
                     package:draft.package,importedBackgroundPreview:draft.importedBackgroundPreview,preserveGrid:draft.preserveGrid)
                 layoutFailure=nil
@@ -9208,7 +9220,7 @@ struct PersonalRoot: View {
         guard flushDirectParameter(day),pendingDirectSave==nil else{return false}
         // Generic selection, gestures and immediate inspectors must never apply a draft.
         guard applyArrangement || (studioDraft == nil && calendarDraft == nil && layoutDraft == nil && stagedLayoutMedia == nil) else{return false}
-        if stagedLayoutMedia != nil && calendarDraft == nil && layoutDraft == nil {return false}
+        if stagedLayoutMedia != nil && calendarDraft == nil && layoutDraft == nil && studioDraft == nil {return false}
         if let draft=studioDraft {
             guard draft.day==day,store.displayPage(day)==draft.source else {
                 if !refreshArrangementDraft(day) {layoutFailure=MomentL10n.text("Page changed. Start a new preview.")}
@@ -9218,11 +9230,11 @@ struct PersonalRoot: View {
                 if draft.proposed != draft.source || draft.package != nil {
                     // Encode before committing; update the saved-template preference only on success.
                     let importedRecipe=try draft.package.map {try JSONEncoder().encode($0.template)}
-                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source,importedPackage:draft.package,preserveLamplightGrid:draft.preserveGrid)
+                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source,importedPackage:draft.package,preserveLamplightGrid:stagedLayoutMedia == nil && draft.preserveGrid,staged:stagedLayoutMedia)
                     if let importedRecipe {UserDefaults.standard.set(importedRecipe,forKey:MomentTemplate.savedKey)}
                     if draft.proposed != draft.source {revealReplay=reduceMotion ? nil:UUID()}
                 }
-                invalidateArrangementImports();studioDraft=nil;layoutFailure=nil
+                invalidateArrangementImports();studioDraft=nil;stagedLayoutMedia=nil;clearStudioFill();layoutFailure=nil
                 // A committed template is not an active transform group. Release
                 // all previous group selection before the first independent tap.
                 leaveLayoutGroup()
