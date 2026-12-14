@@ -1,5 +1,66 @@
 import SwiftUI
 
+/// Instance-only similarity in the same 340-point paper coordinate system
+/// as PersonalLayer.at (stored normalized by 340). Never mutate a preset
+/// to record the movement of a single work.
+struct StudioInstanceTransform: Codable, Equatable {
+    var x:Double=0
+    var y:Double=0
+    var factor:Double=1
+    var angle:Double=0
+    var valid:Bool {
+        [x,y,factor,angle].allSatisfy(\.isFinite) &&
+        abs(x)<=10 && abs(y)<=10 && (0.25...2.5).contains(factor) && abs(angle)<=360
+    }
+    func point(_ p:LayerPoint)->LayerPoint {
+        let radians=angle*Double.pi/180
+        return LayerPoint(x:x+factor*(p.x*cos(radians)-p.y*sin(radians)),
+                          y:y+factor*(p.x*sin(radians)+p.y*cos(radians)))
+    }
+    func unproject(_ p:LayerPoint)->LayerPoint {
+        let radians = -angle*Double.pi/180
+        let dx=(p.x-x)/factor,dy=(p.y-y)/factor
+        return LayerPoint(x:dx*cos(radians)-dy*sin(radians),y:dx*sin(radians)+dy*cos(radians))
+    }
+    func followed(by delta:Self)->Self {
+        let origin=delta.point(LayerPoint(x:x,y:y))
+        return Self(x:origin.x,y:origin.y,factor:factor*delta.factor,
+                    angle:(angle+delta.angle).truncatingRemainder(dividingBy:360))
+    }
+    /// Derive the actual (possibly clamped) whole-group transform from the
+    /// gesture's saved geometry, not its raw touch delta.
+    static func between(_ old:PersonalLayer,_ new:PersonalLayer)->Self {
+        let scale=new.displayScale/old.displayScale
+        let turn=(new.angle-old.angle).truncatingRemainder(dividingBy:360)
+        var delta=Self(factor:scale,angle:turn)
+        let moved=delta.point(old.at)
+        delta.x=new.at.x-moved.x;delta.y=new.at.y-moved.y
+        return delta
+    }
+    func applying(to item:PersonalLayer)throws->PersonalLayer {
+        guard valid else{throw PersonalStorageError.invalid}
+        var next=item
+        next.at=point(item.at)
+        next.angle=(item.angle+angle).truncatingRemainder(dividingBy:360)
+        let desired=item.displayScale*factor
+        if item.isSticker && desired<0.25 {
+            next.templateStickerBaseEdge=max(0.5,(item.templateStickerBaseEdge ?? 108.8)*desired/0.25)
+        }
+        next.scale=min(2.5,max(0.25,desired))
+        guard next.editorPropertiesValid else{throw PersonalStorageError.invalid}
+        return next
+    }
+    func slotBounds(_ slot:MomentTemplate.Slot,in paper:CGRect)->CGRect {
+        let f=slot.frame
+        let center=point(LayerPoint(x:f.midX*paper.width/340,y:f.midY*paper.height/340))
+        let w=f.width*paper.width*factor,h=f.height*paper.height*factor
+        let radians=(slot.angle+angle)*Double.pi/180
+        let width=abs(w*cos(radians))+abs(h*sin(radians))
+        let height=abs(w*sin(radians))+abs(h*cos(radians))
+        return CGRect(x:center.x*340-width/2,y:center.y*340-height/2,width:width,height:height)
+    }
+}
+
 /// Portable description. No asset keys, filenames, source photos or page identifiers.
 struct MomentTemplate: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable {
@@ -168,6 +229,7 @@ struct MomentTemplate: Codable, Equatable {
         let ratio = source.paperRatio ?? .portrait
         next.paperRatio = ratio
         next.studio = self
+        next.studioInstanceTransform = nil
         next.frozenLayout = nil
         next.paperBackground = background
         next.backgroundFraming = framing
@@ -278,9 +340,12 @@ extension PersonalPage {
             if automatic && items.count>=2 {return try JournalDirectLayout.initial(items,on:self)}
             return try stickers ? arrangedBatch(items,columns:3) : centeredMediaBatch(items)
         }
-        let start = self.items.filter(\.studioMedia).count
-        guard items.count+start <= studio.capacity else {throw PersonalStorageError.paperOverflow}
-        return try items.enumerated().map {try studio.arranged($0.element,index:start+$0.offset,in:bounds)}
+        let slots=studioVacantIndices
+        guard items.count<=slots.count else {throw PersonalStorageError.paperOverflow}
+        return try zip(slots,items).map { index,item in
+            let placed=try studio.arranged(item,index:index,in:bounds)
+            return try (studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed)
+        }
     }
 }
 
