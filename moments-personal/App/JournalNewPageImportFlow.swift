@@ -710,56 +710,24 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func creationTemplateArt(_ recipe:MomentTemplate,withSelection:Bool=false)->some View {
-        let ratio=store.bookPaperRatio(creationRef).extent
-        return Rectangle().fill(.clear).aspectRatio(ratio.width/ratio.height,contentMode:.fit)
-            .overlay {
-                if let background=recipe.background {
-                    GeometryReader { proxy in
-                        JournalThumbnail(store:store,key:background.still,tier:.small,showProgress:false) {image in
-                            Image(uiImage:image).resizable().scaledToFill()
-                                .frame(width:proxy.size.width,height:proxy.size.height).clipped()
-                        }
-                    }
-                } else {StudioArtwork(recipe:recipe)}
-            }
-            .overlay {
-                if withSelection {creationTemplateMedia(recipe)}
-            }
-            .overlay {
-                let filled=withSelection ? min(recipe.capacity,templateThumbnails.count+stickerIDs.count):0
-                StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true,previewFilledSlots:Set(0..<filled),previewPaper:ratio)
-            }
-            .clipShape(RoundedRectangle(cornerRadius:10))
-            .accessibilityHidden(true)
-    }
-
-    private func creationTemplateMedia(_ recipe:MomentTemplate)->some View {
+        let paper=store.bookPaperRatio(creationRef).extent
         let sorted=templateThumbnails.sorted{$0.key<$1.key}
         let previews=sorted.map(\.value)
         let order=templatePermutation(originalIndices:sorted.map(\.key),stickers:stickerIDs)
-        let visibleCount=min(recipe.capacity,order.count)
-        return GeometryReader { proxy in
-            ForEach(0..<visibleCount,id:\.self) { index in
-                let paper=store.bookPaperRatio(creationRef).extent
-                let spec=recipe.slot(index,in:paper)
+        let filled=withSelection ? Array(0..<min(recipe.capacity,order.count)):
+            Array(0..<min(recipe.capacity,31)).filter{recipe.kind != .lamp || $0%3 == 1}
+        return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled) { index in
+            if withSelection {
                 let mediaIndex=order[index]
-                let slot=spec.frame
-                let transform=recipe.initialTransform ?? StudioInstanceTransform()
-                let center=transform.point(LayerPoint(x:slot.midX,y:slot.midY*paper.height/340))
-                let width=slot.width*proxy.size.width*transform.factor
-                let height=slot.height*proxy.size.height*transform.factor
-                Group {
-                    if previews.indices.contains(mediaIndex) {
-                        Image(decorative:previews[mediaIndex],scale:1).resizable().scaledToFill()
-                    } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
-                        CollectionStickerArtwork(store:store,id:stickerIDs[mediaIndex-previews.count],tier:.small)
-                    }
-                }.frame(width:width,height:height).clipped()
-                    .clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
-                    .rotationEffect(.degrees(spec.angle+transform.angle))
-                    .position(x:center.x*proxy.size.width,y:center.y*340/paper.height*proxy.size.height)
+                if previews.indices.contains(mediaIndex) {
+                    Image(decorative:previews[mediaIndex],scale:1).resizable().scaledToFill()
+                } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
+                    CollectionStickerArtwork(store:store,id:stickerIDs[mediaIndex-previews.count],tier:.small)
+                }
+            } else {
+                Image(index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
             }
-        }
+        }.clipShape(RoundedRectangle(cornerRadius:10))
     }
 
     private var existingPages:some View {
