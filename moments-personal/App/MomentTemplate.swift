@@ -169,6 +169,38 @@ struct MomentTemplate: Codable, Equatable {
     var catalogID:String {calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? kind.rawValue}
     var displayTitle:String {calendarDefinition?.kind.rawValue ?? kind.title}
     var periodDriven:Bool {calendarDefinition != nil || kind == .lamp}
+    var periodTitle:String {
+        if let definition=calendarDefinition {
+            switch definition.kind {
+            case .week:return definition.subtitle
+            case .year:return String(definition.year)
+            default:return "\(definition.year) / \(definition.month)"
+            }
+        }
+        return "\(year) / \(month)"
+    }
+    func settingPeriod(_ date:Date)->Self {
+        var next=self
+        if var definition=calendarDefinition {
+            let parts=definition.calendar.dateComponents([.year,.month,.day],from:date)
+            definition.year=parts.year ?? definition.year
+            definition.month=parts.month ?? definition.month
+            definition.day=parts.day ?? definition.day
+            next.calendarDefinition=definition
+        }
+        let parts=Self.calendar.dateComponents([.year,.month],from:date)
+        next.year=parts.year ?? year;next.month=parts.month ?? month
+        return next
+    }
+    func shiftedPeriod(_ delta:Int)->Self? {
+        guard periodDriven else{return nil}
+        let cal=calendarDefinition?.calendar ?? Self.calendar
+        let unit:Calendar.Component=calendarDefinition?.kind == .week ? .weekOfYear:calendarDefinition?.kind == .year ? .year:.month
+        guard let date=cal.date(byAdding:unit,value:delta,to:calendarDefinition?.date ?? first) else{return nil}
+        let value=settingPeriod(date)
+        return value.valid ? value:nil
+    }
+
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     var valid: Bool {
         extrasValid && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
