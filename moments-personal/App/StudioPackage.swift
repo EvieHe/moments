@@ -14,6 +14,7 @@ extension PersonalLayer {
             v.highlight=highlight;v.textBackground=textBackground;v.textAppearance=textAppearance
             v.letterSpacing=letterSpacing;v.lineSpacing=lineSpacing
             v.templateCompactText=templateCompactText;v.compositionTextCurve=compositionTextCurve
+            v.explicitTextLines=explicitTextLines;v.verticalText=verticalText;v.textMask=textMask
         } else {
             v.decoration=decoration;v.decorationMotion=decorationMotion
             v.decorationFreeRatio=decorationFreeRatio
