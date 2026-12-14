@@ -4,6 +4,37 @@ import UIKit
 @testable import MomentsPersonal
 
 final class JournalTextEditorTests:XCTestCase {
+    func testEraserFeedbackMatchesInverseMaskCoordinatesAndAvoidsCursor() {
+        let center=CGPoint(x:170,y:210)
+        for kind in [PaperObjectKind.sticker,.text] {
+            var layer=PersonalLayer(sticker:"test",at:.center,kind:kind)
+            if kind == .text {layer.content="test"}
+            layer.stickerAspect=0.7
+            layer.scale=1.35
+            for angle in [0.0,37,90,270] {
+                layer.angle=angle
+                for flipped in [false,true] {
+                    if kind == .sticker {layer.flippedX=flipped;layer.flippedY=flipped}
+                    for unit:CGFloat in [0.5,1,2.7] {
+                        let screen=CGPoint(x:185,y:194)
+                        let local=layer.eraserLocalPoint(screen,center:center,unit:unit)
+                        let result=JournalEraserFeedback.point(local,target:layer,center:center,unit:unit)
+                        XCTAssertEqual(result.x,screen.x,accuracy:0.00001)
+                        XCTAssertEqual(result.y,screen.y,accuracy:0.00001)
+                    }
+                }
+            }
+        }
+        let visible=CGRect(x:20,y:50,width:260,height:400)
+        let left=JournalEraserFeedback.lensFrame(visible:visible,cursor:CGPoint(x:250,y:350))
+        let right=JournalEraserFeedback.lensFrame(visible:visible,cursor:CGPoint(x:35,y:65))
+        XCTAssertTrue(visible.contains(left))
+        XCTAssertTrue(visible.contains(right))
+        XCTAssertLessThan(left.midX,right.midX)
+        XCTAssertFalse(right.contains(CGPoint(x:35,y:65)))
+        XCTAssertEqual(JournalEraserFeedback.lensFrame(visible:CGRect(x:0,y:0,width:40,height:40),cursor:.zero),.zero)
+    }
+
     func testMaterialMapsAreBoundedDistinctAndSeamless() throws {
         var unique=Set<Data>()
         for preset in JournalMaterialPreset.allCases {
