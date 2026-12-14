@@ -125,28 +125,28 @@
       "error": null
     },
     "agent-1": {
-      "observed_at": "2026-12-14T07:01:44Z",
-      "mode": "scheduled",
-      "head": "324d8ddb074ad4b8549a659cd345a30266b362f7",
+      "observed_at": "2026-12-14T09:01:45Z",
+      "owner": "agent-1",
+      "head": "998e87e4cf00f6354fbf1fbafa18e902e73d3422",
       "reads": [
         "runbook",
         "delivery-repair",
         "ci-results",
         "loop-state",
         "AGENTS.md",
-        "PR #9 HEAD",
-        "actual CI/TestFlight jobs",
-        "original daily paging failure and current three UI logs",
-        "release notes log"
+        "PR #9",
+        "four actual CI/release jobs",
+        "failed archive and cancelled smoke logs"
       ],
-      "action": "Verified 495 units and 74 UI tests across completed shards passed, native/arm64/Release smoke succeeded. TestFlight 67.1 archive/export/upload succeeded; notes job succeeded. Original daily paging failure confirmed at line 335; exact test absent from three completed shards, fourth still running. No duplicate trigger or product change.",
+      "action": "Confirmed older archive 49241087420 failed required Release cold-start smoke (cancelled job 151487715456), no upload. Latest tracked CI 49242540110 native and arm64 passed, smoke running, four UI jobs queued; archive 49242806970 running. HEAD push lookup returned no runs. Preserve active runs; no product changes or duplicate release.",
       "runs": [
-        49224207715,
-        49224288233,
-        49209761340
+        49242540110,
+        49242806970,
+        49240943466,
+        49241087420
       ],
       "error": null,
-      "next": "Read UI-3 exact daily paging result and full gate; verify Apple eligibility for 67.1; if full gate passes request deduplicated first_green for cfc5d5eddc6a7c98687b829e02f0ac03020557ce. Do not close daily incident without exact pass."
+      "next": "Read current smoke and archive outcome, exact source and Apple eligibility; investigate smoke cancellation root cause without lowering gates. Historical open incidents remain."
     }
   }
 }
