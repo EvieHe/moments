@@ -1587,6 +1587,15 @@
       "verification_source": "9e72a5545f32cefc62fe09c5ae43c42fd2a5be99",
       "verification_run": 49254175130,
       "next_release_run": 49254301983
+    },
+    {
+      "id": "delivery-20261214-priority-admission-native-failfast",
+      "status": "repair_committed_verification_pending",
+      "priority": "P0",
+      "observed": "Prior beta 71.1 waited about 39 minutes for Mac admission; 72.1 had exact native compile failure while archive was still queued. Multiple full CI runs and four UI shards competed for limited hosted Mac capacity.",
+      "repair_source": "0b5fca34f631ffc5cd44fe56ab9313bfe875cf6b",
+      "repair": "Linux exact-source admission respects earlier live beta ownership, latest candidate wins when unowned; paired request grace; archive-priority UI admission and max-parallel=2; early native eligibility check on Linux and Mac; abort only exact failed native diagnostic before export, preserve active upload; paired device audit reuse wait bounded. 12 mocked actual script paths passed; eight JS blocks syntax checked. Runbook uses existing delivery_ownership coordinator, no new task.",
+      "next": "Preserve current 73.1/CI 49254301983/49254175130, which were frozen before change. On next approved frozen candidate validate real GitHub workflow syntax and Mac start/end timings, exact ownership, all four UI shards/full gate, early failure cancellation and actual signed audit reuse. No speedup claim before measurement."
     }
   ],
   "integration_ci_handoff": {
