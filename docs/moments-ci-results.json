@@ -2,6 +2,22 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 49188380591,
+      "attempt": 1,
+      "source": "b20ad33ff7d7270705e2eb6114495e9de7cc2d17",
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "full_gate": false,
+      "failed_jobs": [
+        {
+          "id": 151317623186,
+          "name": "Device SDK build (unsigned arm64)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-14T01:09:24Z"
+    },
+    {
       "run": 49188048176,
       "attempt": 1,
       "source": "8457763e03fa154ad6cedf39aa12f20d3046e45c",
@@ -420,27 +436,6 @@
       "full_gate": false,
       "failed_jobs": [],
       "completed_at": "2026-12-13T13:55:48Z"
-    },
-    {
-      "run": 49111416456,
-      "attempt": 1,
-      "source": "878c2a9788cd685076c444a7f331a500ea90a685",
-      "branch": "integration/ios-v1",
-      "conclusion": "failure",
-      "full_gate": false,
-      "failed_jobs": [
-        {
-          "id": 151074049536,
-          "name": "Test (ui-3)",
-          "conclusion": "failure"
-        },
-        {
-          "id": 151074049580,
-          "name": "Test (ui-2)",
-          "conclusion": "failure"
-        }
-      ],
-      "completed_at": "2026-12-13T13:32:32Z"
     }
   ]
 }
