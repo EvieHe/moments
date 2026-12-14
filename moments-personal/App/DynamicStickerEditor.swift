@@ -220,6 +220,58 @@ enum JournalLayoutPreparedSticker {
         case .motion(let result):return result.still.count+result.movie.count+result.frames.reduce(0){$0+$1.count}
         }
     }
+    /// Automatic review uses every valid subject, never the dominant-subject heuristic.
+    /// The existing single-result API remains available for explicit legacy callers.
+    @MainActor static func extractForReview(_ picked:PickedPaperBackground, budget:Int) async throws -> [Self] {
+        try Task.checkCancellation()
+        var results:[Self]=[]
+        var occupied=0
+        func append(_ value:Self)throws {
+            guard value.byteCount<=max(0,budget-occupied) else{throw PersonalStorageError.invalid}
+            occupied+=value.byteCount;results.append(value)
+        }
+        if picked.movie != nil {
+            let session=DynamicStickerSession()
+            session.acceptsLongVideo=true
+            defer {session.cancel()}
+            session.load(picked)
+            while session.working {try Task.checkCancellation();try await Task.sleep(for:.milliseconds(30))}
+            if session.candidates.isEmpty && session.duration>0.4 {
+                session.seek(session.duration*0.25)
+                while session.working {try Task.checkCancellation();try await Task.sleep(for:.milliseconds(30))}
+            }
+            try Task.checkCancellation()
+            let candidates=session.candidates.sorted{$0.id<$1.id}
+            guard !candidates.isEmpty else{throw JournalLiftError.noSubjects}
+            // Preserve motion. If a track is unreliable, report this source as
+            // needing recovery rather than silently omitting or flattening it.
+            for candidate in candidates {
+                try Task.checkCancellation()
+                session.selected=candidate.id
+                session.generate(length:3)
+                while session.working {try Task.checkCancellation();try await Task.sleep(for:.milliseconds(30))}
+                try Task.checkCancellation()
+                guard let result=session.result else{throw JournalLiftError.noSubjects}
+                try append(.motion(result))
+            }
+        } else {
+            if let image=CGImageSourceCreateWithData(picked.still as CFData,nil),
+               CGImageSourceGetCount(image)>1 {throw JournalLiftError.invalidPhoto}
+            let directory=FileManager.default.temporaryDirectory.appendingPathComponent("SubjectReview-"+UUID().uuidString,isDirectory:true)
+            defer {try? FileManager.default.removeItem(at:directory)}
+            guard let batch=try await JournalSubjectLiftService.extractAll(picked.still,into:directory,filterFragments:true),
+                  batch.cutouts.count==batch.sourceBounds.count else{throw JournalLiftError.noSubjects}
+            for url in batch.cutouts {
+                try Task.checkCancellation()
+                let cutout=try await Task.detached(priority:.userInitiated){try Data(contentsOf:url)}.value
+                try Task.checkCancellation()
+                try append(.still(original:picked.still,cutout:cutout))
+            }
+        }
+        guard !results.isEmpty else{throw JournalLiftError.noSubjects}
+        return results
+    }
+
     @MainActor static func extract(_ picked:PickedPaperBackground) async throws -> Self {
         try Task.checkCancellation()
         if picked.movie != nil {

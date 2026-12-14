@@ -133,6 +133,82 @@ private struct JournalImportBookRow:Identifiable {
     var id:String {ref.id}
 }
 
+struct JournalSubjectReviewID:Hashable,Comparable {
+    let source:Int
+    let ordinal:Int
+    static func <(lhs:Self,rhs:Self)->Bool {
+        lhs.source == rhs.source ? lhs.ordinal < rhs.ordinal : lhs.source < rhs.source
+    }
+}
+
+struct JournalSubjectReviewSelection {
+    private(set) var available:Set<JournalSubjectReviewID>=[]
+    private(set) var selected:Set<JournalSubjectReviewID>=[]
+    mutating func replace(source:Int,count:Int) {
+        let next=Set((0..<count).map{JournalSubjectReviewID(source:source,ordinal:$0)})
+        let old=available.filter{$0.source==source}
+        selected.subtract(old.subtracting(next))
+        selected.formUnion(next.subtracting(old))
+        available.subtract(old);available.formUnion(next)
+    }
+    mutating func toggle(_ id:JournalSubjectReviewID,limit:Int) {
+        guard available.contains(id) else{return}
+        if selected.contains(id) {selected.remove(id)}
+        else if limit==1 {selected=[id]}
+        else {selected.insert(id)}
+    }
+    mutating func toggleAll() {
+        selected = selected == available ? []:available
+    }
+    var ordered:[JournalSubjectReviewID] {selected.sorted()}
+}
+
+private struct JournalSubjectReviewTile:Identifiable {
+    let id:JournalSubjectReviewID
+    let preview:CGImage?
+    let motion:Bool
+    let original:Bool
+}
+
+private struct JournalSubjectReviewGrid:View {
+    let tiles:[JournalSubjectReviewTile]
+    let selected:Set<JournalSubjectReviewID>
+    let toggle:(JournalSubjectReviewID)->Void
+    var body:some View {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:8),count:4),spacing:8) {
+            ForEach(tiles) {tile in
+                let chosen=selected.contains(tile.id)
+                Button {toggle(tile.id)} label:{
+                    Color.clear.aspectRatio(1,contentMode:.fit)
+                        .overlay {
+                            if let preview=tile.preview {
+                                Image(decorative:preview,scale:1).resizable().scaledToFit().padding(7)
+                            } else {Image(systemName:"photo").foregroundStyle(.secondary)}
+                        }
+                        .background(Color.secondary.opacity(0.06),in:RoundedRectangle(cornerRadius:10))
+                        .overlay(alignment:.topTrailing) {
+                            Image(systemName:chosen ? "checkmark.circle.fill":"circle")
+                                .font(.system(size:18,weight:.medium))
+                                .foregroundStyle(chosen ? Color.accentColor:Color.secondary)
+                                .background(.background,in:Circle()).padding(4)
+                        }
+                        .overlay(alignment:.bottomLeading) {
+                            if tile.motion || tile.original {
+                                Image(systemName:tile.motion ? "livephoto":"photo")
+                                    .font(.caption2).padding(4).background(.regularMaterial,in:Circle()).padding(3)
+                            }
+                        }
+                        .opacity(chosen ? 1:0.58)
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(studioText("主体","Subject")+" "+String(tile.id.source+1)+"-"+String(tile.id.ordinal+1))
+                    .accessibilityAddTraits(chosen ? .isSelected:[])
+                    .accessibilityIdentifier("subject-review-\(tile.id.source)-\(tile.id.ordinal)")
+            }
+        }
+    }
+}
+
 @MainActor
 struct JournalNewPageImportFlow:View {
     @ObservedObject var store:PersonalStore
@@ -146,6 +222,10 @@ struct JournalNewPageImportFlow:View {
     // Only paper imports opt in. Global creation and replacement retain their existing flow.
     var onCreation:((JournalCreationSubmission)throws->[String])?=nil
     var onLayoutSelection:(([JournalImportSelection],[PickedPaperBackground],JournalLayoutImportMode)->Bool)?=nil
+    var onSubjectSelection:(([JournalLayoutPreparedMedia])throws->Void)?=nil
+    var extractOnly=false
+    var subjectSelectionLimit=12
+    @State private var reviewingExistingSubjects=false
     @State private var providers:[JournalImportSelection]=[]
     @State private var shots:[JournalImportCapture]=[]
     @State private var bookRows:[JournalImportBookRow]=[]
@@ -192,7 +272,7 @@ struct JournalNewPageImportFlow:View {
     @State private var targetUnavailable=false
     @State private var reselectLoaded=false
     private var busy:Bool {task != nil || committing}
-    private var total:Int {inCreation ? frozenSources.count:frozenProviders.count+frozenShots.count}
+    private var total:Int {inCreation || reviewingExistingSubjects ? frozenSources.count:frozenProviders.count+frozenShots.count}
     private var importProgress:JournalImportProgress {JournalImportProgress(total:total,completed:progress)}
     private var refs:[NotebookRef] {
         let recent=store.books
@@ -218,9 +298,10 @@ struct JournalNewPageImportFlow:View {
     @State private var existingBaseline:PersonalPage?
     @State private var alsoCollect=false
     @State private var directlyIngest=false
-    @State private var preparedSubjects:[Int:JournalLayoutPreparedMedia]=[:]
+    @State private var preparedSubjects:[Int:[JournalLayoutPreparedMedia]]=[:]
+    @State private var subjectSelection=JournalSubjectReviewSelection()
     @State private var subjectFailures:[Int]=[]
-    @State private var subjectPreviews:[Int:CGImage]=[:]
+    @State private var subjectPreviews:[JournalSubjectReviewID:CGImage]=[:]
     @State private var originalSubjectSet:[Int:PickedPaperBackground]=[:]
     @State private var destinationName:String?
     @State private var draftRetry:JournalCreationSubmission?
@@ -241,18 +322,45 @@ struct JournalNewPageImportFlow:View {
     private var choosingWork:Bool {request.creation == .journal || creationScreens.contains(.journal)}
     private var collectionMode:Bool {request.creation == .collection || purpose == .collect || purpose == .readySticker}
     private var creationRef:NotebookRef {destination ?? request.preferred ?? .diary}
+    private var reviewingSubjects:Bool {step==0 && (reviewingExistingSubjects || (inCreation && creationScreen == .subjects))}
+    private var subjectLimit:Int {
+        if !inCreation {return subjectSelectionLimit}
+        return purpose == .collect || purpose == .readySticker || purpose == .daily ? 30:12
+    }
+    private var selectedSubjectIDs:[JournalSubjectReviewID] {subjectSelection.ordered}
+    private var selectedSubjectMedia:[JournalLayoutPreparedMedia] {
+        selectedSubjectIDs.compactMap {id in
+            guard let items=preparedSubjects[id.source],items.indices.contains(id.ordinal) else{return nil}
+            return items[id.ordinal]
+        }
+    }
+    private var preparedSubjectBytes:[Int] {preparedSubjects.values.flatMap{$0.map(\.byteCount)}}
+    private var subjectTiles:[JournalSubjectReviewTile] {
+        subjectSelection.available.sorted().compactMap {id in
+            guard let items=preparedSubjects[id.source],items.indices.contains(id.ordinal) else{return nil}
+            let item=items[id.ordinal]
+            let motion:Bool,original:Bool
+            switch item {
+            case .photo:motion=false;original=true
+            case .sticker(.motion):motion=true;original=false
+            case .sticker(.still):motion=false;original=false
+            }
+            return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:motion,original:original)
+        }
+    }
 
     var body:some View {
         VStack(spacing:0) {
             header
             ZStack {
-                let showPicker=step==0 && (!inCreation || creationScreen == .album)
+                let showPicker=step==0 && !reviewingSubjects && (!inCreation || creationScreen == .album)
                 pickerPage.opacity(showPicker ? 1:0).allowsHitTesting(showPicker && !busy).accessibilityHidden(!showPicker || busy)
-                if inCreation && step==0 && creationScreen != .album {creationPage.accessibilityHidden(busy)}
+                if reviewingSubjects {subjectPreview}
+                else if inCreation && step==0 && creationScreen != .album {creationPage.accessibilityHidden(busy)}
                 if step==1 {notebookPage.accessibilityHidden(busy)}
                 if step==2 {newNotebookPage.accessibilityHidden(busy)}
                 if step==3 {existingPages.accessibilityHidden(busy)}
-                if busy {progressOverlay.transition(.opacity).zIndex(1)}
+                if busy && !reviewingSubjects {progressOverlay.transition(.opacity).zIndex(1)}
             }
         }
         .background(Color(uiColor:.systemBackground))
@@ -285,13 +393,13 @@ struct JournalNewPageImportFlow:View {
                     reselectLoaded=true;navigate(1)
                 }
             } else if saveError {
-                Button(MomentL10n.text("Retry")) {commitLoaded()}
+                Button(MomentL10n.text("Retry")) {if reviewingSubjects {confirmSubjects()} else {commitLoaded()}}
             } else if loadError {
                 Button(MomentL10n.text("Retry")) {startLoad(indices:missing)}
                 if !ordered.entries.isEmpty {Button(MomentL10n.text("Use loaded items")) {commitLoaded()}}
             }
             Button(MomentL10n.text("Cancel"),role:.cancel) {
-                if inCreation {errorMessage=nil;draftRetry=nil} else {cancelLoad()}
+                if inCreation || reviewingExistingSubjects {errorMessage=nil;draftRetry=nil} else {cancelLoad()}
             }
         } message:{Text(errorMessage ?? "")}
         .onAppear {
@@ -311,9 +419,16 @@ struct JournalNewPageImportFlow:View {
         }
     }
     private var header:some View {
-        let back=step>0 || (inCreation && creationScreens.count>1)
+        let back=reviewingSubjects || step>0 || (inCreation && creationScreens.count>1)
         return HStack(spacing:8) {
             Button {
+                if reviewingSubjects {
+                    guard !committing else{return}
+                    if busy {stopPreparing()}
+                    if reviewingExistingSubjects {reviewingExistingSubjects=false}
+                    else if creationScreens.last == .subjects {_=creationScreens.popLast()}
+                    return
+                }
                 if busy {stopPreparing();return}
                 if step>0 {
                     if !inCreation {cancelLoad()}
@@ -326,10 +441,10 @@ struct JournalNewPageImportFlow:View {
             .accessibilityIdentifier(back ? "import-back":"import-cancel")
             .disabled(committing)
             Spacer(minLength:0)
-            Text(step==0 && inCreation ? creationTitle:MomentL10n.text(step==0 ? "Select photos":step==1 ? "Choose notebook":"New notebook"))
+            Text(reviewingSubjects ? studioText("贴纸预览","Preview stickers"):(step==0 && inCreation ? creationTitle:MomentL10n.text(step==0 ? "Select photos":step==1 ? "Choose notebook":"New notebook")))
                 .font(.headline).lineLimit(2).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
             Spacer(minLength:0)
-            if step==0 && (!inCreation || creationScreen == .album) {
+            if step==0 && !reviewingSubjects && (!inCreation || creationScreen == .album) {
                 Button(action:openCamera) {
                     Image(systemName:"camera").font(.system(size:20,weight:.medium))
                         .frame(width:44,height:44).contentShape(Rectangle())
@@ -346,7 +461,7 @@ struct JournalNewPageImportFlow:View {
     }
     private var pickerPage:some View {
         VStack(spacing:0) {
-            JournalInlinePhotoPicker(limit:capacity.pickerLimit,mixed:mixed,photosOnly:photosOnly,changed:{if step==0 && !busy && !finished {acceptProviders($0)}})
+            JournalInlinePhotoPicker(limit:capacity.pickerLimit,mixed:mixed,photosOnly:photosOnly,changed:{if step==0 && !reviewingSubjects && !busy && !finished {acceptProviders($0)}})
                 .allowsHitTesting(shots.count<itemLimit && !preparingShot)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             if !shots.isEmpty || preparingShot {captureStrip}
@@ -362,7 +477,7 @@ struct JournalNewPageImportFlow:View {
                     ForEach(shots) {shot in
                         Button {
                             shots.removeAll{$0.id==shot.id}
-                            if inCreation {updateSourceOrder()}
+                            if inCreation || onSubjectSelection != nil {updateSourceOrder()}
                         } label:{
                             ZStack(alignment:.topTrailing) {
                                 Group {
@@ -413,8 +528,9 @@ struct JournalNewPageImportFlow:View {
     }
     private func layoutImportButton(_ mode:JournalLayoutImportMode)->some View {
         Button {
-            guard capacity.canContinue,!permission,!preparingShot,!busy,!finished,
-                  let onLayoutSelection,onLayoutSelection(providers,shots.map(\.media),mode) else{return}
+            guard capacity.canContinue,!permission,!preparingShot,!busy,!finished else{return}
+            if mode == .sticker,onSubjectSelection != nil {beginExistingSubjectReview();return}
+            guard let onLayoutSelection,onLayoutSelection(providers,shots.map(\.media),mode) else{return}
             finished=true;close()
         } label:{
             VStack(spacing:3) {
@@ -437,11 +553,12 @@ struct JournalNewPageImportFlow:View {
     }
     private var nextButton:some View {
         Button {
-            if requiresNotebook {
+            if extractOnly,onSubjectSelection != nil {beginExistingSubjectReview()}
+            else if requiresNotebook {
                 navigate(1)
             } else {select(.diary,new:nil)}
         } label:{
-            Text(MomentL10n.text(requiresNotebook ? "Next":"Add")).font(.body.weight(.semibold))
+            Text(extractOnly ? studioText("提取贴纸","Extract stickers"):MomentL10n.text(requiresNotebook ? "Next":"Add")).font(.body.weight(.semibold))
                 .lineLimit(1).padding(.horizontal,18).frame(minHeight:44)
         }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:13))
             .controlSize(.regular)
@@ -752,7 +869,7 @@ struct JournalNewPageImportFlow:View {
 
     private func acceptProviders(_ items:[JournalImportSelection]) {
         providers=items
-        if inCreation {updateSourceOrder()}
+        if inCreation || onSubjectSelection != nil {updateSourceOrder()}
     }
 
     private func sourceKey(_ selection:JournalImportSelection)->CreationSourceKey {
@@ -768,6 +885,7 @@ struct JournalNewPageImportFlow:View {
         let next=old+keys.filter{!seen.contains($0)}
         if previous != next {
             let loaded=ordered.entries,thumbnails=templateThumbnails
+            let prepared=preparedSubjects,previews=subjectPreviews,selection=subjectSelection
             resetPreparedSelection()
             // Retain immutable prepared inputs when a user returns to the
             // picker to add or remove another item; only new inputs load.
@@ -775,6 +893,16 @@ struct JournalNewPageImportFlow:View {
                 guard let oldIndex=previous.firstIndex(of:key),let item=loaded[oldIndex],
                       ordered.insert(item,at:index) else{continue}
                 templateThumbnails[index]=thumbnails[oldIndex]
+                if let results=prepared[oldIndex] {
+                    preparedSubjects[index]=results
+                    subjectSelection.replace(source:index,count:results.count)
+                    for ordinal in results.indices {
+                        let oldID=JournalSubjectReviewID(source:oldIndex,ordinal:ordinal)
+                        let newID=JournalSubjectReviewID(source:index,ordinal:ordinal)
+                        subjectPreviews[newID]=previews[oldID]
+                        if !selection.selected.contains(oldID) {subjectSelection.toggle(newID,limit:subjectLimit)}
+                    }
+                }
             }
             draftRetry=nil
         }
@@ -807,12 +935,12 @@ struct JournalNewPageImportFlow:View {
 
     private func resetPreparedSelection() {
         ordered = .init();missing=[];frozenProviders=[];frozenShots=[];frozenSources=[]
-        preparedSubjects=[:];subjectFailures=[];subjectPreviews=[:];originalSubjectSet=[:]
+        preparedSubjects=[:];subjectSelection = .init();subjectFailures=[];subjectPreviews=[:];originalSubjectSet=[:]
         templateThumbnails=[:]
     }
 
     private func stopPreparing() {
-        if inCreation {
+        if inCreation || reviewingExistingSubjects {
             token=UUID();task?.cancel();task=nil
             errorMessage=nil;loadError=false;saveError=false
         } else {cancelLoad()}
@@ -821,9 +949,10 @@ struct JournalNewPageImportFlow:View {
     private func loadCreation(_ action:JournalCreationPurpose,previewOnly:Bool=false) {
         guard !busy,!finished,capacity.canContinue else{return}
         if directlyIngest != (action == .readySticker) || (!purpose.extracts && action.extracts) {
-            preparedSubjects=[:];subjectFailures=[];subjectPreviews=[:];originalSubjectSet=[:]
+            preparedSubjects=[:];subjectSelection = .init();subjectFailures=[];subjectPreviews=[:];originalSubjectSet=[:]
         }
         purpose=action;directlyIngest=action == .readySticker
+        if action.extracts && creationScreen != .subjects {pushCreation(.subjects)}
         loadingTemplatePreview=previewOnly
         destination=creationRef
         if frozenSources.isEmpty {freezeCreationSources()}
@@ -837,9 +966,9 @@ struct JournalNewPageImportFlow:View {
         let action=choice ?? purpose
         return JournalCreationSubmission(purpose:action,notebook:creationRef,newBook:newBook,page:existingPage,
             baseline:existingBaseline,originals:originals,stickers:includeSelection ? stickerIDs:[],
-            extracted:action.extracts ? preparedSubjects.sorted{$0.key<$1.key}.map(\.value):[],
+            extracted:action.extracts ? selectedSubjectMedia:[],
             template:action == .template ? recipe:nil,alsoCollect:action == .extract && alsoCollect,
-            dailyMetadata:action == .daily ? preparedSubjects.keys.sorted().map{originalSubjectSet[$0]?.importMetadata}:[],
+            dailyMetadata:action == .daily ? selectedSubjectIDs.map{originalSubjectSet[$0.source]?.importMetadata}:[],
             mediaOrder:action == .template && includeSelection ? templatePermutation(originalIndices:originals.isEmpty ? []:ordered.entries.keys.sorted(),stickers:stickerIDs):nil)
     }
 
@@ -863,8 +992,18 @@ struct JournalNewPageImportFlow:View {
         }
     }
 
+    private func beginExistingSubjectReview() {
+        guard !busy,!finished,capacity.canContinue,onSubjectSelection != nil else{return}
+        updateSourceOrder()
+        directlyIngest=false;destination = .diary
+        reviewingExistingSubjects=true
+        if frozenSources.isEmpty {freezeCreationSources()}
+        let waiting=Array(0..<total).filter{ordered.entries[$0]==nil}
+        if waiting.isEmpty {commitLoaded()} else {startLoad(indices:waiting)}
+    }
+
     private func showSubjects() {
-        if creationScreen != .subjects {pushCreation(.subjects)}
+        if inCreation && creationScreen != .subjects {pushCreation(.subjects)}
         originalSubjectSet=ordered.entries
         let pending=originalSubjectSet.keys.sorted().filter{preparedSubjects[$0]==nil}
         prepareSubjects(pending)
@@ -879,15 +1018,19 @@ struct JournalNewPageImportFlow:View {
             for index in indices {
                 guard !Task.isCancelled,token==epoch,let item=source[index] else{return}
                 do {
-                    let prepared=try await Self.prepareSubject(item,importTransparentSticker:asIs)
+                    let media:[JournalLayoutPreparedMedia]
+                    if asIs {
+                        media=[.sticker(try await Self.prepareSubject(item,importTransparentSticker:true))]
+                    } else {
+                        let budget=max(0,128_000_000-preparedSubjectBytes.reduce(0,+))
+                        media=try await JournalLayoutPreparedSticker.extractForReview(item,budget:budget).map{.sticker($0)}
+                    }
                     guard !Task.isCancelled,token==epoch else{return}
-                    let media=JournalLayoutPreparedMedia.sticker(prepared)
-                    guard JournalImportBudget.fits(adding:media.byteCount,occupied:preparedSubjects.values.map(\.byteCount)) else {
+                    guard JournalImportBudget.fits(adding:media.reduce(0){$0+$1.byteCount},occupied:preparedSubjectBytes) else {
                         throw PersonalStorageError.invalid
                     }
-                    preparedSubjects[index]=media
+                    installSubjects(media,source:index)
                     subjectFailures.removeAll{$0==index}
-                    stashSubjectPreview(index,media)
                 } catch {
                     guard !Task.isCancelled,token==epoch else{return}
                     if !subjectFailures.contains(index) {subjectFailures.append(index)}
@@ -931,87 +1074,135 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func saveSubject(_ subject:JournalLayoutPreparedSticker,edit:SubjectEdit)throws {
-        guard scenePhase == .active,edit.epoch==token,creationScreen == .subjects,
+        guard scenePhase == .active,edit.epoch==token,reviewingSubjects,
               originalSubjectSet[edit.index] != nil else{throw PersonalStorageError.invalid}
         let media=JournalLayoutPreparedMedia.sticker(subject)
-        let other=preparedSubjects.filter{$0.key != edit.index}
-        guard JournalImportBudget.fits(adding:media.byteCount,occupied:other.values.map(\.byteCount)) else {
-            throw PersonalStorageError.invalid
-        }
-        preparedSubjects[edit.index]=media
+        let other=preparedSubjects.filter{$0.key != edit.index}.values.flatMap{$0.map(\.byteCount)}
+        guard JournalImportBudget.fits(adding:media.byteCount,occupied:other) else{throw PersonalStorageError.invalid}
+        installSubjects([media],source:edit.index)
         subjectFailures.removeAll{$0==edit.index}
-        stashSubjectPreview(edit.index,media)
     }
 
-    private func stashSubjectPreview(_ index:Int,_ media:JournalLayoutPreparedMedia) {
-        let bytes:Data?
-        switch media {
-        case .photo(let item):bytes=item.still
-        case .sticker(.still(_,let cutout)):bytes=cutout
-        case .sticker(.motion(let motion)):bytes=motion.frames.first
+    private func installSubjects(_ items:[JournalLayoutPreparedMedia],source:Int) {
+        preparedSubjects[source]=items
+        subjectSelection.replace(source:source,count:items.count)
+        subjectPreviews=subjectPreviews.filter{$0.key.source != source}
+        for (ordinal,media) in items.enumerated() {
+            let bytes:Data?
+            switch media {
+            case .photo(let item):bytes=item.still
+            case .sticker(.still(_,let cutout)):bytes=cutout
+            case .sticker(.motion(let motion)):bytes=motion.frames.first
+            }
+            if let bytes {subjectPreviews[JournalSubjectReviewID(source:source,ordinal:ordinal)]=JournalImportPreview.thumbnail(bytes,maxPixel:256)}
         }
-        if let bytes {subjectPreviews[index]=JournalImportPreview.thumbnail(bytes)}
+    }
+
+    private func confirmSubjects() {
+        let selected=selectedSubjectMedia
+        guard !busy,!finished,scenePhase == .active,!selected.isEmpty,selected.count<=subjectLimit else{return}
+        if inCreation {submitCreation(creationSubmission());return}
+        guard let onSubjectSelection else{return}
+        committing=true;errorMessage=nil;saveError=false
+        let epoch=token
+        Task { @MainActor in
+            await Task.yield()
+            defer {committing=false}
+            guard token==epoch,!finished,scenePhase == .active else{return}
+            do {try onSubjectSelection(selected);finished=true;close()}
+            catch {saveError=true;errorMessage=error.localizedDescription}
+        }
+    }
+
+    private var subjectActionTitle:String {
+        if !inCreation {return studioText("确认使用","Use stickers")}
+        if purpose == .daily {return studioText("记录","Record")}
+        if purpose == .extract {return studioText("贴到手帐","Add to journal")}
+        return studioText("收藏","Collect")
     }
 
     private var subjectPreview:some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:12) {
-                ForEach(originalSubjectSet.keys.sorted(),id:\.self) { index in
-                    HStack(spacing:12) {
-                        if let preview=subjectPreviews[index] {
-                            Image(decorative:preview,scale:1).resizable().scaledToFit()
-                                .frame(width:62,height:62)
-                        }
+        VStack(spacing:0) {
+            HStack {
+                Text(studioText("已识别","Found")+" "+String(subjectSelection.available.count)+" · "+studioText("已选","Selected")+" "+String(selectedSubjectIDs.count))
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Spacer()
+                if subjectLimit>1,!subjectSelection.available.isEmpty {
+                    Button(subjectSelection.selected == subjectSelection.available ? studioText("取消全选","Deselect all"):studioText("全选","Select all")) {
+                        subjectSelection.toggleAll()
+                    }.font(.subheadline.weight(.medium)).frame(minHeight:44)
+                }
+            }.padding(.horizontal,16)
+            ScrollView {
+                VStack(alignment:.leading,spacing:12) {
+                    JournalSubjectReviewGrid(tiles:subjectTiles,selected:subjectSelection.selected,toggle:{id in
+                        guard !committing else{return}
+                        subjectSelection.toggle(id,limit:subjectLimit)
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    })
+                    if busy && !committing {
+                        HStack(spacing:8) {
+                            ProgressView().controlSize(.small)
+                            Text(studioText("正在提取主体","Extracting subjects")).font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth:.infinity,minHeight:44)
+                    }
+                    if !busy && subjectTiles.isEmpty && subjectFailures.isEmpty && missing.isEmpty {
+                        Text(studioText("未找到可分离主体","No separate subjects found")).font(.subheadline).foregroundStyle(.secondary)
+                            .frame(maxWidth:.infinity,minHeight:80)
+                    }
+                    ForEach(subjectFailures.sorted(),id:\.self) {index in
                         VStack(alignment:.leading,spacing:4) {
-                            Text(MomentL10n.format("Item %lld",Int64(index+1))).font(.subheadline.weight(.medium))
-                            if subjectFailures.contains(index) {
-                                Text(directlyIngest ? studioText("需要带透明通道的静态图。","Choose a still image with transparency."):
-                                     studioText("未能识别或跟踪主体。","A subject could not be detected or tracked."))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                if !directlyIngest,let original=originalSubjectSet[index] {
-                                    Button(studioText("选择主体","Choose subject")) {
-                                        subjectEdit=SubjectEdit(index:index,source:original,epoch:token)
-                                    }.frame(minHeight:44)
-                                }
-                                if purpose == .extract,let original=originalSubjectSet[index] {
-                                    Button(studioText("使用这张原图","Use this original")) {
-                                        let media=JournalLayoutPreparedMedia.photo(original)
-                                        guard JournalImportBudget.fits(adding:media.byteCount,occupied:preparedSubjects.values.map(\.byteCount)) else{
-                                            errorMessage=MomentL10n.text("Captured media exceeds the import limit. Remove an item and try again.");return
-                                        }
-                                        preparedSubjects[index]=media;subjectFailures.removeAll{$0==index}
-                                        stashSubjectPreview(index,media)
-                                    }.frame(minHeight:44)
-                                }
+                            Text(studioText("素材","Item")+" "+String(index+1)+" · "+studioText("未能提取主体","Extraction failed"))
+                                .font(.caption).foregroundStyle(.secondary)
+                            if !directlyIngest,let original=originalSubjectSet[index] {
+                                Button(studioText("手动选择","Choose subject")) {
+                                    subjectEdit=SubjectEdit(index:index,source:original,epoch:token)
+                                }.frame(minHeight:44).disabled(busy)
+                            }
+                            if inCreation,purpose == .extract,let original=originalSubjectSet[index] {
+                                Button(studioText("使用原图","Use original")) {
+                                    let media=JournalLayoutPreparedMedia.photo(original)
+                                    guard JournalImportBudget.fits(adding:media.byteCount,occupied:preparedSubjectBytes) else{
+                                        errorMessage=studioText("素材超出处理容量","Import capacity exceeded");return
+                                    }
+                                    installSubjects([media],source:index);subjectFailures.removeAll{$0==index}
+                                }.frame(minHeight:44).disabled(busy)
                             }
                         }
-                        Spacer(minLength:0)
-                    }.frame(minHeight:56)
-                }
-                if !subjectFailures.isEmpty {
-                    Button(MomentL10n.text("Retry")) {prepareSubjects(subjectFailures.sorted())}.frame(minHeight:44)
-                    if directlyIngest {
-                        Button(studioText("提取失败项的主体","Extract subjects from failed items")) {
-                            directlyIngest=false
-                            prepareSubjects(subjectFailures.sorted())
-                        }.frame(minHeight:44)
                     }
-                }
-                if purpose == .extract {
+                    if !subjectFailures.isEmpty {
+                        Button(MomentL10n.text("Retry")) {prepareSubjects(subjectFailures.sorted())}.frame(minHeight:44).disabled(busy)
+                        if directlyIngest {
+                            Button(studioText("提取失败项的主体","Extract subjects from failed items")) {
+                                directlyIngest=false;prepareSubjects(subjectFailures.sorted())
+                            }.frame(minHeight:44).disabled(busy)
+                        }
+                    }
+                    if !missing.isEmpty {
+                        Button(studioText("重试未加载素材","Retry unavailable items")) {startLoad(indices:missing)}
+                            .frame(minHeight:44).disabled(busy)
+                    }
+                }.padding(.horizontal,16).padding(.vertical,8)
+            }.scrollIndicators(.hidden)
+            VStack(spacing:8) {
+                if inCreation && purpose == .extract {
                     targetChip
                     Toggle(studioText("同时收藏贴纸","Also collect stickers"),isOn:$alsoCollect).frame(minHeight:44)
                 }
-                Button(purpose == .daily ? studioText("记录当日","Record this day"):
-                    (purpose == .extract ? studioText("贴到手帐","Add to journal"):studioText("收藏","Collect"))) {
-                    submitCreation(creationSubmission())
-                }.buttonStyle(.borderedProminent)
-                    .frame(minHeight:44).disabled(preparedSubjects.isEmpty || busy)
-                if !subjectFailures.isEmpty && !preparedSubjects.isEmpty {
-                    Text(studioText("仅提交已成功准备的素材。","Only prepared items will be used."))
+                if selectedSubjectIDs.count>subjectLimit {
+                    Text(studioText("最多选择","Select up to")+" "+String(subjectLimit))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            }.padding(16)
-        }.frame(maxWidth:.infinity).background(Color(uiColor:.systemBackground))
+                Button(action:confirmSubjects) {
+                    HStack {
+                        if committing {ProgressView().tint(.white)}
+                        Text(subjectActionTitle+" ("+String(selectedSubjectIDs.count)+")").font(.body.weight(.semibold))
+                    }.frame(maxWidth:.infinity,minHeight:44)
+                }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
+                    .disabled(busy || selectedSubjectIDs.isEmpty || selectedSubjectIDs.count>subjectLimit)
+                    .accessibilityIdentifier("subject-review-confirm")
+            }.padding(.horizontal,16).padding(.vertical,12).background(.regularMaterial)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(uiColor:.systemBackground))
     }
 
     private func navigate(_ next:Int) {
@@ -1148,7 +1339,7 @@ struct JournalNewPageImportFlow:View {
         guard count<itemLimit,!preparingShot else{loadError=false;saveError=false;errorMessage=MomentL10n.text("Selection is full.");return}
         guard photosOnly || mixed || shot.movie != nil else {loadError=false;saveError=false;errorMessage=MomentL10n.text("Turn on Live Photo to add a moving photo.");return}
         preparingShot=true
-        let preservesCameraOriginal=inCreation
+        let preservesCameraOriginal=inCreation || onSubjectSelection != nil
         let epoch=token
         Task { @MainActor in
             do {
@@ -1165,7 +1356,7 @@ struct JournalNewPageImportFlow:View {
                     loadError=false;saveError=false;errorMessage=MomentL10n.text("Captured media exceeds the import limit. Remove an item and try again.");return
                 }
                 shots.append(JournalImportCapture(media:media,thumbnail:preview.map{UIImage(cgImage:$0)}))
-                if inCreation {updateSourceOrder()}
+                if inCreation || onSubjectSelection != nil {updateSourceOrder()}
             } catch {
                 guard token==epoch,!finished else{return}
                 preparingShot=false;loadError=false;saveError=false;errorMessage=error.localizedDescription
@@ -1196,7 +1387,7 @@ struct JournalNewPageImportFlow:View {
                 guard !Task.isCancelled,token==epoch else{return}
                 do {
                     let pickedSource:CreationSource
-                    if inCreation {
+                    if inCreation || reviewingExistingSubjects {
                         guard creation.indices.contains(index) else{throw PersonalStorageError.invalid}
                         pickedSource=creation[index]
                     } else if frozen.indices.contains(index) {
@@ -1225,14 +1416,16 @@ struct JournalNewPageImportFlow:View {
                     }
                     guard !Task.isCancelled,token==epoch else{return}
                     if loaded.insert(picked,at:index) {
-                        if inCreation {ordered=loaded}
+                        if inCreation || reviewingExistingSubjects {ordered=loaded}
                     } else {failures.append(index)}
                 } catch {if Task.isCancelled || token != epoch{return};failures.append(index)}
                 progress+=1
             }
             guard token==epoch,!Task.isCancelled else{return}
             ordered=loaded;missing=failures;task=nil
-            if failures.isEmpty {commitLoaded()}
+            if reviewingSubjects {
+                if !ordered.entries.isEmpty {showSubjects()}
+            } else if failures.isEmpty {commitLoaded()}
             else {loadError=true;errorMessage=MomentL10n.format("%lld of %lld items could not be loaded.",Int64(failures.count),Int64(loadingTotal))}
         }
     }
@@ -1245,6 +1438,7 @@ struct JournalNewPageImportFlow:View {
     private func commitLoaded() {
         guard !busy,!finished,let destination,!ordered.ordered.isEmpty else{return}
         let media=ordered.ordered,book=newBook,epoch=token
+        if reviewingExistingSubjects {showSubjects();return}
         if inCreation {
             if loadingTemplatePreview {
                 loadingTemplatePreview=false

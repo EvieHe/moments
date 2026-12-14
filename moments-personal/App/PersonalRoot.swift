@@ -7742,6 +7742,24 @@ struct PersonalRoot: View {
         let handoff=paperLayoutImportHandoff(day:day,session:session)
         let remaining=directImportGroup.map{group in day.map{12-JournalDirectLayout.members(store.displayPage($0),group:group).count} ?? 12} ?? 12
         let limit=replacement == nil ? max(1,min(extract ? 30:12,explicitFillRemaining ?? (extract ? 30:12),handoff == nil ? 30:remaining)):1
+        let group=directImportGroup
+        let fixed=layoutImportEpoch != nil || group != nil
+        let reviewLimit=max(1,min(12,remaining))
+        let subjectCommit:(([JournalLayoutPreparedMedia])throws->Void)? = (extract || handoff != nil) ? {media in
+            guard let day,let session,livePhotoImportSession==session,let baseline=livePhotoImportBaseline,
+                  capture.route == .paper(day),editing,scenePhase == .active,(!privacyEnabled || unlocked),
+                  arrangementEpoch==livePhotoImportStartEpoch,store.displayPage(day)==baseline,
+                  !media.isEmpty,media.count<=reviewLimit else{throw PersonalStorageError.invalid}
+            let added:[PersonalLayer]
+            if fixed {
+                added=try store.commitImportedLayoutMedia(media,day:day,group:group,expected:baseline)
+            } else {
+                added=try store.appendCreationMedia(media,stickerIDs:[],day:day,expected:baseline,automatic:false)
+            }
+            directImportGroup=nil
+            livePhotoImportSession=nil
+            finishOrdinaryImport(added,day:day,preserveCurrentTool:group != nil)
+        }:nil
         return JournalNewPageImportFlow(store:store,request:JournalImportRequest(day:day ?? PersonalDay.today,preferred:nil),
             commit:{_,_,media in
                 guard let day,let session,livePhotoImportSession==session,
@@ -7757,20 +7775,15 @@ struct PersonalRoot: View {
                     try store.replacePhoto(picked.still,objectID:replacement.id,day:day,movie:picked.movie)
                     selection=replacement.id
                 } else if extract {
-                    let data=media.map(\.still),baseline=store.displayPage(day),epoch=arrangementEpoch
-                    deferredExistingImport={
-                        guard capture.route == .paper(day),editing,scenePhase == .active,
-                              arrangementEpoch==epoch,store.displayPage(day)==baseline else{return}
-                        if data.count==1,let first=data.first {openPhoto(first,day:day)}
-                        else {startBatch(day:day,sourceID:nil,count:data.count){index in data[index]}}
-                    }
+                    throw PersonalStorageError.invalid
                 } else {
                     let added=try store.keepMediaBatch(media,day:day,automatic:false,natural:true)
                     finishOrdinaryImport(added,day:day)
                 }
                 livePhotoImportSession=nil
             },close:{if livePhotoImportSession==session || livePhotoImportSession==nil {livePhotoImportOpen=false}},
-            requiresNotebook:false,mixed:mixed,limit:limit,photosOnly:photosOnly,onLayoutSelection:handoff).tint(theme.ink)
+            requiresNotebook:false,mixed:mixed,limit:limit,photosOnly:photosOnly,onLayoutSelection:handoff,
+            onSubjectSelection:subjectCommit,extractOnly:extract,subjectSelectionLimit:reviewLimit).tint(theme.ink)
     }
 
     private struct PaperLayoutImport {
@@ -11213,7 +11226,7 @@ struct PersonalRoot: View {
         if fromLibrary {
             cameraContext=nil;pickerDay=nil;replacementID=nil
             beginLivePhotoImport(replacing:replacing,layoutDraftOnly:layoutDraftOnly,mixed:true,
-                                 photosOnly:replacing != nil || intent == .extract,extract:intent == .extract && replacing==nil)
+                                 photosOnly:replacing != nil,extract:intent == .extract && replacing==nil)
         } else {takePhoto()}
     }
 
