@@ -224,6 +224,16 @@ struct JournalBatchSource: Sendable {
     var metadata: DailyPhotoMetadata? = nil
     var sourceBounds: [CGRect] = []
     var photoIndex: Int? = nil
+
+    /// Keep cutout URLs and their geometric metadata in exactly the same order.
+    func selectingSubjects(_ indices:Set<Int>)->Self? {
+        let kept=cutouts.indices.filter{indices.contains($0)}
+        guard !kept.isEmpty else{return nil}
+        var result=Self(original:original,cutouts:kept.map{cutouts[$0]})
+        result.metadata=metadata;result.photoIndex=photoIndex
+        if sourceBounds.count==cutouts.count {result.sourceBounds=kept.map{sourceBounds[$0]}}
+        return result
+    }
 }
 
 extension JournalSubjectLiftService {

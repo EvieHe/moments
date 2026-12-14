@@ -738,6 +738,8 @@ struct PersonalRoot: View {
     @EditorHeapState private var placementActions: StickerTarget? = nil
     @State private var batchSelection: JournalPhotoSelection?
     @State private var batchTask: Task<Void, Never>?
+    @EditorHeapState private var batchSubjectReview:JournalLegacySubjectReview? = nil
+    @EditorHeapState private var batchSubjectDecision:Set<JournalSubjectReviewID>? = nil
     @State private var batchProgress = ""
     @State private var batchImportMessage: String?
     @State private var batchCompleted = 0
@@ -1506,7 +1508,17 @@ struct PersonalRoot: View {
     }
 
     private var photoImportOverlay: AnyView {
-            if let draft=dailyDraft {
+            if let review=batchSubjectReview {
+                return AnyView(JournalLegacySubjectReviewDrawer(review:review,toggle:{id in
+                    batchSubjectReview?.selection.toggle(id,limit:Int.max)
+                    UISelectionFeedbackGenerator().selectionChanged()
+                },toggleAll:{batchSubjectReview?.selection.toggleAll()},confirm:{
+                    guard let current=batchSubjectReview,current.ready,!current.selection.selected.isEmpty,
+                          batchSubjectDecision==nil else{return}
+                    batchSubjectDecision=current.selection.selected
+                },cancel:{batchTask?.cancel()})
+                    .tint(theme.ink).transition(.move(edge:.bottom).combined(with:.opacity)))
+            } else if let draft=dailyDraft {
                 return AnyView(DailyCapturePreview(draft:draft,ink:theme.ink,paper:ivory,message:batchImportMessage,
                     selectedIndex:$dailyPhotoIndex,busy:batchTask != nil,progress:batchProgress,
                     cancel:{ if batchTask != nil {batchTask?.cancel()} else {dailyDraft=nil;globalCaptureDay=nil;batchImportMessage=nil}},
@@ -9802,10 +9814,16 @@ struct PersonalRoot: View {
         batchCompleted = 0
         batchTotal = count
         batchProgress = MomentL10n.text("Finding subjects…")
+        batchSubjectDecision=nil
+        let reviewTitle=dailyDraftID != nil ? studioText("记录","Record"):(libraryTarget != nil ? studioText("收藏","Collect"):studioText("确认使用","Use stickers"))
+        withAnimation(JournalMotion.local(reduced:reduceMotion)) {
+            batchSubjectReview=JournalLegacySubjectReview(title:reviewTitle,total:count)
+        }
         batchTask = Task { @MainActor in
             let workspace = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsBatch-" + UUID().uuidString, isDirectory: true)
             defer {
                 try? FileManager.default.removeItem(at: workspace)
+                batchSubjectReview=nil;batchSubjectDecision=nil
                 batchTask = nil
             }
             do {
@@ -9829,6 +9847,12 @@ struct PersonalRoot: View {
                             source.metadata = metadata?(index)
                             source.photoIndex=index
                             sources.append(source)
+                            let tiles=source.cutouts.enumerated().map {ordinal,url in
+                                let preview=(try? Data(contentsOf:url,options:.mappedIfSafe)).flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)}
+                                return JournalSubjectReviewTile(id:JournalSubjectReviewID(source:index,ordinal:ordinal),preview:preview,motion:false,original:false)
+                            }
+                            batchSubjectReview?.tiles.append(contentsOf:tiles)
+                            batchSubjectReview?.selection.replace(source:index,count:tiles.count)
                         } else {recovery.foundNoSubject(index)}
                     } catch is CancellationError {throw CancellationError()}
                     catch {
@@ -9838,6 +9862,8 @@ struct PersonalRoot: View {
                         recovery.didFail(index)
                     }
                     batchCompleted = index + 1
+                    batchSubjectReview?.completed=index+1
+                    batchSubjectReview?.unavailable=recovery.empty.count+recovery.failed.count
                 }
                 try Task.checkCancellation()
                 if let dailyDraftID {
@@ -9851,6 +9877,31 @@ struct PersonalRoot: View {
                     reportBatchMessage(!recovery.failed.isEmpty ? "Could not add stickers. Try again.":"No separate subjects found.")
                     return
                 }
+                batchSubjectReview?.ready=true
+                // Keep the original workspace alive until an explicit decision.
+                // Cancellation/route changes release it through the task defer.
+                while batchSubjectDecision==nil {
+                    try Task.checkCancellation()
+                    try await Task.sleep(for:.milliseconds(40))
+                }
+                try Task.checkCancellation()
+                guard let chosen=batchSubjectDecision,!chosen.isEmpty,scenePhase == .active,
+                      !privacyEnabled || unlocked else{return}
+                let detectedSourceCount=sources.count
+                sources=sources.compactMap {source in
+                    guard let index=source.photoIndex else{return nil}
+                    return source.selectingSubjects(Set(chosen.filter{$0.source==index}.map(\.ordinal)))
+                }
+                guard !sources.isEmpty else{return}
+                if let dailyDraftID {
+                    guard capture.route == .home,dailyDraft?.id==dailyDraftID else{return}
+                } else if let libraryTarget {
+                    guard capture.route == .home,tab == .library,validCollectionScope(collectionID)==libraryTarget.scope else{return}
+                } else if let sourceID {
+                    guard capture.route == .photo,capture.origin==day,capture.source?.id==sourceID else{return}
+                } else {guard capture.route == .paper(day) else{return}}
+                withAnimation(JournalMotion.local(reduced:reduceMotion)) {batchSubjectReview=nil}
+                batchSubjectDecision=nil
                 batchProgress = MomentL10n.text("Adding stickers…")
                 if let dailyDraftID {
                     let existing=Set(store.dailyRecords(day).map(\.id))
@@ -9918,7 +9969,7 @@ struct PersonalRoot: View {
                 if let libraryTarget {
                     let result=try await store.collectExtractedBatch(sources,day:day,workspace:workspace,
                         collection:libraryTarget.collection,assignDefault:libraryTarget.assignDefault)
-                    let skipped=count-sources.count
+                    let skipped=count-detectedSourceCount
                     show(MomentL10n.format("Saved %lld stickers · %lld new",Int64(result.processed),Int64(result.collected)) +
                          (skipped>0 ? " · " + MomentL10n.format("%lld without subjects",Int64(skipped)) : ""))
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -9937,7 +9988,7 @@ struct PersonalRoot: View {
                     guard capture.route == .paper(day) else { return }
                     editorSession.inspectorReveal = UUID()
                 }
-                let skipped = count - sources.count
+                let skipped = count - detectedSourceCount
                 show(MomentL10n.format("Added %lld · %lld new", Int64(result.layers.count), Int64(result.collected)) + (skipped > 0 ? " · " + MomentL10n.format("%lld without subjects", Int64(skipped)) : ""))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } catch is CancellationError {

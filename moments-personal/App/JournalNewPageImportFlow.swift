@@ -163,14 +163,14 @@ struct JournalSubjectReviewSelection {
     var ordered:[JournalSubjectReviewID] {selected.sorted()}
 }
 
-private struct JournalSubjectReviewTile:Identifiable {
+struct JournalSubjectReviewTile:Identifiable {
     let id:JournalSubjectReviewID
     let preview:CGImage?
     let motion:Bool
     let original:Bool
 }
 
-private struct JournalSubjectReviewGrid:View {
+struct JournalSubjectReviewGrid:View {
     let tiles:[JournalSubjectReviewTile]
     let selected:Set<JournalSubjectReviewID>
     let toggle:(JournalSubjectReviewID)->Void
@@ -204,6 +204,77 @@ private struct JournalSubjectReviewGrid:View {
                     .accessibilityLabel(studioText("主体","Subject")+" "+String(tile.id.source+1)+"-"+String(tile.id.ordinal+1))
                     .accessibilityAddTraits(chosen ? .isSelected:[])
                     .accessibilityIdentifier("subject-review-\(tile.id.source)-\(tile.id.ordinal)")
+            }
+        }
+    }
+}
+
+/// A disk-backed batch adapter uses the same selection contract and artwork
+/// grid as the native picker flow. It never writes into the store.
+struct JournalLegacySubjectReview {
+    let title:String
+    var tiles:[JournalSubjectReviewTile]=[]
+    var selection=JournalSubjectReviewSelection()
+    var completed=0
+    let total:Int
+    var unavailable=0
+    var ready=false
+}
+
+struct JournalLegacySubjectReviewDrawer:View {
+    let review:JournalLegacySubjectReview
+    let toggle:(JournalSubjectReviewID)->Void
+    let toggleAll:()->Void
+    let confirm:()->Void
+    let cancel:()->Void
+
+    var body:some View {
+        GeometryReader {geometry in
+            ZStack(alignment:.bottom) {
+                Color.black.opacity(0.14).ignoresSafeArea()
+                VStack(spacing:0) {
+                    Capsule().fill(Color.secondary.opacity(0.35)).frame(width:32,height:4).padding(.top,9)
+                    HStack {
+                        Button(action:cancel) {Image(systemName:"xmark").frame(width:44,height:44)}
+                            .accessibilityLabel(MomentL10n.text("Cancel"))
+                        Spacer()
+                        Text(studioText("贴纸预览","Preview stickers")).font(.headline)
+                        Spacer()
+                        Color.clear.frame(width:44,height:44)
+                    }.padding(.horizontal,12)
+                    HStack {
+                        Text(studioText("已识别","Found")+" "+String(review.tiles.count)+" · "+studioText("已选","Selected")+" "+String(review.selection.selected.count))
+                            .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Spacer()
+                        if !review.tiles.isEmpty {
+                            Button(review.selection.selected == review.selection.available ? studioText("取消全选","Deselect all"):studioText("全选","Select all"),action:toggleAll)
+                                .font(.subheadline).frame(minHeight:44)
+                        }
+                    }.padding(.horizontal,16)
+                    ScrollView {
+                        VStack(spacing:12) {
+                            JournalSubjectReviewGrid(tiles:review.tiles,selected:review.selection.selected,toggle:toggle)
+                            if !review.ready {
+                                ProgressView(value:Double(review.completed),total:Double(max(1,review.total)))
+                                Text(studioText("正在提取主体","Extracting subjects")+" "+String(review.completed)+"/"+String(review.total))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            if review.unavailable>0 {
+                                Text(studioText("未能提取的素材","Items without subjects")+" "+String(review.unavailable))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.padding(.horizontal,16).padding(.vertical,8)
+                    }.scrollIndicators(.hidden)
+                    Button(action:confirm) {
+                        Text(review.title+" ("+String(review.selection.selected.count)+")")
+                            .font(.body.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44)
+                    }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
+                        .disabled(!review.ready || review.selection.selected.isEmpty)
+                        .accessibilityIdentifier("subject-review-confirm")
+                        .padding(.horizontal,16).padding(.vertical,12)
+                }.frame(height:min(max(280,geometry.size.height*0.58),geometry.size.height))
+                    .background(Color(uiColor:.systemBackground),in:RoundedRectangle(cornerRadius:22))
+                    .accessibilityElement(children:.contain)
             }
         }
     }
@@ -1130,7 +1201,7 @@ struct JournalNewPageImportFlow:View {
                 if subjectLimit>1,!subjectSelection.available.isEmpty {
                     Button(subjectSelection.selected == subjectSelection.available ? studioText("取消全选","Deselect all"):studioText("全选","Select all")) {
                         subjectSelection.toggleAll()
-                    }.font(.subheadline.weight(.medium)).frame(minHeight:44)
+                    }.font(.subheadline.weight(.medium)).frame(minHeight:44).disabled(committing)
                 }
             }.padding(.horizontal,16)
             ScrollView {
@@ -1186,8 +1257,8 @@ struct JournalNewPageImportFlow:View {
             }.scrollIndicators(.hidden)
             VStack(spacing:8) {
                 if inCreation && purpose == .extract {
-                    targetChip
-                    Toggle(studioText("同时收藏贴纸","Also collect stickers"),isOn:$alsoCollect).frame(minHeight:44)
+                    targetChip.disabled(busy)
+                    Toggle(studioText("同时收藏贴纸","Also collect stickers"),isOn:$alsoCollect).frame(minHeight:44).disabled(committing)
                 }
                 if selectedSubjectIDs.count>subjectLimit {
                     Text(studioText("最多选择","Select up to")+" "+String(subjectLimit))

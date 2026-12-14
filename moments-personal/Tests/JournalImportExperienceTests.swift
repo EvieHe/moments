@@ -4,6 +4,49 @@ import ImageIO
 @testable import MomentsPersonal
 
 final class JournalImportExperienceTests:XCTestCase {
+    func testSubjectReviewDefaultsToAllAndPreservesDeselectOnNewResults() {
+        var selection=JournalSubjectReviewSelection()
+        selection.replace(source:0,count:3)
+        let excluded=JournalSubjectReviewID(source:0,ordinal:1)
+        selection.toggle(excluded,limit:12)
+        selection.replace(source:1,count:3)
+        XCTAssertEqual(selection.available.count,6)
+        XCTAssertEqual(selection.selected.count,5)
+        XCTAssertFalse(selection.selected.contains(excluded))
+        selection.replace(source:0,count:3)
+        XCTAssertFalse(selection.selected.contains(excluded))
+        selection.toggle(JournalSubjectReviewID(source:1,ordinal:0),limit:12)
+        XCTAssertEqual(selection.ordered,[.init(source:0,ordinal:0),.init(source:0,ordinal:2),.init(source:1,ordinal:1),.init(source:1,ordinal:2)])
+        selection.toggleAll()
+        XCTAssertEqual(selection.selected.count,6)
+        selection.toggleAll()
+        XCTAssertTrue(selection.selected.isEmpty)
+    }
+
+    func testSubjectReviewFiltersSourceGeometryAndMetadataInLockstep() throws {
+        let original=URL(fileURLWithPath:"/tmp/original")
+        let cutouts=(0..<3).map{URL(fileURLWithPath:"/tmp/subject-\($0).png")}
+        let bounds=(0..<3).map{CGRect(x:Double($0)*0.2,y:0,width:0.1,height:0.1)}
+        let metadata=DailyPhotoMetadata.camera(at:Date(timeIntervalSince1970:1_700_000_000),zone:.current)
+        let source=JournalBatchSource(original:original,cutouts:cutouts,metadata:metadata,sourceBounds:bounds,photoIndex:7)
+        let filtered=try XCTUnwrap(source.selectingSubjects([2,0]))
+        XCTAssertEqual(filtered.original,original)
+        XCTAssertEqual(filtered.cutouts,[cutouts[0],cutouts[2]])
+        XCTAssertEqual(filtered.sourceBounds,[bounds[0],bounds[2]])
+        XCTAssertEqual(filtered.photoIndex,7)
+        XCTAssertEqual(filtered.metadata,metadata)
+        XCTAssertNil(source.selectingSubjects([]))
+    }
+
+    func testSubjectReviewSingleSelectionCanSwitchSubject() {
+        var selection=JournalSubjectReviewSelection()
+        selection.replace(source:0,count:2)
+        selection.toggleAll()
+        selection.toggle(.init(source:0,ordinal:0),limit:1)
+        selection.toggle(.init(source:0,ordinal:1),limit:1)
+        XCTAssertEqual(selection.ordered,[.init(source:0,ordinal:1)])
+    }
+
     @MainActor
     func testDeadlineReturnsOnNonCooperativeProviderAndIgnoresLateResult() async throws {
         let good=try await JournalImportDeadline.run(seconds:2) {42}
