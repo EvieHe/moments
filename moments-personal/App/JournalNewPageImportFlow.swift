@@ -182,7 +182,7 @@ struct JournalNewPageImportFlow:View {
     @State private var token=UUID()
     @State private var finished=false
     private var count:Int {providers.count+shots.count}
-    private var itemLimit:Int {templateFillAlbum ? max(0,min(limit,12-stickerIDs.count)):limit}
+    private var itemLimit:Int {templateFillAlbum ? max(count,min(limit,max(0,(recipe?.capacity ?? 12)-stickerIDs.count))):limit}
     private var capacity:JournalImportCapacity {JournalImportCapacity(limit:itemLimit,library:providers.count,captured:shots.count)}
     @State private var targetUnavailable=false
     @State private var reselectLoaded=false
@@ -496,7 +496,7 @@ struct JournalNewPageImportFlow:View {
             }.background(Color(uiColor:.systemBackground))
         case .stickers:
             JournalCreationStickerSelection(store:store,ids:$stickerIDs,
-                limit:creationScreens.contains(.collected) ? 12:max(0,12-count),
+                limit:creationScreens.contains(.collected) ? 12:max(stickerIDs.count,max(0,(creationScreens.dropLast().last == .templatePreview ? (recipe?.capacity ?? 12):12)-count)),
                 allowedIDs:creationScreens.contains(.collected) ? Set(collectedIDs):nil,confirm:{
                 if creationScreens.dropLast().last == .templatePreview {
                     withAnimation(JournalMotion.local(reduced:reduceMotion)) {_=creationScreens.popLast()}
@@ -719,7 +719,10 @@ struct JournalNewPageImportFlow:View {
             .overlay {
                 if withSelection {creationTemplateMedia(recipe)}
             }
-            .overlay {StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true)}
+            .overlay {
+                let filled=withSelection ? min(recipe.capacity,templateThumbnails.count+stickerIDs.count):0
+                StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true,previewFilledSlots:Set(0..<filled),previewPaper:ratio)
+            }
             .clipShape(RoundedRectangle(cornerRadius:10))
             .accessibilityHidden(true)
     }
@@ -729,10 +732,13 @@ struct JournalNewPageImportFlow:View {
         let visibleCount=min(recipe.capacity,previews.count+stickerIDs.count)
         return GeometryReader { proxy in
             ForEach(0..<visibleCount,id:\.self) { index in
-                let spec=recipe.slot(index,in:store.bookPaperRatio(creationRef).extent)
+                let paper=store.bookPaperRatio(creationRef).extent
+                let spec=recipe.slot(index,in:paper)
                 let slot=spec.frame
-                let width=slot.width*proxy.size.width
-                let height=slot.height*proxy.size.height
+                let transform=recipe.initialTransform ?? StudioInstanceTransform()
+                let center=transform.point(LayerPoint(x:slot.midX,y:slot.midY*paper.height/340))
+                let width=slot.width*proxy.size.width*transform.factor
+                let height=slot.height*proxy.size.height*transform.factor
                 Group {
                     if previews.indices.contains(index) {
                         Image(decorative:previews[index],scale:1).resizable().scaledToFill()
@@ -741,8 +747,8 @@ struct JournalNewPageImportFlow:View {
                     }
                 }.frame(width:width,height:height).clipped()
                     .clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
-                    .rotationEffect(.degrees(spec.angle))
-                    .position(x:slot.midX*proxy.size.width,y:slot.midY*proxy.size.height)
+                    .rotationEffect(.degrees(spec.angle+transform.angle))
+                    .position(x:center.x*proxy.size.width,y:center.y*340/paper.height*proxy.size.height)
             }
         }
     }
