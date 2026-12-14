@@ -69,6 +69,16 @@ struct JournalCalendarRecipe: Codable, Equatable {
         case .year:gapX=12;gapY=8
         }
     }
+    /// Capacity is a date contract, independent of whether a particular
+    /// spacing/size combination fits the target sheet.
+    var capacity:Int {
+        guard let date else{return 0}
+        switch kind {
+        case .week:return 7
+        case .year:return 12
+        default:return calendar.range(of:.day,in:.month,for:date)?.count ?? 0
+        }
+    }
     struct Slot:Equatable {
         let key:String
         let label:String
