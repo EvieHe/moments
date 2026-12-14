@@ -41,7 +41,7 @@ concurrency:
 
 jobs:
   latest-source:
-    name: Supersede obsolete CI and prioritize TestFlight
+    name: Supersede obsolete CI and coalesce ordinary pushes
     if: github.ref == 'refs/heads/integration/ios-v1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -49,7 +49,7 @@ jobs:
       actions: write
       contents: read
     steps:
-      - name: Cancel older integration CI runs and give the internal archive first access to a Mac
+      - name: Cancel older integration CI runs and debounce ordinary pushes
         uses: actions/github-script@v8
         with:
           script: |
@@ -75,35 +75,11 @@ jobs:
                 core.info('Obsolete CI ' + run.id + ' already ended: ' + fresh.status);
               }
             }
-            // Fast feedback runs independently. Native CI waits on Linux, not
-            // a Mac, until an already-requested internal archive gets a runner.
-            // Bound this preference so cloud capacity cannot block CI forever.
-            const deadline = Date.now() + 9 * 60 * 1000;
-            while (true) {
-              const {data} = await github.rest.actions.listWorkflowRuns({
-                ...repo, workflow_id: 'moments-testflight.yml', branch: 'release/ios-testflight', per_page: 20
-              });
-              const outstanding = data.workflow_runs.filter(run => active.has(run.status));
-              if (!outstanding.length) {
-                core.info('No outstanding internal TestFlight request.');
-                break;
-              }
-              let waiting = false;
-              for (const run of outstanding) {
-                const {data: jobs} = await github.rest.actions.listJobsForWorkflowRun({...repo, run_id: run.id, per_page: 100});
-                const archive = jobs.jobs.find(job => job.name === 'Archive and upload TestFlight beta');
-                if (!archive || (archive.status !== 'in_progress' && archive.status !== 'completed')) waiting = true;
-              }
-              if (!waiting) {
-                core.info('Internal archive has a runner or has ended; native CI may proceed.');
-                break;
-              }
-              if (Date.now() >= deadline) {
-                core.warning('TestFlight runner still unavailable after bounded priority window; proceeding with latest CI only.');
-                break;
-              }
-              core.info('Internal archive is waiting for a Mac; holding native CI on Linux.');
-              await new Promise(resolve => setTimeout(resolve, 15000));
+            // Latest-only cancels obsolete runs; wait on Linux before ordinary native work.
+            const message=context.payload.head_commit?.message||'';
+            if (context.eventName==='push' && !/\[ci:(full|repair|focus|repair-only|build|paired-release)\]/.test(message)) {
+              core.info('Ordinary push: 90-second native coalescing window.');
+              await new Promise(resolve=>setTimeout(resolve,90000));
             }
 
   draft-diagnostic-notice:
@@ -129,12 +105,12 @@ jobs:
           swiftc --version
           python3 moments-personal/scripts/ci-fast.py
 
-  build:
+  scope:
+    name: Plan native scope (Linux)
     needs: latest-source
     if: ${{ !cancelled() && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
-    name: Native build (once)
-    runs-on: macos-latest
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       suites: ${{ steps.plan.outputs.suites }}
@@ -145,7 +121,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
-      - name: Generate project and plan required native scope
+      - name: Plan required native scope without reserving a Mac
         id: plan
         env:
           EVENT_KIND: ${{ github.event_name }}
@@ -156,8 +132,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          command -v xcodegen >/dev/null || brew install xcodegen
-          xcodegen generate
           mkdir -p "$RUNNER_TEMP/ci-inputs"
           MODE=iteration
           FOCUS=""
@@ -251,6 +225,48 @@ jobs:
           elif [[ "$MODE" != full ]]; then
             echo "Diagnostic only; no feature or release acceptance." >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Preserve native scope marker
+        env:
+          MODE: ${{ steps.plan.outputs.mode }}
+        run: printf '%s\n' "$MODE" > "$RUNNER_TEMP/ci-inputs/mode.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-native-plan
+          path: ${{ runner.temp }}/ci-inputs/
+          retention-days: 2
+          if-no-files-found: error
+
+  build:
+    needs: [latest-source, scope]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
+    name: Native build (once)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      suites: ${{ steps.plan.outputs.suites }}
+    defaults:
+      run:
+        working-directory: moments-personal
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/download-artifact@v4
+        with:
+          name: MomentsPersonal-native-plan
+          path: ${{ runner.temp }}/ci-inputs
+      - name: Generate project and restore exact scope
+        id: plan
+        env:
+          MODE: ${{ needs.scope.outputs.mode }}
+          SUITES: ${{ needs.scope.outputs.suites }}
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "suites=$SUITES" >> "$GITHUB_OUTPUT"
           xcodebuild -version > "$RUNNER_TEMP/ci-inputs/xcode-version.txt"
           uname -m > "$RUNNER_TEMP/ci-inputs/architecture.txt"
       - name: Start focus simulator while native build proceeds
@@ -396,12 +412,60 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  device-evidence:
+    name: Find paired exact archive audit (Linux)
+    needs: latest-source
+    if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[ci:paired-release]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      reused: ${{ steps.find.outputs.reused }}
+      release_run: ${{ steps.find.outputs.release_run }}
+    steps:
+      - name: Prefer verified archive; fall back to independent device build
+        id: find
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const repo=context.repo, start=Date.now(), deadline=start+25*60*1000;
+            const {data: workflow}=await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-testflight.yml'});
+            core.setOutput('reused','false');
+            while (Date.now()<deadline) {
+              const {data: page}=await github.rest.actions.listWorkflowRuns({...repo,workflow_id:workflow.id,branch:'integration/ios-v1',event:'push',per_page:20});
+              let paired=false;
+              for (const run of page.workflow_runs) {
+                if (run.workflow_id!==workflow.id || run.head_branch!=='integration/ios-v1' ||
+                    run.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase() ||
+                    new Date(run.created_at).getTime()<new Date(context.payload.head_commit.timestamp).getTime()-120000) continue;
+                const {data: file}=await github.rest.repos.getContent({...repo,path:'moments-personal/TestFlightRequest.txt',ref:run.head_sha});
+                if (Array.isArray(file)||file.type!=='file'||file.encoding!=='base64') continue;
+                const line=Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/).filter(x=>x.startsWith('MOMENTS_RELEASE_V1 ')).at(-1);
+                if (!line) continue;
+                const request=JSON.parse(line.slice('MOMENTS_RELEASE_V1 '.length));
+                if (request.source!==context.sha || request.ci_run!==context.runId || request.stage!=='repair-diagnostic') continue;
+                paired=true;
+                const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...repo,run_id:run.id,attempt_number:run.run_attempt,per_page:100});
+                const matches=jobs.filter(j=>j.name==='Archive and upload TestFlight beta');
+                if (matches.length===1 &&
+                    matches[0].steps?.some(s=>s.name==='Archive, sign and audit exact candidate' && s.conclusion==='success')) {
+                  core.setOutput('reused','true'); core.setOutput('release_run',String(run.id));
+                  core.info('Exact signed arm64 archive audit reused: '+run.id); return;
+                }
+                if (matches.length===1 && matches[0].steps?.some(s=>s.name==='Archive, sign and audit exact candidate' && s.conclusion==='failure')) {
+                  core.info('Paired archive failed; compile device independently.'); return;
+                }
+              }
+              if (!paired && Date.now()-start>120000) break;
+              await new Promise(resolve=>setTimeout(resolve,15000));
+            }
+            core.info('No eligible archive evidence; independent device build required.');
+
   device-build:
     name: Device SDK build (unsigned arm64)
-    needs: latest-source
+    needs: [latest-source, device-evidence]
     if: ${{ !cancelled() && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
-    # Match the current TestFlight Archive toolchain; simulator CI still builds Debug.
-    runs-on: macos-15
+    # Legacy job name retained for consumers: reuse exact audited signed device build when paired; otherwise compile unsigned.
+    runs-on: ${{ needs.device-evidence.outputs.reused == 'true' && 'ubuntu-latest' || 'macos-15' }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 20
@@ -409,26 +473,35 @@ jobs:
       run:
         working-directory: moments-personal
     steps:
+      - name: Accept independently verified exact archive evidence
+        if: needs.device-evidence.outputs.reused == 'true'
+        env:
+          RELEASE_RUN: ${{ needs.device-evidence.outputs.release_run }}
+        run: echo "Device Release evidence reused from signed archive run $RELEASE_RUN" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@v4
+        if: needs.device-evidence.outputs.reused != 'true'
       - name: Generate project
+        if: needs.device-evidence.outputs.reused != 'true'
         run: |
           set -euo pipefail
           command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
       - name: Fingerprint device SDK module cache
+        if: needs.device-evidence.outputs.reused != 'true'
         id: device-cache
         run: |
           set -euo pipefail
           python3 scripts/ci-cache-fingerprint.py iphoneos "-" "-"
       - name: Restore device SDK module cache only (pilot)
         id: device-modules
-        if: steps.device-cache.outputs.usable == 'true'
+        if: needs.device-evidence.outputs.reused != 'true' && (steps.device-cache.outputs.usable == 'true')
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/MomentsPersonal-device-build/ModuleCache.noindex
           key: moments-sdk-modules-v1-device-${{ steps.device-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}
       - name: Compile iPhoneOS Release for arm64 without signing
+        if: needs.device-evidence.outputs.reused != 'true'
         run: |
           set -euo pipefail
           xcodebuild -version
@@ -446,14 +519,14 @@ jobs:
           plutil -lint "$APP/PrivacyInfo.xcprivacy"
           python3 -c 'import plistlib,sys; assert plistlib.load(open(sys.argv[1],"rb")) == plistlib.load(open(sys.argv[2],"rb"))' App/PrivacyInfo.xcprivacy "$APP/PrivacyInfo.xcprivacy"
       - name: Save device SDK module cache after successful compilation
-        if: steps.device-cache.outputs.usable == 'true' && steps.device-modules.outputs.cache-hit != 'true'
+        if: needs.device-evidence.outputs.reused != 'true' && (steps.device-cache.outputs.usable == 'true' && steps.device-modules.outputs.cache-hit != 'true')
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/MomentsPersonal-device-build/ModuleCache.noindex
           key: moments-sdk-modules-v1-device-${{ steps.device-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}
       - name: Attach device compile log
-        if: always() && !cancelled()
+        if: needs.device-evidence.outputs.reused != 'true' && (always() && !cancelled())
         uses: actions/upload-artifact@v4
         with:
           name: MomentsPersonal-device-build-log
@@ -558,8 +631,8 @@ jobs:
 
   release-startup:
     name: Release cold-start smoke
-    needs: build
-    if: needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'repair')
+    needs: scope
+    if: needs.scope.result == 'success' && (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'repair')
     runs-on: macos-15
     # Cold caches must leave time for the three real launch assertions after Swift optimization.
     timeout-minutes: 40
@@ -583,8 +656,30 @@ jobs:
           assert s.count(old) == 1
           p.write_text(s.replace(old, "PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.moments.ios\n"))
           PY
+      - name: Fingerprint Release simulator CAS
+        id: smoke-cache
+        run: python3 scripts/ci-cache-fingerprint.py iphonesimulator "-" "-"
+      - uses: actions/cache@v4
+        if: steps.smoke-cache.outputs.usable == 'true' && vars.MOMENTS_DISABLE_RELEASE_CAS != '1'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/MomentsReleaseSmoke-CAS
+          key: moments-release-cas-v1-simulator-${{ steps.smoke-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            moments-release-cas-v1-simulator-${{ steps.smoke-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}-
       - name: Build Release and verify three actual cold starts
+        env:
+          MOMENTS_DISABLE_RELEASE_CAS: ${{ vars.MOMENTS_DISABLE_RELEASE_CAS }}
         run: bash scripts/ci-release-launch.sh
+      - name: Bound optional simulator CAS
+        if: always()
+        continue-on-error: true
+        run: |
+          path="$RUNNER_TEMP/MomentsReleaseSmoke-CAS"
+          if [[ -d "$path" ]]; then
+            du -sh "$path"
+            if [[ "$(du -sk "$path" | awk '{print $1}')" -gt 1572864 ]]; then rm -rf "$path"; fi
+          fi
       - name: Attach Release startup build log
         if: always()
         uses: actions/upload-artifact@v4
