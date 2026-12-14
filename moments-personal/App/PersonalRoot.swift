@@ -5513,7 +5513,7 @@ struct PersonalRoot: View {
             let logical=layer.logicalSize(aspect:aspect)
             PaperObjectArt(layer:layer,image:image,unit:board.unit,showCalendarSlots:editing)
                 .frame(width:logical.width*board.unit,height:logical.height*board.unit,alignment:.top)
-                .rotationEffect(.degrees(layer.angle)).position(board.local(layer.at))
+                .journalRotatedArtwork(size:CGSize(width:logical.width*board.unit,height:logical.height*board.unit),angle:layer.angle).position(board.local(layer.at))
                 .allowsHitTesting(false)
                 // Draft media is visible but not independently editable. Give
                 // VoiceOver the real preview items without adding a tap action.
@@ -5535,14 +5535,14 @@ struct PersonalRoot: View {
                 }
                 .buttonStyle(.plain)
                 .frame(width: logical.width * unit, height: logical.height * unit)
-                .rotationEffect(.degrees(layer.angle))
+                .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
                 .position(board.local(layer.at))
                 .accessibilityLabel("View original photo")
             } else {
                 PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil)
                     .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
-                    .rotationEffect(.degrees(layer.angle))
+                    .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
                     .position(board.local(layer.at))
                     .allowsHitTesting(false)
             }
@@ -5600,6 +5600,7 @@ struct PersonalRoot: View {
             }
             .onChanged { value in
                 guard !paperTouches.blocked,!paperPinching,capture.held==nil,layer.locked != true,
+                      editorSession.editorInspector?.isErase != true,
                       layoutDraft==nil,calendarDraft==nil,studioDraft==nil,stagedLayoutMedia==nil,
                       widthProposal==nil,inlineText==nil,editorSession.cropOriginal==nil,
                       editorSession.inspectorProposal==nil else { return }
@@ -5700,7 +5701,7 @@ struct PersonalRoot: View {
             )
             // Artwork owns its body drag; corner handles are separate overlay
             // siblings so their higher-priority gestures remain independent.
-            .highPriorityGesture(transform, including: editing && layer.locked != true ? .all : .none)
+            .highPriorityGesture(transform, including: editing && layer.locked != true && editorSession.editorInspector?.isErase != true ? .all : .none)
             .overlay {
                 if chosen && !detachedChrome && editorSession.editorInspector?.isErase != true {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
@@ -5714,11 +5715,11 @@ struct PersonalRoot: View {
         let objectScale: CGFloat = chosen ? liveScale : 1
         let landing: CGFloat = landingID == layer.id && transformOwner == nil ? landingScale : 1
         let angle: Double = layer.angle + (chosen ? liveRotation.degrees : 0)
-        let positioned = AnyView(artwork.scaleEffect(objectScale * landing)
-            .rotationEffect(.degrees(angle))
+        let positioned = AnyView(artwork
+            .journalRotatedArtwork(size:stamp,angle:angle,scale:objectScale*landing)
             .position(x: center.x + translation.width, y: center.y + translation.height))
         let handleDoubleTap = {
-            guard !paperTouches.blocked,!paperPinching else { return }
+            guard !paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true else { return }
             if layer.isText {
                 if editing {beginInline(layer,day:day)}
             }
@@ -5727,7 +5728,7 @@ struct PersonalRoot: View {
             else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
         }
         let handleSingleTap = {
-            guard editing,!paperTouches.blocked,!paperPinching,
+            guard editing,!paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true,
                   transformOwner==nil,!objectGestureActive,!objectHandleActive else{return}
             selectDirectObject(layer.id,day:day)
             if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
@@ -6963,8 +6964,8 @@ struct PersonalRoot: View {
                     editorDockButton("checkmark.circle","Select","Select decorations") {enterPaperMulti(day)}
                         .accessibilityIdentifier("editor-decoration-select")
                 } else if layer.isSticker {
-                    editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)
                     editorSectionButton(.outline, icon: "circle.dashed", label: "Outline", day: day)
+                    editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)
                     editorPrecisionButton(layer)
                     // A primary transform belongs next to Outline, not
                     // behind secondary tools in the horizontal dock.
@@ -6979,10 +6980,6 @@ struct PersonalRoot: View {
                     editorSectionButton(.effect, icon: "square.on.square", label: "Effect", day: day)
                     editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:layer.id) }
                         .accessibilityIdentifier("editor-sticker-art")
-                    editorDockButton("wand.and.stars","Refine","Refine sticker") {
-                        guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
-                        refineDay=day;refineLayer=current
-                    }.accessibilityIdentifier("editor-sticker-refine")
                     editorDockButton("checkmark.circle","Select","Select stickers") {enterPaperMulti(day)}
                         .accessibilityIdentifier("editor-sticker-select")
                     editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
@@ -8228,6 +8225,7 @@ struct PersonalRoot: View {
                 if [.style,.font,.textPreset].contains(section),store.displayPage(day).items.contains(where:{$0.id==selection && $0.isText}) {
                     lastTextSection=section
                 }
+                if section == .stickerErase {textBrushRestore=false}
                 editorSession.editorInspector = section
                 if opening { editorSession.inspectorReveal = UUID() }
             }
@@ -8261,6 +8259,10 @@ struct PersonalRoot: View {
             }
             if !layer.isDecoration && !layer.isSticker && !layer.isText { editorPrecisionButton(layer) }
             if layer.isSticker {
+                    editorDockButton("wand.and.stars","Refine","Refine sticker") {
+                        guard commitEditorProposal(day),let current=store.displayPage(day).items.first(where:{$0.id==layer.id}) else{return}
+                        refineDay=day;refineLayer=current
+                    }.accessibilityIdentifier("editor-sticker-refine")
                 editorDockButton("paintbrush", "Copy style", "Copy style") { copiedStickerStyle = layer }
                 if let style = copiedStickerStyle {
                     editorDockButton("paintbrush.pointed", "Paste style", "Paste style") {

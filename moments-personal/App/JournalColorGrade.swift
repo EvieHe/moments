@@ -71,9 +71,11 @@ struct JournalPhotoFilter:Codable,Equatable {
     }
 }
 extension View {
-    func journalGrade(_ grade:ArtStudioColorGrade?)->some View {
-        let value=grade ?? .init(),u=value.journalUniforms
-        return self.colorEffect(ShaderLibrary.journalColorGrade(.float(u[0]),.float(u[1]),.float(u[2]),.float(u[3]),.float(u[4]),.float(u[5])),isEnabled:!value.isNeutral)
+    @ViewBuilder func journalGrade(_ grade:ArtStudioColorGrade?)->some View {
+        if let value=grade, !value.isNeutral {
+            let u=value.journalUniforms
+            self.colorEffect(ShaderLibrary.journalColorGrade(.float(u[0]),.float(u[1]),.float(u[2]),.float(u[3]),.float(u[4]),.float(u[5])))
+        } else {self}
     }
 }
 /// Same premultiplied color math at full export resolution. Identity is

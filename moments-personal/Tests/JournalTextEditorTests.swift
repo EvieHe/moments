@@ -107,6 +107,51 @@ final class JournalTextEditorTests:XCTestCase {
         XCTAssertEqual(try pixels(layer), visible)
     }
 
+    @MainActor func testRotatedMediaArtworkRetainsCornersAndStickerMaskRestores() throws {
+        let image=UIGraphicsImageRenderer(size:CGSize(width:100,height:200)).image { ctx in
+            UIColor.red.setFill();ctx.fill(CGRect(x:0,y:0,width:100,height:200))
+        }
+        for kind in [PaperObjectKind.photo,.sticker] {
+            var layer=PersonalLayer(sticker:"test",at:.center,kind:kind)
+            layer.stickerAspect=0.5;layer.photoAspect=0.5
+            layer.shadow=false;layer.whiteEdge=false
+            let size=layer.logicalSize()
+            func pixels(_ value:PersonalLayer,angle:Double)throws->[UInt8] {
+                let renderer=ImageRenderer(content:
+                    PaperObjectArt(layer:value,image:image,unit:1,rasterGrade:true)
+                        .journalRotatedArtwork(size:size,angle:angle)
+                        .frame(width:680,height:680))
+                renderer.scale=1
+                let cg=try XCTUnwrap(renderer.uiImage?.cgImage)
+                var bytes=[UInt8](repeating:0,count:cg.width*cg.height*4)
+                try bytes.withUnsafeMutableBytes { raw in
+                    let context=try XCTUnwrap(CGContext(data:raw.baseAddress,width:cg.width,height:cg.height,bitsPerComponent:8,
+                        bytesPerRow:cg.width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                    context.draw(cg,in:CGRect(x:0,y:0,width:cg.width,height:cg.height))
+                }
+                return bytes
+            }
+            let reference=try pixels(layer,angle:0)
+            func area(_ bytes:[UInt8])->Int {stride(from:0,to:bytes.count,by:4).filter{bytes[$0]>180 && bytes[$0+3]>180}.count}
+            XCTAssertGreaterThan(area(reference),0)
+            for angle in [15.0,45,90,135,270] {
+                let envelope=JournalArtworkRotationGeometry.envelope(size,angle:angle)
+                XCTAssertGreaterThan(envelope.width,0);XCTAssertGreaterThan(envelope.height,0)
+                let actual=try pixels(layer,angle:angle)
+                XCTAssertEqual(Double(area(actual)),Double(area(reference)),accuracy:Double(area(reference))*0.04)
+            }
+            if kind == .sticker {
+                let erase=JournalTextMaskStroke(points:[.init(x:0,y:0)],radius:400,hardness:1,restore:false)
+                var restore=erase;restore.restore=true
+                let visible=try pixels(layer,angle:45)
+                layer.stickerMask=[erase]
+                XCTAssertEqual(area(try pixels(layer,angle:45)),0)
+                layer.stickerMask=[erase,restore]
+                XCTAssertEqual(try pixels(layer,angle:45),visible)
+            }
+        }
+    }
+
     func testHardRestoreOnlyBypassesMaskWhenWholeCurrentCanvasIsCovered() {
         var restore=JournalTextMaskStroke(points:[.init(x:0,y:0)],radius:100,hardness:1,restore:true)
         XCTAssertTrue(restore.restoresEntireCanvas(size:CGSize(width:100,height:100),factor:1))

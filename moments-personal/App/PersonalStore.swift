@@ -1472,7 +1472,7 @@ final class PersonalStore: ObservableObject {
             guard var pages = root[key] as? [String: [String: Any]] else { continue }
             for day in Array(pages.keys) {
                 guard var page = pages[day] else { continue }
-                for collection in ["items", "layers"] {
+                for collection in ["items", "layers", "offPaperMedia"] {
                     guard var items = page[collection] as? [[String: Any]] else { continue }
                     for index in items.indices {
                         for field in ["textMask","stickerMask"] {
@@ -3540,6 +3540,7 @@ final class PersonalStore: ObservableObject {
         next.artOriginal=source.artOriginal
         next.artColorBase=source.artColorBase
         next.collectionStickerID=source.collectionStickerID
+        next.stickerMask=source.isSticker ? source.stickerMask:nil
         next.flippedX=source.flippedX
         next.flippedY=source.flippedY
         next.angle=source.angle

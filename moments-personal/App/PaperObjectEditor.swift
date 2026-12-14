@@ -25,6 +25,39 @@ extension PersonalLayer {
     }
 }
 
+enum JournalArtworkRotationGeometry {
+    static func envelope(_ size:CGSize,angle:Double,scale:CGFloat=1)->CGSize {
+        let w=max(0,size.width*scale),h=max(0,size.height*scale)
+        let radians=angle * .pi / 180
+        return CGSize(width:abs(cos(radians))*w+abs(sin(radians))*h,
+                      height:abs(sin(radians))*w+abs(cos(radians))*h)
+    }
+}
+
+// Reserve a full diagonal before rotation. Local crops and masks stay
+// inside their original frame; the paper alone clips actual overflow.
+struct JournalRotatedArtwork:ViewModifier {
+    let size:CGSize
+    let angle:Double
+    var scale:CGFloat=1
+    func body(content:Content)->some View {
+        let diagonal=max(1,hypot(size.width,size.height))
+        let envelope=JournalArtworkRotationGeometry.envelope(size,angle:angle,scale:scale)
+        content
+            .frame(width:size.width,height:size.height)
+            .frame(width:diagonal,height:diagonal)
+            .scaleEffect(scale)
+            .rotationEffect(.degrees(angle))
+            .frame(width:max(1,envelope.width),height:max(1,envelope.height))
+    }
+}
+
+extension View {
+    func journalRotatedArtwork(size:CGSize,angle:Double,scale:CGFloat=1)->some View {
+        modifier(JournalRotatedArtwork(size:size,angle:angle,scale:scale))
+    }
+}
+
 struct PaperObjectArt: View {
     let layer: PersonalLayer
     let image: UIImage?
