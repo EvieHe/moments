@@ -744,10 +744,13 @@ extension PersonalLayer {
     }
     func eraserLocalPoint(_ point:CGPoint,center:CGPoint,unit:CGFloat)->LayerPoint {
         let factor=max(0.001,eraserFactor(unit:unit))
-        let radians=angle*Double.pi/180
-        let x=(point.x-center.x)/factor,y=(point.y-center.y)/factor
-        let localX=x*cos(radians)+y*sin(radians)
-        let localY = -x*sin(radians)+y*cos(radians)
+        let radians: Double = Double(angle) * .pi / 180.0
+        let x = Double((point.x - center.x) / factor)
+        let y = Double((point.y - center.y) / factor)
+        let cosAngle: Double = cos(radians)
+        let sinAngle: Double = sin(radians)
+        let localX = x * cosAngle + y * sinAngle
+        let localY = -x * sinAngle + y * cosAngle
         return LayerPoint(x:isSticker && flippedX == true ? -localX:localX,
                           y:isSticker && flippedY == true ? -localY:localY)
     }

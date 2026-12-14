@@ -1379,6 +1379,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(stickers.count,2)
     }
 
+    @MainActor
     func testSelectedPaperStickerDragUndoRedoAndColdRestart() throws {
         let fixture=try mixedJournalBackup()
         let run=UUID().uuidString
