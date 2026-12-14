@@ -1364,6 +1364,16 @@
       "observed": "Second physical tap on selected photo fails deselection on full paper, line 1612.",
       "last_action": "Read original job log; latest PR head 506697e569c02389a8e9f2a73875d385ac21fa38 has no push/PR run returned.",
       "next": "Inspect latest selection hit testing and intervening commits, fix only if still present; request exact regression without superseding valid in-flight CI."
+    },
+    {
+      "id": "loop-20261214-scheduled-execution-empty",
+      "status": "repair_committed_verification_pending",
+      "priority": "P0",
+      "owner": "dot-ci-supervision",
+      "observed": "Agent 1 scheduled 04:00Z, Agent 2 03:20Z, Agent 3 03:40Z on 2026-12-14 returned completed without actual repository reads, commits or CI/ledger writes. Root cause of early exit not yet proven; saved prompts contained obsolete SHA/assignments and contradictory release instructions; Dot accumulated >42k characters.",
+      "repair": "Replaced all four saved prompts with cold-start execution contract, preserved three hourly staggered schedules, changed supervisor to hourly :16 due scheduler validation, updated runbook to require actual tool calls and per-role evidence.",
+      "repair_source": "119ce34fef837b20315331ceaecdfeb55b238e5f",
+      "next": "Read fresh scheduled/run-now receipts and actual repo evidence; if still tool-discovery-only obtain concrete invocation error and use authorized fallback. Keep incident open until all three roles and supervisor demonstrate actual execution; do not duplicate current CI or release."
     }
   ],
   "integration_ci_handoff": {
