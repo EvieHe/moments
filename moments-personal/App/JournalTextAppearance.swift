@@ -782,6 +782,9 @@ enum JournalEraserFeedback {
         return CGPoint(x:center.x+factor*(x*cos(a)-y*sin(a)),
                        y:center.y+factor*(x*sin(a)+y*cos(a)))
     }
+    static func radius(diameter:CGFloat,factor:CGFloat)->Double {
+        max(0.1,min(500,diameter/(2*max(0.001,factor))))
+    }
     static func lensFrame(visible:CGRect,cursor:CGPoint)->CGRect {
         let side=min(108,min(visible.width,visible.height)*0.44)
         guard side>=44 else{return .zero}
@@ -907,7 +910,7 @@ struct JournalTextEraseSurface:View {
     let ownsBrushInput: Bool
     var showsSizePreview=false
     let canDraw:()->Bool
-    let preview:(PersonalLayer)->Void
+    let preview:(PersonalLayer,PersonalLayer)->Void
     let finish:()->Void
     let cancel:()->Void
     let limit:()->Void
@@ -942,8 +945,8 @@ struct JournalTextEraseSurface:View {
         (active?.points ?? []).map {JournalEraserFeedback.point($0,target:baseline ?? target,center:center,unit:unit)}
     }
     private var feedbackDiameter:CGFloat {
-        guard let active else{return diameter}
-        return active.radius*2*max(0.001,(baseline ?? target).eraserFactor(unit:unit))
+        let factor=max(0.001,(baseline ?? target).eraserFactor(unit:unit))
+        return (active?.radius ?? JournalEraserFeedback.radius(diameter:diameter,factor:factor))*2*factor
     }
     private func brushRing(_ diameter:CGFloat,tip:Bool)->some View {
         Circle().fill(.white.opacity(0.08))
@@ -968,7 +971,7 @@ struct JournalTextEraseSurface:View {
                             }
                         }
                     } else if showsSizePreview {
-                        brushRing(diameter,tip:false).position(sizePreviewCenter ?? CGPoint(x:geometry.size.width/2,y:geometry.size.height/2))
+                        brushRing(feedbackDiameter,tip:false).position(sizePreviewCenter ?? CGPoint(x:geometry.size.width/2,y:geometry.size.height/2))
                     }
                 }.allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -988,19 +991,20 @@ struct JournalTextEraseSurface:View {
                         strokePointLimit=JournalTextMaskStroke.remainingPoints(history)
                         baseline=target
                         sample=captureSource.capture()
-                        active=JournalTextMaskStroke(points:[],radius:max(0.1,min(500,diameter/(2*max(0.001,target.eraserFactor(unit:unit))))),hardness:hardness,restore:restore)
+                        active=JournalTextMaskStroke(points:[],radius:JournalEraserFeedback.radius(diameter:diameter,factor:target.eraserFactor(unit:unit)),hardness:hardness,restore:restore)
                     }
-                    guard baseline != nil,var stroke=active else{return}
+                    guard let baseline,var stroke=active else{return}
+                    guard baseline==target else{reject();return}
                     cursor=value.location
                     guard stroke.append(local(value.location),pointLimit:strokePointLimit) else{return}
                     active=stroke
                 }.onEnded { value in
                     if let baseline,var stroke=active {
-                        if canDraw(){
+                        if canDraw(),baseline==target {
                             _ = stroke.append(local(value.location),force:true,pointLimit:strokePointLimit)
                             if stroke.valid {
                                 var next=baseline;next.eraserHistory=(baseline.eraserHistory ?? [])+[stroke]
-                                preview(next)
+                                preview(next,baseline)
                                 finish()
                             } else {cancel()}
                         }else{cancel()}
