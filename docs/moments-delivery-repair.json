@@ -1532,6 +1532,14 @@
       "repair_source": "819c0692467a6cd3d0cb4e4734b613d1553b1e06",
       "repair": "Use isolated CI concurrency groups and explicit latest-source cancellation preserving active internal diagnostic TestFlight's exact source and run; fail safe if release ownership unavailable. 3 mock scenarios passed.",
       "next": "Do not cancel current beta 49241087420 / CI 49240943466. Validate on next natural overlap with actual protected old release CI, ordinary obsolete cancellation and exact latest safety gate; retain all original tests and full CI gate. Measure Swift WMO time separately; CAS 81/83 hits still left 16m+ whole-module compile."
+    },
+    {
+      "id": "delivery-20261214-risk-scoped-async-callback",
+      "status": "repair_committed_verification_pending",
+      "observed": "User approved ordinary internal diagnostics with asynchronous Release/full CI; scheduled agents have resumed reads but some still end without live evidence or durable receipts. Direct Work completion-callback configuration is not exposed by available actions; event-source lookup returned 404.",
+      "repair_source": "8db1a16bb82a47f2235a35d2cb653897d5b92d7a",
+      "repair": "Opt-in async with exact full-green ancestor and cumulative diff allowlist, Native + actual signed arm64 audit before upload; known Release failures block, unknown/high-risk strict. 9 classifier and 7 upload-gate mock scenarios passed. Main receipt workflow de6ddf08706461ef4ed0188197cfc73fb304a67a adds CI safety and TestFlight completion callbacks, 4 mock checks passed. Runbook 033c4cdc0e4c4ff74fb32a28375e385d3cb9757b defines durable Work handoff, not a claim of Work wakeup.",
+      "next": "Preserve current CI/TestFlight runs 49242540110 / 49242806970 and 49240943466 / 49241087420. First candidate including workflow change must use strict lane and form a new full-green baseline. Then verify a naturally occurring eligible visual candidate actually uploads with Release still running, callback receipt source/attempt matches, CI completes and first_green publishes. If post-upload safety fails, notify owner and repair urgently. Validate real scheduled receipt consumption; Work callback requires supported explicit binding."
     }
   ],
   "integration_ci_handoff": {
