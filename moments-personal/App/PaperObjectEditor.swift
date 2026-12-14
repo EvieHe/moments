@@ -34,6 +34,20 @@ enum JournalArtworkRotationGeometry {
     }
 }
 
+struct JournalRotatedObjectHitShape:Shape {
+    let layer:PersonalLayer
+    let chosen:Bool
+    let size:CGSize
+    let angle:Double
+    var scale:CGFloat=1
+    func path(in rect:CGRect)->Path {
+        let local=CGRect(x:-size.width/2,y:-size.height/2,width:size.width,height:size.height)
+        let transform=CGAffineTransform(translationX:rect.midX,y:rect.midY)
+            .rotated(by:angle * .pi / 180).scaledBy(x:scale,y:scale)
+        return JournalObjectHitShape(layer:layer,chosen:chosen).path(in:local).applying(transform)
+    }
+}
+
 // Reserve a full diagonal before rotation. Local crops and masks stay
 // inside their original frame; the paper alone clips actual overflow.
 struct JournalRotatedArtwork:ViewModifier {

@@ -1351,6 +1351,34 @@ final class PersonalNavigationTests: XCTestCase {
 
     // Real paper gesture, not a precision-inspector command or a direct store edit.
     @MainActor
+    func testStickerEraserDoesNotMoveOrRemovePlacement() throws {
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10))
+        let stickers=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker"))
+        XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
+        let object=stickers.firstMatch
+        object.tap()
+        let eraser=app.buttons["editor-tool-Sticker eraser"]
+        XCTAssertTrue(eraser.waitForExistence(timeout:5))
+        eraser.tap()
+        let canvas=app.descendants(matching:.any)["sticker-eraser-canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout:5))
+        XCTAssertTrue(app.sliders["Brush size"].exists)
+        XCTAssertTrue(app.sliders["Brush hardness"].exists)
+        let before=object.frame
+        let point=object.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        point.press(forDuration:0.05,thenDragTo:point.withOffset(CGVector(dx:12,dy:4)))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        XCTAssertEqual(object.frame.midX,before.midX,accuracy:3)
+        XCTAssertEqual(object.frame.midY,before.midY,accuracy:3)
+        XCTAssertEqual(stickers.count,2)
+        app.buttons["Undo edit"].tap()
+        XCTAssertEqual(stickers.count,2)
+    }
+
     func testSelectedPaperStickerDragUndoRedoAndColdRestart() throws {
         let fixture=try mixedJournalBackup()
         let run=UUID().uuidString

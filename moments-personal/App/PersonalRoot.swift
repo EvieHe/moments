@@ -5717,6 +5717,7 @@ struct PersonalRoot: View {
         let angle: Double = layer.angle + (chosen ? liveRotation.degrees : 0)
         let positioned = AnyView(artwork
             .journalRotatedArtwork(size:stamp,angle:angle,scale:objectScale*landing)
+            .contentShape(JournalRotatedObjectHitShape(layer:layer,chosen:chosen,size:stamp,angle:angle,scale:objectScale*landing))
             .position(x: center.x + translation.width, y: center.y + translation.height))
         let handleDoubleTap = {
             guard !paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true else { return }
