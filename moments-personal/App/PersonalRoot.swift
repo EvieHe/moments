@@ -82,6 +82,7 @@ struct PersonalRoot: View {
     @State private var dailyRibbonTailDay: String?
     @State private var dailyRibbonAnchor: UUID?
     @State private var dailyRibbonFocusID: UUID?
+    @State private var dailyRibbonTouches = InteractionTouchGate()
     @State private var dailyExpanded = false
     @EditorHeapState private var dailyDraft: DailyCaptureDraft? = nil
     @State private var dailyPhotoIndex=0
@@ -985,7 +986,9 @@ struct PersonalRoot: View {
         .background {
             CaptureTouchHost(canBegin: { point in
                 detail == nil && !savingDrop && pendingDrop == nil && batchTask == nil && batchSelection == nil && !loadingPhoto && capture.canBegin(point)
-            }, touch: capture.touch)
+            }, touch: capture.touch, mayLift: {
+                capture.route != .home || !dailyRibbonTouches.blocked
+            })
         }
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
@@ -2416,7 +2419,7 @@ struct PersonalRoot: View {
             openCollection: { dailyRibbonFocusID=nil;openDailyCollection() },
             add: { beginDailyCapture(dailyDay) }, stepDay: stepHomeRibbon,
             focusRecord: { id in dailyRibbonFocusID=id;openDailyCollection() },
-            rememberedPosition: $dailyRibbonAnchor, openJournal: { open(dailyDay) })
+            rememberedPosition: $dailyRibbonAnchor, openJournal: { open(dailyDay) },touchGate:dailyRibbonTouches)
             .id(dailyDay)
             .padding(.horizontal,4)
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:!dailyExpanded)
