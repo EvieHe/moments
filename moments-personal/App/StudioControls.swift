@@ -155,14 +155,34 @@ struct StudioPicker: View {
     @State private var unplacedCount=0
     @State private var reading=false
     @State private var fileReadTask:Task<Void,Never>?
+    @State private var browsingLibrary=false
+    @State private var showingAdjustment=false
     private var mediaCandidates:[PersonalLayer] {(previewPage ?? page).studioMediaCandidates}
+    private var browsing:Bool {page.studio == nil || browsingLibrary || selectedTemplate != nil}
+    private var catalog:[MomentTemplate] {
+        let recipes=MomentTemplate.catalog()
+        let count=mediaCandidates.count
+        guard count>0 else{return recipes}
+        // Recommend a close fit without hiding smaller templates or changing their identities.
+        return recipes.enumerated().sorted { lhs,rhs in
+            let l=lhs.element.capacity,r=rhs.element.capacity
+            let ls=(l<count ? 1:0,abs(l-count),lhs.offset)
+            let rs=(r<count ? 1:0,abs(r-count),rhs.offset)
+            return ls<rs
+        }.map(\.element)
+    }
     private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil,package:StudioPackage?=nil,preserveGrid:Bool=false) {
         drawing=false
         guard let count=preview(value,keeping,package,preserveGrid) else{return}
         selectedTemplate=value;unplacedCount=count;preserveGridOnSelection=preserveGrid
+        browsingLibrary=true;showingAdjustment=false
     }
-    private func resetChoice() {selectedTemplate=nil;unplacedCount=0;preserveGridOnSelection=false}
+    private func resetChoice() {selectedTemplate=nil;unplacedCount=0;preserveGridOnSelection=false;browsingLibrary=false}
     let media: () -> Void
+    var selectGroup: () -> Void = {}
+    var adjustStructure: (MomentTemplate,Bool) -> Bool = {_,_ in false}
+    var cancelAdjustment: () -> Void = {}
+    var removeTheme: () -> Void = {}
     let error: (String) -> Void
     @AppStorage(MomentTemplate.savedKey) private var saved = Data()
     @AppStorage(MomentTemplate.libraryKey) private var libraryData = Data()
@@ -213,10 +233,11 @@ struct StudioPicker: View {
                         } else {Text(studioText("选择素材  ›","Add media  ›"))}
                     }.accessibilityIdentifier("studio-choose-media")
                 }.frame(minHeight:44)
+                if browsing {
                 StudioCatalogTabs(category:$category)
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:12) {
-                        ForEach(MomentTemplate.catalog().filter{category.includes($0)},id:\.catalogID) { recipe in
+                        ForEach(catalog.filter{category.includes($0)},id:\.catalogID) { recipe in
                             card(recipe,recipe.displayTitle)
                         }
                         if category == .mine || category == .all {
@@ -232,10 +253,13 @@ struct StudioPicker: View {
                                     }
                             }
                         }
-                        Button {importing=true} label:{
-                            VStack {Image(systemName:"plus").frame(width:66,height:88); Text(studioText("导入","Import")).font(.caption)}
+                        if category == .all || category == .mine {
+                            Button {importing=true} label:{
+                                VStack {Image(systemName:"plus").frame(width:66,height:88); Text(studioText("导入","Import")).font(.caption)}
+                            }
                         }
                     }.padding(.horizontal,3).padding(.top,3)
+                }
                 }
                 if let selectedTemplate {
                     if selectedTemplate.periodDriven {StudioTemplatePeriodBar(recipe:selectedTemplate){request($0)}}
@@ -248,29 +272,44 @@ struct StudioPicker: View {
                             }.accessibilityIdentifier("studio-unplaced-preview")
                         }
                         Spacer()
-                        Button(studioText("应用模板","Apply template")) {if commitPreview() {resetChoice()}}
+                        Button(studioText("使用模板","Use template")) {if commitPreview() {resetChoice()}}
                             .accessibilityIdentifier("studio-apply-preview")
                     }.frame(minHeight:44)
                 }
                 if selectedTemplate == nil,let current = page.studio {
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:14) {
+                            Button {browsingLibrary.toggle();showingAdjustment=false} label:{
+                                Label(browsingLibrary ? studioText("收起模板","Close library"):studioText("换模板","Change template"),systemImage:"square.grid.2x2")
+                            }.accessibilityIdentifier("studio-change-template")
+                            Button(action:media) {Label(studioText("填充","Fill"),systemImage:"plus.rectangle")}
+                            Button(action:selectGroup) {Label(studioText("整体","Group"),systemImage:"viewfinder")}
+                                .accessibilityIdentifier("template-group-select")
+                            if current.calendarDefinition != nil {
+                                Button {showingAdjustment.toggle();browsingLibrary=false} label:{
+                                    Label(studioText("调整","Adjust"),systemImage:"slider.horizontal.3")
+                                }.accessibilityIdentifier("studio-structure-adjust")
+                            }
+                            Menu {
+                                Button(studioText("改文字","Caption")) {caption=current.caption;editing=true}
+                                Button(studioText("装饰","Ornaments")) {var next=current;next.ornaments.toggle();apply(next,nil,true)}
+                                Button(studioText("保存为模板","Save as template")) {
+                                    managingPreset=nil;presetName=current.displayTitle;namingPreset=true
+                                }.accessibilityIdentifier("studio-save-preset")
+                                Button(studioText("设为默认模板","Set as default")) {
+                                    do {preferred=try JSONEncoder().encode(MomentTemplate.capture(page))}
+                                    catch {self.error(error.localizedDescription)}
+                                }
+                                if !preferred.isEmpty {Button(studioText("清除默认模板","Clear default")){preferred=Data()}}
+                                Button(studioText("解除模板布局","Detach layout")){apply(nil,nil,false)}
+                                Button(studioText("移除模板主题","Remove theme"),role:.destructive,action:removeTheme)
+                            } label:{Label(studioText("更多","More"),systemImage:"ellipsis.circle")}
+                        }.font(.caption.weight(.medium)).frame(minHeight:44)
+                    }.scrollBounceBehavior(.basedOnSize)
                     if current.periodDriven {StudioTemplatePeriodBar(recipe:current){apply($0,nil,true)}}
-                    HStack {
-                        Button(studioText("改文字","Caption")) {caption=current.caption;editing=true}
-                        Spacer()
-                        Button(studioText("装饰","Ornaments")) {var next=current; next.ornaments.toggle();apply(next,nil,true)}
-                        Spacer()
-                        Button(studioText("解除模板布局","Detach layout")) {apply(nil,nil,false)}
-                    }.frame(minHeight:44)
-                    Button(studioText("保存为模板","Save as template")) {
-                        managingPreset=nil;presetName=current.displayTitle;namingPreset=true
-                    }.frame(minHeight:44).accessibilityIdentifier("studio-save-preset")
-                    Button(studioText("设为默认模板","Set as default")) {
-                        do {preferred = try JSONEncoder().encode(MomentTemplate.capture(page))}
-                        catch {self.error(error.localizedDescription)}
-                    }.frame(minHeight:44)
-                }
-                if !preferred.isEmpty {
-                    Button(studioText("清除默认模板","Clear default")) {preferred=Data()}.frame(minHeight:44)
+                    if showingAdjustment,current.calendarDefinition != nil {
+                        StudioStructureControls(recipe:current,change:adjustStructure,cancel:cancelAdjustment)
+                    }
                 }
             }.font(.subheadline).buttonStyle(.plain)
         }
@@ -373,6 +412,65 @@ struct StudioPicker: View {
                 Text(verbatim:name).font(.caption)
             }
         }.accessibilityLabel(Text(verbatim:name))
+    }
+}
+
+/// Parameter controls share the active template transaction. Changes preview
+/// against the same saved page; only release of a slider persists one edit.
+private struct StudioStructureControls:View {
+    let recipe:MomentTemplate
+    let change:(MomentTemplate,Bool)->Bool
+    let cancel:()->Void
+    @State private var candidate:MomentTemplate?
+    var body:some View {
+        if let definition=(candidate ?? recipe).calendarDefinition {
+            VStack(alignment:.leading,spacing:6) {
+                slider(studioText("大小","Size"),value:definition.size,range:0.45...1,key:\.size)
+                slider(studioText("横向间距","Horizontal gap"),value:definition.gapX,range:0...30,key:\.gapX)
+                slider(studioText("纵向间距","Vertical gap"),value:definition.gapY,range:0...30,key:\.gapY)
+                slider(studioText("留白","Margin"),value:definition.margin,range:0...48,key:\.margin)
+                Menu {
+                    Button(studioText("模板默认","Template default")){setShape(nil)}
+                    ForEach(JournalRecipeGeometry.Shape.allCases.filter{$0 != .natural},id:\.self){shape in
+                        Button(shape.rawValue){setShape(shape)}
+                    }
+                } label:{Label(definition.shape?.rawValue ?? studioText("模板默认形状","Template default shape"),systemImage:"square.on.circle").frame(minHeight:44)}
+                if definition.shape == .rounded {
+                    slider(studioText("圆角","Corner"),value:definition.corner ?? 0.15,range:0...0.5,optionalKey:\.corner)
+                }
+            }.onDisappear {candidate=nil;cancel()}
+        }
+    }
+    private func slider(_ title:String,value:Double,range:ClosedRange<Double>,key:WritableKeyPath<JournalCalendarRecipe,Double>)->some View {
+        parameterSlider(title,value:value,range:range){definition,newValue in
+            definition[keyPath:key]=newValue
+            if key == \.margin {definition.margins=nil}
+        }
+    }
+    private func slider(_ title:String,value:Double,range:ClosedRange<Double>,optionalKey:WritableKeyPath<JournalCalendarRecipe,Double?>)->some View {
+        parameterSlider(title,value:value,range:range){definition,newValue in definition[keyPath:optionalKey]=newValue}
+    }
+    private func parameterSlider(_ title:String,value:Double,range:ClosedRange<Double>,update:@escaping (inout JournalCalendarRecipe,Double)->Void)->some View {
+        HStack {
+            Text(title).font(.caption).frame(minWidth:64,alignment:.leading)
+            Slider(value:Binding(get:{value},set:{newValue in
+                var next=candidate ?? recipe
+                guard var definition=next.calendarDefinition else{return}
+                update(&definition,newValue);next.calendarDefinition=definition
+                if change(next,false){candidate=next}
+            }),in:range,onEditingChanged:{active in
+                if !active,let next=candidate {
+                    _=change(next,true);candidate=nil
+                }
+            }).accessibilityLabel(title)
+        }.frame(minHeight:44)
+    }
+    private func setShape(_ shape:JournalRecipeGeometry.Shape?) {
+        var next=recipe
+        guard var definition=next.calendarDefinition else{return}
+        definition.shape=shape;definition.aspect=nil;definition.corner=shape == .rounded ? 0.15:nil
+        next.calendarDefinition=definition
+        _=change(next,true)
     }
 }
 
