@@ -279,7 +279,7 @@ struct MomentTemplate: Codable, Equatable {
     var rows: Int { (offset + days + 6)/7 }
     var cellHeight: Double { 765 / Double(max(5,rows)) }
     var capacity: Int {
-        if let definition=calendarDefinition {return definition.slots(in:JournalPaperRatio.portrait.extent)?.count ?? 0}
+        if let definition=calendarDefinition {return definition.capacity}
         return kind == .lamp ? days : slots.isEmpty ? (kind == .summer ? 4 : 1) : slots.count
     }
     func slot(_ i: Int, in paper:CGRect = JournalPaperRatio.portrait.extent) -> Slot {
