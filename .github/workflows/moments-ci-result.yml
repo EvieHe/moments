@@ -4,89 +4,191 @@ on:
     workflows: ['Moments Personal iOS', 'Moments TestFlight']
     types: [completed]
     branches: ['integration/ios-v1']
+  workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'
 permissions:
   actions: read
   contents: write
 jobs:
   record:
-    name: Persist exact CI and TestFlight completion callbacks
+    name: Reconcile exact CI, TestFlight and same-source green status
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
-      - uses: actions/github-script@v8
+      - name: Persist exact completion receipts and claim pending green notice
+        id: reconcile
+        uses: actions/github-script@v8
         with:
           script: |
-            const run = context.payload.workflow_run;
-            const repo = context.repo;
-            if (!run || run.status !== 'completed' ||
-                run.head_repository?.full_name?.toLowerCase() !== `${repo.owner}/${repo.repo}`.toLowerCase() ||
-                run.head_branch !== 'integration/ios-v1' ||
-                !['push', 'workflow_dispatch'].includes(run.event) ||
-                !/^[0-9a-f]{40}$/.test(run.head_sha ?? '') ||
-                !Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.run_attempt)) return;
-            const {data: ciWorkflow} = await github.rest.actions.getWorkflow({...repo, workflow_id:'moments-personal.yml'});
-            const {data: releaseWorkflow} = await github.rest.actions.getWorkflow({...repo, workflow_id:'moments-testflight.yml'});
-            const release=run.workflow_id===releaseWorkflow.id;
-            if (!release && run.workflow_id!==ciWorkflow.id) return;
-            if (release && run.event!=='push') return;
-            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
-              ...repo, run_id:run.id, attempt_number:run.run_attempt, per_page:100
-            });
-            const state=name=>{
-              const matches=jobs.filter(j=>j.name===name);
-              return matches.length===1 && matches[0].status==='completed' ? (matches[0].conclusion||'unknown') : 'missing';
+            const repo=context.repo,branch='integration/ios-v1',main='main';
+            const path='docs/moments-ci-results.json';
+            const cutoff=Date.parse('2026-12-14T09:33:00Z');
+            const {data:ciWF}=await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-personal.yml'});
+            const {data:tfWF}=await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-testflight.yml'});
+            const valid=r=>r&&r.status==='completed'&&r.head_branch===branch&&
+              r.head_repository?.full_name?.toLowerCase()===(repo.owner+'/'+repo.repo).toLowerCase()&&
+              ['push','workflow_dispatch'].includes(r.event)&&/^[0-9a-f]{40}$/.test(r.head_sha??'')&&
+              Number.isSafeInteger(r.id)&&Number.isSafeInteger(r.run_attempt)&&[ciWF.id,tfWF.id].includes(r.workflow_id);
+            const id=r=>r.run+':'+r.attempt;
+            const read=async()=>{
+              const {data}=await github.rest.repos.getContent({...repo,path,ref:main});
+              if(Array.isArray(data)||data.encoding!=='base64')throw Error('Invalid receipt ledger');
+              const d=JSON.parse(Buffer.from(data.content,'base64').toString('utf8'));
+              if(d.schema!==1||!Array.isArray(d.receipts))throw Error('Invalid CI receipt schema');
+              d.release_receipts??=[];d.green_upgrades??=[];
+              if(!Array.isArray(d.release_receipts)||!Array.isArray(d.green_upgrades))throw Error('Invalid release receipt schema');
+              return {sha:data.sha,d};
             };
-            const failed = jobs.filter(j => ['failure','timed_out','action_required','startup_failure'].includes(j.conclusion))
-              .slice(0,32).map(j=>({id:j.id, name:j.name, conclusion:j.conclusion}));
-            let receipt, bucket='receipts';
-            if (release) {
-              // The callback reads only metadata from the frozen public manifest. Never
-              // checkout or execute candidate code in this privileged workflow_run job.
-              if (run.conclusion==='skipped') return;
-              const {data: file}=await github.rest.repos.getContent({...repo,
-                path:'moments-personal/TestFlightRequest.txt',ref:run.head_sha});
-              if(Array.isArray(file)||file.encoding!=='base64'||typeof file.content!=='string') throw new Error('Invalid frozen manifest');
+            const readReceipt=async run=>{
+              if(!valid(run))return null;
+              const release=run.workflow_id===tfWF.id;
+              if(release&&(run.event!=='push'||!run.head_commit?.message?.includes('[testflight:internal-diagnostic]')||
+                  run.head_commit.message.includes('[testflight:external]')))return null;
+              const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{
+                ...repo,run_id:run.id,attempt_number:run.run_attempt,per_page:100});
+              const state=name=>{
+                const rows=jobs.filter(j=>j.name===name);
+                return rows.length===1&&rows[0].status==='completed'?(rows[0].conclusion||'unknown'):'missing';
+              };
+              const failed_jobs=jobs.filter(j=>['failure','timed_out','action_required','startup_failure'].includes(j.conclusion))
+                .slice(0,32).map(j=>({id:j.id,name:j.name,conclusion:j.conclusion}));
+              const common={run:run.id,attempt:run.run_attempt,branch:run.head_branch,conclusion:run.conclusion,
+                failed_jobs,completed_at:run.updated_at};
+              if(!release){
+                const safety={native:state('Native build (once)'),device:state('Device SDK build (unsigned arm64)'),release:state('Release cold-start smoke')};
+                return {bucket:'receipts',item:{...common,source:run.head_sha,safety,
+                  full_gate:run.conclusion==='success'&&Object.values(safety).every(x=>x==='success')&&
+                  state('Full regression gate and verified simulator app')==='success'}};
+              }
+              const {data:file}=await github.rest.repos.getContent({...repo,path:'moments-personal/TestFlightRequest.txt',ref:run.head_sha});
+              if(Array.isArray(file)||file.encoding!=='base64')throw Error('Invalid frozen release manifest');
               const prefix='MOMENTS_RELEASE_V1 ';
-              const row=Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/).filter(s=>s.startsWith(prefix)).at(-1);
-              if(!row) return;
-              const request=JSON.parse(row.slice(prefix.length));
-              if(!/^[0-9a-f]{40}$/.test(request.source??'')||!Number.isSafeInteger(request.ci_run)||request.ci_run<=0||
-                !['repair-diagnostic','first_green'].includes(request.stage)) throw new Error('Invalid release callback identity');
+              const line=Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/).filter(x=>x.startsWith(prefix)).at(-1);
+              if(!line)return null;
+              const req=JSON.parse(line.slice(prefix.length));
+              if(!/^[0-9a-f]{40}$/.test(req.source??'')||!Number.isSafeInteger(req.ci_run)||req.ci_run<=0||
+                !['repair-diagnostic','first_green'].includes(req.stage)||!Number.isSafeInteger(run.run_number))throw Error('Invalid frozen release identity');
               const archive=jobs.filter(j=>j.name==='Archive and upload TestFlight beta');
-              const uploaded=archive.length===1 && (archive[0].steps||[]).some(s=>
-                s.name==='Verify, export and upload exact audited archive' && s.conclusion==='success');
-              bucket='release_receipts';
-              receipt={run:run.id,attempt:run.run_attempt,source:request.source,request_sha:run.head_sha,
-                ci_run:request.ci_run,stage:request.stage,requested_async:request.verification==='async',
-                build:run.run_number+'.'+run.run_attempt,branch:run.head_branch,conclusion:run.conclusion,
-                uploaded,apple_installable:'unverified',failed_jobs:failed,completed_at:run.updated_at};
-            } else {
-              const full = state('Full regression gate and verified simulator app')==='success' && run.conclusion==='success';
-              receipt = {run:run.id, attempt:run.run_attempt, source:run.head_sha,
-                branch:run.head_branch, conclusion:run.conclusion, full_gate:full, failed_jobs:failed,
-                safety:{native:state('Native build (once)'),device:state('Device SDK build (unsigned arm64)'),
-                  release:state('Release cold-start smoke')},completed_at:run.updated_at};
+              const uploaded=archive.length===1&&archive[0].steps?.some(s=>s.name==='Verify, export and upload exact audited archive'&&s.conclusion==='success')===true;
+              return {bucket:'release_receipts',item:{...common,source:req.source,request_sha:run.head_sha,ci_run:req.ci_run,
+                stage:req.stage,requested_async:req.verification==='async',build:run.run_number+'.'+run.run_attempt,
+                uploaded,reused:state('Reuse exact uploaded build; no new Mac')==='success',apple_installable:'unverified'}};
+            };
+            const initial=await read();
+            const runs=new Map();
+            // Reconcile bounded real history on every event as well as on the periodic/manual fallback.
+            // Some GitHub workflow_run events are delayed or missing; never depend only on the payload.
+            for(const wf of [ciWF,tfWF]){
+              const {data}=await github.rest.actions.listWorkflowRuns({...repo,workflow_id:wf.id,branch,status:'completed',per_page:30});
+              for(const r of data.workflow_runs||[])if(valid(r))runs.set(r.id+':'+r.run_attempt,r);
             }
-            const path = 'docs/moments-ci-results.json';
-            const branch = context.payload.repository.default_branch;
-            for (let attempt=0; attempt<4; attempt++) {
-              let sha, current={schema:1, receipts:[], release_receipts:[]};
-              try {
-                const {data} = await github.rest.repos.getContent({...repo, path, ref:branch});
-                sha=data.sha;
-                current=JSON.parse(Buffer.from(data.content,'base64').toString('utf8'));
-                if (current.schema!==1 || !Array.isArray(current.receipts)) throw new Error('Invalid CI receipt file');
-              } catch (e) { if (e.status!==404) throw e; }
-              if (current[bucket]===undefined) current[bucket]=[];
-              if(!Array.isArray(current[bucket])) throw new Error('Invalid receipt bucket');
-              if (current[bucket].some(x=>x.run===receipt.run && x.attempt===receipt.attempt)) return;
-              current[bucket]=[receipt,...current[bucket]].slice(0,32);
-              try {
-                await github.rest.repos.createOrUpdateFileContents({...repo,path,branch,...(sha ? {sha} : {}),
-                  message:`docs: record Moments completion run ${receipt.run} attempt ${receipt.attempt} [skip ci]`,
-                  content:Buffer.from(JSON.stringify(current,null,2)+'\n').toString('base64')});
-                core.info(`Recorded completion run ${receipt.run} attempt ${receipt.attempt}: ${receipt.conclusion}`);
+            const event=context.payload.workflow_run;
+            if(event&&valid(event)){
+              const {data}=await github.rest.actions.getWorkflowRun({...repo,run_id:event.id});
+              if(valid(data)&&data.run_attempt===event.run_attempt)runs.set(data.id+':'+data.run_attempt,data);
+            }
+            const fresh=[];
+            for(const r of runs.values()){
+              const bucket=r.workflow_id===tfWF.id?'release_receipts':'receipts';
+              if(initial.d[bucket].some(x=>id(x)===r.id+':'+r.run_attempt))continue;
+              const receipt=await readReceipt(r);
+              if(receipt)fresh.push(receipt);
+            }
+            const write=async(sha,d,message)=>github.rest.repos.createOrUpdateFileContents({...repo,path,branch:main,sha,
+              message,content:Buffer.from(JSON.stringify(d,null,2)+'\n').toString('base64')});
+            for(let retry=0;retry<5;retry++){
+              const {sha,d}=await read();let changed=false;
+              for(const {bucket,item} of fresh){
+                if(!d[bucket].some(x=>id(x)===id(item))){d[bucket].push(item);changed=true;}
+              }
+              for(const bucket of ['receipts','release_receipts']){
+                d[bucket].sort((a,b)=>Date.parse(b.completed_at)-Date.parse(a.completed_at)||b.run-a.run);
+                d[bucket]=d[bucket].slice(0,64);
+              }
+              // Only the latest actually uploaded build is eligible; a later green upload
+              // already supplies the notification and an obsolete diagnostic is not reannounced.
+              const uploaded=d.release_receipts.filter(x=>x.uploaded===true).sort((a,b)=>b.run-a.run||b.attempt-a.attempt)[0];
+              let notice=null;
+              if(uploaded?.stage==='repair-diagnostic'&&Date.parse(uploaded.completed_at)>=cutoff){
+                const ci=d.receipts.find(x=>x.source===uploaded.source&&x.full_gate===true);
+                if(ci){
+                  const {data:liveCI}=await github.rest.actions.getWorkflowRun({...repo,run_id:ci.run});
+                  const {data:liveTF}=await github.rest.actions.getWorkflowRun({...repo,run_id:uploaded.run});
+                  const ciCheck=liveCI.run_attempt===ci.attempt?await readReceipt(liveCI):null;
+                  const tfCheck=liveTF.run_attempt===uploaded.attempt?await readReceipt(liveTF):null;
+                  if(ciCheck?.item.full_gate===true&&tfCheck?.item.uploaded===true&&ciCheck.item.source===tfCheck.item.source){
+                    const key=id(uploaded);
+                    let upgrade=d.green_upgrades.find(x=>x.key===key);
+                    if(!upgrade){
+                      upgrade={key,source:uploaded.source,build:uploaded.build,release_run:uploaded.run,release_attempt:uploaded.attempt,
+                        ci_run:ci.run,ci_attempt:ci.attempt,verified_at:new Date().toISOString(),notification:'pending'};
+                      d.green_upgrades.unshift(upgrade);changed=true;
+                    }
+                    if(upgrade.notification!=='sent'&&!(upgrade.notification==='claimed'&&Date.parse(upgrade.lease_until)>Date.now())){
+                      upgrade.notification='claimed';upgrade.claim_run=context.runId;
+                      upgrade.lease_until=new Date(Date.now()+10*60000).toISOString();notice=upgrade;changed=true;
+                    }
+                  }
+                }
+              }
+              d.green_upgrades=d.green_upgrades.slice(0,64);
+              if(!changed){core.info('No new completion receipts or pending notice.');return;}
+              try{
+                await write(sha,d,'docs: reconcile exact Moments delivery evidence [skip ci]');
+                core.info('Persisted '+fresh.length+' fetched receipts; no build is declared installable by this job.');
+                if(notice)core.setOutput('notice',JSON.stringify(notice));
                 return;
-              } catch (e) { if (e.status!==409 && e.status!==422) throw e; }
+              }catch(error){if(![409,422].includes(error.status))throw error;}
             }
-            throw new Error('Could not persist CI receipt after four conditional writes');
+            throw Error('Receipt reconciliation CAS conflict after five attempts');
+      - name: Notify owner of exact existing build becoming fully green
+        id: notice
+        if: steps.reconcile.outputs.notice != ''
+        env:
+          NOTICE: ${{ steps.reconcile.outputs.notice }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, smtplib, ssl
+          from email.message import EmailMessage
+          notice=json.loads(os.environ["NOTICE"])
+          build=notice["build"]
+          source=notice["source"]
+          if not re.fullmatch(r"\d+\.\d+",build) or not re.fullmatch(r"[0-9a-f]{40}",source):
+              raise ValueError("invalid exact notice")
+          password=os.environ.get("GMAIL_APP_PASSWORD","").replace(" ","")
+          if not password:
+              raise RuntimeError("Missing Gmail notification secret; pending receipt will retry")
+          ci=int(notice["ci_run"]);release=int(notice["release_run"])
+          msg=EmailMessage()
+          msg["From"]=msg["To"]="hypapril@gmail.com"
+          msg["Subject"]=f"[Moments TestFlight] {build} · 同源码全量 CI 已通过"
+          msg["Message-ID"]=f"<moments-green-{release}-{notice['release_attempt']}@moments.internal>"
+          msg.set_content(f"墨漫 {build} 的精确源码现已通过全量 CI，无需下载相同源码的新包。\n源码：{source}\nCI：https://github.com/EvieHe/moments/actions/runs/{ci}\n原上传：https://github.com/EvieHe/moments/actions/runs/{release}\nApple 可安装资格及真机验收仍独立确认；本邮件不代表新上传或真机验收通过。")
+          with smtplib.SMTP_SSL("smtp.gmail.com",465,context=ssl.create_default_context(),timeout=30) as smtp:
+              smtp.login("hypapril@gmail.com",password)
+              smtp.send_message(msg)
+          print("Exact green status notification sent.")
+          PY
+      - name: Mark exact notification sent
+        if: steps.notice.outcome == 'success' && steps.reconcile.outputs.notice != ''
+        uses: actions/github-script@v8
+        env:
+          NOTICE: ${{ steps.reconcile.outputs.notice }}
+        with:
+          script: |
+            const n=JSON.parse(process.env.NOTICE),repo=context.repo,path='docs/moments-ci-results.json';
+            for(let i=0;i<5;i++){
+              const {data}=await github.rest.repos.getContent({...repo,path,ref:'main'});
+              const d=JSON.parse(Buffer.from(data.content,'base64').toString('utf8'));
+              const item=d.green_upgrades?.find(x=>x.key===n.key&&x.claim_run===context.runId);
+              if(!item||item.notification==='sent')return;
+              item.notification='sent';item.notified_at=new Date().toISOString();delete item.lease_until;
+              try{
+                await github.rest.repos.createOrUpdateFileContents({...repo,path,branch:'main',sha:data.sha,
+                  message:'docs: record exact green owner notification [skip ci]',content:Buffer.from(JSON.stringify(d,null,2)+'\n').toString('base64')});
+                return;
+              }catch(error){if(![409,422].includes(error.status))throw error;}
+            }
+            throw Error('Email sent but receipt CAS failed; reconcile notification before resending');
