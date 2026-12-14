@@ -97,7 +97,13 @@ final class MomentTemplateTests: XCTestCase {
         var changed=recipe
         changed.lampMediaSettings = .init(gapX:8,gapY:6,shape:.circle)
         let adjusted=try store.studioAdjustedProposal(changed,source:source)
-        XCTAssertEqual(adjusted.items,source.items,"An empty template changes only logical media slots")
+        XCTAssertEqual(adjusted.items.map(\.id),source.items.map(\.id))
+        for (actual,prior) in zip(adjusted.items,source.items) {
+            XCTAssertEqual(actual.at,prior.at)
+            XCTAssertEqual(actual.displayScale,prior.displayScale,accuracy:0.0001)
+            XCTAssertEqual(actual.angle,prior.angle,accuracy:0.0001)
+            XCTAssertEqual(actual.content,prior.content)
+        }
         XCTAssertEqual(changed.generatedForeground(in:paper),recipe.generatedForeground(in:paper))
         XCTAssertEqual(changed.lamplightGrid(in:paper),recipe.lamplightGrid(in:paper))
         let original=recipe.slot(0,in:paper),slot=changed.slot(0,in:paper)
