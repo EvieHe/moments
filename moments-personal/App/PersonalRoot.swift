@@ -6995,6 +6995,7 @@ struct PersonalRoot: View {
                         .accessibilityIdentifier("editor-layout-selected")
                 }
                 // Keep the existing More menu visible when photo tools overflow the dock.
+                // Keep this ahead of the scrollable photo tool tail; Release smoke checks initial reachability.
                 if layer.isPhoto && !isTyping {
                     StartupDeferredView {photoMoreMenu(layer,day:day,page:page)}
                 }
