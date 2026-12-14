@@ -564,6 +564,8 @@ struct DailyCollectionBrowser: View {
     let share:([String])->Void
     let outline:([String],Set<UUID>)->Void
     let open: (DailyStickerRecord) -> Void
+    var focusID: UUID? = nil
+    var openJournal: (() -> Void)? = nil
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var dynamicType
     @State private var days: [String] = []
@@ -650,7 +652,7 @@ struct DailyCollectionBrowser: View {
         let settling=Binding<Bool>(get:{key==day && densitySettling},set:{value in if key==day {densitySettling=value}})
         return SharedStickerGrid(keys:records.map{$0.id.uuidString},scope:"daily-"+key,columns:$gridColumns,anchor:anchor,
             settling:settling,gate:dailyTouches,enabled:key==day,captionHeight:captionHeight,
-            landingKey:records.first(where:{landingIDs.contains($0.id)})?.id.uuidString,
+            landingKey:(records.first(where:{landingIDs.contains($0.id)})?.id ?? records.first(where:{$0.id == focusID})?.id)?.uuidString,
             cancelSweep:{if let restored=sweep.cancel(){sweepSelection.wrappedValue=restored}},
              touchBegan:{touchDay=day;touchSelectingSnapshot=selecting;touchSelectionSnapshot=selected},
              pinchBegan:{if touchDay==day {selecting=touchSelectingSnapshot;selected=touchSelectionSnapshot}},
@@ -691,6 +693,10 @@ struct DailyCollectionBrowser: View {
             Menu {
                 Toggle(MomentL10n.text("Time stamp"),isOn:$showTime)
                 Toggle(MomentL10n.text("Place stamp"),isOn:$showPlace)
+                if !selecting, let openJournal {
+                    Button(MomentL10n.text(store.hasVisibleContent(day) ? "Open journal" : "New journal"),action:openJournal)
+                        .accessibilityIdentifier("daily-open-journal")
+                }
                 if !store.books.isEmpty {
                     Button(MomentL10n.text("New page in a notebook"),action:generateInBook)
                         .disabled(store.dailyRecords(day).isEmpty || (selecting && selected.isEmpty))
