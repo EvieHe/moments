@@ -82,3 +82,10 @@
 - B04 默认暖灰纸面为整个轨道的背景而非单贴纸矩形；原有列表背景设置复用，保留用户明确配置。默认轮廓暖白 2pt、薄暖灰外缘、阴影 18%/5pt/y3；设置内预览/恢复默认一致，原始素材/手帐内容不受影响。
 - B05 保留 native ScrollView 的惯性、吸附、懒加载、日内长按取贴、点击、双指密度及动态播放上限。候选 UPCarouselFlowLayout / StackedItemsCarousel 作为布局算法参考（MIT），不直接引入 UIKit host 破坏 SwiftUI preference 命中链及 iOS17 兼容。实际组件运行兼容性尚未证明；本实现依赖系统滚动而非另造手势引擎。
 - B06 测试 0/1/2/5/10/30/100 张、间隔空日、跨月/年、连续拖动、反向、打断、边界、动态素材、后台恢复及设置。验证真实异形贴纸原生截图和录屏、几何、性能；未执行不得称完成。个人 TF 优先，全量 CI 并行，按既有安全门禁。
+
+### r3 实施记录（候选 6df8db6）
+- 集成提交 b2073ef、e2af918、7b82a97、6df8db6；以最新集成源码 6df8db645eb0ccbc23eeeb3a48e2680165a2fa6f 为准，保留并行 Agent 的修复。查阅 UPCarouselFlowLayout / StackedItemsLayout 原始 Swift 源码，借鉴 native scroll offset 驱动的距离变换、渐变进出、稳定身份；未复制第三方代码或引入运行时依赖，组件实际 iOS 示例未运行。
+- B01–B05 有代码候选：中央固定 stride、边缘连续 smoothstep 渐隐（最多3静态轮廓）、间隔日期查找、固定外壳及 native ScrollView、CADisplayLink 可中断过渡、首尾 handoff 保护、暖纸面/外缘/阴影、共享设置、动态帧暂停续播及取贴门控。非单一跨日期 UICollectionView；按旧边缘意图使用原生当前日 ScrollView + 有界相邻预览层，避免长列表惯性意外跨日。明确点空日仍可添加，不新增首页路径。设置背景增加纸面选项，显式旧配置保留；新默认值不改变已保存手帐。
+- B06 新增几何/跳日/反向中断/有界叠层 XCTest、5 张异形贴纸原生测试检查中央间距及 Notebooks Y±1、跨空日及空日创作、30 张双向遍历。CI 复用分片并采集专门模拟器录屏，不额外占用 Mac。独立 Linux Swift 几何实现同式 273068 条断言通过；不是原生编译或实际 UI 证据。全部 B01–B06 尚未验收，真实混合动态与100张原生压力、设备 FPS 和审美逐帧审查未完成。
+- 中间 e2af918 原生失败：visualEffect Sendable closure 读取 main actor edgeShift；后续移除该引用并拆生命周期 helper，精确新源待原生编译。前一版 TF #49254301983 失败于 Release cold-start safety；旧 CI 另有历史专项测试失败，不绕过。
+- 最新 [全量 CI #49271972382](https://github.com/EvieHe/moments/actions/runs/49271972382)，个人诊断发布元数据 45c3ea2ab79a05d83f7d8c66022fe1c9ca71e3bb，[TF #49272085522](https://github.com/EvieHe/moments/actions/runs/49272085522)。保留安全检查，正式视觉验收、真机及上传尚未确认。实现代码存在不计为实际验收通过。
