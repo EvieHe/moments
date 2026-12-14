@@ -511,44 +511,66 @@ struct StudioPicker: View {
             request(target)
         } label:{
             VStack(spacing:5) {
-                ZStack {
-                    if let bg=recipe.background {
-                        JournalThumbnail(store:store,key:bg.still,tier:.small,showProgress:false){ image in
-                            Image(uiImage:image).resizable().scaledToFill()
-                        }.frame(width:66,height:88).clipped()
-                    } else if let color=recipe.color {color.color}
-                    else {StudioArtwork(recipe:recipe)}
-                    let media=mediaCandidates
-                    ForEach(0..<min(recipe.capacity,31),id:\.self) { i in
-                        let slot=recipe.slot(i)
-                        let frame=slot.frame
-                        let paper=JournalPaperRatio.portrait.extent
-                        let transform=recipe.initialTransform ?? StudioInstanceTransform()
-                        let center=transform.point(LayerPoint(x:frame.midX,y:frame.midY*paper.height/340))
-                        if i<media.count || recipe.kind != .lamp || i%3 == 1 {
-                            Group {
-                                if i<media.count {
-                                    JournalThumbnail(store:store,key:media[i].sticker,tier:.small,showProgress:false){ image in
-                                        Image(uiImage:image).resizable().scaledToFill()
-                                    }
-                                } else {
-                                    Image(i%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
-                                }
-                            }
-                                .frame(width:frame.width*66*transform.factor,height:frame.height*88*transform.factor).clipped().clipShape(JournalEditorPhotoMask(shape:slot.shape ?? .original,fraction:slot.corner,contour:slot.contour))
-                                .rotationEffect(.degrees(slot.angle+transform.angle))
-                                .position(x:center.x*66,y:center.y*340/paper.height*88)
+                let media=mediaCandidates
+                let count=min(recipe.capacity,31)
+                let shown=Array(0..<count).filter{i in media.isEmpty ? recipe.kind != .lamp || i%3 == 1:i<media.count}
+                StudioTemplateArt(recipe:recipe,store:store,paper:page.fixedBounds ?? JournalPaperRatio.portrait.extent,filledSlots:shown) {i in
+                    if i<media.count {
+                        JournalThumbnail(store:store,key:media[i].sticker,tier:.small,showProgress:false){ image in
+                            Image(uiImage:image).resizable().aspectRatio(contentMode:media[i].isSticker ? .fit:.fill)
                         }
+                    } else {
+                        Image(i%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
                     }
-                    let shown=Set((0..<min(recipe.capacity,31)).filter{ i in
-                        i<media.count || recipe.kind != .lamp || i%3 == 1
-                    })
-                    StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true,previewFilledSlots:shown)
                 }.frame(width:66,height:88).clipShape(RoundedRectangle(cornerRadius:7))
                  .overlay {if recipe == (selectedTemplate ?? page.studio) {RoundedRectangle(cornerRadius:7).strokeBorder(lineWidth:2)}}
                 Text(verbatim:name).font(.caption)
             }
         }.accessibilityLabel(Text(verbatim:name))
+    }
+}
+
+/// One artwork compositor for the template catalog and creation preview.
+@MainActor
+struct StudioTemplateArt<Media:View>:View {
+    let recipe:MomentTemplate
+    let store:PersonalStore
+    let paper:CGRect
+    let filledSlots:[Int]
+    let media:(Int)->Media
+    init(recipe:MomentTemplate,store:PersonalStore,paper:CGRect,filledSlots:[Int],@ViewBuilder media:@escaping(Int)->Media) {
+        self.recipe=recipe;self.store=store;self.paper=paper;self.filledSlots=filledSlots;self.media=media
+    }
+    var body:some View {
+        Rectangle().fill(.clear).aspectRatio(paper.width/paper.height,contentMode:.fit)
+            .overlay {
+                GeometryReader { proxy in
+                    if let background=recipe.background {
+                        JournalThumbnail(store:store,key:background.still,tier:.small,showProgress:false){ image in
+                            Image(uiImage:image).resizable().scaledToFill()
+                                .frame(width:proxy.size.width,height:proxy.size.height).clipped()
+                        }
+                    } else {StudioArtwork(recipe:recipe)}
+                }
+            }
+            .overlay {
+                GeometryReader { proxy in
+                    let transform=recipe.initialTransform ?? StudioInstanceTransform()
+                    ForEach(filledSlots,id:\.self) { index in
+                        let spec=recipe.slot(index,in:paper),frame=spec.frame
+                        let center=transform.point(LayerPoint(x:frame.midX,y:frame.midY*paper.height/340))
+                        media(index)
+                            .frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor)
+                            .clipped().clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
+                            .rotationEffect(.degrees(spec.angle+transform.angle))
+                            .position(x:center.x*proxy.size.width,y:center.y*340/paper.height*proxy.size.height)
+                    }
+                }
+            }
+            .overlay {
+                StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true,previewFilledSlots:Set(filledSlots),previewPaper:paper)
+            }
+            .clipped().accessibilityHidden(true)
     }
 }
 
