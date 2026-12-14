@@ -427,6 +427,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(first.exists)
         XCTAssertLessThanOrEqual(first.frame.minX-strip.frame.minX,18,"The first sticker must not begin in the middle")
         XCTAssertFalse(app.buttons["daily-open-collection"].exists)
+        captureScreenshot(app,name:"Daily-ribbon-natural-leading-edge")
         // Native virtualization can keep offscreen cards out of the accessibility
         // tree. Record accessible IDs reached by actual swipes rather than
         // trusting a counter which could still hide the final two records.
@@ -454,6 +455,85 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(strip.exists,"Returning toward the first card cannot cross dates in the same gesture")
         for _ in 0..<8 where strip.exists && !olderRibbon.exists { strip.swipeRight() }
         XCTAssertTrue(olderRibbon.waitForExistence(timeout:5),"A separate outward swipe at the boundary should reach the previous day")
+        captureScreenshot(app,name:"Daily-ribbon-empty-adjacent-date")
+        olderRibbon.swipeLeft()
+        XCTAssertTrue(strip.waitForExistence(timeout:5),"Returning from an empty date restores the next day's first sticker")
+        XCTAssertTrue(app.buttons["day-"+fixture.day].isSelected || strip.exists)
+        captureScreenshot(app,name:"Daily-ribbon-return-to-leading-edge")
+    }
+
+    @MainActor
+    func testDailyRibbonThirtyRecordsPinchAndSettings() throws {
+        let fixture=try mixedJournalBackup()
+        var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(root["notebook"] as? [String:Any])
+        let stickers=try XCTUnwrap(notebook["stickers"] as? [String:Any]).keys.sorted()
+        XCTAssertGreaterThanOrEqual(stickers.count,2)
+        var media=try XCTUnwrap(root["media"] as? [String:String])
+        let ids=(0..<30).map{_ in UUID().uuidString}
+        notebook["dailyStickers"]=try ids.enumerated().map {index,id in
+            let image=UIGraphicsImageRenderer(size:CGSize(width:32,height:32)).image {context in
+                UIColor(hue:CGFloat(index)/30,saturation:0.75,brightness:0.82,alpha:1).setFill()
+                context.cgContext.fill(CGRect(x:0,y:0,width:32,height:32))
+            }
+            let bytes=try XCTUnwrap(image.pngData())
+            let key=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
+            media[key]=bytes.base64EncodedString()
+            return ["id":id,"day":fixture.day,"asset":stickers[index%stickers.count],"source":key,
+                    "recorded":1000+index,"metadata":[:]] as [String:Any]
+        }
+        root["notebook"]=notebook;root["media"]=media;root["version"]=4
+        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
+        app.buttons["day-"+fixture.day].tap()
+        let strip=app.scrollViews["daily-ribbon-"+fixture.day].firstMatch
+        let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout:5))
+        func visible()->Bool {
+            strip.exists && strip.isHittable && browse.frame.insetBy(dx:-1,dy:-1).contains(strip.frame)
+                && strip.frame.maxY<=app.buttons["write-today"].frame.minY+1
+        }
+        for _ in 0..<5 where !visible() {browse.swipeUp()}
+        XCTAssertTrue(visible(),app.debugDescription)
+        for index in 0..<20 {
+            strip.pinch(withScale:index.isMultiple(of:2) ? 1.16:0.86,velocity:index.isMultiple(of:2) ? 1:-1)
+            XCTAssertTrue(strip.exists,"Pinch changed the selected date at iteration \(index)")
+            XCTAssertFalse(app.buttons["daily-back"].exists,"Pinch entered daily collection")
+            XCTAssertFalse(app.buttons["journal-done"].exists,"Pinch began a journal placement")
+        }
+        captureScreenshot(app,name:"Daily-ribbon-after-twenty-pinches")
+        // Reset via the existing Settings drawer, not a new homepage control.
+        app.buttons["journal-settings"].tap()
+        let done=app.navigationBars["Settings"].buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout:8))
+        let reset=app.buttons["sticker-list-restore-default"]
+        for _ in 0..<6 where !reset.isHittable {app.swipeUp()}
+        XCTAssertTrue(reset.isHittable);reset.tap()
+        captureScreenshot(app,name:"Daily-ribbon-shared-settings")
+        done.tap()
+        XCTAssertTrue(strip.waitForExistence(timeout:5))
+        // An explicit date choice restarts at the leading edge; inspect all
+        // actual visible IDs rather than trusting the stored count.
+        for _ in 0..<5 where !app.buttons["day-"+fixture.day].isHittable {browse.swipeDown()}
+        app.buttons["day-"+fixture.day].tap()
+        for _ in 0..<5 where !visible(){browse.swipeUp()}
+        XCTAssertTrue(visible())
+        let cards=strip.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-"))
+        var seen=Set<String>()
+        for _ in 0..<24 {
+            for card in cards.allElementsBoundByIndex where card.isHittable {
+                if strip.frame.intersects(card.frame) {seen.insert(card.identifier)}
+            }
+            if seen.count==ids.count {break}
+            strip.coordinate(withNormalizedOffset:CGVector(dx:0.84,dy:0.5)).press(
+                forDuration:0.05,thenDragTo:strip.coordinate(withNormalizedOffset:CGVector(dx:0.24,dy:0.5)))
+            XCTAssertTrue(strip.exists,"Inertial same-day browsing must not change dates before all records are reached")
+        }
+        XCTAssertEqual(seen,Set(ids.map{"daily-ribbon-record-"+$0}))
+        captureScreenshot(app,name:"Daily-ribbon-thirty-records-tail")
+        let last=try XCTUnwrap(cards.allElementsBoundByIndex.last(where:{$0.isHittable && strip.frame.intersects($0.frame)}))
+        last.tap()
+        XCTAssertTrue(app.buttons["daily-back"].waitForExistence(timeout:5),"A normal tap must work after the pinch sequence")
+        XCTAssertFalse(app.buttons["journal-done"].exists)
     }
 
     @MainActor
