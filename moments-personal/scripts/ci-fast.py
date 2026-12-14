@@ -131,6 +131,8 @@ def main():
     run(["python3", P+"scripts/verify-copy.py"])
     run(["python3", P+"scripts/ci-result-report.py", "--self-check"])
     run(["python3", P+"scripts/ci-cache-fingerprint.py", "--self-check"])
+    run(["python3", P+"scripts/ci-compile-profile.py", "--self-check"])
+    run(["python3", P+"scripts/asc-reuse-upload.py", "--self-check"])
     paths, full = changes()
     selected = selection(paths,full)
     # Checking all sources on control changes catches accidental syntax damage

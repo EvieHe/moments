@@ -167,7 +167,7 @@ jobs:
   scope:
     name: Plan native scope (Linux)
     needs: latest-source
-    if: ${{ !cancelled() && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
+    if: ${{ !cancelled() && needs.device-evidence.outputs.invalid != 'true' && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -354,24 +354,80 @@ jobs:
         with:
           path: ${{ runner.temp }}/MomentsPersonal-build/ModuleCache.noindex
           key: moments-sdk-modules-v1-simulator-${{ steps.simulator-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}
+      - name: Restore Debug compiler CAS (pilot; no app or signed binaries)
+        id: debug-cas
+        if: steps.simulator-cache.outputs.usable == 'true' && vars.MOMENTS_DISABLE_DEBUG_CAS != '1'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/MomentsDebugCAS
+          key: moments-debug-cas-v1-${{ steps.simulator-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            moments-debug-cas-v1-${{ steps.simulator-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}-
       - name: Build app and both test bundles
         if: steps.plan.outputs.mode != 'build'
+        env:
+          MOMENTS_DISABLE_DEBUG_CAS: ${{ vars.MOMENTS_DISABLE_DEBUG_CAS }}
+          MOMENTS_DISABLE_SWIFT_PROFILE: ${{ vars.MOMENTS_DISABLE_SWIFT_PROFILE }}
         run: |
           set -euo pipefail
+          cache_flags=()
+          if [[ "${MOMENTS_DISABLE_DEBUG_CAS:-}" != 1 ]]; then
+            cache_flags=(COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/MomentsDebugCAS")
+          fi
+          profile_flags=()
+          if [[ "${MOMENTS_DISABLE_SWIFT_PROFILE:-}" != 1 ]]; then
+            profile_flags=('MOMENTS_SWIFT_PROFILE_FLAGS=-Xfrontend -warn-long-function-bodies=500 -Xfrontend -warn-long-expression-type-checking=250')
+          fi
+          started=$SECONDS
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build" \
-            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build-for-testing \
+            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO ${cache_flags[@]+"${cache_flags[@]}"} ${profile_flags[@]+"${profile_flags[@]}"} -showBuildTimingSummary build-for-testing \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-build.log"
+          echo "Native compile elapsed seconds: $((SECONDS-started))" | tee -a "$RUNNER_TEMP/MomentsPersonal-build.log"
       - name: Build only app for rapid preview
         if: steps.plan.outputs.mode == 'build'
+        env:
+          MOMENTS_DISABLE_DEBUG_CAS: ${{ vars.MOMENTS_DISABLE_DEBUG_CAS }}
+          MOMENTS_DISABLE_SWIFT_PROFILE: ${{ vars.MOMENTS_DISABLE_SWIFT_PROFILE }}
         run: |
           set -euo pipefail
+          cache_flags=()
+          if [[ "${MOMENTS_DISABLE_DEBUG_CAS:-}" != 1 ]]; then
+            cache_flags=(COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/MomentsDebugCAS")
+          fi
+          profile_flags=()
+          if [[ "${MOMENTS_DISABLE_SWIFT_PROFILE:-}" != 1 ]]; then
+            profile_flags=('MOMENTS_SWIFT_PROFILE_FLAGS=-Xfrontend -warn-long-function-bodies=500 -Xfrontend -warn-long-expression-type-checking=250')
+          fi
+          started=$SECONDS
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/MomentsPersonal-build" \
-            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build \
+            ARCHS="$(uname -m)" CODE_SIGNING_ALLOWED=NO ${cache_flags[@]+"${cache_flags[@]}"} ${profile_flags[@]+"${profile_flags[@]}"} -showBuildTimingSummary build \
             2>&1 | tee "$RUNNER_TEMP/MomentsPersonal-build.log"
+          echo "Native compile elapsed seconds: $((SECONDS-started))" | tee -a "$RUNNER_TEMP/MomentsPersonal-build.log"
+      - name: Bound Debug CAS before saving
+        id: debug-cas-bound
+        if: success() && vars.MOMENTS_DISABLE_DEBUG_CAS != '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          path="$RUNNER_TEMP/MomentsDebugCAS"
+          echo "save=false" >> "$GITHUB_OUTPUT"
+          if [[ -d "$path" ]]; then
+            size=$(du -sk "$path" | awk '{print $1}')
+            echo "Debug CAS KiB: $size"
+            if [[ "$size" -le 786432 ]]; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - name: Save bounded Debug compiler CAS
+        if: steps.debug-cas-bound.outputs.save == 'true' && steps.simulator-cache.outputs.usable == 'true' && vars.MOMENTS_DISABLE_DEBUG_CAS != '1'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/MomentsDebugCAS
+          key: moments-debug-cas-v1-${{ steps.simulator-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Save SDK module cache after successful compilation
         if: steps.simulator-cache.outputs.usable == 'true' && steps.simulator-modules.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
@@ -462,6 +518,12 @@ jobs:
             xcrun simctl shutdown "$MOMENTS_CI_UDID" || true
             xcrun simctl delete "$MOMENTS_CI_UDID" || true
           fi
+      - name: Summarize Native Debug Swift compiler hotspots and CAS evidence
+        if: always() && !cancelled()
+        continue-on-error: true
+        working-directory: moments-personal
+        run: |
+          python3 scripts/ci-compile-profile.py "$RUNNER_TEMP/MomentsPersonal-build.log" --label "Native Debug"
       - name: Attach build log
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
@@ -480,6 +542,7 @@ jobs:
     outputs:
       reused: ${{ steps.find.outputs.reused }}
       release_run: ${{ steps.find.outputs.release_run }}
+      invalid: ${{ steps.find.outputs.invalid }}
     steps:
       - name: Prefer verified archive; fall back to independent device build
         id: find
@@ -489,7 +552,10 @@ jobs:
             const repo=context.repo, start=Date.now(), deadline=start+60*60*1000;
             const {data: workflow}=await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-testflight.yml'});
             core.setOutput('reused','false');
+            core.setOutput('invalid','false');
             while (Date.now()<deadline) {
+              const exactJobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...repo,run_id:context.runId,attempt_number:Number(process.env.GITHUB_RUN_ATTEMPT),per_page:100});
+              if(exactJobs.some(j=>['Native build (once)','Release cold-start smoke'].includes(j.name)&&j.status==='completed'&&j.conclusion==='failure')){core.setOutput('invalid','true');core.info('Exact candidate already failed required safety; no redundant independent arm64 build.');return;}
               const {data: page}=await github.rest.actions.listWorkflowRuns({...repo,workflow_id:workflow.id,branch:'integration/ios-v1',event:'push',per_page:20});
               let paired=false;
               for (const run of page.workflow_runs) {
@@ -638,6 +704,50 @@ jobs:
               try{await github.rest.actions.cancelWorkflowRun({...repo,run_id:release.id});}
               catch(error){const {data:latest}=await github.rest.actions.getWorkflowRun({...repo,run_id:release.id});if(active.has(latest.status))throw error;}
               core.info('Cancelled invalid pre-upload beta '+release.id+' after exact Native failure '+ci.id);
+            }
+
+  abort-invalid-release-beta:
+    name: Stop beta with failed exact Release safety
+    needs: release-startup
+    if: ${{ !cancelled() && needs.release-startup.result == 'failure' && github.ref == 'refs/heads/integration/ios-v1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/github-script@v8
+        with:
+          script: |
+            const repo=context.repo,branch='integration/ios-v1';
+            const {data:ci}=await github.rest.actions.getWorkflowRun({...repo,run_id:context.runId});
+            const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...repo,run_id:ci.id,attempt_number:ci.run_attempt,per_page:100});
+            const native=jobs.filter(j=>j.name==='Release cold-start smoke');
+            if(native.length!==1||native[0].conclusion!=='failure')return;
+            const active=new Set(['queued','in_progress','pending','waiting','requested']);
+            const releases=(await Promise.all([...active].map(status=>github.paginate(github.rest.actions.listWorkflowRuns,{
+              ...repo,workflow_id:'moments-testflight.yml',branch,event:'push',status,per_page:100})))).flat();
+            for(const release of releases){
+              if(!active.has(release.status)||release.head_branch!==branch||
+                release.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase()||
+                !release.head_commit?.message?.includes('[testflight:internal-diagnostic]'))continue;
+              const {data:file}=await github.rest.repos.getContent({...repo,path:'moments-personal/TestFlightRequest.txt',ref:release.head_sha});
+              if(Array.isArray(file)||file.encoding!=='base64')continue;
+              const prefix='MOMENTS_RELEASE_V1 ';
+              const line=Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/).filter(s=>s.startsWith(prefix)).at(-1);
+              if(!line)continue;
+              const req=JSON.parse(line.slice(prefix.length));
+              if(req.stage!=='repair-diagnostic'||req.source!==ci.head_sha||req.ci_run!==ci.id)continue;
+              const rjobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...repo,run_id:release.id,attempt_number:release.run_attempt,per_page:100});
+              const beta=rjobs.filter(j=>j.name==='Archive and upload TestFlight beta');
+              if(beta.length>1)continue;
+              const job=beta[0],exportStep=job?.steps?.find(s=>s.name==='Verify, export and upload exact audited archive');
+              if(job?.status==='completed'||(exportStep&&exportStep.status!=='queued'&&exportStep.status!=='pending'))continue;
+              const {data:fresh}=await github.rest.actions.getWorkflowRun({...repo,run_id:release.id});
+              if(!active.has(fresh.status)||fresh.run_attempt!==release.run_attempt)continue;
+              try{await github.rest.actions.cancelWorkflowRun({...repo,run_id:release.id});}
+              catch(error){const {data:latest}=await github.rest.actions.getWorkflowRun({...repo,run_id:release.id});if(active.has(latest.status))throw error;}
+              core.info('Cancelled invalid pre-upload beta '+release.id+' after exact Release safety failure '+ci.id);
             }
 
   ui-admission:
@@ -819,6 +929,12 @@ jobs:
             du -sh "$path"
             if [[ "$(du -sk "$path" | awk '{print $1}')" -gt 1572864 ]]; then rm -rf "$path"; fi
           fi
+      - name: Summarize Release simulator Swift compiler hotspots and CAS evidence
+        if: always() && !cancelled()
+        continue-on-error: true
+        working-directory: moments-personal
+        run: |
+          python3 scripts/ci-compile-profile.py "$RUNNER_TEMP/MomentsReleaseSmoke-build.log" --label "Release simulator"
       - name: Attach Release startup build log
         if: always()
         uses: actions/upload-artifact@v4
