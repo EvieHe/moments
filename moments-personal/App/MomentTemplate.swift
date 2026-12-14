@@ -119,6 +119,8 @@ struct MomentTemplate: Codable, Equatable {
     var calendarDefinition:JournalCalendarRecipe?
     // Saved period-driven presets retain their composition without freezing a month's slots.
     var initialTransform:StudioInstanceTransform?
+    // Only deterministic generated role IDs, never page or media identities.
+    var hiddenForegroundRoles:Set<UUID>?
     var editableForeground:Bool?
     var fixed:[PersonalLayer]?
     var background:PaperBackgroundAsset?
@@ -208,8 +210,12 @@ struct MomentTemplate: Codable, Equatable {
     }
 
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
+    static var portableForegroundRoleIDs:Set<UUID> {
+        let names=["title","subtitle","calendar-grid","caption","heading","quote","mantra"] + (0..<7).map{"weekday-\($0)"} + (0..<31).map{"date-\($0)"}
+        return Set(names.map{PersonalPage.stableID("studio-foreground-"+$0)})
+    }
     var valid: Bool {
-        extrasValid && (initialTransform.map{$0.valid && periodDriven} ?? true) && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
+        extrasValid && (hiddenForegroundRoles?.isSubset(of:Self.portableForegroundRoleIDs) ?? true) && (initialTransform.map{$0.valid && periodDriven} ?? true) && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
         (motion.stagger.map { (0...0.2).contains($0) } ?? true) && slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
     }
     var first: Date { Self.calendar.date(from: DateComponents(year: year,month: month,day: 1,hour: 12)) ?? .distantPast }
@@ -363,9 +369,17 @@ struct MomentTemplate: Codable, Equatable {
         value.background=includeBackground ? page.paperBackground:nil
         value.framing=includeBackground ? page.backgroundFraming:nil
         value.initialTransform=value.periodDriven ? page.studioInstanceTransform:nil
+        if includeAuthored == false {
+            value.caption=value.calendarDefinition == nil ? Self(value.kind).caption:""
+            value.strokes=nil
+        }
         if value.background != nil {value.color=nil}
         if value.kind == .lamp { value.lamplightGridIncluded = page.items.contains(where: \.isLamplightGrid) }
         let generated=Set(value.generatedForeground(in:bounds).map(\.id))
+        let missing=generated.subtracting(Set(page.items.map(\.id)))
+        let hidden=(value.hiddenForegroundRoles ?? []).union(page.studioForegroundTombstones ?? []).union(missing)
+            .intersection(Self.portableForegroundRoleIDs)
+        value.hiddenForegroundRoles=hidden.isEmpty ? nil:hidden
         value.fixed=page.items.compactMap { item in
             // Generated labels are represented by their recipe, never embedded
             // twice with instance IDs. A fixed layer is independent authored art.
@@ -464,7 +478,7 @@ extension MomentTemplate {
                 let width=definition.kind == .week ? 78.0:definition.kind == .year ? 36.0:min(22,slot.frame.width)
                 text("date-\(i)",slot.label,slot.labelCenter,width,size,ink,font:definition.kind == .year ? "CourierNewPSMT":nil,opacity:0.9,date:slot.key)
             }
-            return result
+            return result.filter{!(hiddenForegroundRoles ?? []).contains($0.id)}
         }
         func design(_ x:Double,_ y:Double)->CGPoint {CGPoint(x:x*paper.width/1290,y:y*paper.height/1720)}
         let u=paper.width/1290
@@ -485,7 +499,7 @@ extension MomentTemplate {
         case .coast:
             text("caption",caption,design(1042,1270),304*u,32*u,dark,font:"ChalkboardSE-Regular",angle:-16)
         }
-        return result
+        return result.filter{!(hiddenForegroundRoles ?? []).contains($0.id)}
     }
     var showsLamplightGrid: Bool { kind == .lamp && (lamplightGridIncluded ?? ornaments) }
     var lamplightGridDesignFrame: CGRect {
@@ -601,24 +615,27 @@ struct StudioArtwork: View, Animatable {
                 if previewGeneratedText && recipe.editableForeground == true {
                     let paper=JournalPaperRatio.portrait.extent
                     let u=1290/paper.width
-                    let foreground=recipe.generatedForeground(in:paper)
+                    let foreground=recipe.generatedForeground(in:paper).compactMap{layer -> PersonalLayer? in
+                        guard let transform=recipe.initialTransform else{return layer}
+                        return try? transform.applying(to:layer)
+                    }
                     if recipe.calendarDefinition?.kind == .blue {
                         for layer in foreground where layer.isLamplightGrid {
                             guard let decoration=layer.decoration,let rows=decoration.lamplightGridRows else{continue}
-                            let frame=CGRect(x:(layer.at.x*340-decoration.width/2)*u,
-                                y:(layer.at.y*340-decoration.height/2)*u,width:decoration.width*u,height:decoration.height*u)
+                            let dimensions=layer.logicalSize()
+                            var grid=context
+                            grid.translateBy(x:layer.at.x*1290,y:layer.at.y*340/paper.height*1720)
+                            grid.rotate(by:.degrees(layer.angle))
+                            let frame=CGRect(x:-dimensions.width*u/2,y:-dimensions.height*u/2,width:dimensions.width*u,height:dimensions.height*u)
                             let path=LamplightGridShape(rows:rows).path(in:frame)
-                            context.stroke(path,with:.color(decoration.color.color.opacity(layer.displayOpacity)),lineWidth:decoration.stroke*u)
+                            grid.stroke(path,with:.color(decoration.color.color.opacity(layer.displayOpacity)),lineWidth:decoration.stroke*u*layer.displayScale)
                         }
                     }
-                    var dateIndex=0
+                    let dateIndices=Dictionary(uniqueKeysWithValues:(0..<recipe.capacity).map{(PersonalPage.stableID("studio-foreground-date-\($0)"),$0)})
                     for layer in foreground where layer.isText {
                         var opacity=layer.displayOpacity
-                        if layer.calendarLabelDate != nil {
-                            if previewFilledSlots?.contains(dateIndex)==true {
-                                opacity=recipe.calendarDefinition?.kind.filledOpacity ?? 0.4
-                            }
-                            dateIndex+=1
+                        if let index=dateIndices[layer.id],previewFilledSlots?.contains(index)==true {
+                            opacity=recipe.calendarDefinition?.kind.filledOpacity ?? 0.4
                         }
                         var label=context
                         label.translateBy(x:layer.at.x*1290,y:layer.at.y*340/paper.height*1720)
