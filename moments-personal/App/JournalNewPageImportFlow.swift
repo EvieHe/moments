@@ -438,6 +438,7 @@ struct JournalNewPageImportFlow:View {
     @State private var finished=false
     private var count:Int {providers.count+shots.count}
     private var itemLimit:Int {
+        if inCreation && purpose.extracts {return JournalFreeStickerImport.limit}
         guard inCreation,purpose == .template,let recipe,creationScreens.contains(.templatePreview) else{return limit}
         return max(count,min(100,max(0,recipe.capacity-stickerIDs.count)))
     }
@@ -505,7 +506,7 @@ struct JournalNewPageImportFlow:View {
     private var reviewingSubjects:Bool {step==0 && (reviewingExistingSubjects || (inCreation && creationScreen == .subjects))}
     private var subjectLimit:Int {
         if !inCreation {return subjectSelectionLimit}
-        return purpose == .collect || purpose == .readySticker || purpose == .daily ? 30:12
+        return purpose.extracts ? JournalFreeStickerImport.limit : 12
     }
     private var selectedSubjectIDs:[JournalSubjectReviewID] {subjectSelection.ordered}
     private var selectedSubjectMedia:[JournalLayoutPreparedMedia] {
@@ -828,7 +829,7 @@ struct JournalNewPageImportFlow:View {
             }.background(Color(uiColor:.systemBackground))
         case .stickers:
             JournalCreationStickerSelection(store:store,ids:$stickerIDs,
-                limit:creationScreens.contains(.collected) ? 12:max(stickerIDs.count,max(0,(creationScreens.dropLast().last == .templatePreview ? (recipe?.capacity ?? 12):12)-count)),
+                limit:creationScreens.contains(.collected) ? JournalFreeStickerImport.limit:max(stickerIDs.count,max(0,(creationScreens.dropLast().last == .templatePreview ? (recipe?.capacity ?? 12):JournalFreeStickerImport.limit)-count)),
                 allowedIDs:creationScreens.contains(.collected) ? Set(collectedIDs):nil,confirm:{
                 if creationScreens.dropLast().last == .templatePreview {
                     withAnimation(JournalMotion.local(reduced:reduceMotion)) {_=creationScreens.popLast()}
@@ -850,7 +851,7 @@ struct JournalNewPageImportFlow:View {
                 Button(studioText("贴到手帐","Add to journal")) {
                     submitCreation(creationSubmission(using:.free))
                 }.buttonStyle(.borderedProminent).frame(minHeight:44)
-                    .disabled(stickerIDs.isEmpty).accessibilityIdentifier("creation-confirm-reuse")
+                    .disabled(stickerIDs.isEmpty || stickerIDs.count > JournalFreeStickerImport.limit).accessibilityIdentifier("creation-confirm-reuse")
                 Button(studioText("使用模板","Use template")) {
                     purpose = .template;recipe=nil;pushCreation(.templates)
                 }.buttonStyle(.bordered).frame(minHeight:44)
@@ -861,7 +862,7 @@ struct JournalNewPageImportFlow:View {
                 Image(systemName:"checkmark.circle").font(.system(size:32)).accessibilityHidden(true)
                 targetChip
                 Button(studioText("贴到手帐","Add to journal")) {
-                    if collectedIDs.count<=12 {
+                    if collectedIDs.count<=JournalFreeStickerImport.limit {
                         stickerIDs=collectedIDs;submitCreation(creationSubmission(using:.free))
                     } else {
                         stickerIDs=[];pushCreation(.stickers)

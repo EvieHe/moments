@@ -137,7 +137,7 @@ struct JournalCreationStickerSelection: View {
                     }.buttonStyle(.bordered).accessibilityIdentifier("creation-stickers-template")
                 }
             }.disabled(ids.isEmpty || ids.count > limit)
-            Text(MomentL10n.format("%lld selected", Int64(ids.count))).font(.caption).foregroundStyle(.secondary)
+            Text("\(ids.count) / \(limit)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         .padding(.bottom, 12)
         .padding(.horizontal, 12)

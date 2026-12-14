@@ -2,6 +2,88 @@ import Foundation
 
 /// Paper-space frames for an ordered batch. The layer's own geometry remains
 /// the source of aspect ratio and crop, even when the arrangement changes.
+enum JournalFreeStickerImport {
+    static let limit = 30
+
+    // Stable paper-space size. A common source coordinate scale preserves
+    // the relative dimensions of subjects, independent of selection count.
+    static func baseEdge(subjectPixels: Double, sourcePixels: Double) -> Double? {
+        guard subjectPixels.isFinite, sourcePixels.isFinite, subjectPixels > 0, sourcePixels > 0 else { return nil }
+        return min(108.8, max(0.5, 108.8 * subjectPixels / sourcePixels))
+    }
+
+    static func place(_ incoming: [PersonalLayer], on page: PersonalPage) throws -> [PersonalLayer] {
+        guard (1...limit).contains(incoming.count), incoming.allSatisfy(\.isSticker) else {
+            throw PersonalStorageError.invalid
+        }
+        guard let paper = page.fixedBounds else {
+            var result = page
+            var added: [PersonalLayer] = []
+            for var layer in incoming {
+                layer.at = result.nextPosition(size: layer.logicalSize(), topIfEmpty: true)
+                result.items.append(layer)
+                added.append(layer)
+            }
+            return added
+        }
+        var result = page
+        var added: [PersonalLayer] = []
+        // Fit an oversized source once, with a single common factor for
+        // the batch. Never shrink because the page is occupied.
+        let factor = incoming.reduce(1.0) { current, layer in
+            let size = layer.rotatedSize(layer.logicalSize())
+            return min(current, min(Double(paper.width / size.width), Double(paper.height / size.height)))
+        }
+        guard factor.isFinite, factor > 0 else { throw PersonalStorageError.invalid }
+        let grid = [0.5, 0.25, 0.75, 0.1, 0.9, 0.0, 1.0]
+        for (index, original) in incoming.enumerated() {
+            var layer = original
+            if factor < 1 {
+                let scale = layer.displayScale * factor
+                if scale < 0.25 {
+                    layer.templateStickerBaseEdge = max(0.5, (layer.templateStickerBaseEdge ?? 108.8) * scale / 0.25)
+                }
+                layer.scale = max(0.25, scale)
+            }
+            let size = layer.rotatedSize(layer.logicalSize())
+            guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else {
+                throw PersonalStorageError.invalid
+            }
+            let occupied = result.items.map { PaperBoardGeometry.occupied([$0]) }.filter { !$0.isNull }
+            var best: LayerPoint?
+            var bestScore = Double.infinity
+            // Rotate the candidate order so even on a completely occupied
+            // page a later sticker does not simply cover the previous one.
+            let candidates = grid.flatMap { y in grid.map { x in (x, y) } }
+            for step in candidates.indices {
+                let (x, y) = candidates[(step + index * 11) % candidates.count]
+                let near = LayerPoint(x: Double(paper.minX + paper.width * x) / 340,
+                                      y: Double(paper.minY + paper.height * y) / 340)
+                guard let point = result.clampedFixedPosition(for: layer, near: near) else { continue }
+                var trial = layer
+                trial.at = point
+                let frame = PaperBoardGeometry.occupied([trial])
+                let score = occupied.reduce(0.0) { sum, obstacle in
+                    let overlap = frame.intersection(obstacle)
+                    return sum + (overlap.isNull ? 0 : Double(overlap.width * overlap.height))
+                }
+                if score < bestScore {
+                    bestScore = score
+                    best = point
+                    if score == 0 { break }
+                }
+            }
+            guard let point = best ?? result.independentFixedPosition(for: layer, near: .center) else {
+                throw PersonalStorageError.invalid
+            }
+            layer.at = point
+            result.items.append(layer)
+            added.append(layer)
+        }
+        return added
+    }
+}
+
 enum JournalNaturalLayout {
     typealias Composition = JournalNaturalPacking.Composition
 

@@ -3594,8 +3594,8 @@ struct PersonalRoot: View {
                         Spacer(minLength: 0)
                         Button {
                             let keys=orderedLibraryKeys(items)
-                            guard (1...12).contains(keys.count) else {
-                                show(studioText("每页可一次添加最多 12 张贴纸","Add up to 12 stickers in one batch."));return
+                            guard (1...JournalFreeStickerImport.limit).contains(keys.count) else {
+                                show(studioText("一次最多添加 30 张贴纸","Add up to 30 stickers in one batch."));return
                             }
                             beginCreation(.reuse,day:PersonalDay.today,reuse:keys)
                         } label:{MomentIcon("book.closed",size:21).frame(width:44,height:44)}
@@ -3714,11 +3714,9 @@ struct PersonalRoot: View {
                             finishOrdinaryImport(inserted,day:day)
                             if inserted.count==1 {show(MomentL10n.text("Stickers added."), undo: { try store.replaceLayers(previous, day: day) })}
                         }
-                    }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty || librarySelection.count > (explicitFillRemaining ?? Int.max))
+                    }.buttonStyle(.borderedProminent).disabled(librarySelection.isEmpty || librarySelection.count > (explicitFillRemaining ?? JournalFreeStickerImport.limit))
                         .accessibilityIdentifier(templateSelectionID == nil ? "tray-add-selected" : "generate-vector-template")
-                    if let remaining=explicitFillRemaining {
-                        Text("\(librarySelection.count) / \(remaining)").font(.caption.monospacedDigit())
-                    }
+                    Text("\(librarySelection.count) / \(explicitFillRemaining ?? JournalFreeStickerImport.limit)").font(.caption.monospacedDigit())
                 }
             }
         }
@@ -7773,7 +7771,7 @@ struct PersonalRoot: View {
         let calendarFill=calendarDraft != nil && calendarLayoutDay==day
         let expectedStage=stagedLayoutMedia?.source,expectedStudio=studioDraft?.proposed,expectedCalendar=calendarDraft?.draftID
         let expectedSlot=studioFillSlot,expectedCalendarSlot=calendarSlotImportTarget
-        let reviewLimit=replacement != nil || expectedCalendarSlot != nil ? 1:max(1,min(12,remaining,explicitFillRemaining ?? 12))
+        let reviewLimit=replacement != nil || expectedCalendarSlot != nil ? 1 : (fixed || studioFill || calendarFill ? max(1,min(12,remaining,explicitFillRemaining ?? 12)) : JournalFreeStickerImport.limit)
         let subjectCommit:(([JournalLayoutPreparedMedia])throws->Void)? = (extract || handoff != nil) ? {media in
             guard let day,let session,livePhotoImportSession==session,let baseline=livePhotoImportBaseline,
                   capture.route == .paper(day),editing,scenePhase == .active,(!privacyEnabled || unlocked),
@@ -10369,7 +10367,18 @@ struct PersonalRoot: View {
         }
     }
 
-    private func setLibrarySelection(_ next:Set<String>,ordered:[String]=[]) {
+    private func setLibrarySelection(_ proposed:Set<String>,ordered:[String]=[]) {
+        var next=proposed
+        if case .paper = capture.route {
+            let limit=explicitFillRemaining ?? (templateSelectionID == nil ? JournalFreeStickerImport.limit : Int.max)
+            if next.count > limit {
+                let retained=librarySelectionOrder.filter{next.contains($0)}
+                let candidates=retained+ordered.filter{next.contains($0)}+next.sorted()
+                var chosen=Set<String>()
+                for key in candidates where chosen.count < limit {chosen.insert(key)}
+                next=chosen
+            }
+        }
         var order=librarySelectionOrder.filter{next.contains($0)}
         for key in ordered where next.contains(key) && !order.contains(key) {order.append(key)}
         librarySelectionOrder=order
