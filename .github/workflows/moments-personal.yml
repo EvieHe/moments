@@ -9,6 +9,7 @@ on:
       - '!moments-personal/ACCEPTANCE.md'
       - '!moments-personal/TestFlightRequest.txt'
       - '.github/workflows/moments-personal.yml'
+      - '.github/workflows/moments-testflight.yml'
   pull_request:
     branches: ['feat/moments-personal']
     types: [opened, synchronize, reopened, ready_for_review]
