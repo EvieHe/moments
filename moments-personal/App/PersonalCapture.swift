@@ -7,7 +7,7 @@ enum CaptureTargetAction:Hashable {
 
 enum PersonalRegion: Hashable {
     case photo, paper(String), paperBasis(String), dates(String), material(String), trayViewport, top, viewport, sourceThumbnail, cover(String), coverViewport
-    case dailyMaterial(UUID, String, String), dailyRibbonViewport
+    case dailyMaterial(UUID, String, String), dailyRibbonViewport, dailyRibbonHostViewport
     case notebookTarget(UUID), targetsViewport, targetAction(CaptureTargetAction), libraryDrop, targetCollectionViewport
 }
 
@@ -131,7 +131,7 @@ final class PersonalCapture: ObservableObject {
         frames = fresh.filter { region, rect in
             guard !rect.isNull, !rect.isEmpty, rect.width.isFinite, rect.height.isFinite else { return false }
             switch (route, region) {
-            case (.home, .cover), (.home, .coverViewport), (.home, .dailyMaterial), (.home, .dailyRibbonViewport),
+            case (.home, .cover), (.home, .coverViewport), (.home, .dailyMaterial), (.home, .dailyRibbonViewport), (.home, .dailyRibbonHostViewport),
                  (.photo, .photo), (.targets, .dates), (.targets, .notebookTarget), (.targets, .targetsViewport), (.targets,.targetAction), (.targets,.libraryDrop), (.targets,.targetCollectionViewport), (.paper, .top), (.paper, .viewport),
                  (.paper, .sourceThumbnail), (.paper, .trayViewport), (.paper, .material): return true
             case (.paper(let day), .paper(let reportedDay)), (.paper(let day), .paperBasis(let reportedDay)): return day == reportedDay
@@ -384,7 +384,8 @@ final class PersonalCapture: ObservableObject {
     }
 
     private func homeMaterial(at point: CGPoint) -> (key:String, day:String)? {
-        guard route == .home, frames[.dailyRibbonViewport]?.contains(point) == true else { return nil }
+        guard route == .home, frames[.dailyRibbonViewport]?.contains(point) == true,
+              frames[.dailyRibbonHostViewport]?.contains(point) == true else { return nil }
         return frames.compactMap { region, rect -> (key:String,day:String,distance:CGFloat)? in
             guard case .dailyMaterial(_,let key,let day) = region, rect.contains(point) else { return nil }
             return (key,day,hypot(rect.midX-point.x,rect.midY-point.y))
