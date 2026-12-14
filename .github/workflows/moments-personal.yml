@@ -476,6 +476,7 @@ jobs:
     steps:
       - name: Accept independently verified exact archive evidence
         if: needs.device-evidence.outputs.reused == 'true'
+        working-directory: ${{ github.workspace }}
         env:
           RELEASE_RUN: ${{ needs.device-evidence.outputs.release_run }}
         run: echo "Device Release evidence reused from signed archive run $RELEASE_RUN" >> "$GITHUB_STEP_SUMMARY"
