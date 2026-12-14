@@ -115,6 +115,9 @@ struct MomentTemplate: Codable, Equatable {
                 (border.map { (0...12).contains($0) } ?? true)
         }
     }
+    // Optional period-driven definition; old preset packages decode unchanged.
+    var calendarDefinition:JournalCalendarRecipe?
+    var editableForeground:Bool?
     var fixed:[PersonalLayer]?
     var background:PaperBackgroundAsset?
     var framing:PaperBackgroundFraming?
@@ -142,9 +145,23 @@ struct MomentTemplate: Codable, Equatable {
         case .coast: caption = "A better\nview, just\none ladder\naway."; motion.effect = .drift; motion.coastalWipe = true
         }
     }
+    init(calendar definition:JournalCalendarRecipe) {
+        self.init(.summer,date:definition.date ?? Date())
+        calendarDefinition=definition
+        editableForeground=true
+        caption=""
+        switch definition.kind {
+        case .quiet:color=JournalRGB(r:0.929,g:0.941,b:0.914)
+        case .blue:color=JournalRGB(r:0.396,g:0.353,b:0.302)
+        case .week:color=JournalRGB(r:0.953,g:0.933,b:0.902)
+        case .year:color=JournalRGB(r:0.945,g:0.929,b:0.898)
+        }
+    }
+    var displayTitle:String {calendarDefinition?.kind.rawValue ?? kind.title}
+    var periodDriven:Bool {calendarDefinition != nil || kind == .lamp}
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     var valid: Bool {
-        extrasValid && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
+        extrasValid && (calendarDefinition?.valid ?? true) && (1...9999).contains(year) && (1...12).contains(month) && caption.count <= 300 &&
         (motion.stagger.map { (0...0.2).contains($0) } ?? true) && slots.count <= 100 && slots.allSatisfy(\.valid) && (color?.valid ?? true)
     }
     var first: Date { Self.calendar.date(from: DateComponents(year: year,month: month,day: 1,hour: 12)) ?? .distantPast }
@@ -152,8 +169,22 @@ struct MomentTemplate: Codable, Equatable {
     var days: Int { Self.calendar.range(of:.day,in:.month,for:first)?.count ?? 28 }
     var rows: Int { (offset + days + 6)/7 }
     var cellHeight: Double { 765 / Double(max(5,rows)) }
-    var capacity: Int { kind == .lamp ? days : slots.isEmpty ? (kind == .summer ? 4 : 1) : slots.count }
-    func slot(_ i: Int) -> Slot {
+    var capacity: Int {
+        if let definition=calendarDefinition {return definition.slots(in:JournalPaperRatio.portrait.extent)?.count ?? 0}
+        return kind == .lamp ? days : slots.isEmpty ? (kind == .summer ? 4 : 1) : slots.count
+    }
+    func slot(_ i: Int, in paper:CGRect = JournalPaperRatio.portrait.extent) -> Slot {
+        if let definition=calendarDefinition,let generated=definition.slots(in:paper),generated.indices.contains(i) {
+            let f=generated[i].frame
+            var result=Slot(frame:CGRect(x:f.minX/paper.width,y:f.minY/paper.height,width:f.width/paper.width,height:f.height/paper.height))
+            result.shape=definition.kind == .quiet ? .circle:definition.kind == .blue ? .square:.original
+            result.corner=definition.kind == .week || definition.kind == .year ? 0.12:0
+            if let shape=definition.shape,shape != .natural {
+                result.shape=shape == .circle ? .circle:shape == .star ? .star:shape == .square ? .square:.original
+                result.corner=shape == .rounded ? definition.corner ?? 0.15:0
+            }
+            return result
+        }
         if slots.indices.contains(i) {return slots[i]}
         let box: CGRect
         var contour: JournalPhotoContour?
@@ -175,7 +206,7 @@ struct MomentTemplate: Codable, Equatable {
     }
     func arranged(_ item: PersonalLayer, index: Int, in bounds: CGRect) throws -> PersonalLayer {
         guard index < capacity else {throw PersonalStorageError.paperOverflow}
-        let spec = slot(index), f = spec.frame
+        let spec = slot(index,in:bounds), f = spec.frame
         let w = f.width*bounds.width, h = f.height*bounds.height
         var result = item
         result.studioSlotIndex=index;result.studioInstanceMember=true;result.clearDirectLayoutGroup()
@@ -228,7 +259,11 @@ struct MomentTemplate: Codable, Equatable {
         var next = source
         let ratio = source.paperRatio ?? .portrait
         next.paperRatio = ratio
-        next.studio = self
+        var applied=self
+        // Only newly applied definitions materialize foreground. Historical pages
+        // retain their original drawing until the user explicitly applies a preset.
+        applied.editableForeground=true
+        next.studio = applied
         next.studioInstanceTransform = nil
         next.frozenLayout = nil
         next.paperBackground = background
@@ -247,6 +282,7 @@ struct MomentTemplate: Codable, Equatable {
             $0.locked != true && ($0.isLamplightGrid || ($0.studioOrnament == true && ($0.isDecoration || $0.isText)))
         }
         try placeFixed(in:&next,bounds:ratio.extent)
+        next.items.append(contentsOf:applied.generatedForeground(in:ratio.extent))
         next.lamplightGridManaged = kind == .lamp ? true : nil
         if kind == .lamp {
             var authoredGrid = next.items.first(where: { $0.isLamplightGrid && $0.locked != true })
@@ -288,7 +324,7 @@ struct MomentTemplate: Codable, Equatable {
                         outlinePattern:item.outlinePattern,whiteEdge:item.isSticker ? item.whiteEdge:nil,
                         filter:item.photoFilter,grade:item.photoGrade,brightness:item.photoBrightness,saturation:item.photoSaturation)
         }
-        if let definition=page.studio,definition.kind != .lamp {
+        if let definition=page.studio,!definition.periodDriven {
             // A partly filled template is still its full structure. Unfilled
             // slots come from the instance geometry, not from private media.
             let transform=page.studioInstanceTransform ?? StudioInstanceTransform()
@@ -308,13 +344,80 @@ struct MomentTemplate: Codable, Equatable {
         } else {
             // Free pages retain the existing capture semantics. Period-driven
             // templates require their own generated-definition contract.
-            value.slots=page.items.filter(\.studioMedia).map(capturedSlot)
+            value.slots=page.studio?.periodDriven == true ? []:page.items.filter(\.studioMedia).map(capturedSlot)
         }
         guard value.valid else {throw PersonalStorageError.invalid}
         return value
     }
 }
 extension MomentTemplate {
+    /// Foreground is real editable paper content. Stable semantic IDs let
+    /// period updates distinguish a deleted generated label from a new slot.
+    func generatedForeground(in paper:CGRect)->[PersonalLayer] {
+        guard editableForeground == true, ornaments else{return []}
+        var result:[PersonalLayer]=[]
+        let dark=JournalRGB(r:0.24,g:0.21,b:0.18)
+        let white=JournalRGB(r:1,g:1,b:1)
+        func text(_ role:String,_ value:String,_ center:CGPoint,_ width:Double,_ size:Double,
+                  _ ink:JournalRGB,font:String?=nil,opacity:Double=1,header:String?=nil,date:String?=nil,angle:Double=0) {
+            var layer=PersonalLayer(sticker:"",at:LayerPoint(x:center.x/340,y:center.y/340),kind:.text)
+            layer.id=PersonalPage.stableID("studio-foreground-"+role)
+            layer.content=value;layer.primaryNote=false;layer.templateCompactText=true;layer.autoTextWidth=false
+            layer.typeface=font.flatMap(JournalFontCatalog.fallbackTypeface(for:)) ?? (size>16 ? .serif:.mono)
+            layer.fontPostScriptName=font;layer.customInk=ink;layer.alignment = .center
+            let pointSize=max(11,min(36,size));layer.fontSize=pointSize;layer.scale=max(0.25,size/pointSize)
+            layer.textWidth=min(320,max(36,width/layer.displayScale));layer.objectOpacity=opacity
+            layer.angle=angle;layer.studioOrnament=true;layer.studioInstanceMember=true
+            layer.calendarHeaderRole=header;layer.calendarLabelDate=date
+            result.append(layer)
+        }
+        if let definition=calendarDefinition,let generated=definition.slots(in:paper) {
+            let ink:JournalRGB
+            switch definition.kind {
+            case .quiet:ink=JournalRGB(r:0.231,g:0.282,b:0.251)
+            case .blue:ink=JournalRGB(r:1,g:0.973,b:0.925)
+            case .week:ink=JournalRGB(r:0.353,g:0.294,b:0.255)
+            case .year:ink=JournalRGB(r:0.322,g:0.282,b:0.235)
+            }
+            let safe=definition.safeRect(in:paper),y=safe.minY+22
+            text("title",definition.title,CGPoint(x:safe.midX,y:y),safe.width,definition.kind == .blue ? 24:29,ink,font:definition.kind.titleFont,header:"title")
+            text("subtitle",definition.subtitle,CGPoint(x:safe.midX,y:y+24),safe.width,8,ink,font:definition.kind == .year ? "CourierNewPSMT":nil,opacity:0.75,header:"subtitle")
+            if definition.kind == .quiet || definition.kind == .blue {
+                let weekdays=["SUN","MON","TUE","WED","THU","FRI","SAT"]
+                let width=safe.width*definition.size,cw=(width-6*definition.gapX)/7
+                for i in 0..<7 {
+                    let label=weekdays[(i+definition.calendar.firstWeekday-1)%7]
+                    text("weekday-\(i)",label,CGPoint(x:safe.midX-width/2+Double(i)*(cw+definition.gapX)+cw/2,y:(generated.map{$0.frame.minY}.min() ?? y+64)-7),cw,7,ink,opacity:0.85,header:"weekday-\(i)")
+                }
+            }
+            for (i,slot) in generated.enumerated() {
+                let size=definition.kind == .week ? 9.0:definition.kind == .year ? 8.0:7.0
+                let width=definition.kind == .week ? 78.0:definition.kind == .year ? 36.0:min(22,slot.frame.width)
+                text("date-\(i)",slot.label,slot.labelCenter,width,size,ink,font:definition.kind == .year ? "CourierNewPSMT":nil,opacity:0.9,date:slot.key)
+            }
+            return result
+        }
+        func design(_ x:Double,_ y:Double)->CGPoint {CGPoint(x:x*paper.width/1290,y:y*paper.height/1720)}
+        let u=paper.width/1290
+        switch kind {
+        case .lamp:
+            let name=caption.isEmpty ? Self.calendar.monthSymbols[min(11,max(0,month-1))]:caption
+            text("title",name,design(619,650),300*u,56*u,white,header:"title")
+            for i in 0..<7 {text("weekday-\(i)",["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][i],design(115+Double(i)*152.5,728),100*u,26*u,white,header:"weekday-\(i)")}
+            for i in 0..<days {
+                let j=offset+i
+                text("date-\(i)",String(i+1),design(112+Double(j%7)*152.5,781+Double(j/7)*cellHeight),50*u,22*u,white,opacity:0.9,date:String(format:"%04d-%02d-%02d",year,month,i+1))
+            }
+        case .summer:
+            text("caption",caption,design(903,641),294*u,18*u,dark)
+            text("heading","The wild places",design(884,278),340*u,36*u,white,font:"SnellRoundhand")
+            text("quote","“"+caption+"”",design(291,1399),298*u,23*u,dark)
+            text("mantra","Today’s mood: blooming like wildflowers.\\nRemember: you’re allowed to grow softly.\\nToday’s mantra: progress > perfection.",design(925,1220),600*u,23*u,dark)
+        case .coast:
+            text("caption",caption,design(1042,1270),304*u,32*u,dark,font:"ChalkboardSE-Regular",angle:-16)
+        }
+        return result
+    }
     var showsLamplightGrid: Bool { kind == .lamp && (lamplightGridIncluded ?? ornaments) }
     var lamplightGridDesignFrame: CGRect {
         CGRect(x:85,y:762,width:1067.5,height:Double(rows)*cellHeight)
@@ -391,7 +494,7 @@ struct StudioArtwork: View, Animatable {
             let paper = CGRect(x:0,y:0,width:1290,height:1720)
             if foreground {
                 if drawLamplightGrid && recipe.showsLamplightGrid { drawGrid(&context) }
-                if recipe.ornaments { drawMarks(&context) }
+                if recipe.ornaments && recipe.calendarDefinition == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
                 for stroke in recipe.strokes ?? [] {
                     var line=Path()
                     line.addLines(stroke.points.map {CGPoint(x:$0.x*1290,y:$0.y*1720)})
@@ -436,13 +539,14 @@ struct StudioArtwork: View, Animatable {
         }
     }
 
-    private func drawMarks(_ c: inout GraphicsContext) {
+    private func drawMarks(_ c: inout GraphicsContext,artworkOnly:Bool=false) {
         let ink = Color(red:0.24,green:0.21,blue:0.18)
         func label(_ s:String,_ size:CGFloat,_ color:Color = .white) -> Text {
             Text(verbatim:s).font(.system(size:size,design:.serif)).foregroundColor(color)
         }
         switch recipe.kind {
         case .lamp:
+            guard !artworkOnly else{return}
             let name = recipe.caption.isEmpty ? Calendar(identifier:.gregorian).monthSymbols[min(11,max(0,recipe.month-1))] : recipe.caption
             c.draw(label(name,56),at:CGPoint(x:619,y:650))
             let h = recipe.cellHeight
@@ -462,6 +566,7 @@ struct StudioArtwork: View, Animatable {
             tape.rotate(by:.degrees(-43))
             tape.fill(Path(CGRect(x:-70,y:-17,width:140,height:34)),with:.color(Color(red:0.83,green:0.66,blue:0.43).opacity(0.92)))
             c.fill(Path(CGRect(x:744,y:427,width:318,height:319)),with:.color(.white))
+            guard !artworkOnly else{return}
             c.draw(label(recipe.caption,18,ink),in:CGRect(x:756,y:572,width:294,height:138))
             c.draw(Text("The wild places").font(.custom("SnellRoundhand",size:36)).foregroundColor(.white),at:CGPoint(x:884,y:278))
             c.draw(label("“"+recipe.caption+"”",23),in:CGRect(x:142,y:1338,width:298,height:122))
@@ -487,6 +592,7 @@ struct StudioArtwork: View, Animatable {
                 p.addCurve(to:CGPoint(x:x+52,y:y),control1:CGPoint(x:x+16,y:y-11),control2:CGPoint(x:x+34,y:y+11))
             }
             c.stroke(p.trimmedPath(from:0,to:progress),with:.color(ink),style:StrokeStyle(lineWidth:3,lineCap:.round,lineJoin:.round))
+            guard !artworkOnly else{return}
             c.opacity=max(0,progress*2-1)
             c.translateBy(x:890,y:1080);c.rotate(by:.degrees(-16))
             c.draw(Text(verbatim:recipe.caption).font(.custom("ChalkboardSE-Regular",size:32)).tracking(3).foregroundColor(ink),in:CGRect(x:0,y:0,width:304,height:380))
