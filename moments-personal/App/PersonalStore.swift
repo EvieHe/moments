@@ -2291,8 +2291,8 @@ final class PersonalStore: ObservableObject {
         return added
     }
 
-    private func prepareImportedMedia(_ picked:[PickedPaperBackground],cameraAspect:JournalCameraAspect?=nil)throws->([String:Data],[String:Data],[PersonalLayer]) {
-        guard (1...12).contains(picked.count),!stagingPlacement,pendingPlacement==nil,
+    private func prepareImportedMedia(_ picked:[PickedPaperBackground],cameraAspect:JournalCameraAspect?=nil,maximumCount:Int=12)throws->([String:Data],[String:Data],[PersonalLayer]) {
+        guard (1...maximumCount).contains(picked.count),!stagingPlacement,pendingPlacement==nil,
               picked.reduce(0,{$0+$1.still.count+($1.movie?.count ?? 0)})<=128_000_000 else{throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         var incoming:[PersonalLayer]=[]
@@ -2321,15 +2321,16 @@ final class PersonalStore: ObservableObject {
     func createImportedPage(_ picked:[PickedPaperBackground],in ref:NotebookRef,
                             day:String=PersonalDay.today,newBook:JournalBook?=nil,automatic:Bool=true,
                             template:MomentTemplate?=nil,stickerIDs:[String]=[],
-                            extracted:[JournalLayoutPreparedMedia]=[],collect:Bool=false)throws->(key:String,layers:[PersonalLayer]) {
+                            extracted:[JournalLayoutPreparedMedia]=[],collect:Bool=false,mediaOrder:[Int]?=nil)throws->(key:String,layers:[PersonalLayer]) {
         guard PersonalDay.date(day) != nil,day<=PersonalDay.today,
-              picked.count+stickerIDs.count+extracted.count<=12 else{throw PersonalStorageError.invalid}
-        var (stills,movies,incoming)=picked.isEmpty ? ([:],[:],[]) : try prepareImportedMedia(picked)
+              picked.count+stickerIDs.count+extracted.count<=(template == nil ? 12:100) else{throw PersonalStorageError.invalid}
+        var (stills,movies,incoming)=picked.isEmpty ? ([:],[:],[]) : try prepareImportedMedia(picked,maximumCount:template == nil ? 12:100)
         let prepared=try prepareCreationMedia(extracted)
         stills.merge(prepared.stills){current,_ in current}
         movies.merge(prepared.movies){current,_ in current}
         incoming.append(contentsOf:prepared.layers)
         incoming.append(contentsOf:try creationStickerLayers(stickerIDs))
+        incoming=try Self.orderedCreationLayers(incoming,order:mediaOrder)
         guard !incoming.isEmpty || template != nil else{throw PersonalStorageError.invalid}
         let id:UUID
         switch ref {
@@ -2553,6 +2554,12 @@ final class PersonalStore: ObservableObject {
         return (stills,movies,incoming,records)
     }
 
+    private static func orderedCreationLayers(_ layers:[PersonalLayer],order:[Int]?)throws->[PersonalLayer] {
+        guard let order else{return layers}
+        guard order.count==layers.count,Set(order)==Set(layers.indices) else{throw PersonalStorageError.invalid}
+        return order.map{layers[$0]}
+    }
+
     private func creationStickerLayers(_ ids:[String])throws->[PersonalLayer] {
         try ids.map { id in
             guard let item=notebook.stickers[id] ?? notebook.retainedDailyStickers?[id],
@@ -2633,12 +2640,12 @@ final class PersonalStore: ObservableObject {
     }
 
     func appendCreationMedia(_ prepared:[JournalLayoutPreparedMedia],stickerIDs:[String],day:String,
-                             expected:PersonalPage,automatic:Bool,template:MomentTemplate?=nil,collect:Bool=false)throws->[PersonalLayer] {
+                             expected:PersonalPage,automatic:Bool,template:MomentTemplate?=nil,collect:Bool=false,mediaOrder:[Int]?=nil)throws->[PersonalLayer] {
         guard canOpen(day),displayPage(day)==expected,
-              (1...12).contains(prepared.count+stickerIDs.count),
+              (1...(template == nil ? 12:100)).contains(prepared.count+stickerIDs.count),
               !stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
         let staged=try prepareCreationMedia(prepared)
-        let incoming=staged.layers + (try creationStickerLayers(stickerIDs))
+        let incoming=try Self.orderedCreationLayers(staged.layers + creationStickerLayers(stickerIDs),order:mediaOrder)
         var added:[PersonalLayer]=[]
         let historyCount=undoHistory.count
         try withDurableMediaFiles(stills:staged.stills,movies:staged.movies,recoverableImport:true) {
