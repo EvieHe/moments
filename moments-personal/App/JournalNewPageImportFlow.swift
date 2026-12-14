@@ -205,6 +205,7 @@ struct JournalNewPageImportFlow:View {
     @State private var templateCategory:StudioCatalogCategory = .all
     @AppStorage(MomentTemplate.savedKey) private var savedTemplate=Data()
     @AppStorage(MomentTemplate.libraryKey) private var templateLibrary=Data()
+    @AppStorage(MomentTemplate.defaultKey) private var preferredTemplate=Data()
     @State private var stickerIDs:[String]=[]
     @State private var collectedIDs:[String]=[]
     @State private var proposedExistingBook:NotebookRef?
@@ -456,7 +457,7 @@ struct JournalNewPageImportFlow:View {
         case .album:return MomentL10n.text("Select photos")
         case .stickers:return MomentL10n.text("Stickers")
         case .templates:return studioText("选择模板","Choose a template")
-        case .templatePreview:return recipe?.kind.title ?? studioText("模板","Template")
+        case .templatePreview:return recipe?.displayTitle ?? studioText("模板","Template")
         case .subjects:return studioText("贴纸预览","Preview stickers")
         case .collected:return studioText("已收藏","Collected")
         case .reuse:return studioText("贴到手帐","Add to journal")
@@ -500,7 +501,9 @@ struct JournalNewPageImportFlow:View {
                 if creationScreens.dropLast().last == .templatePreview {
                     withAnimation(JournalMotion.local(reduced:reduceMotion)) {_=creationScreens.popLast()}
                 } else {submitCreation(creationSubmission(using:.free))}
-            },makeSticker:{openAlbum(for:.collect)})
+            },makeSticker:{openAlbum(for:.collect)},useTemplate:creationScreens.dropLast().last == .templatePreview ? nil:{
+                purpose = .template;recipe=nil;pushCreation(.templates)
+            })
                 .background(Color(uiColor:.systemBackground))
         case .templates:
             templateList
@@ -516,6 +519,10 @@ struct JournalNewPageImportFlow:View {
                     submitCreation(creationSubmission(using:.free))
                 }.buttonStyle(.borderedProminent).frame(minHeight:44)
                     .disabled(stickerIDs.isEmpty).accessibilityIdentifier("creation-confirm-reuse")
+                Button(studioText("使用模板","Use template")) {
+                    purpose = .template;recipe=nil;pushCreation(.templates)
+                }.buttonStyle(.bordered).frame(minHeight:44)
+                    .disabled(stickerIDs.isEmpty).accessibilityIdentifier("creation-reuse-template")
             }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(uiColor:.systemBackground))
         case .collected:
             VStack(spacing:14) {
@@ -628,6 +635,9 @@ struct JournalNewPageImportFlow:View {
             StudioCatalogTabs(category:$templateCategory).padding(.horizontal,16)
             ScrollView {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:135),spacing:14)],spacing:16) {
+                    if templateCategory == .all,let preferred=try? JSONDecoder().decode(MomentTemplate.self,from:preferredTemplate),preferred.valid {
+                        creationTemplateCard(preferred,title:studioText("默认模板","Default template"),id:"default")
+                    }
                     ForEach(templateCandidates.filter{templateCategory.includes($0)},id:\.catalogID) { candidate in
                         creationTemplateCard(candidate,title:candidate.displayTitle,id:candidate.catalogID)
                     }
