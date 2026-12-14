@@ -387,7 +387,7 @@ jobs:
           print("Verified archive embedded the requested provisioning profile.")
           PY
           fi
-          xcrun lipo -verify_arch arm64 "$app/MomentsPersonal"
+          xcrun lipo "$app/MomentsPersonal" -verify_arch arm64
           python3 scripts/ci-arm64-stack-audit.py "$app/MomentsPersonal"
           plutil -lint "$app/PrivacyInfo.xcprivacy"
           payload="$RUNNER_TEMP/moments-archive-payload"
