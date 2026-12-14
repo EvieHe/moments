@@ -165,7 +165,7 @@ struct JournalCoverPreview: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if page.paperRatio != nil {
+            if page.paperRatio != nil || fullPage {
                 let extent=page.boardExtent()
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)

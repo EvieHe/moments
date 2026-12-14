@@ -1014,7 +1014,7 @@ struct PersonalRoot: View {
                                 .clipShape(RoundedRectangle(cornerRadius:5))
                         } else { Color.clear }
                     }
-                }.allowsHitTesting(false).accessibilityHidden(true).zIndex(7)
+                }.allowsHitTesting(false).accessibilityHidden(true).transition(.opacity).zIndex(7)
             }
             if let held = capture.held, !capture.selectingPlacement {
                 HeldStickerOverlay(image: held.image, presentation: capture.presentation)
@@ -3022,7 +3022,8 @@ struct PersonalRoot: View {
                 }
                 if actual==nil {
                     // Never fly to a stale or offscreen cover.
-                    homeNotebookFlight=nil;return
+                    withAnimation(.easeOut(duration:0.14)) { homeNotebookFlight=nil }
+                    return
                 }
             }
             withAnimation(.easeInOut(duration:0.44),completionCriteria:.logicallyComplete) {
@@ -5062,7 +5063,8 @@ struct PersonalRoot: View {
         }
         // A body drag has priority on the artwork itself; toggling the native
         // scroll recognizer mid-sequence can cancel its active gesture.
-        .scrollDisabled(editorSession.editorInspector?.isErase == true || framingPaper || (transformOwner != nil && objectMoveSession == nil) || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil)
+        .scrollDisabled(editorSession.editorInspector?.isErase == true || framingPaper || (transformOwner != nil && objectMoveSession == nil) || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil ||
+            (notebookReaderSession && !editing && page.paperRatio != nil && displayedPaperZoom <= 1.001))
         .scrollDismissesKeyboard(inlineText != nil || typing ? .never : .interactively)
         .task(id: day) {
             // Visible paper items load independently first. Only a bounded
