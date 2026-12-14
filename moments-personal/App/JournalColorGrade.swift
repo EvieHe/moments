@@ -204,7 +204,11 @@ enum JournalMaterialMap {
         }
         return out
     }
-    private static let cache=NSCache<NSString,UIImage>()
+    private static let cache:NSCache<NSString,UIImage> = {
+        let cache=NSCache<NSString,UIImage>()
+        cache.countLimit=6;cache.totalCostLimit=6*side*side*4
+        return cache
+    }()
     static func image(_ preset:JournalMaterialPreset)->UIImage? {
         let key=preset.rawValue as NSString
         if let value=cache.object(forKey:key) {return value}

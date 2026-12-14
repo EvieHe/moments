@@ -6881,7 +6881,7 @@ struct PersonalRoot: View {
                     editorLayerStrip(day,page:page,selected:layer)
                 }
             } else if let layer = selected, layer.locked != true {
-                EditorV3Panel(title: section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && [.style,.font,.textPreset].contains(section),fixedTextTabs:layer.isText && section == .style,textWorkspaceHeight:layer.isText ? paperWorkspaceSize.height:nil,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
+                EditorV3Panel(title: section == .material ? studioText("材质","Material"):section.rawValue, surface: surface, close: { closeEditorInspector(day) },textInspector:layer.isText && [.style,.font,.textPreset].contains(section),fixedTextTabs:layer.isText && section == .style,textWorkspaceHeight:layer.isText ? paperWorkspaceSize.height:nil,confirmClose:layer.isText,cancel:layer.isText && textEditCheckpoint?.id==layer.id ? {discardTextEdit(day)}:nil) {
                     if layer.isText && editorSession.inspectorFailed {textSaveRecovery(day)}
                     EditorV3Inspector(section: section, layer: layer, store: store, ink: theme.ink,
                         change: {
@@ -9409,7 +9409,7 @@ struct PersonalRoot: View {
         // A text checkmark means keep edits. A failed save must remain
         // recoverable in the inspector; only explicit Discard can abandon it.
         if editorSession.inspectorFailed {
-            if let proposal=editorSession.inspectorProposal,(textInspectorOpen && proposal.isText || editorSession.editorInspector == .stickerErase && proposal.isSticker) {
+            if let proposal=editorSession.inspectorProposal,(textInspectorOpen && proposal.isText || editorSession.editorInspector == .stickerErase && proposal.isSticker || editorSession.editorInspector == .material || editorSession.editorInspector == .effect && proposal.isSticker) {
                 guard commitEditorProposal(day) else{return}
             } else {
                 editorSession.discardProposal()

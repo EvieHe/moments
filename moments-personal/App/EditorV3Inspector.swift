@@ -313,7 +313,10 @@ struct EditorV3Inspector: View {
                 }
             })
             .tint(ink).accessibilityLabel(MomentL10n.text(title))
-            if layer.isText {
+            if title == studioText("强度","Strength") && (section == .material || section == .effect && materialEffectTab) {
+                Text("\(Int(value.rounded()))%").font(.caption.monospacedDigit()).frame(width:42,alignment:.trailing)
+                    .foregroundStyle(.secondary)
+            } else if layer.isText {
                 Text(title == "Opacity" ? "\(Int((value*100).rounded()))%":title == "Angle" ? "\(Int(value.rounded()))°":String(format:step>=1 ? "%.0f":"%.1f",value))
                     .font(.caption.monospacedDigit()).frame(width:42,alignment:.trailing)
                     .foregroundStyle(.secondary)

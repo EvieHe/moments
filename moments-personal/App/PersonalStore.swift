@@ -3072,7 +3072,7 @@ final class PersonalStore: ObservableObject {
                     replacement.photoFrameWidth=size.width/scale;replacement.photoFrameHeight=size.height/scale
                     replacement.photoRatioLocked=true;replacement.studioSlotIndex=original.studioSlotIndex
                     replacement.studioInstanceMember=original.studioInstanceMember
-                    replacement.objectOpacity=original.objectOpacity;replacement.shadow=original.shadow
+                    replacement.objectOpacity=original.objectOpacity;replacement.shadow=original.shadow;replacement.material=original.material
                     replacement.flippedX=original.flippedX;replacement.flippedY=original.flippedY
                     if let recipe=page.studio,let index=original.studioSlotIndex,let paper=page.fixedBounds {
                         let spec=recipe.slot(index,in:paper)
@@ -4765,7 +4765,7 @@ final class PersonalStore: ObservableObject {
         let retained=Set(source.items.map(\.id))
         let after=Dictionary(grouping:proposed.items,by:\.id)
         guard after.values.allSatisfy({$0.count==1}),source.finish==proposed.finish,
-              source.representative==proposed.representative,source.pageGrade==proposed.pageGrade, proposed.compositionPaper?.valid ?? true, proposed.fitsPaper,
+              source.representative==proposed.representative,source.pageGrade==proposed.pageGrade,source.paperMaterial==proposed.paperMaterial, proposed.compositionPaper?.valid ?? true, proposed.fitsPaper,
               proposed.paperGeometryValid else {throw PersonalStorageError.invalid}
         let removed=source.items.filter{after[$0.id]==nil}
         guard removed.allSatisfy({$0.compositionGenerated==true && !$0.hasMedia && !$0.isPrimary && $0.locked != true}),
@@ -4822,7 +4822,7 @@ final class PersonalStore: ObservableObject {
               displayPage(day)==source,!selected.isEmpty,canOpen(day) else {throw PersonalStorageError.invalid}
         let proposed=layout ?? source
         guard proposed.items.map(\.id)==source.items.map(\.id),
-              proposed.finish==source.finish,proposed.representative==source.representative,proposed.paperColor==source.paperColor,proposed.paperRatio==source.paperRatio,proposed.compositionPaper==source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.pageGrade==source.pageGrade,proposed.fitsPaper else {throw PersonalStorageError.invalid}
+              proposed.finish==source.finish,proposed.representative==source.representative,proposed.paperColor==source.paperColor,proposed.paperRatio==source.paperRatio,proposed.compositionPaper==source.compositionPaper,proposed.paperBackground==source.paperBackground,proposed.pageGrade==source.pageGrade,proposed.paperMaterial==source.paperMaterial,proposed.fitsPaper else {throw PersonalStorageError.invalid}
         for (before,after) in zip(source.items,proposed.items) {
             var expected=before;expected.at=after.at;expected.scale=after.scale
             guard expected==after,before.locked != true || before==after else {throw PersonalStorageError.invalid}

@@ -4,6 +4,63 @@ import UIKit
 @testable import MomentsPersonal
 
 final class JournalTextEditorTests:XCTestCase {
+    func testMaterialMapsAreBoundedDistinctAndSeamless() throws {
+        var unique=Set<Data>()
+        for preset in JournalMaterialPreset.allCases {
+            let map=JournalMaterialMap.rgba(preset)
+            XCTAssertEqual(map.count,JournalMaterialMap.side*JournalMaterialMap.side*4)
+            XCTAssertEqual(map,JournalMaterialMap.rgba(preset))
+            XCTAssertTrue(unique.insert(Data(map)).inserted)
+            var bounded=true
+            for i in stride(from:0,to:map.count,by:4) {
+                let r=map[i],g=map[i+1],b=map[i+2],a=map[i+3]
+                if r != g || r != b || r > a || a > 72 {bounded=false;break}
+            }
+            XCTAssertTrue(bounded)
+            for i in 0..<16 {
+                let t=Double(i)/16
+                let a=JournalMaterialMap.channels(preset,u:0,v:t)
+                let b=JournalMaterialMap.channels(preset,u:1,v:t)
+                let c=JournalMaterialMap.channels(preset,u:t,v:0)
+                let d=JournalMaterialMap.channels(preset,u:t,v:1)
+                XCTAssertEqual(a.height,b.height,accuracy:1e-8);XCTAssertEqual(a.albedo,b.albedo,accuracy:1e-8)
+                XCTAssertEqual(c.height,d.height,accuracy:1e-8);XCTAssertEqual(c.albedo,d.albedo,accuracy:1e-8)
+            }
+        }
+        XCTAssertFalse(JournalMaterial(preset:.linen,strength:1.2).valid)
+        XCTAssertFalse(JournalMaterial(preset:.linen,strength:0).active)
+    }
+
+    @MainActor func testMaterialCompositorKeepsTransparentAndFractionalAlpha() throws {
+        func pixels(_ material:JournalMaterial?)throws->[UInt8] {
+            let renderer=ImageRenderer(content:
+                Rectangle().fill(Color(red:0.68,green:0.37,blue:0.23).opacity(0.5))
+                    .frame(width:100,height:100).padding(14)
+                    .journalMaterial(material,unit:1))
+            renderer.scale=1
+            let image=try XCTUnwrap(renderer.uiImage?.cgImage)
+            var bytes=[UInt8](repeating:0,count:image.width*image.height*4)
+            try bytes.withUnsafeMutableBytes {raw in
+                let cg=try XCTUnwrap(CGContext(data:raw.baseAddress,width:image.width,height:image.height,bitsPerComponent:8,
+                    bytesPerRow:image.width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                cg.draw(image,in:CGRect(x:0,y:0,width:image.width,height:image.height))
+            }
+            return bytes
+        }
+        let original=try pixels(nil)
+        for preset in JournalMaterialPreset.allCases {
+            XCTAssertEqual(try pixels(.init(preset:preset,strength:0)),original)
+            let textured=try pixels(.init(preset:preset,strength:0.6))
+            XCTAssertEqual(textured.count,original.count)
+            XCTAssertNotEqual(textured,original,"Material must visibly affect content")
+            var maxAlphaError=0
+            for i in stride(from:3,to:original.count,by:4) {
+                maxAlphaError=max(maxAlphaError,abs(Int(original[i])-Int(textured[i])))
+            }
+            XCTAssertLessThanOrEqual(maxAlphaError,1,"Material must not paint transparent pixels")
+        }
+    }
+
     private func note(_ value:String)->PersonalLayer {
         var item=PersonalLayer(sticker:"",at:.center,kind:.text)
         item.content=value;item.explicitTextLines=true

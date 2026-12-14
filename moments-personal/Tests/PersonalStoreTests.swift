@@ -5,6 +5,48 @@ import UIKit
 @MainActor
 final class PersonalStoreTests: XCTestCase {
 
+    func testMaterialsPersistWithoutChangingMediaOrGeometry() throws {
+        let root=directory(),restoredRoot=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:restoredRoot)}
+        let store=PersonalStore(root:root)
+        let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:80,height:60)).image{ctx in
+            UIColor.red.setFill();ctx.fill(CGRect(x:0,y:0,width:80,height:60))
+        }.pngData())
+        let prepared=JournalLayoutPreparedMedia.sticker(.still(original:data,cutout:data))
+        let ids=try store.collectCreationStickers([prepared],scope:nil,day:day)
+        let key=try XCTUnwrap(ids.first)
+        let result=try store.createImportedPage([],in:.diary,automatic:false,stickerIDs:[key,key])
+        let pageKey=result.key,baseline=store.displayPage(pageKey)
+        let target=try XCTUnwrap(baseline.items.first)
+        var edited=target;edited.material=JournalMaterial(preset:.linen,strength:0.6)
+        store.beginHistory()
+        try store.update(edited,day:pageKey,expected:target)
+        let after=store.displayPage(pageKey)
+        XCTAssertEqual(after.items.first?.material,edited.material)
+        XCTAssertNil(after.items.last?.material)
+        XCTAssertEqual(after.items.first?.logicalSize(),target.logicalSize())
+        XCTAssertEqual(after.items.first?.at,target.at)
+        XCTAssertEqual(store.bytes(key),data)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(pageKey),baseline)
+        try store.redoEdit()
+        var paper=PageStyleDraft(source:store.displayPage(pageKey),selected:[])
+        paper.material(JournalMaterial(preset:.watercolor,strength:0.4))
+        try store.applyPageStyle(paper,day:pageKey)
+        let saved=store.displayPage(pageKey)
+        XCTAssertEqual(saved.paperMaterial?.preset,.watercolor)
+        XCTAssertEqual(saved.items,after.items)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(pageKey),saved)
+        let restored=PersonalStore(root:restoredRoot)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.displayPage(pageKey),saved)
+        var lockedDraft=PageStyleDraft(source:saved,selected:[target.id])
+        lockedDraft.material(.init(preset:.gloss))
+        XCTAssertEqual(lockedDraft.page,saved)
+        let blank=PersonalPage()
+        XCTAssertNil(try JSONDecoder().decode(PersonalPage.self,from:JSONEncoder().encode(blank)).paperMaterial)
+    }
+
     func testStickerEraserIsInstanceLocalAndSurvivesTransformAndUndo() throws {
         let root=directory(), day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

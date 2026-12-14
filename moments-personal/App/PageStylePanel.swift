@@ -281,7 +281,7 @@ struct PageStylePanel: View {
             .accessibilityAddTraits(selected ? .isSelected:[])
     }
     private enum PaperSection:String,CaseIterable,Identifiable {
-        case all="All",colors="Color",patterns="Pattern",photos="Photos",live="Live",material="Material"
+        case all="All",colors="Color",material="Material",patterns="Pattern",photos="Photos",live="Live"
         var id:String {rawValue}
     }
     @State private var paperSection:PaperSection = .all
@@ -416,6 +416,9 @@ struct PageStylePanel: View {
             }).tint(ink)
                 .accessibilityLabel(MomentL10n.text(title))
                 .accessibilityValue(mixed ? MomentL10n.text("Mixed"):String(format:"%.2f",value))
+            if title == studioText("强度","Strength") && activeCategory == .paper && paperSection == .material {
+                Text("\(Int(value.rounded()))%").font(.caption.monospacedDigit()).frame(width:40,alignment:.trailing)
+            }
         }.frame(minHeight:44)
     }
     private func colors(_ title:String,current:JournalRGB?,mixed:Bool=false,apply:@escaping(JournalRGB?)->Void)->some View {
@@ -734,7 +737,8 @@ struct PageStylePanel: View {
             }
             if paperSection == .material {
                 JournalMaterialPresets(value:draft.page.paperMaterial,ink:ink) { preset in
-                    finishAdjustment()
+                    adjustmentCommitTask?.cancel();adjustmentCommitTask=nil
+                    adjusting=false;adjustmentTracking=false;adjustmentKey=nil
                     var next=draft
                     next.material(preset.map{JournalMaterial(preset:$0,strength:draft.page.paperMaterial?.strength ?? 0.6)})
                     publish(next)
