@@ -4888,7 +4888,14 @@ struct PersonalRoot: View {
         case .multi(let ids):group=ids.intersection(Set(source.items.filter{$0.locked != true}.map(\.id)))
         default:break
         }
-        let bounds=group.map{ids in PaperBoardGeometry.occupied(visible.items.filter{ids.contains($0.id)})}
+        let bounds=group.map { ids in
+            let occupied=PaperBoardGeometry.occupied(visible.items.filter{ids.contains($0.id)})
+            if studioGroupBeforeTouch,source.studio != nil,ids==source.editableTemplateMemberIDs {
+                let transform=try? source.studioTransform(after:visible,ids:ids)
+                return occupied.union(source.studioStructureBounds(transform:transform))
+            }
+            return occupied
+        }
         let inside=bounds.map{$0.contains(first) && $0.contains(second)} ?? false
         let canEdit=editing && !erasing && calendarDraft==nil && layoutDraft==nil && studioDraft==nil &&
             stagedLayoutMedia==nil && pageStyleDraft?.hasChanges != true && pageStyleSaveTask==nil
@@ -6427,7 +6434,7 @@ struct PersonalRoot: View {
                         .frame(minHeight:44).accessibilityIdentifier("template-calendar")
                     if source.studio != nil {
                         Button(studioText("整体编辑","Edit template group")){selectTemplateGroup(day)}
-                            .disabled(source.editableTemplateMemberIDs.count<2).frame(minHeight:44)
+                            .disabled(source.editableTemplateMemberIDs.isEmpty).frame(minHeight:44)
                             .accessibilityIdentifier("template-group-select")
                         Menu {
                             Button(studioText("移除模板主题","Remove template theme"),role:.destructive) {
@@ -6935,7 +6942,9 @@ struct PersonalRoot: View {
     }
 
     private func selectTemplateGroup(_ day:String) {
-        guard commitEditorProposal(day),finishInline(day),store.displayPage(day).editableTemplateMemberIDs.count>=2 else{return}
+        guard commitEditorProposal(day),finishInline(day) else{return}
+        let page=store.displayPage(day)
+        guard page.editableTemplateMemberIDs.count >= (page.studio != nil ? 1:2) else{return}
         clearDirectGroupInteraction();resetTransform()
         selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
         editorSession.editorInspector=nil;templateGroupSelected=true
@@ -6953,7 +6962,8 @@ struct PersonalRoot: View {
 
     private func adjustTemplateGroup(_ day:String,factor:Double,center:Bool=false) {
         let source=store.displayPage(day),ids=activeTemplateIDs
-        let box=PaperBoardGeometry.occupied(source.items.filter{ids.contains($0.id)})
+        let occupied=PaperBoardGeometry.occupied(source.items.filter{ids.contains($0.id)})
+        let box=source.studio != nil ? occupied.union(source.studioStructureBounds()):occupied
         guard !box.isNull else{return}
         let pivot=CGPoint(x:box.midX,y:box.midY)
         let paper=source.fixedBounds ?? source.boardExtent()
@@ -8258,8 +8268,12 @@ struct PersonalRoot: View {
         let sourceMembers=source.items.filter{ids.contains($0.id)}
         let previewMembers=preview.items.filter{ids.contains($0.id)}
         let choice=JournalDirectLayout.choice(sourceMembers.first?.directLayoutChoice)
-        let actual=browsingDirectSlots ? JournalDirectLayout.outerBounds(previewMembers,choice:choice):JournalDirectLayout.groupBounds(preview,ids:ids)
-        let baseBox=browsingDirectSlots ? JournalDirectLayout.outerBounds(sourceMembers,choice:choice):JournalDirectLayout.groupBounds(source,ids:ids)
+        let wholeStudio=source.studio != nil && !activeTemplateIDs.isEmpty
+        let slotTransform=wholeStudio ? try? source.studioTransform(after:preview,ids:ids):nil
+        let previewBox=browsingDirectSlots ? JournalDirectLayout.outerBounds(previewMembers,choice:choice):JournalDirectLayout.groupBounds(preview,ids:ids)
+        let originalBox=browsingDirectSlots ? JournalDirectLayout.outerBounds(sourceMembers,choice:choice):JournalDirectLayout.groupBounds(source,ids:ids)
+        let actual=wholeStudio ? previewBox.union(source.studioStructureBounds(transform:slotTransform)):previewBox
+        let baseBox=wholeStudio ? originalBox.union(source.studioStructureBounds()):originalBox
         let hitBox=directGroupGesture.flatMap{$0.slotBrowsing ? nil:$0.box} ?? baseBox
         if !actual.isNull,!hitBox.isNull {
             let origin=board.local(LayerPoint(x:Double(hitBox.minX/340),y:Double(hitBox.minY/340)))
