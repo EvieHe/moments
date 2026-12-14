@@ -720,7 +720,7 @@ enum JournalDirectLayout {
                 // Small dense grids retain the full transparent silhouette.
                 let edge=layer.templateStickerBaseEdge ?? 108.8
                 let resized=edge*scale/0.25
-                guard (0.5...108.8).contains(resized) else{throw PersonalStorageError.paperOverflow}
+                guard (JournalFreeStickerImport.minimumStoredEdge...JournalFreeStickerImport.maximumStoredEdge).contains(resized) else{throw PersonalStorageError.paperOverflow}
                 layer.templateStickerBaseEdge=resized;layer.scale=0.25
             } else {
                 guard scale>=0.25 else{throw PersonalStorageError.paperOverflow}
@@ -729,7 +729,7 @@ enum JournalDirectLayout {
                     // Re-expanding into a roomy slot must recover that size,
                     // not cap an already shrunken edge permanently.
                     let edge=layer.templateStickerBaseEdge ?? 108.8
-                    let restored=min(108.8,edge*scale/2.5)
+                    let restored=min(JournalFreeStickerImport.maximumStoredEdge,edge*scale/2.5)
                     if restored != edge {layer.templateStickerBaseEdge=restored}
                 }
                 layer.scale=min(2.5,scale)

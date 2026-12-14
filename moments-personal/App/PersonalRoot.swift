@@ -1791,7 +1791,7 @@ struct PersonalRoot: View {
             if case .paper(let day) = capture.route,
                let layer = store.page(day).layers.first(where: { $0.id == selection }),
                let image = store.image(layer.sticker) {
-                StickerStyleEditor(layer: layer, image: image) { revised in
+                StickerStyleEditor(layer: layer, paperBounds:store.displayPage(day).fixedBounds, image: image) { revised in
                     guard changeSticker(revised, previous: layer, day: day) else { return false }
                     stylePreview = nil
                     stickerStyle = false
@@ -6213,7 +6213,6 @@ struct PersonalRoot: View {
             }
             if fits(next) { widthProposal = next }
         } else {
-            let scale = CGFloat(original.displayScale)
             let result = EditorV3Geometry.anchoredCornerScale(center:originalCenter,size:before,
                 angle:original.angle,corner:corner,translation:delta,
                 minScale:CGFloat(PaperPairGeometry.minimumScaleFactor(original,paper:fixedBounds)),maxScale:CGFloat(PaperPairGeometry.maximumScaleFactor(original,paper:fixedBounds)),bounds:(original.permitsIndependentPaperClipping || original.supportsAuthoredMediaOverflow) ? nil:fixedBounds)
@@ -9043,8 +9042,17 @@ struct PersonalRoot: View {
             case .move:shift=CGSize(width:dx,height:dy)
             case .rotation:rotation=rotationDelta
             case .scale:
-                scale=factor
-                shift=CGSize(width:seed.box.width*(CGFloat(factor)-1)/2,height:seed.box.height*(CGFloat(factor)-1)/2)
+                let members=source.items.filter{seed.multiIDs.contains($0.id)}
+                if members.contains(where: \.supportsFreeStickerSizing) {
+                    let lower=members.map{PaperPairGeometry.minimumScaleFactor($0,paper:source.fixedBounds)}.max() ?? 1
+                    var upper=members.map{PaperPairGeometry.maximumScaleFactor($0,paper:source.fixedBounds)}.min() ?? 1
+                    if let paper=source.fixedBounds {
+                        upper=min(upper,Double(paper.width/max(0.001,seed.box.width)),Double(paper.height/max(0.001,seed.box.height)))
+                    }
+                    guard upper>=lower else{return}
+                    scale=min(upper,max(lower,1+delta))
+                } else {scale=factor}
+                shift=CGSize(width:seed.box.width*(CGFloat(scale)-1)/2,height:seed.box.height*(CGFloat(scale)-1)/2)
             }
             if let page=try? JournalFixedLayout.transformDraft(source,ids:seed.multiIDs,translation:shift,rotation:rotation,scale:scale) {
                 multiTransformPreview=page
@@ -11836,7 +11844,7 @@ private struct StickerStyleEditor: View {
                     if layer.supportsFreeStickerSizing {
                         Text("Size · \(Int((layer.stickerLongestEdge/340*100).rounded()))%")
                         Slider(value:Binding(get:{layer.stickerLongestEdge},set:{layer=JournalFreeStickerImport.resized(layer,to:$0,paper:paperBounds)}),
-                               in:JournalFreeStickerImport.sizeRange(paper:paperBounds))
+                               in:min(layer.stickerLongestEdge,JournalFreeStickerImport.sizeRange(paper:paperBounds).lowerBound)...max(layer.stickerLongestEdge,JournalFreeStickerImport.sizeRange(paper:paperBounds).upperBound))
                             .accessibilityLabel("Sticker size")
                     } else {
                         Text("Size · \(Int(layer.displayScale * 100))%")

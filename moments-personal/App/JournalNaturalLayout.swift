@@ -25,8 +25,12 @@ enum JournalFreeStickerImport {
         var next=item
         let range=sizeRange(paper:paper)
         // Relative sizing on initial import may intentionally be below 1%.
-        let edge=min(range.upperBound,max(importing ? 0.125:range.lowerBound,requested))
+        // A move or rotation must never resize such a tiny legacy instance.
         let current=max(0.001,item.stickerLongestEdge)
+        if !importing && abs(requested-current)<0.000001 {return item}
+        let lower=importing ? 0.125:min(range.lowerBound,current)
+        let upper=max(range.upperBound,current)
+        let edge=min(upper,max(lower,requested))
         let desired=importing ? item.displayScale:item.displayScale*edge/current
         let scale=min(2.5,max(0.25,desired))
         next.templateStickerBaseEdge=min(maximumStoredEdge,max(minimumStoredEdge,edge/scale))
@@ -68,7 +72,7 @@ enum JournalFreeStickerImport {
         // Compact stack: every successive center moves down/right. Use a
         // bounded common step so adjacent normal stickers visibly overlap.
         let minSide=sizes.map{Double(min($0.width,$0.height))}.min() ?? 1
-        let step=min(14,Double(paper.width)*0.20/count,Double(paper.height)*0.20/count,max(0.1,minSide*0.24))
+        let step=min(14,Double(paper.width)*0.20/count,Double(paper.height)*0.20/count,minSide*0.24)
         for i in added.indices {
             let offset=Double(i)*step/340
             added[i].at=LayerPoint(x:offset,y:offset)

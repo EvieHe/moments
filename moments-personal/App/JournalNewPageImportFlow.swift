@@ -566,10 +566,10 @@ struct JournalNewPageImportFlow:View {
             return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:motion,original:original,relativeEdge:edge)
         }
         var largest:[Int:Double]=[:]
-        for tile in tiles where !tile.original {if let edge=tile.relativeEdge {largest[tile.id.source]=max(largest[tile.id.source] ?? 0,edge)}}
+        for tile in tiles where !tile.original && subjectSelection.selected.contains(tile.id) {if let edge=tile.relativeEdge {largest[tile.id.source]=max(largest[tile.id.source] ?? 0,edge)}}
         return tiles.map {tile in
             var next=tile
-            if let edge=tile.relativeEdge,let maxEdge=largest[tile.id.source],maxEdge>0 {next.relativeEdge=108.8*edge/maxEdge}
+            if let edge=tile.relativeEdge,let maxEdge=largest[tile.id.source],maxEdge>0 {next.relativeEdge=min(108.8,108.8*edge/maxEdge)}
             return next
         }
     }

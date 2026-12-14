@@ -2980,11 +2980,17 @@ final class PersonalStore: ObservableObject {
         let box=target.logicalSize(),natural=next.logicalSize()
         let scale=next.displayScale*Double(min(box.width/max(1,natural.width),box.height/max(1,natural.height)))
         guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
-        if scale<0.25 {
-            guard target.studioSlotIndex != nil || target.calendarSlotDate != nil else{throw PersonalStorageError.paperOverflow}
-            next.templateStickerBaseEdge=max(0.5,(next.templateStickerBaseEdge ?? 108.8)*scale/0.25)
+        if target.supportsFreeStickerSizing && next.supportsFreeStickerSizing {
+            let exact=Double(min(box.width/natural.width,box.height/natural.height))
+            next=JournalFreeStickerImport.resized(next,to:next.stickerLongestEdge*exact,paper:displayPage(day).fixedBounds,importing:true)
+            next=PaperBoardGeometry.authoredPlacement(next,in:displayPage(day).fixedBounds)
+        } else {
+            if scale<0.25 {
+                guard target.studioSlotIndex != nil || target.calendarSlotDate != nil else{throw PersonalStorageError.paperOverflow}
+                next.templateStickerBaseEdge=max(0.5,(next.templateStickerBaseEdge ?? 108.8)*scale/0.25)
+            }
+            next.scale=min(2.5,max(0.25,scale))
         }
-        next.scale=min(2.5,max(0.25,scale))
         try write {value in
             var page=Self.openPage(day,in:value)
             guard let i=page.items.firstIndex(where:{$0==target}),value.stickers[key]==record else{throw PersonalStorageError.invalid}
@@ -3013,11 +3019,17 @@ final class PersonalStore: ObservableObject {
         let box=target.logicalSize(),natural=next.logicalSize()
         let scale=next.displayScale*Double(min(box.width/max(1,natural.width),box.height/max(1,natural.height)))
         guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
-        if scale<0.25 {
-            guard target.studioSlotIndex != nil || target.calendarSlotDate != nil else{throw PersonalStorageError.paperOverflow}
-            next.templateStickerBaseEdge=max(0.5,(next.templateStickerBaseEdge ?? 108.8)*scale/0.25)
+        if target.supportsFreeStickerSizing && next.supportsFreeStickerSizing {
+            let exact=Double(min(box.width/natural.width,box.height/natural.height))
+            next=JournalFreeStickerImport.resized(next,to:next.stickerLongestEdge*exact,paper:displayPage(day).fixedBounds,importing:true)
+            next=PaperBoardGeometry.authoredPlacement(next,in:displayPage(day).fixedBounds)
+        } else {
+            if scale<0.25 {
+                guard target.studioSlotIndex != nil || target.calendarSlotDate != nil else{throw PersonalStorageError.paperOverflow}
+                next.templateStickerBaseEdge=max(0.5,(next.templateStickerBaseEdge ?? 108.8)*scale/0.25)
+            }
+            next.scale=min(2.5,max(0.25,scale))
         }
-        next.scale=min(2.5,max(0.25,scale))
         try withDurableMediaFiles(stills:staged.stills,movies:staged.movies,recoverableImport:true) {
             try write {value in
                 var page=Self.openPage(day,in:value)

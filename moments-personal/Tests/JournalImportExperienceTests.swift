@@ -487,6 +487,8 @@ final class JournalImportExperienceTests:XCTestCase {
         let again=JournalFreeStickerImport.resized(small,to:1100,paper:page.fixedBounds)
         XCTAssertEqual(again.stickerLongestEdge,1100,accuracy:0.001)
         XCTAssertEqual(again.stickerAspect,tiny.stickerAspect)
+        var tinyAuthored=tiny;tinyAuthored.scale=0.25;tinyAuthored.templateStickerBaseEdge=0.5
+        XCTAssertEqual(JournalFreeStickerImport.resized(tinyAuthored,to:tinyAuthored.stickerLongestEdge,paper:page.fixedBounds),tinyAuthored)
         page.items=[layer]
         let transformed=try PaperPairGeometry.transformed(page,ids:[layer.id],anchor:CGPoint(x:170,y:340*2/3),factor:8,rotation:0,translation:.zero,allowIndependentClipping:true)
         XCTAssertEqual(try XCTUnwrap(transformed.items.first).stickerLongestEdge,1088,accuracy:0.001)
