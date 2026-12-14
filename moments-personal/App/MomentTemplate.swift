@@ -436,23 +436,16 @@ extension MomentTemplate {
             let safe=definition.safeRect(in:paper),y=safe.minY+22
             text("title",definition.title,CGPoint(x:safe.midX,y:y),safe.width,definition.kind == .blue ? 24:29,ink,font:definition.kind.titleFont,header:"title")
             text("subtitle",definition.subtitle,CGPoint(x:safe.midX,y:y+24),safe.width,8,ink,font:definition.kind == .year ? "CourierNewPSMT":nil,opacity:0.75,header:"subtitle")
-            if definition.kind == .quiet || definition.kind == .blue {
+            if let monthGrid=definition.monthGrid(in:paper) {
                 let weekdays=["SUN","MON","TUE","WED","THU","FRI","SAT"]
-                let width=safe.width*definition.size,cw=(width-6*definition.gapX)/7
+                let cellWidth=monthGrid.rect.width/7
                 for i in 0..<7 {
                     let label=weekdays[(i+definition.calendar.firstWeekday-1)%7]
-                    text("weekday-\(i)",label,CGPoint(x:safe.midX-width/2+Double(i)*(cw+definition.gapX)+cw/2,y:(generated.map{$0.frame.minY}.min() ?? y+64)-7),cw,7,ink,opacity:0.85,header:"weekday-\(i)")
+                    text("weekday-\(i)",label,CGPoint(x:monthGrid.rect.minX+(Double(i)+0.5)*cellWidth,y:monthGrid.rect.minY-7),cellWidth,7,ink,opacity:0.85,header:"weekday-\(i)")
                 }
             }
-            if definition.kind == .blue,let first=generated.first {
-                let offset=(definition.calendar.component(.weekday,from:definition.calendar.dateInterval(of:.month,for:definition.date ?? Date())?.start ?? Date())-definition.calendar.firstWeekday+7)%7
-                let rows=(offset+generated.count+6)/7
-                let safeWidth=safe.width*definition.size
-                let edge=first.frame.width
-                let cx=first.frame.midX-Double(offset%7)*safeWidth/7
-                let top=first.frame.minY
-                let lastY=generated.last?.frame.maxY ?? first.frame.maxY
-                let rect=CGRect(x:cx-safeWidth/14,y:top,width:safeWidth,height:max(edge,lastY-top))
+            if definition.kind == .blue,let monthGrid=definition.monthGrid(in:paper) {
+                let rect=monthGrid.rect,rows=monthGrid.rows
                 var layer=PersonalLayer(sticker:"",at:LayerPoint(x:rect.midX/340,y:rect.midY/340),kind:.decoration)
                 layer.id=PersonalPage.stableID("studio-foreground-calendar-grid")
                 var grid=JournalDecoration(kind:.rectangle,width:rect.width,height:rect.height,stroke:0.6,color:ink)
@@ -587,6 +580,7 @@ struct StudioArtwork: View, Animatable {
     var progress: CGFloat = 1
     var drawLamplightGrid = true
     var previewGeneratedText = false
+    var previewFilledSlots:Set<Int>? = nil
     var animatableData:CGFloat {
         get {progress}
         set {progress=newValue}
@@ -601,13 +595,31 @@ struct StudioArtwork: View, Animatable {
                 if previewGeneratedText && recipe.editableForeground == true {
                     let paper=JournalPaperRatio.portrait.extent
                     let u=1290/paper.width
-                    for layer in recipe.generatedForeground(in:paper) where layer.isText {
+                    let foreground=recipe.generatedForeground(in:paper)
+                    if recipe.calendarDefinition?.kind == .blue {
+                        for layer in foreground where layer.isLamplightGrid {
+                            guard let decoration=layer.decoration,let rows=decoration.lamplightGridRows else{continue}
+                            let frame=CGRect(x:(layer.at.x*340-decoration.width/2)*u,
+                                y:(layer.at.y*340-decoration.height/2)*u,width:decoration.width*u,height:decoration.height*u)
+                            let path=LamplightGridShape(rows:rows).path(in:frame)
+                            context.stroke(path,with:.color(decoration.color.color.opacity(layer.displayOpacity)),lineWidth:decoration.stroke*u)
+                        }
+                    }
+                    var dateIndex=0
+                    for layer in foreground where layer.isText {
+                        var opacity=layer.displayOpacity
+                        if layer.calendarLabelDate != nil {
+                            if previewFilledSlots?.contains(dateIndex)==true {
+                                opacity=recipe.calendarDefinition?.kind.filledOpacity ?? 0.4
+                            }
+                            dateIndex+=1
+                        }
                         var label=context
                         label.translateBy(x:layer.at.x*1290,y:layer.at.y*340/paper.height*1720)
                         label.rotate(by:.degrees(layer.angle))
                         let size=(layer.fontSize ?? 11)*layer.displayScale*u
                         let font=layer.fontPostScriptName.map{Font.custom($0,size:size)} ?? Font.system(size:size,design:.serif)
-                        let value=Text(verbatim:layer.content ?? "").font(font).foregroundColor((layer.customInk?.color ?? .white).opacity(layer.displayOpacity))
+                        let value=Text(verbatim:layer.content ?? "").font(font).foregroundColor((layer.customInk?.color ?? .white).opacity(opacity))
                         label.draw(value,at:.zero)
                     }
                 }
