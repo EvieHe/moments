@@ -336,6 +336,41 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day),source,"Editing a copied template must not change its source")
     }
 
+    @MainActor
+    func testStagedTemplateFillKeepsExplicitSlotsThroughApplication() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Template fill",finish:.fine)
+        let source=store.displayPage(day)
+        let recipe=MomentTemplate(.summer)
+        let empty=try store.studioProposal(recipe,source:source)
+        func photo(_ color:UIColor)throws->PickedPaperBackground {
+            let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image{context in
+                color.setFill();context.fill(CGRect(x:0,y:0,width:120,height:80))
+            }.pngData())
+            return PickedPaperBackground(still:data,movie:nil)
+        }
+        let first=try store.stageLayoutPhotos([photo(.red)],day:day)
+        let assigned=try store.assigningStudioPreviewFill(first,preview:empty,slot:3)
+        let preview=try store.studioStagedProposal(recipe,staged:assigned)
+        let firstLayer=try XCTUnwrap(preview.items.first(where:{$0.studioSlotIndex==3}))
+        XCTAssertEqual(preview.studioVacantIndices,[0,1,2])
+        XCTAssertEqual(store.displayPage(day),source)
+        let second=try store.stageLayoutPhotos([photo(.blue)],day:day,appending:assigned)
+        let both=try store.assigningStudioPreviewFill(second,preview:preview,slot:0)
+        let revised=try store.studioStagedProposal(recipe,staged:both)
+        XCTAssertEqual(revised.items.first(where:{$0.studioSlotIndex==3}),firstLayer)
+        XCTAssertEqual(revised.studioVacantIndices,[1,2])
+        XCTAssertEqual(store.displayPage(day),source,"Both previews are zero-write")
+        try store.applyStudio(recipe,day:day,expected:source,staged:both)
+        let saved=store.displayPage(day)
+        XCTAssertEqual(saved.items.first(where:{$0.studioSlotIndex==3})?.id,firstLayer.id)
+        XCTAssertEqual(saved.items.first(where:{$0.studioSlotIndex==0})?.id,revised.items.first(where:{$0.studioSlotIndex==0})?.id)
+        XCTAssertEqual(saved.studioVacantIndices,[1,2])
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),saved)
+    }
+
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
         let first = try page.studioBatch(self.page(1).items,fillTemplate:true)
