@@ -199,6 +199,51 @@ final class MomentTemplateTests: XCTestCase {
     }
 
     @MainActor
+    func testStudioSlotMoveExchangesIdentityThenUsesActualVacantSlot() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image{ctx in
+            UIColor.blue.setFill();ctx.fill(CGRect(x:0,y:0,width:120,height:80))
+        }.pngData())
+        _=try store.keepPhotos([data,data],day:day)
+        let recipe=MomentTemplate(.summer)
+        try store.applyStudio(recipe,day:day)
+        let source=store.displayPage(day),ids=source.editableTemplateMemberIDs
+        let transformed=try PaperPairGeometry.transformed(source,ids:ids,anchor:CGPoint(x:170,y:220),
+            factor:0.75,rotation:0.15,translation:CGSize(width:5,height:-4),
+            allowIndependentClipping:false,allowGroupRotation:true)
+        try store.applySelectionTransform(transformed,source:source,ids:ids,day:day,wholeStudio:true)
+        let saved=store.displayPage(day)
+        let first=try XCTUnwrap(saved.items.first{$0.studioSlotIndex==0})
+        let second=try XCTUnwrap(saved.items.first{$0.studioSlotIndex==1})
+        let transform=try XCTUnwrap(saved.studioInstanceTransform),paper=try XCTUnwrap(saved.fixedBounds)
+        let preview=try store.studioMovedMediaProposal(saved,id:first.id,to:1)
+        XCTAssertEqual(store.displayPage(day),saved,"Slot preview must not write")
+        XCTAssertEqual(preview.items.first{$0.id==first.id}?.studioSlotIndex,1)
+        XCTAssertEqual(preview.items.first{$0.id==second.id}?.studioSlotIndex,0)
+        XCTAssertEqual(preview.items.first{$0.id==first.id}?.crop,first.crop)
+        try store.moveStudioMedia(first.id,to:1,day:day,expected:saved)
+        XCTAssertEqual(store.displayPage(day),preview)
+        XCTAssertThrowsError(try store.moveStudioMedia(first.id,to:2,day:day,expected:saved),"A stale baseline must not overwrite a later exchange")
+        try store.moveStudioMedia(first.id,to:3,day:day,expected:preview)
+        let reopened=PersonalStore(root:root).displayPage(day)
+        let moved=try XCTUnwrap(reopened.items.first{$0.id==first.id})
+        let spec=recipe.slot(3,in:paper)
+        let expected=transform.point(LayerPoint(x:spec.frame.midX,y:spec.frame.midY*paper.height/340))
+        XCTAssertEqual(moved.at.x,expected.x,accuracy:0.0001)
+        XCTAssertEqual(moved.at.y,expected.y,accuracy:0.0001)
+        XCTAssertEqual(moved.studioSlotIndex,3)
+        XCTAssertEqual(moved.sticker,first.sticker)
+        XCTAssertEqual(reopened.studioInstanceTransform,transform)
+        XCTAssertEqual(reopened.studioVacantIndices,[1,2])
+        var locked=reopened
+        let i=try XCTUnwrap(locked.items.firstIndex{$0.id==second.id})
+        locked.items[i].locked=true
+        XCTAssertThrowsError(try store.studioMovedMediaProposal(locked,id:first.id,to:0))
+    }
+
+    @MainActor
     func testStudioPresetSwitchDoesNotAbsorbIndependentMedia() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}
