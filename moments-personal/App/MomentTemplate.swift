@@ -277,7 +277,7 @@ struct MomentTemplate: Codable, Equatable {
             let f=generated[i].frame
             var result=Slot(frame:CGRect(x:f.minX/paper.width,y:f.minY/paper.height,width:f.width/paper.width,height:f.height/paper.height))
             result.shape=definition.kind == .quiet ? .circle:definition.kind == .blue ? .square:.original
-            result.corner=definition.kind == .week || definition.kind == .year ? 0.12:0
+            result.corner=definition.kind == .week ? min(0.5,4/min(f.width,f.height)):definition.kind == .year ? min(0.5,5/min(f.width,f.height)):0
             if let shape=definition.shape,shape != .natural {
                 result.shape=shape == .circle ? .circle:shape == .star ? .star:shape == .square ? .square:.original
                 result.corner=shape == .rounded ? definition.corner ?? 0.15:0
@@ -452,7 +452,7 @@ struct MomentTemplate: Codable, Equatable {
             style.id=base.id;style.angle=0;style.scale=1;style.content=nil
             if item.calendarLabelDate != nil {
                 let faded=value.calendarDefinition?.kind.filledOpacity ?? 0.4
-                if item.objectOpacity==faded || item.objectOpacity==0.9 {style.objectOpacity=base.objectOpacity}
+                if item.objectOpacity==faded || item.objectOpacity==(value.calendarDefinition?.kind.emptyOpacity ?? 0.9) {style.objectOpacity=base.objectOpacity}
             }
             let local=transform.unproject(item.at)
             let patch=ForegroundOverride(style:style,dx:local.x-base.at.x,dy:local.y-base.at.y,
@@ -544,30 +544,34 @@ extension MomentTemplate {
             case .week:ink=JournalRGB(r:0.353,g:0.294,b:0.255)
             case .year:ink=JournalRGB(r:0.322,g:0.282,b:0.235)
             }
-            let safe=definition.safeRect(in:paper),y=safe.minY+22
+            let safe=definition.safeRect(in:paper)
+            let detailFont=definition.kind == .year ? "CourierNewPSMT":"IBMPlexMono"
+            let firstSlotY=generated.map{$0.frame.minY}.min() ?? safe.midY
+            let referenceY=(definition.kind == .blue ? 127.0:55.0)*paper.height/453.333
+            let y=max(safe.minY+14,min(referenceY-8,firstSlotY-42))
             text("title",definition.title,CGPoint(x:safe.midX,y:y),safe.width,definition.kind == .blue ? 24:29,ink,font:definition.kind.titleFont,header:"title")
-            text("subtitle",definition.subtitle,CGPoint(x:safe.midX,y:y+24),safe.width,8,ink,font:definition.kind == .year ? "CourierNewPSMT":nil,opacity:0.75,header:"subtitle")
+            text("subtitle",definition.subtitle,CGPoint(x:safe.midX,y:y+22),safe.width,8,ink,font:detailFont,opacity:0.75,header:"subtitle")
             if let monthGrid=definition.monthGrid(in:paper) {
                 let weekdays=["SUN","MON","TUE","WED","THU","FRI","SAT"]
                 let cellWidth=monthGrid.rect.width/7
                 for i in 0..<7 {
                     let label=weekdays[(i+definition.calendar.firstWeekday-1)%7]
-                    text("weekday-\(i)",label,CGPoint(x:monthGrid.rect.minX+(Double(i)+0.5)*cellWidth,y:monthGrid.rect.minY-7),cellWidth,7,ink,opacity:0.85,header:"weekday-\(i)")
+                    text("weekday-\(i)",label,CGPoint(x:monthGrid.rect.minX+(Double(i)+0.5)*cellWidth,y:monthGrid.rect.minY-7),cellWidth,6.8,ink,font:detailFont,opacity:0.85,header:"weekday-\(i)")
                 }
             }
             if definition.kind == .blue,let monthGrid=definition.monthGrid(in:paper) {
                 let rect=monthGrid.rect,rows=monthGrid.rows
                 var layer=PersonalLayer(sticker:"",at:LayerPoint(x:rect.midX/340,y:rect.midY/340),kind:.decoration)
                 layer.id=PersonalPage.stableID("studio-foreground-calendar-grid")
-                var grid=JournalDecoration(kind:.rectangle,width:rect.width,height:rect.height,stroke:0.6,color:ink)
+                var grid=JournalDecoration(kind:.rectangle,width:rect.width,height:rect.height,stroke:0.5,color:ink)
                 grid.lamplightGridRows=rows
-                layer.decoration=grid;layer.objectOpacity=0.48;layer.studioOrnament=true;layer.studioInstanceMember=true
+                layer.decoration=grid;layer.objectOpacity=0.32;layer.studioOrnament=true;layer.studioInstanceMember=true
                 result.insert(layer,at:0)
             }
             for (i,slot) in generated.enumerated() {
-                let size=definition.kind == .week ? 9.0:definition.kind == .year ? 8.0:7.0
-                let width=definition.kind == .week ? 78.0:definition.kind == .year ? 36.0:min(22,slot.frame.width)
-                text("date-\(i)",slot.label,slot.labelCenter,width,size,ink,font:definition.kind == .year ? "CourierNewPSMT":nil,opacity:0.9,date:slot.key)
+                let size=definition.kind == .week ? 9.0:definition.kind == .year ? 8.0:definition.kind == .blue ? 6.6:7.0
+                let width=definition.kind == .week ? 64.0:definition.kind == .year ? 36.0:min(22,slot.frame.width)
+                text("date-\(i)",slot.label,slot.labelCenter,width,size,ink,font:detailFont,opacity:definition.kind.emptyOpacity,date:slot.key)
             }
             return resolvedForeground(result)
         }
