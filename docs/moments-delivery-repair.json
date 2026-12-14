@@ -1373,7 +1373,30 @@
       "observed": "Agent 1 scheduled 04:00Z, Agent 2 03:20Z, Agent 3 03:40Z on 2026-12-14 returned completed without actual repository reads, commits or CI/ledger writes. Root cause of early exit not yet proven; saved prompts contained obsolete SHA/assignments and contradictory release instructions; Dot accumulated >42k characters.",
       "repair": "Replaced all four saved prompts with cold-start execution contract, preserved three hourly staggered schedules, changed supervisor to hourly :16 due scheduler validation, updated runbook to require actual tool calls and per-role evidence.",
       "repair_source": "119ce34fef837b20315331ceaecdfeb55b238e5f",
-      "next": "Read fresh scheduled/run-now receipts and actual repo evidence; if still tool-discovery-only obtain concrete invocation error and use authorized fallback. Keep incident open until all three roles and supervisor demonstrate actual execution; do not duplicate current CI or release."
+      "next": "Next scheduled runs must independently read live repository/jobs and write per-role receipts. Dot checks actual tool outcome, not schedule completion; root cause of prior unattended early exit remains unproven until reproduced or cleared by new scheduled evidence. Preserve in-flight CI/TestFlight.",
+      "manual_verification": {
+        "state_commit": "7c166613435bfd2ae7c46a8e98f5a698a7020344",
+        "receipt_blob": "a636fdea65e29790a7baa7cd037308c68009c2e7",
+        "role": "agent-2",
+        "mode": "manual_inline_validation",
+        "head": "4d88c47a72c17644be62a39c6b67536b120cc2ff",
+        "runs": [
+          {
+            "id": 49209761340,
+            "source": "843a266dc1a3d41a3365f97c9b55087e1df8aa86",
+            "status": "in_progress",
+            "conclusion": null
+          },
+          {
+            "id": 49209792110,
+            "source": "4d88c47a72c17644be62a39c6b67536b120cc2ff",
+            "status": "in_progress",
+            "conclusion": null
+          }
+        ],
+        "actual_read_and_cas_write": "success",
+        "scheduled_execution": "not_yet_verified"
+      }
     }
   ],
   "integration_ci_handoff": {
