@@ -70,7 +70,11 @@ enum DailyRibbonGeometry {
         let zone=min(viewport*0.24,max(12,cellWidth*0.64))
         let distance=min(center,viewport-center)
         let t=smooth((zone-distance)/max(1,zone))
-        return Depth(scale:1-0.56*t,opacity:Double(1-0.85*t),y:7*t)
+        // Opacity follows the entire center-to-edge distance, independently
+        // of the edge-only compression. Keep the ordinary rail brighter than
+        // any overflow poster (maximum opacity 0.44).
+        let fade = smooth(focusDistance(center:center,viewport:viewport))
+        return Depth(scale:1-0.56*t,opacity:Double(1-0.55*fade),y:7*t)
     }
     struct StackDepth:Equatable {
         let edgeDistance:CGFloat
@@ -468,6 +472,11 @@ struct DailyHomeRibbon: View {
             RoundedRectangle(cornerRadius:10)
                 .fill((StickerListBackdrop(rawValue:backdrop) ?? .paper).color)
                 .allowsHitTesting(false).accessibilityHidden(true)
+            // Overflow posters are behind every ordinary rail/preview cell,
+            // but above the shared backdrop. Within each stack, the nearest
+            // poster is drawn last. Keep these decorative siblings hit-test free.
+            edgeStack(-1,width:width,cellWidth:cellWidth)
+            edgeStack(1,width:width,cellWidth:cellWidth)
             if let direction=edgeDirection,!reduceMotion {
                 let translation=CGFloat(direction)*width+edgeShift+lastEdgeOffset
                 previewRow(direction,values:edgePreviewRecords,translation:translation,width:width,cellWidth:cellWidth)
@@ -477,11 +486,6 @@ struct DailyHomeRibbon: View {
             if let pending=handoff,pending.day==day {
                 previewRow(pending.direction,values:pending.records,translation:0,width:width,cellWidth:cellWidth)
             }
-            // Stacks are presentation-only siblings above the scroll view.
-            // No opaque rail, clipped lazy cell or hit-test surface can hide
-            // their silhouettes. Static depth remains with Reduce Motion.
-            edgeStack(-1,width:width,cellWidth:cellWidth)
-            edgeStack(1,width:width,cellWidth:cellWidth)
         }
     }
 
