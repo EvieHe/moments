@@ -327,6 +327,19 @@ struct StudioPicker: View {
                 }
                 if let selectedTemplate {
                     if selectedTemplate.periodDriven {StudioTemplatePeriodBar(recipe:selectedTemplate){request($0)}}
+                    if let previewPage,previewPage.items.contains(where:{$0.studioMedia && $0.studioSlotIndex != nil}) {
+                        Button {
+                            slotEditing.toggle();drawing=false
+                        } label:{
+                            Label(slotEditing ? studioText("结束换位","Done"):studioText("换位","Swap"),systemImage:"arrow.left.arrow.right")
+                                .frame(minHeight:44)
+                        }.accessibilityIdentifier("studio-preview-slot-edit")
+                            .accessibilityAddTraits(slotEditing ? .isSelected:[])
+                        if slotEditing {
+                            Text(studioText("长按素材并拖到另一个位置，使用模板后保存。","Hold and drag to another slot. Use template to save."))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                     HStack {
                         Button(studioText("取消","Cancel"),role:.cancel) {discardPreview();resetChoice()}
                             .accessibilityIdentifier("studio-cancel-preview")
