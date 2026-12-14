@@ -88,6 +88,21 @@ final class DailyHomeRibbonSwipeTests: XCTestCase {
         XCTAssertEqual(chosen,[ids[0]],"Static and noneligible assets cannot start a playback task")
     }
 
+    func testInterruptedSettleContinuesFromItsDisplayedCoordinate() {
+        for width in [CGFloat(250),375,430] {
+            for direction in [-1,1] {
+                let start = -CGFloat(direction)*width*0.42
+                XCTAssertEqual(DailyRibbonGeometry.interruptedShift(start:start,translation:0,direction:direction,viewport:width),start)
+                XCTAssertEqual(DailyRibbonGeometry.interruptedShift(start:start,translation:CGFloat(direction)*width,direction:direction,viewport:width),0)
+                XCTAssertEqual(DailyRibbonGeometry.interruptedShift(start:start,translation:-CGFloat(direction)*width,direction:direction,viewport:width),-CGFloat(direction)*width)
+            }
+        }
+        XCTAssertEqual(DailyRibbonGeometry.settleProgress(0),0)
+        XCTAssertEqual(DailyRibbonGeometry.settleProgress(1),1)
+        for i in 1...1000 {
+            XCTAssertGreaterThanOrEqual(DailyRibbonGeometry.settleProgress(CGFloat(i)/1000),DailyRibbonGeometry.settleProgress(CGFloat(i-1)/1000))
+        }
+    }
     func testEdgeStackIsBoundedAndContinuous() {
         for step in [CGFloat(48),70,100,180] {
             var last:Double=0

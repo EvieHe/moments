@@ -37,10 +37,27 @@ xcrun simctl bootstatus "$MOMENTS_CI_UDID" -b
 echo "Simulator ready $(date -u +%FT%TZ)"
 bash scripts/ci-seed-capture-photo.sh "$INPUTS/assigned.txt"
 TEST_STATUS=0
+RECORD_PID=""
+if grep -q 'testSelectedCalendarDayShowsFivePhotosBelowCalendar' "$INPUTS/assigned.txt"; then
+  # Watch the existing XCTest log. Record only the dedicated depth-rail case;
+  # no user content is loaded (the test imports its own fixture).
+  touch "$LOG"
+  python3 scripts/ci-record-daily-ribbon.py "$LOG" "$MOMENTS_CI_UDID" "$RUNNER_TEMP/DailyRibbon-depth-rail.mp4" &
+  RECORD_PID=$!
+fi
+stop_recording() {
+  if [[ -n "$RECORD_PID" ]]; then
+    kill -TERM "$RECORD_PID" 2>/dev/null || true
+    wait "$RECORD_PID" 2>/dev/null || true
+  fi
+}
+trap stop_recording EXIT
 xcodebuild test-without-building -xctestrun "${RUNS[0]}" \
   -destination "platform=iOS Simulator,id=$MOMENTS_CI_UDID" \
   -parallel-testing-enabled NO \
   -resultBundlePath "$RESULT" "${FLAGS[@]}" 2>&1 | tee "$LOG" || TEST_STATUS=$?
+stop_recording
+RECORD_PID=""
 if [[ ! -d "$RESULT" ]]; then
   if [[ "$TEST_STATUS" -ne 0 ]]; then exit "$TEST_STATUS"; fi
   echo "Missing XCTest result bundle"; exit 2

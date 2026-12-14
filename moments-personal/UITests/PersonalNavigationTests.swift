@@ -388,7 +388,8 @@ final class PersonalNavigationTests: XCTestCase {
         let pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
         let diary=try XCTUnwrap(pages[fixture.day] as? [String:Any])
         let items=try XCTUnwrap(diary["items"] as? [[String:Any]])
-        let sticker=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="sticker"})?["sticker"] as? String)
+        let stickers=items.filter{$0["kind"] as? String=="sticker"}.compactMap{$0["sticker"] as? String}
+        XCTAssertGreaterThanOrEqual(stickers.count,2)
         let recordIDs=(0..<5).map{_ in UUID().uuidString}
         var media=try XCTUnwrap(root["media"] as? [String:String])
         // The store rejects duplicate (day, cutout, original) records. Use
@@ -401,7 +402,7 @@ final class PersonalNavigationTests: XCTestCase {
             let bytes=try XCTUnwrap(sourceImage.pngData())
             let source=SHA256.hash(data:bytes).map{String(format:"%02x",$0)}.joined()
             media[source]=bytes.base64EncodedString()
-            return ["id":id,"day":fixture.day,"asset":sticker,"source":source,
+            return ["id":id,"day":fixture.day,"asset":stickers[index%stickers.count],"source":source,
                     "recorded":1000+index,"metadata":[:]] as [String:Any]
         }
         let dayFormatter=DateFormatter()

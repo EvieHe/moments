@@ -896,6 +896,14 @@ jobs:
           path: ${{ runner.temp }}/ci-structured-result.json
           if-no-files-found: ignore
           retention-days: 7
+      - name: Attach daily ribbon native interaction recording
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: MomentsPersonal-daily-ribbon-video-${{ matrix.suite }}
+          path: ${{ runner.temp }}/DailyRibbon-depth-rail.mp4
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Attach simulator results
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
