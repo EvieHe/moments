@@ -559,12 +559,16 @@ struct StudioTemplateArt<Media:View>:View {
                     let fits=recipe.calendarDefinition.map{$0.slots(in:paper)?.count==recipe.capacity} ?? true
                     ForEach(fits ? filledSlots:[],id:\.self) { index in
                         let spec=recipe.slot(index,in:paper),frame=spec.frame
-                        let center=transform.point(LayerPoint(x:frame.midX,y:frame.midY*paper.height/340))
+                        let paperHeight = Double(paper.height)
+                        let normalizedY = Double(frame.midY) * paperHeight / 340.0
+                        let center = transform.point(LayerPoint(x: Double(frame.midX), y: normalizedY))
+                        let positionX = CGFloat(center.x) * proxy.size.width
+                        let positionY = CGFloat(center.y * 340.0 / paperHeight) * proxy.size.height
                         media(index)
                             .frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor)
                             .clipped().clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
                             .rotationEffect(.degrees(spec.angle+transform.angle))
-                            .position(x:center.x*proxy.size.width,y:center.y*340/paper.height*proxy.size.height)
+                            .position(x: positionX, y: positionY)
                     }
                 }
             }
