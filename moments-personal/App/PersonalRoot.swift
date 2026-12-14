@@ -6752,9 +6752,10 @@ struct PersonalRoot: View {
             ownsBrushInput: !paperTouches.blocked && !paperPinching && comparingEraserID == nil,
             showsSizePreview:textBrushSizing,
             canDraw:{canEditTextInspector(target.id,day:day,section:section) && !paperTouches.blocked && !paperPinching && comparingEraserID == nil},
-            preview:{value in
-                guard canEditTextInspector(target.id,day:day,section:section) else{return}
-                stageEditorStyle(value,day:day,expected:target)
+            preview:{value,baseline in
+                guard canEditTextInspector(target.id,day:day,section:section),
+                      store.displayPage(day).items.first(where:{$0.id==target.id})==baseline else{return}
+                stageEditorStyle(value,day:day,expected:baseline)
             },
             finish:{if canEditTextInspector(target.id,day:day,section:section) {_ = commitEditorProposal(day)}},
             cancel:{}, // A cancelled stroke has never staged a store proposal.
