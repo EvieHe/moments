@@ -138,7 +138,7 @@ struct JournalStaticCanvas: View {
         if alreadyTrimmed { rendered.templateStickerTrim=nil }
         let movie=active ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
         return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
-                              dynamicStore:active ? store:nil,playDecoration:playForeground)
+                              dynamicStore:active ? store:nil,playDecoration:playForeground,decorationSampleTime:sampleTime)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:order))

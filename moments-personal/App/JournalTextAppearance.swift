@@ -732,11 +732,11 @@ struct JournalTextAlphaMask:View {
 
 extension PersonalLayer {
     var eraserHistory:[JournalTextMaskStroke]? {
-        get {isSticker ? stickerMask : textMask}
-        set {if isSticker {stickerMask=newValue} else {textMask=newValue}}
+        get {if isText {return textMask};if isSticker {return stickerMask};return elementMask}
+        set {if isText {textMask=newValue} else if isSticker {stickerMask=newValue} else if supportsElementMask {elementMask=newValue}}
     }
     func eraserFactor(unit:CGFloat)->CGFloat {
-        if isSticker {
+        if isSticker || supportsElementMask {
             let size=logicalSize()
             return unit*max(size.width,size.height)/108.8
         }
@@ -1030,7 +1030,7 @@ struct JournalTextEraseSurface:View {
                 }
             }
             .onDisappear {if active != nil {cancel()};clear()}
-            .accessibilityLabel(target.isSticker ? "Sticker eraser canvas":"Text eraser canvas")
-            .accessibilityIdentifier(target.isSticker ? "sticker-eraser-canvas":"text-eraser-canvas")
+            .accessibilityLabel(target.isText ? "Text eraser canvas":target.isSticker ? "Sticker eraser canvas":target.isPhoto ? "Photo eraser canvas":"Decoration eraser canvas")
+            .accessibilityIdentifier(target.isText ? "text-eraser-canvas":target.isSticker ? "sticker-eraser-canvas":target.isPhoto ? "photo-eraser-canvas":"decoration-eraser-canvas")
     }
 }

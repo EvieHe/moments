@@ -148,6 +148,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var reverseTextColumns:Bool?
     var textMask:[JournalTextMaskStroke]?
     var stickerMask:[JournalTextMaskStroke]?
+    // Frame-local, non-destructive masks for photos and vector decorations.
+    var elementMask:[JournalTextMaskStroke]?
     var customInk: JournalRGB?
     var highlight: JournalRGB?
     var textBackground: JournalRGB?
@@ -273,12 +275,14 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         var next=self;next.decoration=decor;return anchoredLayout(next)
     }
     var isEmptyPhotoFrame:Bool {isPhoto && emptyPhotoFrame==true}
+    var supportsElementMask:Bool {(isPhoto && !isEmptyPhotoFrame) || (isDecoration && decoration != nil)}
+    var supportsEraser:Bool {isText || isSticker || supportsElementMask}
     var requiresEditorReader:Bool {
         if authoredPaperOverflow == true {return true}
         if calendarSlotDate != nil || calendarLabelDate != nil || calendarHeaderRole != nil {return true}
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
         if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
-        return material != nil || refinement != nil || textAppearance != nil || textMask != nil || stickerMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
+        return material != nil || refinement != nil || textAppearance != nil || textMask != nil || stickerMask != nil || elementMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
     }
     var editorPropertiesValid:Bool {
         guard stickerSizeValid, authoredPaperOverflow != true || supportsAuthoredMediaOverflow,
@@ -302,6 +306,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               lineSpacing.map({$0.isFinite && abs($0)<=(explicitTextLines == true ? 90:36)}) ?? true,
               textMask.map({isText && JournalTextMaskStroke.validHistory($0)}) ?? true,
               stickerMask.map({isSticker && JournalTextMaskStroke.validHistory($0)}) ?? true,
+              elementMask.map({supportsElementMask && JournalTextMaskStroke.validHistory($0)}) ?? true,
               decorationMotion.map({isDecoration && $0.valid}) ?? true,
               decorationFreeRatio == nil || supportsDecorationRatio else{return false}
         guard calendarHeaderRole.map({isText && ["title","subtitle","weekday-0","weekday-1","weekday-2","weekday-3","weekday-4","weekday-5","weekday-6"].contains($0)}) ?? true else{return false}
@@ -478,6 +483,7 @@ struct PersonalPage: Codable, Equatable {
     var offPaperMedia: [PersonalLayer] = []
     var studioMediaOrder: [UUID]?
     var retainedItems: [PersonalLayer] { items + offPaperMedia }
+    var requiresElementMaskReader:Bool {retainedItems.contains{$0.elementMask != nil} || studio?.requiresElementMaskReader == true}
     var studioMediaCandidates: [PersonalLayer] {
         let media=retainedItems.filter(\.studioMedia)
         guard let studioMediaOrder else {return media}
@@ -1036,6 +1042,7 @@ struct PersonalNotebook: Codable, Equatable {
     var paperBackgrounds:[PaperBackgroundAsset]?
     var savedLayouts:[JournalSavedLayout]?
     var savedCalendars:[JournalSavedCalendar]?
+    var requiresElementMaskReader:Bool {pages.values.contains(where: \.requiresElementMaskReader) || (deletedPages ?? [:]).values.contains(where: \.requiresElementMaskReader)}
     var requiresOffPaperReader:Bool {
         pages.values.contains{!$0.offPaperMedia.isEmpty} || (deletedPages ?? [:]).values.contains{!$0.offPaperMedia.isEmpty}
     }
@@ -1330,9 +1337,9 @@ final class PersonalStore: ObservableObject {
         TextSessionCheckpoint(day:day,id:id,affectedIDs:[id],before:notebook,undo:undoHistory,redo:redoHistory)
     }
 
-    func discardTextSession(_ checkpoint:TextSessionCheckpoint,expected:PersonalLayer,allowSticker:Bool=false)throws {
+    func discardTextSession(_ checkpoint:TextSessionCheckpoint,expected:PersonalLayer,allowSticker:Bool=false,allowArtwork:Bool=false)throws {
         let day=checkpoint.day,id=checkpoint.id,affected=checkpoint.affectedIDs
-        guard expected.id==id,(expected.isText || (allowSticker && expected.isSticker && affected.count==1)),expected.locked != true,affected.contains(id),
+        guard expected.id==id,(expected.isText || ((allowSticker && expected.isSticker || allowArtwork && expected.supportsEraser) && affected.count==1)),expected.locked != true,affected.contains(id),
               displayPage(day).items.first(where:{$0.id==id})==expected else{throw PersonalStorageError.invalid}
         let initial=Self.openPage(day,in:checkpoint.before)
         var beforePage=initial
@@ -1364,7 +1371,7 @@ final class PersonalStore: ObservableObject {
             try write {value in
                 var page=Self.openPage(day,in:value)
                 guard page.items.first(where:{$0.id==id})==expected,
-                      page.items.filter({affected.contains($0.id)}).allSatisfy({$0.isText || (allowSticker && $0.isSticker && $0.id==id)}) else{throw PersonalStorageError.invalid}
+                      page.items.filter({affected.contains($0.id)}).allSatisfy({$0.isText || ((allowSticker && $0.isSticker || allowArtwork && $0.supportsEraser) && $0.id==id)}) else{throw PersonalStorageError.invalid}
                 page.items.removeAll{affected.contains($0.id)}
                 for (index,original) in initial.items.enumerated() where affected.contains(original.id) {
                     page.items.insert(original,at:min(index,page.items.count))
@@ -1488,10 +1495,15 @@ final class PersonalStore: ObservableObject {
                 for collection in ["items", "layers", "offPaperMedia"] {
                     guard var items = page[collection] as? [[String: Any]] else { continue }
                     for index in items.indices {
-                        for field in ["textMask","stickerMask"] {
+                        for field in ["textMask","stickerMask","elementMask"] {
                             guard let rawMask=items[index][field],!(rawMask is NSNull) else{continue}
                             let kind=items[index]["kind"] as? String
-                            let compatible = field == "textMask" ? kind == PaperObjectKind.text.rawValue : (kind == nil || kind == PaperObjectKind.sticker.rawValue)
+                            let compatible:Bool
+                            switch field {
+                            case "textMask": compatible = kind == PaperObjectKind.text.rawValue
+                            case "stickerMask": compatible = kind == nil || kind == PaperObjectKind.sticker.rawValue
+                            default: compatible = (kind == PaperObjectKind.photo.rawValue && items[index]["emptyPhotoFrame"] as? Bool != true) || (kind == PaperObjectKind.decoration.rawValue && items[index]["decoration"] != nil)
+                            }
                             if compatible,let array=rawMask as? [Any],
                                let encoded=try? JSONSerialization.data(withJSONObject:array),
                                let strokes=try? decoder.decode([JournalTextMaskStroke].self,from:encoded),
@@ -3107,6 +3119,7 @@ final class PersonalStore: ObservableObject {
                 }
                 var replacement = original
                 replacement.sticker = key
+                replacement.elementMask=nil // A different source starts un-erased; Undo restores the old source and mask.
                 replacement.emptyPhotoFrame=nil
                 replacement.photoMovie=movieKey;replacement.motionPaused=nil
                 replacement.photoAspect = aspect
@@ -3569,6 +3582,7 @@ final class PersonalStore: ObservableObject {
         next.artColorBase=source.artColorBase
         next.collectionStickerID=source.collectionStickerID
         next.stickerMask=source.isSticker ? source.stickerMask:nil
+        next.elementMask=source.isPhoto && !source.isEmptyPhotoFrame ? source.elementMask:nil
         next.material=source.hasMedia ? source.material:nil
         next.flippedX=source.flippedX
         next.flippedY=source.flippedY
@@ -3905,8 +3919,9 @@ final class PersonalStore: ObservableObject {
     }
 
     func studioFile(_ recipe:MomentTemplate) throws -> Data {
-        guard let asset=recipe.background else {return try JSONEncoder().encode(recipe)}
-        let package=StudioPackage(template:recipe,still:bytes(asset.still),movie:asset.movie.flatMap{bytes($0)})
+        let asset=recipe.background
+        if asset == nil && !recipe.requiresElementMaskReader {return try JSONEncoder().encode(recipe)}
+        let package=StudioPackage(version:recipe.requiresElementMaskReader ? 2:1,template:recipe,still:asset.flatMap{bytes($0.still)},movie:asset?.movie.flatMap{bytes($0)})
         try package.validate()
         let data=try JSONEncoder().encode(package)
         guard data.count<=StudioPackage.limit else {throw PersonalStorageError.backupTooLarge}
@@ -6077,7 +6092,7 @@ final class PersonalStore: ObservableObject {
             guard let data = bytes(key) else { throw PersonalStorageError.invalid }
             return (key, data)
         })
-        let version=MomentsSchema.backupVersion(capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader,editor:notebook.requiresEditorReader,offPaper:notebook.requiresOffPaperReader)
+        let version=MomentsSchema.backupVersion(capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader,editor:notebook.requiresEditorReader,offPaper:notebook.requiresOffPaperReader,elementMask:notebook.requiresElementMaskReader)
         let backup = try JSONEncoder().encode(PersonalBackup(version:version, notebook:notebook, media:media))
         guard backup.count <= Self.backupLimit else { throw PersonalStorageError.backupTooLarge }
         return backup
@@ -6208,6 +6223,7 @@ final class PersonalStore: ObservableObject {
                       item.verticalText != true || (item.isText && item.explicitTextLines == true && item.templateCompactText != true && item.compositionTextCurve == nil),
                       item.textMask.map({item.isText && JournalTextMaskStroke.validHistory($0)}) ?? true,
                        item.stickerMask.map({item.isSticker && JournalTextMaskStroke.validHistory($0)}) ?? true,
+                      item.elementMask.map({item.supportsElementMask && JournalTextMaskStroke.validHistory($0)}) ?? true,
                       item.decorationMotion.map({item.isDecoration && $0.valid}) ?? true,
                       item.decorationFreeRatio == nil || item.supportsDecorationRatio,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
@@ -6268,7 +6284,7 @@ final class PersonalStore: ObservableObject {
             page.representative=representative
             manifest.pages.append(WorkPageRecord(title:String(pageLabel(key).prefix(100)),page:page))
         }
-        let version=MomentsSchema.workVersion(extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader},paperBackground:manifest.pages.contains{$0.page.paperBackground != nil},editor:manifest.pages.contains{$0.page.requiresEditorReader})
+        let version=MomentsSchema.workVersion(extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader},paperBackground:manifest.pages.contains{$0.page.paperBackground != nil},editor:manifest.pages.contains{$0.page.requiresEditorReader},elementMask:manifest.pages.contains{$0.page.requiresElementMaskReader})
         manifest.version=version;manifest.minimumReader=version
         return WorkSelection(manifest:manifest,mediaDirectory:mediaDirectory)
     }
@@ -6418,7 +6434,7 @@ final class PersonalStore: ObservableObject {
     func restore(_ data: Data) throws {
         guard data.count <= Self.backupLimit, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
-        guard MomentsSchema.acceptsBackup(backup.version,capture:backup.notebook.requiresCaptureReader,composition:backup.notebook.requiresCompositionReader,art:backup.notebook.requiresArtReader,paperBackground:backup.notebook.requiresPaperBackgroundReader,editor:backup.notebook.requiresEditorReader,offPaper:backup.notebook.requiresOffPaperReader),
+        guard MomentsSchema.acceptsBackup(backup.version,capture:backup.notebook.requiresCaptureReader,composition:backup.notebook.requiresCompositionReader,art:backup.notebook.requiresArtReader,paperBackground:backup.notebook.requiresPaperBackgroundReader,editor:backup.notebook.requiresEditorReader,offPaper:backup.notebook.requiresOffPaperReader,elementMask:backup.notebook.requiresElementMaskReader),
               Self.referencedKeys(backup.notebook) == Set(backup.media.keys) else { throw PersonalStorageError.invalid }
         try Self.validateNotebook(backup.notebook)
         let movies=Self.paperMovieKeys(backup.notebook)

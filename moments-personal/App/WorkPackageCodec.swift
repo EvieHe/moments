@@ -85,7 +85,7 @@ enum WorkPackageCodec {
     static func validate(_ manifest: WorkPackageManifest) throws {
         let records = manifest.pages.count + manifest.stickers.count
         guard MomentsSchema.acceptsWork(manifest.version,minimumReader:manifest.minimumReader,
-                  extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader},paperBackground:manifest.pages.contains{$0.page.paperBackground != nil},editor:manifest.pages.contains{$0.page.requiresEditorReader}),
+                  extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader},paperBackground:manifest.pages.contains{$0.page.paperBackground != nil},editor:manifest.pages.contains{$0.page.requiresEditorReader},elementMask:manifest.pages.contains{$0.page.requiresElementMaskReader}),
               (1...maxRecords).contains(records),
               manifest.assets.count <= maxAssets,
               Set(manifest.assets.map(\.digest)).count == manifest.assets.count,

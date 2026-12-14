@@ -17,7 +17,7 @@ extension PersonalLayer {
             v.explicitTextLines=explicitTextLines;v.verticalText=verticalText;v.textMask=textMask
         } else {
             v.decoration=decoration;v.decorationMotion=decorationMotion
-            v.decorationFreeRatio=decorationFreeRatio
+            v.decorationFreeRatio=decorationFreeRatio;v.elementMask=elementMask
         }
         v.objectOpacity=objectOpacity;v.flippedX=flippedX;v.flippedY=flippedY
         return v
@@ -31,7 +31,7 @@ struct StudioPackage: Codable {
     var movie: Data?
     static let limit=128_000_000
     func validate() throws {
-        guard version==1,template.valid else {throw PersonalStorageError.invalid}
+        guard version==(template.requiresElementMaskReader ? 2:1),template.valid else {throw PersonalStorageError.invalid}
         if let background=template.background {
             guard let still,PaperBackgroundAsset.validImage(still),
                   PersonalStore.digest(still)==background.still,
@@ -43,6 +43,9 @@ struct StudioPackage: Codable {
 }
 
 extension MomentTemplate {
+    var requiresElementMaskReader:Bool {
+        (fixed ?? []).contains{$0.elementMask != nil} || (foregroundOverrides ?? [:]).values.contains{$0.style.elementMask != nil}
+    }
     struct Stroke: Codable,Equatable {
         var points:[LayerPoint]
         var valid:Bool {

@@ -80,6 +80,7 @@ struct PaperObjectArt: View {
     var motionURL:URL?=nil
     var dynamicStore:PersonalStore?=nil
     var playDecoration=false
+    var decorationSampleTime:Double?=nil
     var showCalendarSlots=false
     var cacheTextMaskHistory=false
 
@@ -104,6 +105,7 @@ struct PaperObjectArt: View {
             }
             .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
         case .photo:
+            Group {
             if layer.isEmptyPhotoFrame && !showCalendarSlots {
                 Color.clear
             } else if layer.isEmptyPhotoFrame {
@@ -123,9 +125,11 @@ struct PaperObjectArt: View {
                     .opacity(layer.displayOpacity)
                     .shadow(color: layer.shadow == true ? .black.opacity(0.17) : .clear, radius: 3, y: 3)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
+            }
+            .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
         case .decoration:
             if let value = layer.decoration {
-                JournalAnimatedDecoration(recipe:layer.decorationMotion,playing:playDecoration && !rasterGrade){
+                JournalAnimatedDecoration(recipe:layer.decorationMotion,playing:playDecoration && !rasterGrade,layer:layer,unit:unit,cacheMask:cacheTextMaskHistory,sampleTime:decorationSampleTime){
                     JournalDecorationArt(value:value,unit:unit*layer.displayScale,reflow:layer.usesReflowedDecoration).opacity(layer.displayOpacity)
                 }
             }
