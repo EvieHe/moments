@@ -23,6 +23,7 @@ struct CollectionStickerArtwork: View {
     let tier:JournalPreviewTier
     var widthScale:Double=0.35
     var trim:TemplateStickerTrim?=nil
+    var playMotion=false
     @AppStorage("moments.sticker.list.edge") private var edgeWidth=2.2
     @AppStorage("moments.sticker.list.shadow") private var shadow=true
     @AppStorage("moments.sticker.list.backdrop") private var backdrop=StickerListBackdrop.clear.rawValue
@@ -42,17 +43,74 @@ struct CollectionStickerArtwork: View {
         let record=store.dailySticker(id)
         let bg=record?.listBackdrop ?? StickerListBackdrop(rawValue:backdrop) ?? .clear
         JournalThumbnail(store:store,key:record?.displayAsset ?? id,tier:tier,showProgress:false) {image in
-            let visible=JournalStickerAlpha.crop(image,trim:trim) ?? image
-            Group {
-                if let style=record?.receivedAppearance {
-                    PersonalCutout(image:visible,edge:.original,width:style.thickness,hasShadow:shadow,
-                        customTint:style.color.color,outlinePattern:style.pattern,outlineGap:style.gap,outlineUnit:widthScale,displayShadow:appearanceShadow)
-                } else {
-                    PersonalCutout(image:visible,edge:outline ? .white:.original,width:min(4,max(1,edgeWidth)),hasShadow:shadow,
-                        customTint:JournalColorPalette.parse(outlineColor)?.color,displayShadow:appearanceShadow)
+            if playMotion, let record, record.displayAsset==record.id,
+               let motion=record.dynamicSticker, motion.valid {
+                JournalListMotionArtwork(store:store,motion:motion,still:image,tier:tier) {frame in
+                    artwork(frame,record:record)
                 }
-            }.background(bg.color,in:RoundedRectangle(cornerRadius:9))
+            } else {
+                artwork(image,record:record)
+            }
+        }.background(bg.color,in:RoundedRectangle(cornerRadius:9))
+    }
+
+    private func artwork(_ image:UIImage,record:PersonalSticker?) -> some View {
+        let visible=JournalStickerAlpha.crop(image,trim:trim) ?? image
+        return Group {
+            if let style=record?.receivedAppearance {
+                PersonalCutout(image:visible,edge:.original,width:style.thickness,hasShadow:shadow,
+                    customTint:style.color.color,outlinePattern:style.pattern,outlineGap:style.gap,outlineUnit:widthScale,displayShadow:appearanceShadow)
+            } else {
+                PersonalCutout(image:visible,edge:outline ? .white:.original,width:min(4,max(1,edgeWidth)),hasShadow:shadow,
+                    customTint:JournalColorPalette.parse(outlineColor)?.color,displayShadow:appearanceShadow)
+            }
         }
+    }
+}
+
+/// The ribbon admits at most two visible dynamic subjects. Decode on the
+/// existing bounded thumbnail cache, never the source movie or full-size image.
+/// A stopped task cannot install a frame into a different sticker.
+@MainActor
+private struct JournalListMotionArtwork<Artwork:View>:View {
+    let store:PersonalStore
+    let motion:JournalDynamicSticker
+    let still:UIImage
+    let tier:JournalPreviewTier
+    @ViewBuilder let artwork:(UIImage)->Artwork
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var frame:UIImage?
+    @State private var token:UUID?
+    private struct Request:Equatable {
+        let motion:JournalDynamicSticker
+        let tier:JournalPreviewTier
+        let active:Bool
+    }
+    var body:some View {
+        let request=Request(motion:motion,tier:tier,active:scene == .active && !reduced)
+        artwork(request.active ? (frame ?? still):still)
+            .task(id:request) {
+                let id=UUID();token=id;frame=nil
+                defer {if token==id {token=nil;frame=nil}}
+                guard request.active,motion.valid else{return}
+                let started=ProcessInfo.processInfo.systemUptime
+                let rate=max(1,min(6,motion.fps))
+                let clock=ContinuousClock()
+                let tick=Duration.nanoseconds(Int64(1_000_000_000/rate))
+                var previous:String?
+                while !Task.isCancelled,token==id {
+                    let deadline=clock.now+tick
+                    if let index=JournalDynamicPlayback.index(elapsed:ProcessInfo.processInfo.systemUptime-started,fps:motion.fps,count:motion.frames.count) {
+                        let key=motion.frames[index]
+                        if key != previous,let image=await store.thumbnail(key,tier:tier) {
+                            guard !Task.isCancelled,token==id else{return}
+                            frame=image;previous=key
+                        }
+                    }
+                    do {try await clock.sleep(until:max(deadline,clock.now+tick/2))} catch {return}
+                }
+            }
     }
 }
 
@@ -83,10 +141,11 @@ struct StickerGridArtwork:View {
     var aspect:CGFloat=1
     var reveal:JournalRevealPhase = .immediate
     var revealOrder:Int=0
+    var playMotion=false
     var body:some View {
         Color.clear.aspectRatio(aspect,contentMode:.fit)
             .overlay {
-                CollectionStickerArtwork(store:store,id:asset,tier:tier,trim:trim)
+                CollectionStickerArtwork(store:store,id:asset,tier:tier,trim:trim,playMotion:playMotion)
                     .padding(StickerGridMetrics.artworkInset)
                     .journalReveal(reveal,style:.tile,order:revealOrder)
             }
