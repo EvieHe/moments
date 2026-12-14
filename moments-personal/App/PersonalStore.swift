@@ -3384,10 +3384,10 @@ final class PersonalStore: ObservableObject {
             for property in source.resolvedLocalStyle where property.category.accepts(source) {
                 property.write(property.value(source),to:&next)
             }
-            guard let window=EditorV3Geometry.replacementWindow(source.effectivePhotoCrop,sourceAspect:source.photoAspect ?? 1,targetAspect:slot.logicalAspect) else {
-                throw PersonalStorageError.invalid
-            }
-            next.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
+            // Like Studio arrangement, retain the source-space authored crop.
+            // The renderer derives its effective window for the destination
+            // frame. Baking that window into crop loses content on each switch.
+            next.crop=source.crop
             return next
         }
         guard source.isSticker else {throw PersonalStorageError.invalid}
@@ -3819,7 +3819,17 @@ final class PersonalStore: ObservableObject {
             guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
             return next
         }
-        let candidates=source.studioMediaCandidates.filter{participating?.contains($0.id) ?? true}
+        // A theme switch on an existing template owns only its bound media.
+        // A user can explicitly include another item in the selection sheet;
+        // ordinary free additions must otherwise keep their current placement.
+        let allCandidates=source.studioMediaCandidates
+        let scope:Set<UUID>
+        if let participating {scope=participating}
+        else if source.studio != nil {
+            scope=Set(allCandidates.filter{$0.studioSlotIndex != nil || $0.studioInstanceMember == true}.map(\.id))
+                .union(keeping ?? [])
+        } else {scope=Set(allCandidates.map(\.id))}
+        let candidates=allCandidates.filter{scope.contains($0.id)}
         let slots=studioAvailableSlots(recipe,source:source)
         let selected:[PersonalLayer]
         if let keeping {
@@ -3832,7 +3842,7 @@ final class PersonalStore: ObservableObject {
         let selectedIDs=Set(selected.map(\.id))
         var base=source
         let candidateIDs=Set(candidates.map(\.id))
-        let nonparticipants=participating == nil ? []:base.items.filter{$0.studioMedia && !candidateIDs.contains($0.id)}
+        let nonparticipants=base.items.filter{$0.studioMedia && !candidateIDs.contains($0.id)}
         base.items.removeAll(where:\.studioMedia)
         var next=try recipe.apply(to:base,preserveLamplightGrid:preserveLamplightGrid)
         next.items.append(contentsOf:nonparticipants)
@@ -3846,7 +3856,7 @@ final class PersonalStore: ObservableObject {
         let restored=selected.filter{!originalIDs.contains($0.id)}.compactMap{byID[$0.id]}
         let ornaments=next.items.filter{!originalIDs.contains($0.id)}
         next.items=next.items.filter(\.isLamplightGrid) + (paperItems+restored+ornaments).filter { !$0.isLamplightGrid }
-        let retainedShelf=source.offPaperMedia.filter{participating != nil && !candidateIDs.contains($0.id)}
+        let retainedShelf=source.offPaperMedia.filter{!candidateIDs.contains($0.id)}
         next.offPaperMedia=candidates.filter{!selectedIDs.contains($0.id)} + retainedShelf
         let allMedia=source.studioMediaCandidates
         next.studioMediaOrder=allMedia.isEmpty ? nil:allMedia.map(\.id)
