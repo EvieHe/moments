@@ -6022,6 +6022,15 @@ extension PersonalPage {
         let occupied=Set(items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
         return studioAvailableIndices(for:recipe,usingInstance:true).filter{!occupied.contains($0)}
     }
+    /// The structural bounds include unoccupied slots, so a template with
+    /// two filled slots does not suddenly grow its group outline on next fill.
+    func studioStructureBounds(transform:StudioInstanceTransform?=nil)->CGRect {
+        guard let recipe=studio,let paper=fixedBounds else{return .null}
+        let actual=transform ?? studioInstanceTransform ?? StudioInstanceTransform()
+        return (0..<recipe.capacity).reduce(CGRect.null){box,index in
+            box.union(actual.slotBounds(recipe.slot(index),in:paper))
+        }
+    }
     /// Only an explicit whole-template gesture can update the shared slot
     /// transform; individual edits and temporary multi-selection do not.
     func studioTransform(after proposed:PersonalPage,ids:Set<UUID>)throws->StudioInstanceTransform {
@@ -6033,8 +6042,10 @@ extension PersonalPage {
         for old in items where ids.contains(old.id) {
             guard let new=proposed.items.first(where:{$0.id==old.id}) else{throw PersonalStorageError.invalid}
             let point=delta.point(old.at)
+            let turn=(new.angle-old.angle-delta.angle)*Double.pi/180
             guard hypot(point.x-new.at.x,point.y-new.at.y)<0.0001,
-                  abs(old.displayScale*delta.factor-new.displayScale)<0.0001 else{throw PersonalStorageError.invalid}
+                  abs(old.displayScale*delta.factor-new.displayScale)<0.0001,
+                  abs(sin(turn))<0.0001,cos(turn)>0.9999 else{throw PersonalStorageError.invalid}
         }
         let next=(studioInstanceTransform ?? StudioInstanceTransform()).followed(by:delta)
         guard next.valid,(0..<recipe.capacity).allSatisfy({
