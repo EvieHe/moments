@@ -48,4 +48,53 @@ final class DailyHomeRibbonSwipeTests: XCTestCase {
         XCTAssertGreaterThan(DailyRibbonGeometry.cellWidth(viewport:342,density:2,spacing:10),width)
         XCTAssertLessThan(DailyRibbonGeometry.cellWidth(viewport:342,density:6,spacing:10),width)
     }
+
+    func testCrossDayPreviewAndCommitUseDifferentThresholdsAndOriginalEdge() {
+        let first=DailyHomeRibbonSwipe.Edge(offset:0,minimum:0,maximum:240)
+        let inside=DailyHomeRibbonSwipe.Edge(offset:2,minimum:0,maximum:240)
+        XCTAssertEqual(DailyHomeRibbonSwipe.direction(from:first,translation:CGPoint(x:24,y:0)),-1)
+        XCTAssertNil(DailyHomeRibbonSwipe.dayOffset(from:first,translation:CGPoint(x:24,y:0)))
+        XCTAssertEqual(DailyHomeRibbonSwipe.dayOffset(from:first,translation:CGPoint(x:44,y:0)),-1)
+        XCTAssertNil(DailyHomeRibbonSwipe.direction(from:first,translation:CGPoint(x:-80,y:0)))
+        XCTAssertNil(DailyHomeRibbonSwipe.direction(from:inside,translation:CGPoint(x:180,y:0)))
+        XCTAssertNil(DailyHomeRibbonSwipe.dayOffset(from:first,translation:CGPoint(x:80,y:80)))
+        for viewport in [CGFloat(250),320,375,430] {
+            var previous:CGFloat=0
+            for distance in 0...400 {
+                let next=DailyHomeRibbonSwipe.previewOffset(distance:CGFloat(distance),viewport:viewport)
+                XCTAssertGreaterThanOrEqual(next,previous)
+                XCTAssertLessThanOrEqual(next,viewport*0.38)
+                previous=next
+            }
+        }
+    }
+
+    func testPlaybackBudgetUsesVisibleAreaAndDoesNotPlayOffscreenRecords() {
+        let ids=(0..<30).map{_ in UUID()}
+        let frames=Dictionary(uniqueKeysWithValues:ids.enumerated().map{($0.element,CGRect(x:$0.offset*80,y:100,width:70,height:80))})
+        for offset in stride(from:0,to:2300,by:9) {
+            let viewport=CGRect(x:offset,y:100,width:320,height:80)
+            let selected=DailyRibbonPlayback.candidates(frames:frames,viewport:viewport,eligible:Set(ids))
+            XCTAssertLessThanOrEqual(selected.count,2)
+            for id in selected {
+                guard let frame=frames[id] else {XCTFail("Unknown record");continue}
+                let visible=frame.intersection(viewport)
+                XCTAssertGreaterThanOrEqual(visible.width*visible.height,frame.width*frame.height*0.8)
+            }
+            XCTAssertTrue(DailyRibbonPlayback.candidates(frames:frames,viewport:viewport.offsetBy(dx:0,dy:70),eligible:Set(ids)).isEmpty)
+        }
+        XCTAssertTrue(DailyRibbonPlayback.candidates(frames:frames,viewport:.null,eligible:Set(ids)).isEmpty)
+        let chosen=DailyRibbonPlayback.candidates(frames:frames,viewport:CGRect(x:0,y:100,width:320,height:80),eligible:[ids[0]])
+        XCTAssertEqual(chosen,[ids[0]],"Static and noneligible assets cannot start a playback task")
+    }
+
+    func testNeighborWindowCoversViewportAtEveryDensity() {
+        for density in [2.0,3,4.5,5,6] {
+            let viewport:CGFloat=350,gap:CGFloat=10,inset:CGFloat=4
+            let width=DailyRibbonGeometry.cellWidth(viewport:viewport-2*inset,density:density,spacing:gap)
+            let count=DailyRibbonGeometry.windowCount(viewport:viewport,cellWidth:width,spacing:gap,inset:inset)
+            XCTAssertLessThanOrEqual(count,8)
+            XCTAssertGreaterThanOrEqual(CGFloat(count)*width+CGFloat(count-1)*gap+2*inset,viewport)
+        }
+    }
 }
