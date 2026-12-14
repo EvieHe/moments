@@ -729,6 +729,7 @@ struct DailyCollectionBrowser: View {
                     Button(MomentL10n.text("Remove"),role:.destructive,action:remove).disabled(selected.isEmpty)
                 }
             } label:{Image(systemName:"ellipsis").frame(width:44,height:44)}
+                .accessibilityIdentifier("daily-collection-options")
         }.buttonStyle(.plain).padding(.horizontal,8)
     }
 
