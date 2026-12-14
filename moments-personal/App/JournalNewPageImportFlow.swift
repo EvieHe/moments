@@ -362,7 +362,7 @@ struct JournalNewPageImportFlow:View {
                     ForEach(shots) {shot in
                         Button {
                             shots.removeAll{$0.id==shot.id}
-                            if inCreation {updateSourceOrder();resetPreparedSelection()}
+                            if inCreation {updateSourceOrder()}
                         } label:{
                             ZStack(alignment:.topTrailing) {
                                 Group {
@@ -783,13 +783,6 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func acceptProviders(_ items:[JournalImportSelection]) {
-        if inCreation {
-            let unchanged=providers.count==items.count && zip(providers,items).allSatisfy { old,new in
-                if let id=old.assetID {return id==new.assetID}
-                return old.provider===new.provider
-            }
-            if !unchanged {resetPreparedSelection()}
-        }
         providers=items
         if inCreation {updateSourceOrder()}
     }
@@ -801,10 +794,23 @@ struct JournalNewPageImportFlow:View {
 
     private func updateSourceOrder() {
         let keys=providers.map(sourceKey)+shots.map{CreationSourceKey.camera($0.id)}
-        let live=Set(keys)
-        let old=sourceOrder.filter{live.contains($0)}
+        let live=Set(keys),previous=sourceOrder
+        let old=previous.filter{live.contains($0)}
         let seen=Set(old)
-        sourceOrder=old+keys.filter{!seen.contains($0)}
+        let next=old+keys.filter{!seen.contains($0)}
+        if previous != next {
+            let loaded=ordered.entries,thumbnails=templateThumbnails
+            resetPreparedSelection()
+            // Retain immutable prepared inputs when a user returns to the
+            // picker to add or remove another item; only new inputs load.
+            for (index,key) in next.enumerated() {
+                guard let oldIndex=previous.firstIndex(of:key),let item=loaded[oldIndex],
+                      ordered.insert(item,at:index) else{continue}
+                templateThumbnails[index]=thumbnails[oldIndex]
+            }
+            draftRetry=nil
+        }
+        sourceOrder=next
         syncTemplatePickOrder()
     }
 
@@ -1191,7 +1197,7 @@ struct JournalNewPageImportFlow:View {
                     loadError=false;saveError=false;errorMessage=MomentL10n.text("Captured media exceeds the import limit. Remove an item and try again.");return
                 }
                 shots.append(JournalImportCapture(media:media,thumbnail:preview.map{UIImage(cgImage:$0)}))
-                if inCreation {updateSourceOrder();resetPreparedSelection()}
+                if inCreation {updateSourceOrder()}
             } catch {
                 guard token==epoch,!finished else{return}
                 preparingShot=false;loadError=false;saveError=false;errorMessage=error.localizedDescription
