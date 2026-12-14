@@ -5566,7 +5566,8 @@ struct PersonalRoot: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .rotationEffect(.degrees(layer.angle))
+                .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
+                .contentShape(JournalRotatedObjectHitShape(layer:layer,chosen:true,size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle))
                 .position(board.local(layer.at))
                 .onTapGesture {
                     guard eligible,!paperTouches.blocked,!paperPinching else {return}
