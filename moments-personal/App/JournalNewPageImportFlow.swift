@@ -183,6 +183,7 @@ struct JournalSubjectReviewTile:Identifiable {
     let motion:Bool
     let original:Bool
     var failed=false
+    var relativeEdge:Double?=nil
 }
 
 struct JournalSubjectReviewGrid:View {
@@ -229,7 +230,12 @@ private struct JournalSubjectReviewCell:View {
     }
     @ViewBuilder private var artwork:some View {
         if let preview=tile.preview {
-            Image(decorative:preview,scale:1).resizable().scaledToFit().padding(7)
+            GeometryReader { proxy in
+                let ratio=min(1,max(0.08,(tile.relativeEdge ?? 108.8)/108.8))
+                Image(decorative:preview,scale:1).resizable().scaledToFit()
+                    .frame(width:max(1,(proxy.size.width-14)*ratio),height:max(1,(proxy.size.height-14)*ratio))
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+            }
         } else {Image(systemName:"photo").foregroundStyle(.secondary)}
     }
     private var checkmark:some View {
@@ -551,7 +557,13 @@ struct JournalNewPageImportFlow:View {
             case .sticker(.motion):motion=true;original=false
             case .sticker(.still):motion=false;original=false
             }
-            return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:motion,original:original)
+            let edge:Double?
+            switch item {
+            case .photo:edge=nil
+            case .sticker(.still(let source,let cutout)):edge=PersonalStore.freeStickerBaseEdge(cutout:cutout,source:source)
+            case .sticker(.motion(let result)):edge=result.frames.first.flatMap{PersonalStore.freeStickerBaseEdge(cutout:$0,source:result.still)}
+            }
+            return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:motion,original:original,relativeEdge:edge)
         }
     }
 

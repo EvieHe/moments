@@ -53,12 +53,17 @@ final class JournalSubjectLiftService {
         }
     }
 
-    static func encodePNG(_ image:CGImage)throws->Data {
+    static func stickerSizeProperties(_ edge:Double?) -> CFDictionary? {
+        guard let edge,edge.isFinite,(0.5...108.8).contains(edge) else{return nil}
+        return [kCGImagePropertyPNGDictionary:["Description":"MomentsStickerEdgeV1:\(edge)"]] as CFDictionary
+    }
+
+    static func encodePNG(_ image:CGImage,sourceBaseEdge:Double?=nil)throws->Data {
         let output=NSMutableData()
         guard let destination=CGImageDestinationCreateWithData(output,UTType.png.identifier as CFString,1,nil) else {
             throw JournalLiftError.invalidPhoto
         }
-        CGImageDestinationAddImage(destination,image,nil)
+        CGImageDestinationAddImage(destination,image,stickerSizeProperties(sourceBaseEdge))
         guard CGImageDestinationFinalize(destination) else {throw JournalLiftError.invalidPhoto}
         return output as Data
     }
@@ -105,7 +110,7 @@ final class JournalSubjectLiftService {
         return output
     }
 
-    static func renderAnimationFrames(_ samples:[(bounds:CGRect,cutout:Data)],union:CGRect,size:CGSize)throws->[Data] {
+    static func renderAnimationFrames(_ samples:[(bounds:CGRect,cutout:Data)],union:CGRect,size:CGSize,sourceBaseEdge:Double?=nil)throws->[Data] {
         guard !samples.isEmpty,!union.isNull,!union.isEmpty,union.width>0,union.height>0 else {
             throw JournalLiftError.invalidMask
         }
@@ -131,7 +136,7 @@ final class JournalSubjectLiftService {
                 width:box.width/union.width*size.width,height:box.height/union.height*size.height)
             context.draw(image,in:target)
             guard let rendered=context.makeImage() else {throw JournalLiftError.invalidMask}
-            let data=try encodePNG(rendered)
+            let data=try encodePNG(rendered,sourceBaseEdge:sourceBaseEdge)
             total+=data.count;guard total<=24_000_000 else {throw JournalLiftError.invalidMask}
             frames.append(data)
         }
@@ -336,7 +341,9 @@ extension JournalSubjectLiftService {
                         format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB()),
                       let encoder = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil)
                 else { throw JournalLiftError.invalidMask }
-                CGImageDestinationAddImage(encoder, rendered, nil)
+                let sourceEdge=Double(max(image.width,image.height))
+                let edge=JournalFreeStickerImport.baseEdge(subjectPixels:Double(max(extent.width,extent.height)),sourcePixels:sourceEdge)
+                CGImageDestinationAddImage(encoder, rendered, stickerSizeProperties(edge))
                 guard CGImageDestinationFinalize(encoder) else { throw JournalLiftError.invalidMask }
             }
             urls.append(url)

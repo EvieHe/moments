@@ -466,6 +466,13 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(store.displayPage(result.key),before)
     }
 
+    func testFreeStickerGeometryMetadataSurvivesPngDownsampling() throws {
+        let source=creationPhoto(CGSize(width:240,height:240))
+        let sampled=try XCTUnwrap(UIImage(data:creationPhoto(CGSize(width:60,height:60)))?.cgImage)
+        let encoded=try JournalSubjectLiftService.encodePNG(sampled,sourceBaseEdge:81.6)
+        XCTAssertEqual(try XCTUnwrap(PersonalStore.freeStickerBaseEdge(cutout:encoded,source:source)),81.6,accuracy:0.01)
+    }
+
     func testFreeStickerReviewSelectionCapsAtThirty() {
         var selection=JournalSubjectReviewSelection()
         selection.replace(source:0,count:35,limit:JournalFreeStickerImport.limit)

@@ -248,8 +248,9 @@ struct DynamicStickerResult {
                 guard !union.isEmpty,!union.isNull else{throw JournalLiftError.invalidMask}
                 let scale=min(1,640/max(union.width*source.size.width,union.height*source.size.height))
                 let size=CGSize(width:max(1,ceil(union.width*source.size.width*scale)),height:max(1,ceil(union.height*source.size.height*scale)))
+                let edge=JournalFreeStickerImport.baseEdge(subjectPixels:Double(max(union.width*source.size.width,union.height*source.size.height)),sourcePixels:Double(max(source.size.width,source.size.height)))
                 let renderer=Task.detached(priority:.userInitiated) {
-                    try JournalSubjectLiftService.renderAnimationFrames(samples,union:union,size:size)
+                    try JournalSubjectLiftService.renderAnimationFrames(samples,union:union,size:size,sourceBaseEdge:edge)
                 }
                 let frames=try await withTaskCancellationHandler(operation:{try await renderer.value},onCancel:{renderer.cancel()})
                 try Task.checkCancellation()
@@ -552,9 +553,9 @@ struct DynamicStickerBatchEditor:View {
         }
         .presentationDetents([.fraction(0.64),.large])
         .sheet(isPresented:$picker) {
-            LiveForegroundPicker(limit:6) {providers in
+            LiveForegroundPicker(limit:JournalFreeStickerImport.limit) {providers in
                 picker=false
-                if !providers.isEmpty {begin(Array(providers.prefix(6)).map(Input.provider))}
+                if !providers.isEmpty {begin(Array(providers.prefix(JournalFreeStickerImport.limit)).map(Input.provider))}
             }
         }
         .sheet(isPresented:$manual,onDismiss:{if manualCommitted {dismiss()}}) {
@@ -578,8 +579,8 @@ struct DynamicStickerBatchEditor:View {
                 tiles.removeAll{$0.id.source==index}
                 let preview=result.frames.first.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)}
                 tiles.append(JournalSubjectReviewTile(id:id,preview:preview,motion:true,original:false))
-                selection.replace(source:index,count:1)
-                if !selection.selected.contains(id) {selection.toggle(id,limit:6)}
+                selection.replace(source:index,count:1,limit:JournalFreeStickerImport.limit)
+                if !selection.selected.contains(id) {selection.toggle(id,limit:JournalFreeStickerImport.limit)}
                 failedSources.remove(index);failedTracks=failedTracks.filter{$0.source != index}
             }
         }
@@ -587,7 +588,7 @@ struct DynamicStickerBatchEditor:View {
             if !started {
                 started=true
                 if initialSources.isEmpty {picker=true}
-                else {begin(Array(initialSources.prefix(6)).map(Input.picked))}
+                else {begin(Array(initialSources.prefix(JournalFreeStickerImport.limit)).map(Input.picked))}
             }
         }
         .onChange(of:phase) {_,value in
@@ -605,13 +606,13 @@ struct DynamicStickerBatchEditor:View {
     private var reviewContent:some View {
         VStack(spacing:0) {
             JournalSubjectReviewHeader(found:tiles.count,selected:selection.selected.count,
-                allSelected:selection.selected==selection.available,showToggle:!tiles.isEmpty,disabled:tracking,
-                toggle:{selection.toggleAll()})
+                allSelected:selection.selected.count==min(selection.available.count,JournalFreeStickerImport.limit),showToggle:!tiles.isEmpty,disabled:tracking,
+                toggle:{selection.toggleAll(limit:JournalFreeStickerImport.limit)})
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     JournalSubjectReviewGrid(tiles:displayTiles,selected:selection.selected,toggle:{id in
                         guard !tracking else{return}
-                        selection.toggle(id,limit:6)
+                        selection.toggle(id,limit:JournalFreeStickerImport.limit)
                         UISelectionFeedbackGenerator().selectionChanged()
                     })
                     reviewStatus
@@ -657,15 +658,12 @@ struct DynamicStickerBatchEditor:View {
     }
     private var reviewFooter:some View {
         VStack(spacing:8) {
-            if selection.selected.count>6 {
-                Text(studioText("最多选择 6 个贴纸","Select up to 6 stickers"))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            Text("\(selection.selected.count) / \(JournalFreeStickerImport.limit)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             Button(action:confirm) {
                 Text(studioText("确认使用","Use stickers")+" (\(selection.selected.count))")
                     .font(.body.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44)
             }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
-                .disabled(task != nil || selection.selected.isEmpty || selection.selected.count>6)
+                .disabled(task != nil || selection.selected.isEmpty || selection.selected.count>JournalFreeStickerImport.limit)
                 .accessibilityIdentifier("subject-review-confirm")
         }.padding(.horizontal,16).padding(.vertical,12).background(.regularMaterial)
     }
@@ -731,7 +729,7 @@ struct DynamicStickerBatchEditor:View {
                         let bytes=try? Data(contentsOf:candidate.url,options:.mappedIfSafe)
                         return JournalSubjectReviewTile(id:.init(source:index,ordinal:ordinal),preview:bytes.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)},motion:true,original:false)
                     })
-                    selection.replace(source:index,count:choices.count)
+                    selection.replace(source:index,count:choices.count,limit:JournalFreeStickerImport.limit)
                     failedSources.remove(index)
                 } catch {
                     guard !Task.isCancelled,token==epoch else{return}
@@ -744,7 +742,7 @@ struct DynamicStickerBatchEditor:View {
 
     private func confirm() {
         let ids=selection.ordered
-        guard task==nil,phase == .active,(1...6).contains(ids.count) else{return}
+        guard task==nil,phase == .active,(1...JournalFreeStickerImport.limit).contains(ids.count) else{return}
         let unresolved=ids.filter{results[$0]==nil}
         if unresolved.isEmpty {
             let chosen=ids.compactMap{results[$0]}

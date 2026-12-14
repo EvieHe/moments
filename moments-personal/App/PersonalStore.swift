@@ -2223,6 +2223,13 @@ final class PersonalStore: ObservableObject {
     }
 
     nonisolated static func freeStickerBaseEdge(cutout: Data, source: Data) -> Double? {
+        if let image=CGImageSourceCreateWithData(cutout as CFData,nil),
+           let props=CGImageSourceCopyPropertiesAtIndex(image,0,nil) as? [CFString:Any],
+           let png=props[kCGImagePropertyPNGDictionary] as? [String:Any],
+           let description=png["Description"] as? String,
+           description.hasPrefix("MomentsStickerEdgeV1:"),
+           let edge=Double(description.dropFirst("MomentsStickerEdgeV1:".count)),
+           edge.isFinite,(0.5...108.8).contains(edge) {return edge}
         guard let cutoutEdge = stickerPixelEdge(cutout), let sourceEdge = stickerPixelEdge(source) else { return nil }
         return JournalFreeStickerImport.baseEdge(subjectPixels: cutoutEdge, sourcePixels: sourceEdge)
     }
