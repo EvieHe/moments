@@ -3928,15 +3928,12 @@ final class PersonalStore: ObservableObject {
 
     /// Explicit fill does not reapply a preset or rearrange existing layers.
     func studioVacantSlots(in page:PersonalPage)->[Int] {
-        guard let recipe=page.studio,let paper=page.fixedBounds else{return []}
-        let current=page.items.filter(\.hasMedia)
-        return studioAvailableSlots(recipe,source:page).filter { index in
-            let frame=recipe.slot(index).frame
-            return !current.contains { item in
-                if let slot=item.studioSlotIndex {return slot==index}
-                return item.directLayoutGroup==nil && frame.contains(CGPoint(x:item.at.x,y:item.at.y*340/paper.height))
-            }
-        }
+        guard let recipe=page.studio,page.fixedBounds != nil else{return []}
+        // Explicit binding, not the object's current location, owns a slot.
+        // Ordinary free imports can overlap a template without consuming it.
+        // Locked obstacles remain protected by studioAvailableSlots.
+        let occupied=Set(page.items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
+        return studioAvailableSlots(recipe,source:page).filter{!occupied.contains($0)}
     }
 
     /// Explicit template fill never reflows already placed objects, nor changes
