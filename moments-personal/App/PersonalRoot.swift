@@ -8548,7 +8548,7 @@ struct PersonalRoot: View {
                 .accessibilityLabel(studioText("整体排版","Layout group"))
                 .accessibilityIdentifier("direct-layout-body")
                 .accessibilityAction(named: Text(studioText("居中","Center"))) {
-                    if activeTemplateGroup {adjustTemplateGroup(day,factor:1,center:true)}
+                    if activeTemplateGroup {adjustTemplateGroup(day,factor:1,alignment:.center)}
                     else {applyDirectPosition(day,ids:ids,x:0.5,y:0.5)}
                 }
             RoundedRectangle(cornerRadius:2).strokeBorder(theme.ink.opacity(0.8),lineWidth:1.2)

@@ -4067,7 +4067,7 @@ final class PersonalStore: ObservableObject {
            prior.settingPeriod(recipe.calendarDefinition?.date ?? recipe.first)==recipe {
             // Keep dormant higher ordinals when a preview shrinks, even if
             // the user fills another empty slot before growing it again.
-            assignments=(staged.studioPreviewSlots ?? [:]).filter{$0.value>=recipe.capacity && known.contains($0.key)}
+            assignments=staged.studioPreviewSlots.filter{$0.value>=recipe.capacity && known.contains($0.key)}
         }
         for item in preview.items where item.studioMedia {
             if let index=item.studioSlotIndex {assignments[item.id]=index}
@@ -4114,11 +4114,11 @@ final class PersonalStore: ObservableObject {
     private func studioProposalIncludingStage(_ recipe:MomentTemplate,staged:StagedLayoutMedia,keeping:Set<UUID>?)throws->PersonalPage {
         let baseline=staged.baseline
         let assigned:[UUID:Int]?
-        if keeping==nil,let prior=staged.studioPreviewRecipe,let saved=staged.studioPreviewSlots,
+        if keeping==nil,let prior=staged.studioPreviewRecipe,
            prior==recipe || (prior.periodDriven && prior.settingPeriod(recipe.calendarDefinition?.date ?? recipe.first)==recipe) {
             let available=Set(studioAvailableSlots(recipe,source:staged.source))
             let known=Set(staged.source.studioMediaCandidates.map(\.id))
-            assigned=saved.filter{available.contains($0.value) && known.contains($0.key)}
+            assigned=staged.studioPreviewSlots.filter{available.contains($0.value) && known.contains($0.key)}
         } else {assigned=nil}
         let selected=assigned.map{Set($0.keys)} ?? keeping
         let eligible=baseline.studioMediaCandidates.filter {item in
