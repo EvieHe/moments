@@ -85,6 +85,101 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertTrue(including.fixed?.contains{$0.content=="Private authored text"}==true)
     }
 
+    @MainActor
+    func testLamplightStructureParametersPreserveDateAndGridGeometry() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Lamplight adjustment",finish:.fine)
+        let recipe=MomentTemplate.builtIn(.lamp)
+        try store.applyStudio(recipe,day:day)
+        let source=store.displayPage(day),paper=try XCTUnwrap(source.fixedBounds)
+        var changed=recipe
+        changed.lampMediaSettings = .init(gapX:8,gapY:6,shape:.circle)
+        let adjusted=try store.studioAdjustedProposal(changed,source:source)
+        XCTAssertEqual(adjusted.items,source.items,"An empty template changes only logical media slots")
+        XCTAssertEqual(changed.generatedForeground(in:paper),recipe.generatedForeground(in:paper))
+        XCTAssertEqual(changed.lamplightGrid(in:paper),recipe.lamplightGrid(in:paper))
+        let original=recipe.slot(0,in:paper),slot=changed.slot(0,in:paper)
+        XCTAssertEqual(slot.frame.midX,original.frame.midX,accuracy:0.0001)
+        XCTAssertEqual(slot.frame.midY,original.frame.midY,accuracy:0.0001)
+        XCTAssertLessThan(slot.frame.width,original.frame.width)
+        XCTAssertEqual(slot.frame.width*paper.width,slot.frame.height*paper.height,accuracy:0.0001)
+        try store.applyStudio(changed,day:day,metadata:true,expected:source)
+        XCTAssertEqual(store.displayPage(day).studio?.lampMediaSettings,changed.lampMediaSettings)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
+    }
+
+    func testSavedForegroundStyleRebasesOnNewPeriodAndPrivateContentIsOptIn() throws {
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:1,day:1,hour:12)))
+        let recipe=MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))
+        var source=try recipe.apply(to:page(1))
+        let id=PersonalPage.stableID("studio-foreground-date-0")
+        let index=try XCTUnwrap(source.items.firstIndex{$0.id==id})
+        let original=source.items[index]
+        source.items[index].at.x += 0.01
+        source.items[index].customInk=JournalRGB(r:0.3,g:0.2,b:0.7)
+        source.items[index].content="Private note"
+        let saved=try MomentTemplate.capture(source,includeBackground:false,includeAuthored:false)
+        let encoded=try JSONEncoder().encode(saved)
+        XCTAssertFalse(String(decoding:encoded,as:UTF8.self).contains("Private note"))
+        let decoded=try JSONDecoder().decode(MomentTemplate.self,from:encoded)
+        let next=try XCTUnwrap(decoded.shiftedPeriod(1))
+        let base=try XCTUnwrap(recipe.shiftedPeriod(1)?.generatedForeground(in:JournalPaperRatio.portrait.extent).first{$0.id==id})
+        let edited=try XCTUnwrap(next.generatedForeground(in:JournalPaperRatio.portrait.extent).first{$0.id==id})
+        XCTAssertEqual(edited.at.x,base.at.x+0.01,accuracy:0.0001)
+        XCTAssertEqual(edited.customInk,source.items[index].customInk)
+        XCTAssertEqual(edited.content,original.content)
+        XCTAssertEqual(edited.calendarLabelDate,base.calendarLabelDate)
+        let optedIn=try MomentTemplate.capture(source,includeBackground:false,includeAuthored:true)
+        XCTAssertEqual(optedIn.generatedForeground(in:JournalPaperRatio.portrait.extent).first{$0.id==id}?.content,"Private note")
+    }
+
+    @MainActor
+    func testCalendarIncrementalFillIsBelowDateAndCreationSupports31OrderedMedia() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar layers",finish:.fine)
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:1,day:1,hour:12)))
+        let recipe=MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))
+        try store.applyStudio(recipe,day:day)
+        func photo(_ color:UIColor)throws->PickedPaperBackground {
+            let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image{context in
+                color.setFill();context.fill(CGRect(x:0,y:0,width:120,height:80))
+            }.pngData())
+            return PickedPaperBackground(still:data,movie:nil)
+        }
+        let red=try photo(.red),blue=try photo(.blue)
+        let staged=try store.stageLayoutPhotos([red],day:day)
+        let inserted=try XCTUnwrap(store.fillStudioFromStage(staged,day:day,slot:0).first)
+        let page=store.displayPage(day)
+        let label=try XCTUnwrap(page.items.firstIndex{$0.id==PersonalPage.stableID("studio-foreground-date-0")})
+        XCTAssertLessThan(try XCTUnwrap(page.items.firstIndex{$0.id==inserted.id}),label)
+        XCTAssertEqual(page.items[label].objectOpacity,0.4)
+        let originals=[red]+Array(repeating:blue,count:30)
+        let created=try store.createImportedPage(originals,in:.diary,automatic:false,template:recipe,mediaOrder:Array((0..<31).reversed()))
+        let result=store.displayPage(created.key)
+        XCTAssertEqual(result.studioOccupiedIndices.count,31)
+        XCTAssertEqual(result.items.first{$0.studioSlotIndex==30}?.sticker,PersonalStore.digest(red.still))
+        XCTAssertEqual(result.items.first{$0.studioSlotIndex==0}?.sticker,PersonalStore.digest(blue.still))
+        XCTAssertThrowsError(try store.createImportedPage([red,blue],in:.diary,automatic:false,template:recipe,mediaOrder:[0,0]))
+    }
+
+    func testR6YearLabelsAbovePhotosAndQuietGapIsActualGap() throws {
+        let paper=JournalPaperRatio.portrait.extent
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:4,day:1,hour:12)))
+        let quiet=JournalCalendarRecipe(kind:.quiet,date:date)
+        let slots=try XCTUnwrap(quiet.slots(in:paper))
+        XCTAssertEqual(slots[7].frame.minY-slots[0].frame.maxY,quiet.gapY,accuracy:0.001)
+        let year=JournalCalendarRecipe(kind:.year,date:date)
+        let yearly=try XCTUnwrap(year.slots(in:paper))
+        XCTAssertEqual(yearly.count,12)
+        XCTAssertTrue(yearly.allSatisfy{$0.labelCenter.y<$0.frame.minY})
+        XCTAssertEqual(yearly[0].frame.width/yearly[0].frame.height,4.0/3,accuracy:0.001)
+        XCTAssertEqual(year.kind.emptyOpacity,year.kind.filledOpacity)
+    }
+
     func testCalendarOrdinalAndSixRows() throws {
         var recipe = MomentTemplate(.lamp)
         recipe.year=2026
@@ -604,8 +699,9 @@ extension MomentTemplateTests {
         text.sourcePhoto="private-origin"
         p.items.append(text)
         p.studio?.strokes=[.init(points:[.center,.init(x:0.6,y:0.8)])]
-        let data=try JSONEncoder().encode(MomentTemplate.capture(p))
+        let data=try JSONEncoder().encode(MomentTemplate.capture(p,includeAuthored:true))
         XCTAssertFalse(String(decoding:data,as:UTF8.self).contains("private-origin"))
+        XCTAssertFalse(String(decoding:try JSONEncoder().encode(MomentTemplate.capture(p,includeAuthored:false)),as:UTF8.self).contains("Late summer"))
         let recipe=try JSONDecoder().decode(MomentTemplate.self,from:data)
         let loaded=try recipe.apply(to:page(2))
         XCTAssertEqual(loaded.studio?.strokes?.count,1)
