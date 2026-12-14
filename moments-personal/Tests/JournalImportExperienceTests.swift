@@ -40,11 +40,23 @@ final class JournalImportExperienceTests:XCTestCase {
 
     func testSubjectReviewSingleSelectionCanSwitchSubject() {
         var selection=JournalSubjectReviewSelection()
-        selection.replace(source:0,count:2)
-        selection.toggleAll()
+        selection.replace(source:0,count:1,limit:1)
+        XCTAssertEqual(selection.ordered,[.init(source:0,ordinal:0)])
+        selection.replace(source:1,count:2,limit:1)
+        XCTAssertTrue(selection.selected.isEmpty,"Do not choose an arbitrary subject for a single slot")
         selection.toggle(.init(source:0,ordinal:0),limit:1)
-        selection.toggle(.init(source:0,ordinal:1),limit:1)
-        XCTAssertEqual(selection.ordered,[.init(source:0,ordinal:1)])
+        selection.toggle(.init(source:1,ordinal:1),limit:1)
+        XCTAssertEqual(selection.ordered,[.init(source:1,ordinal:1)])
+        selection.replace(source:2,count:3,limit:1)
+        XCTAssertEqual(selection.ordered,[.init(source:1,ordinal:1)])
+    }
+
+    func testReviewBudgetCountsSharedOriginalOnlyOnce() {
+        let original=Data(repeating:7,count:1000)
+        let cutouts=[Data([1,2]),Data([3,4,5]),Data([6,7,8,9])]
+        let prepared:[JournalLayoutPreparedMedia]=cutouts.map{.sticker(.still(original:original,cutout:$0))}
+        XCTAssertEqual(JournalLayoutPreparedMedia.uniqueByteCounts(prepared).reduce(0,+),1009)
+        XCTAssertEqual(JournalLayoutPreparedMedia.uniqueByteCounts(prepared+[.photo(PickedPaperBackground(still:original,movie:nil))]).reduce(0,+),1009)
     }
 
     @MainActor

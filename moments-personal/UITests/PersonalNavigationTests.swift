@@ -2244,6 +2244,39 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testPaperStickerExtractionShowsReviewBeforeAnyWrite() throws {
+        let run=UUID().uuidString
+        let app=app(run:run)
+        tapWriteToday(app)
+        let originalPhotos=r4MediaIDs(app,label:"Placed photo"),originalStickers=r4MediaIDs(app)
+        app.buttons["editor-content-drawer"].tap()
+        app.buttons["tray-add-photo"].tap()
+        let stickerMode=app.buttons["layout-import-stickers"]
+        XCTAssertTrue(stickerMode.waitForExistence(timeout:10))
+        let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        let tile=grid.images.matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@","Photo,","Image,")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout:10))
+        let frame=tile.frame,center=CGPoint(x:frame.midX,y:frame.midY)
+        guard !frame.isEmpty,!frame.isInfinite,grid.frame.intersection(app.frame).contains(center) else {
+            XCTFail("Seeded photo is not visible");return
+        }
+        if tile.isHittable {tile.tap()}
+        else {app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()}
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in stickerMode.exists && stickerMode.isEnabled},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
+        stickerMode.tap()
+        let confirm=app.buttons["subject-review-confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout:15),"Automatic extraction must show review even with no separable subject")
+        captureScreenshot(app,name:"Paper-sticker-subject-review")
+        let close=app.buttons["import-close"]
+        XCTAssertTrue(close.waitForExistence(timeout:5));close.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),originalPhotos)
+        XCTAssertEqual(r4MediaIDs(app),originalStickers)
+    }
+
+    @MainActor
     func testPaperPickerPhotoModeCommitsOnceAndRestoresIndependentEditing() throws {
         let run=UUID().uuidString,app=app(run:run)
         tapWriteToday(app)

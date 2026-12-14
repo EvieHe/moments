@@ -2509,7 +2509,7 @@ final class PersonalStore: ObservableObject {
 
     private func prepareCreationMedia(_ prepared:[JournalLayoutPreparedMedia])throws->
         (stills:[String:Data],movies:[String:Data],layers:[PersonalLayer],records:[CreationStickerRecord]) {
-        guard JournalImportBudget.fits(adding:0,occupied:prepared.map(\.byteCount)) else{throw PersonalStorageError.invalid}
+        guard JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(prepared)) else{throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         var incoming:[PersonalLayer]=[]
         var records:[(String,String,JournalDynamicSticker?)]=[]
@@ -2688,7 +2688,7 @@ final class PersonalStore: ObservableObject {
     func commitImportedLayoutMedia(_ prepared:[JournalLayoutPreparedMedia],day:String,group:UUID?,expected:PersonalPage)throws->[PersonalLayer] {
         guard (1...12).contains(prepared.count),displayPage(day)==expected,canOpen(day),
               !stagingPlacement,pendingPlacement==nil,
-              prepared.reduce(0,{$0+$1.byteCount})<=128_000_000 else{throw PersonalStorageError.invalid}
+              JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(prepared)) else{throw PersonalStorageError.invalid}
         let (stills,movies,incoming,records)=try prepareCreationMedia(prepared)
         var added:[PersonalLayer]=[]
         var collected:[String:PersonalSticker]=[:]

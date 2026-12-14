@@ -144,17 +144,27 @@ struct JournalSubjectReviewID:Hashable,Comparable {
 struct JournalSubjectReviewSelection {
     private(set) var available:Set<JournalSubjectReviewID>=[]
     private(set) var selected:Set<JournalSubjectReviewID>=[]
-    mutating func replace(source:Int,count:Int) {
-        let next=Set((0..<count).map{JournalSubjectReviewID(source:source,ordinal:$0)})
+    private(set) var explicitSingleChoice=false
+    mutating func replace(source:Int,count:Int,limit:Int=Int.max) {
+        let next=Set((0..<max(0,count)).map{JournalSubjectReviewID(source:source,ordinal:$0)})
         let old=available.filter{$0.source==source}
         selected.subtract(old.subtracting(next))
-        selected.formUnion(next.subtracting(old))
         available.subtract(old);available.formUnion(next)
+        if limit==1 {
+            if !explicitSingleChoice {selected=available.count==1 ? available:[]}
+            else {selected.formIntersection(available)}
+        } else {selected.formUnion(next.subtracting(old))}
+    }
+    mutating func restore(_ ids:Set<JournalSubjectReviewID>,explicitSingleChoice:Bool) {
+        selected=available.intersection(ids)
+        self.explicitSingleChoice=explicitSingleChoice
     }
     mutating func toggle(_ id:JournalSubjectReviewID,limit:Int) {
         guard available.contains(id) else{return}
-        if selected.contains(id) {selected.remove(id)}
-        else if limit==1 {selected=[id]}
+        if limit==1 {
+            explicitSingleChoice=true
+            selected=selected == [id] ? []:[id]
+        } else if selected.contains(id) {selected.remove(id)}
         else {selected.insert(id)}
     }
     mutating func toggleAll() {
@@ -416,7 +426,21 @@ struct JournalNewPageImportFlow:View {
             return items[id.ordinal]
         }
     }
-    private var preparedSubjectBytes:[Int] {preparedSubjects.values.flatMap{$0.map(\.byteCount)}+motionResults.values.map(\.byteCount)}
+    private var preparedMediaForReview:[JournalLayoutPreparedMedia] {
+        preparedSubjects.values.flatMap{$0}+Array(motionResults.values)
+    }
+    private var retainedReviewMedia:[JournalLayoutPreparedMedia] {
+        preparedMediaForReview+ordered.entries.values.map{.photo($0)}
+    }
+    private func reviewFits(_ adding:[JournalLayoutPreparedMedia],replacingSource:Int?=nil)->Bool {
+        let retained:[JournalLayoutPreparedMedia]
+        if let replacingSource {
+            retained=preparedSubjects.filter{$0.key != replacingSource}.values.flatMap{$0}
+                +motionResults.filter{$0.key.source != replacingSource}.values.map{$0}
+                +ordered.entries.values.map{.photo($0)}
+        } else {retained=retainedReviewMedia}
+        return JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(retained+adding))
+    }
     private var subjectTiles:[JournalSubjectReviewTile] {
         subjectSelection.available.sorted().compactMap {id in
             if dynamicSubjects[id.source] != nil {
@@ -978,6 +1002,7 @@ struct JournalNewPageImportFlow:View {
             let loaded=ordered.entries,thumbnails=templateThumbnails
             let prepared=preparedSubjects,previews=subjectPreviews,selection=subjectSelection
             let sessions=dynamicSubjects,results=motionResults
+            var retainedSelected=Set<JournalSubjectReviewID>()
             resetPreparedSelection(preservingMotion:true)
             for (index,session) in sessions {
                 if !previous.indices.contains(index) || !next.contains(previous[index]) {session.cancel()}
@@ -995,16 +1020,17 @@ struct JournalNewPageImportFlow:View {
                     dynamicSubjects[index]=session;candidateCount=session.reviewCandidates.count
                 } else {candidateCount=0}
                 if candidateCount>0 {
-                    subjectSelection.replace(source:index,count:candidateCount)
+                    subjectSelection.replace(source:index,count:candidateCount,limit:subjectLimit)
                     for ordinal in 0..<candidateCount {
                         let oldID=JournalSubjectReviewID(source:oldIndex,ordinal:ordinal)
                         let newID=JournalSubjectReviewID(source:index,ordinal:ordinal)
                         subjectPreviews[newID]=previews[oldID]
                         motionResults[newID]=results[oldID]
-                        if !selection.selected.contains(oldID) {subjectSelection.toggle(newID,limit:subjectLimit)}
+                        if selection.selected.contains(oldID) {retainedSelected.insert(newID)}
                     }
                 }
             }
+            subjectSelection.restore(retainedSelected,explicitSingleChoice:selection.explicitSingleChoice)
             draftRetry=nil
         }
         sourceOrder=next
@@ -1051,6 +1077,11 @@ struct JournalNewPageImportFlow:View {
             if trackingSubjects {
                 for session in dynamicSubjects.values where session.working {session.stopTracking()}
                 trackingSubjects=false
+            }
+            if reviewingSubjects {
+                missing=Array(0..<total).filter{ordered.entries[$0]==nil}
+                originalSubjectSet=ordered.entries
+                subjectFailures=originalSubjectSet.keys.sorted().filter{preparedSubjects[$0]==nil && dynamicSubjects[$0]==nil}
             }
             errorMessage=nil;loadError=false;saveError=false
         } else {cancelLoad()}
@@ -1134,7 +1165,7 @@ struct JournalNewPageImportFlow:View {
                         dynamicSubjects[index]?.cancel()
                         dynamicSubjects[index]=session
                         let choices=session.reviewCandidates
-                        subjectSelection.replace(source:index,count:choices.count)
+                        subjectSelection.replace(source:index,count:choices.count,limit:subjectLimit)
                         for (ordinal,candidate) in choices.enumerated() {
                             let bytes=try? Data(contentsOf:candidate.url,options:.mappedIfSafe)
                             subjectPreviews[JournalSubjectReviewID(source:index,ordinal:ordinal)]=bytes.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)}
@@ -1147,11 +1178,12 @@ struct JournalNewPageImportFlow:View {
                     if asIs {
                         media=[.sticker(try await Self.prepareSubject(item,importTransparentSticker:true))]
                     } else {
-                        let budget=max(0,128_000_000-preparedSubjectBytes.reduce(0,+))
+                        let other=preparedMediaForReview+ordered.entries.filter{$0.key != index}.values.map{JournalLayoutPreparedMedia.photo($0)}
+                        let budget=max(0,128_000_000-JournalLayoutPreparedMedia.uniqueByteCounts(other).reduce(0,+))
                         media=try await JournalLayoutPreparedSticker.extractForReview(item,budget:budget).map{.sticker($0)}
                     }
                     guard !Task.isCancelled,token==epoch else{return}
-                    guard JournalImportBudget.fits(adding:media.reduce(0){$0+$1.byteCount},occupied:preparedSubjectBytes) else {
+                    guard reviewFits(media,replacingSource:index) else {
                         throw PersonalStorageError.invalid
                     }
                     installSubjects(media,source:index)
@@ -1202,8 +1234,7 @@ struct JournalNewPageImportFlow:View {
         guard scenePhase == .active,edit.epoch==token,reviewingSubjects,
               originalSubjectSet[edit.index] != nil else{throw PersonalStorageError.invalid}
         let media=JournalLayoutPreparedMedia.sticker(subject)
-        let other=preparedSubjects.filter{$0.key != edit.index}.values.flatMap{$0.map(\.byteCount)}
-        guard JournalImportBudget.fits(adding:media.byteCount,occupied:other) else{throw PersonalStorageError.invalid}
+        guard reviewFits([media],replacingSource:edit.index) else{throw PersonalStorageError.invalid}
         installSubjects([media],source:edit.index)
         subjectFailures.removeAll{$0==edit.index}
     }
@@ -1213,7 +1244,7 @@ struct JournalNewPageImportFlow:View {
         motionResults=motionResults.filter{$0.key.source != source}
         failedMotion=failedMotion.filter{$0.source != source}
         preparedSubjects[source]=items
-        subjectSelection.replace(source:source,count:items.count)
+        subjectSelection.replace(source:source,count:items.count,limit:subjectLimit)
         subjectPreviews=subjectPreviews.filter{$0.key.source != source}
         for (ordinal,media) in items.enumerated() {
             let bytes:Data?
@@ -1258,7 +1289,7 @@ struct JournalNewPageImportFlow:View {
                     let result=try await session.trackReviewCandidate(id.ordinal)
                     guard !Task.isCancelled,token==epoch else{return}
                     let media=JournalLayoutPreparedMedia.sticker(.motion(result))
-                    guard JournalImportBudget.fits(adding:media.byteCount,occupied:preparedSubjectBytes) else{throw PersonalStorageError.invalid}
+                    guard reviewFits([media]) else{throw PersonalStorageError.invalid}
                     motionResults[id]=media
                 } catch {
                     guard !Task.isCancelled,token==epoch else{return}
@@ -1325,7 +1356,7 @@ struct JournalNewPageImportFlow:View {
                             if inCreation,purpose == .extract,let original=originalSubjectSet[index] {
                                 Button(studioText("使用原图","Use original")) {
                                     let media=JournalLayoutPreparedMedia.photo(original)
-                                    guard JournalImportBudget.fits(adding:media.byteCount,occupied:preparedSubjectBytes) else{
+                                    guard reviewFits([media]) else{
                                         errorMessage=studioText("素材超出处理容量","Import capacity exceeded");return
                                     }
                                     installSubjects([media],source:index);subjectFailures.removeAll{$0==index}

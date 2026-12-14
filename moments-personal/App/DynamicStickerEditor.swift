@@ -265,10 +265,16 @@ enum JournalLayoutPreparedSticker {
     @MainActor static func extractForReview(_ picked:PickedPaperBackground, budget:Int) async throws -> [Self] {
         try Task.checkCancellation()
         var results:[Self]=[]
-        var occupied=0
+        var occupied=picked.still.count+(picked.movie?.count ?? 0)
+        guard occupied<=budget else{throw PersonalStorageError.invalid}
         func append(_ value:Self)throws {
-            guard value.byteCount<=max(0,budget-occupied) else{throw PersonalStorageError.invalid}
-            occupied+=value.byteCount;results.append(value)
+            let derived:Int
+            switch value {
+            case .still(_,let cutout):derived=cutout.count
+            case .motion(let result):derived=result.frames.reduce(0){$0+$1.count}
+            }
+            guard derived<=max(0,budget-occupied) else{throw PersonalStorageError.invalid}
+            occupied+=derived;results.append(value)
         }
         if picked.movie != nil {
             let session=DynamicStickerSession()
@@ -379,6 +385,27 @@ enum JournalLayoutPreparedSticker {
 enum JournalLayoutPreparedMedia {
     case photo(PickedPaperBackground)
     case sticker(JournalLayoutPreparedSticker)
+
+    /// Identical immutable source bytes are shared by all cutouts. Keep the
+    /// resource ceiling while avoiding charging one photo N times.
+    static func uniqueByteCounts(_ media:[Self])->[Int] {
+        var seen=Set<Data>(),counts:[Int]=[]
+        func add(_ data:Data) {
+            if seen.insert(data).inserted {counts.append(data.count)}
+        }
+        for item in media {
+            switch item {
+            case .photo(let source):
+                add(source.still);if let movie=source.movie {add(movie)}
+            case .sticker(.still(let original,let cutout)):
+                add(original);add(cutout)
+            case .sticker(.motion(let result)):
+                add(result.still);add(result.movie)
+                for frame in result.frames {add(frame)}
+            }
+        }
+        return counts
+    }
     var byteCount:Int {
         switch self {
         case .photo(let item):return item.still.count+(item.movie?.count ?? 0)
@@ -610,7 +637,7 @@ struct DynamicStickerBatchEditor:View {
         .onDisappear {if !manual && !picker {stop()}}
     }
 
-    private static func byteCount(_ result:DynamicStickerResult)->Int {
+    nonisolated private static func byteCount(_ result:DynamicStickerResult)->Int {
         result.still.count+result.movie.count+result.frames.reduce(0){$0+$1.count}
     }
 
