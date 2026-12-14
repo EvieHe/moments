@@ -910,8 +910,8 @@ struct JournalNewPageImportFlow:View {
                     creationRow("camera",studioText("相机取物","Capture a subject"),"camera") {openAlbum(for:.collect,camera:true)}
                     creationRow("transparent",JournalCreationPurpose.readySticker.title,"sparkles.rectangle.stack") {openAlbum(for:.readySticker)}
                 case .date:
-                    if store.hasVisibleContent(request.day),let onOpenDailyJournal {
-                        creationRow("open-journal",MomentL10n.text("Open journal"),"book") {finished=true;onOpenDailyJournal()}
+                    if let onOpenDailyJournal {
+                        creationRow("open-journal",MomentL10n.text(store.hasVisibleContent(request.day) ? "Open journal" : "New blank journal"),"book") {finished=true;onOpenDailyJournal()}
                     }
                     creationRow("daily",JournalCreationPurpose.daily.title,"calendar") {openAlbum(for:.daily)}
                     creationRow("journal",studioText("新建当日手帐","Create a page for this day"),"book.closed") {pushCreation(.journal)}
