@@ -3,6 +3,25 @@ import SwiftUI
 @testable import MomentsPersonal
 
 final class JournalMotionTests: XCTestCase {
+    @MainActor func testNotebookPlaybackContinuityIsScopedAndResetsOnlyOnSessionEnd() {
+        let state=NotebookPlaybackContinuity()
+        let pageA=NotebookPlaybackScope(continuity:state,page:"a")
+        let pageB=NotebookPlaybackScope(continuity:state,page:"b")
+        let a=pageA.key("movie|clip"),b=pageB.key("movie|clip")
+        XCTAssertNotEqual(a,b)
+        XCTAssertEqual(state.elapsed(a,now:100),0)
+        XCTAssertEqual(state.elapsed(a,now:100.25),0.25,accuracy:0.001)
+        XCTAssertEqual(state.elapsed(b,now:100.25),0)
+        XCTAssertEqual(state.elapsed(a,now:101),1,accuracy:0.001)
+        state.reset()
+        XCTAssertEqual(state.elapsed(a,now:102),0)
+    }
+    @MainActor func testNotebookPlaybackContinuityEvictsOldEpochs() {
+        let state=NotebookPlaybackContinuity()
+        _=state.elapsed("old",now:1)
+        for index in 0..<100 {_=state.elapsed("asset-\(index)",now:2)}
+        XCTAssertEqual(state.elapsed("old",now:3),0)
+    }
     func testNotebookSpringRetainsInertiaThenSettlesAndRespectsBound() {
         var spring = NotebookStickerSpring()
         for _ in 0..<24 { spring.step(scrollVelocity: 850,dt:1.0/120.0) }

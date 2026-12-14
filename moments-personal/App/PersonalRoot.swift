@@ -970,10 +970,24 @@ struct PersonalRoot: View {
     private var captureSurfaceContent: some View {
         AnyView(ZStack(alignment: .topLeading) {
             if capture.route == .home {
-                // Keep the selected route out of the capture surface's generic type.
-                StartupDeferredView { startupHomeRoute }.transition(.opacity)
-                    .opacity(homeNotebookFlight == nil ? 1 : (activeBook == nil ? 1-homeNotebookProgress : homeNotebookProgress))
-                    .allowsHitTesting(homeNotebookFlight == nil)
+                // Keep the actual home hierarchy alive while the cover flies.
+                // Its scroll position and the source artwork must not vanish
+                // before the shared element has left the tile.
+                if activeBook == nil || homeNotebookFlight != nil {
+                    StartupDeferredView {
+                        activeBook == nil && dailyExpanded && homeNotebookFlight == nil
+                            ? AnyView(dailyCollectionView) : startupHomeColumn
+                    }
+                    .opacity(homeNotebookFlight == nil ? 1 : Double(1-homeNotebookProgress))
+                    .allowsHitTesting(homeNotebookFlight == nil && activeBook == nil)
+                    .accessibilityHidden(homeNotebookFlight != nil || activeBook != nil)
+                }
+                if activeBook != nil {
+                    StartupDeferredView { AnyView(bookBrowser) }
+                        .opacity(homeNotebookFlight == nil ? 1 : Double(homeNotebookProgress))
+                        .allowsHitTesting(homeNotebookFlight == nil && coverFlight == nil)
+                        .accessibilityHidden(homeNotebookFlight != nil || coverFlight != nil)
+                }
             }
             if let day = mountedPaperDay {
                 StartupDeferredView { AnyView(paper(day)) }.id(day)
@@ -1041,7 +1055,7 @@ struct PersonalRoot: View {
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
         .onPreferenceChange(HomeNotebookCoverFrames.self) { frames in
-            if activeBook == nil { homeNotebookFrames = frames }
+            if activeBook == nil || homeNotebookFlight != nil { homeNotebookFrames = frames }
         }
         .momentsTypeBoundary()
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -1120,7 +1134,7 @@ struct PersonalRoot: View {
         }
         .onChange(of: reduceMotion) { _, value in
             capture.reduceMotion = value
-            if value { coverFlight = nil; coverOrigin = nil; notebookReaderCollapsing=false; homeNotebookFlight=nil }
+            if value { coverFlight = nil; coverOrigin = nil; notebookReaderCollapsing=false; cancelHomeNotebookFlight() }
         }
         .onChange(of: palette) { _, shown in
             capture.trayActive = shown && !selectingLibrary
@@ -1242,7 +1256,7 @@ struct PersonalRoot: View {
             if phase != .active {
                 batchTask?.cancel()
                 clearDailyFlights()
-                coverFlight=nil; notebookReaderCollapsing=false; homeNotebookFlight=nil
+                coverFlight=nil; notebookReaderCollapsing=false; cancelHomeNotebookFlight()
                 targetListScroll.stopHeldPan()
                 boardScroll.stopHeldPan()
                 if capture.held != nil || capture.isTracking { capture.cancel() }
@@ -2986,11 +3000,21 @@ struct PersonalRoot: View {
         let inner=key.flatMap { capture.frames[.cover($0)] }
         let origin=homeNotebookOrigin
         homeNotebookOrigin=nil
-        activeBook=nil; currentCover=nil; bookFocusRequest=nil
         if let origin, let key, let inner, !reduceMotion, capture.held == nil {
             homeNotebookFrames=[:]
             runHomeNotebookFlight(origin,page:key,opening:false,inner:inner)
-        }
+        } else { completeHomeNotebookClose() }
+    }
+
+    private func completeHomeNotebookClose() {
+        homeNotebookFlight=nil
+        activeBook=nil;currentCover=nil;bookFocusRequest=nil
+        notebookPlaybackContinuity.reset()
+    }
+
+    private func cancelHomeNotebookFlight() {
+        if homeNotebookFlight?.opening==false {completeHomeNotebookClose()}
+        else {homeNotebookFlight=nil}
     }
 
     private func notebookFlightInnerRect(_ key:String?, viewport:CGRect)->CGRect {
@@ -3030,14 +3054,16 @@ struct PersonalRoot: View {
                 }
                 if actual==nil {
                     // Never fly to a stale or offscreen cover.
-                    withAnimation(.easeOut(duration:0.14)) { homeNotebookFlight=nil }
+                    withAnimation(.easeOut(duration:0.14)) { completeHomeNotebookClose() }
                     return
                 }
             }
             withAnimation(.easeInOut(duration:0.44),completionCriteria:.logicallyComplete) {
                 homeNotebookProgress=opening ? 1:0
             } completion: {
-                if homeNotebookFlight?.id==flight.id {homeNotebookFlight=nil}
+                guard homeNotebookFlight?.id==flight.id else{return}
+                if opening {homeNotebookFlight=nil}
+                else {completeHomeNotebookClose()}
             }
         }
     }
@@ -5309,7 +5335,7 @@ struct PersonalRoot: View {
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
+                    PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && coverFlight==nil && !paperPinching && capture.held==nil,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
                         .journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)
                 } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
                 else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}

@@ -216,9 +216,13 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
         let h=w/ratio
         let target=CGRect(x:inner.midX-w/2,y:inner.midY-h/2,width:w,height:h)
         let rect=JournalMotion.coverFrame(source:source,destination:target,progress:phase(0,0.58))
+        let innerScale=min(1,min(source.width/max(1,inner.width),source.height/max(1,inner.height)))
+        let startInner=CGRect(x:source.midX-inner.width*innerScale/2,y:source.midY-inner.height*innerScale/2,
+                              width:inner.width*innerScale,height:inner.height*innerScale)
+        let paperRect=JournalMotion.coverFrame(source:startInner,destination:inner,progress:phase(0.15,0.82))
         ZStack {
-            paper.frame(width:inner.width,height:inner.height)
-                .position(x:inner.midX,y:inner.midY)
+            paper.frame(width:paperRect.width,height:paperRect.height)
+                .position(x:paperRect.midX,y:paperRect.midY)
                 .opacity(Double(phase(0.28,0.65)))
             cover.frame(width:rect.width,height:rect.height)
                 .rotation3DEffect(.degrees(-104*Double(phase(0.27,0.91))),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.5)
