@@ -306,6 +306,36 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertThrowsError(try saved.studioTransform(after:forged,ids:[]))
     }
 
+    @MainActor
+    func testCopiedCalendarKeepsSemanticDatesAndDeletedLabelsThroughPeriodChange() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar copy",finish:.fine)
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:2,day:1,hour:12)))
+        let recipe=MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))
+        try store.applyStudio(recipe,day:day)
+        let original=store.displayPage(day)
+        let deletedID=PersonalPage.stableID("studio-foreground-date-0")
+        let retainedID=PersonalPage.stableID("studio-foreground-date-1")
+        XCTAssertTrue(original.items.contains(where:{$0.id==deletedID}))
+        try store.remove(deletedID,day:day)
+        let source=store.displayPage(day)
+        let copiedDay=try store.appendBookPage(store.bookRef(day),copying:day)
+        let copied=store.displayPage(copiedDay)
+        XCTAssertEqual(copied.studioSemanticForegroundIDs,source.studioSemanticForegroundIDs)
+        XCTAssertTrue(copied.items.contains(where:{$0.id==retainedID}))
+        XCTAssertFalse(copied.items.contains(where:{$0.id==deletedID}))
+        XCTAssertEqual(copied.studioForegroundTombstones,source.studioForegroundTombstones)
+        let next=try XCTUnwrap(recipe.shiftedPeriod(1))
+        try store.applyStudio(next,day:copiedDay,metadata:true,expected:copied)
+        let changed=store.displayPage(copiedDay)
+        XCTAssertFalse(changed.items.contains(where:{$0.id==deletedID}))
+        XCTAssertEqual(changed.items.first(where:{$0.id==retainedID})?.calendarLabelDate,"2026-03-02")
+        XCTAssertEqual(changed.items.filter{$0.calendarLabelDate != nil}.count,30)
+        XCTAssertEqual(store.displayPage(day),source,"Editing a copied template must not change its source")
+    }
+
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
         let first = try page.studioBatch(self.page(1).items,fillTemplate:true)
