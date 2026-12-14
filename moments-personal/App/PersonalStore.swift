@@ -3941,8 +3941,26 @@ final class PersonalStore: ObservableObject {
         return next
     }
 
+    func studioStagedProposal(_ recipe:MomentTemplate,staged:StagedLayoutMedia,keeping:Set<UUID>?=nil)throws->PersonalPage {
+        try validateLayoutMedia(staged,source:staged.source,day:staged.day,in:notebook)
+        return try studioProposalIncludingStage(recipe,staged:staged,keeping:keeping)
+    }
+
+    private func studioProposalIncludingStage(_ recipe:MomentTemplate,staged:StagedLayoutMedia,keeping:Set<UUID>?)throws->PersonalPage {
+        let baseline=staged.baseline
+        let eligible=baseline.studioMediaCandidates.filter {item in
+            if baseline.studio != nil {return item.studioSlotIndex != nil || item.studioInstanceMember == true || keeping?.contains(item.id)==true}
+            if baseline.calendarSheet != nil {return item.calendarSlotDate != nil || keeping?.contains(item.id)==true}
+            return true
+        }
+        let incoming=Set(staged.layers.map(\.id))
+        let scope=Set(eligible.map(\.id)).union(incoming)
+        return try studioProposal(recipe,source:staged.source,keeping:keeping,participating:scope)
+    }
+
     func applyStudio(_ recipe: MomentTemplate?, day: String, keeping:Set<UUID>?=nil, metadata:Bool=false,
-                     expected:PersonalPage?=nil,importedPackage:StudioPackage?=nil,preserveLamplightGrid:Bool=false) throws {
+                     expected:PersonalPage?=nil,importedPackage:StudioPackage?=nil,preserveLamplightGrid:Bool=false,
+                     staged:StagedLayoutMedia?=nil) throws {
         if let expected,expected != displayPage(day) {throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         if let importedPackage {
@@ -3953,9 +3971,15 @@ final class PersonalStore: ObservableObject {
                 if let key=asset.movie,let movie=importedPackage.movie {movies[key]=movie}
             }
         }
+        if let staged {
+            guard recipe != nil,!metadata,!preserveLamplightGrid else{throw PersonalStorageError.invalid}
+            try validateLayoutMedia(staged,source:staged.source,day:day,in:notebook)
+        }
+        try withDurableLayoutFiles(staged) {
         try withDurableMediaFiles(stills:stills,movies:movies) {
         try write { value in
             var page = Self.openPage(day,in:value)
+            if let staged {try validateLayoutMedia(staged,source:staged.source,day:day,in:value)}
             if let expected,expected != page {throw PersonalStorageError.invalid}
             if let recipe {
                 guard recipe.valid else {throw PersonalStorageError.invalid}
@@ -3974,7 +3998,8 @@ final class PersonalStore: ObservableObject {
                             guard (value.paperBackgrounds ?? []).contains(asset) || page.paperBackground==asset else {throw PersonalStorageError.unavailable}
                         }
                     }
-                    page = try studioProposal(recipe,source:page,keeping:keeping,preserveLamplightGrid:preserveLamplightGrid)
+                    if let staged {page=try studioProposalIncludingStage(recipe,staged:staged,keeping:keeping)}
+                    else {page = try studioProposal(recipe,source:page,keeping:keeping,preserveLamplightGrid:preserveLamplightGrid)}
                 }
             } else {
                 page.studio = nil
@@ -3985,7 +4010,9 @@ final class PersonalStore: ObservableObject {
                 for i in page.offPaperMedia.indices {page.offPaperMedia[i].studioSlotIndex=nil;page.offPaperMedia[i].studioInstanceMember=nil}
             }
             try Self.save(page,day:day,in:&value)
+            for key in staged?.keys ?? [] {value.stickers[key]?.lastUsed = .now}
             try Self.validateNotebook(value)
+        }
         }
         }
     }
