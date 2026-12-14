@@ -262,20 +262,22 @@ struct StudioPicker: View {
         do {libraryData=try StudioSavedPreset.encoded(values)}
         catch {self.error(error.localizedDescription)}
     }
-    private func savePreset() {
+    private func savePreset()->Bool {
         do {
             let name=presetName.trimmingCharacters(in:.whitespacesAndNewlines)
             guard !name.isEmpty else{throw PersonalStorageError.invalid}
             var values=savedPresets
-            if let managingPreset,let index=values.firstIndex(where:{$0.id==managingPreset.id}) {
+            if let managingPreset {
+                guard let index=values.firstIndex(where:{$0.id==managingPreset.id}) else{throw PersonalStorageError.invalid}
                 values[index].name=String(name.prefix(60))
             } else {
                 let recipe=try MomentTemplate.capture(page,includeBackground:presetIncludesBackground,includeAuthored:presetIncludesAuthored)
                 values.append(StudioSavedPreset(name:String(name.prefix(60)),recipe:recipe))
             }
             libraryData=try StudioSavedPreset.encoded(values)
-        } catch {self.error(error.localizedDescription)}
-        managingPreset=nil
+            managingPreset=nil
+            return true
+        } catch {self.error(error.localizedDescription);return false}
     }
     var body: some View {
         ScrollView {
@@ -446,7 +448,7 @@ struct StudioPicker: View {
                     }
                     ToolbarItem(placement:.confirmationAction) {
                         Button(studioText("保存","Save")) {
-                            savePreset();namingPreset=false
+                            if savePreset(){namingPreset=false}
                         }.disabled(presetName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     }
                 }
