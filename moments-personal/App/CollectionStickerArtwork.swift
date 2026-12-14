@@ -2,11 +2,12 @@ import SwiftUI
 
 /// Local display settings affect collection and daily tiles, not saved pages.
 enum StickerListBackdrop:String,CaseIterable,Codable,Identifiable {
-    case clear="None", cream="Cream", sage="Sage", gray="Gray"
+    case clear="None", paper="Paper", cream="Cream", sage="Sage", gray="Gray"
     var id:String {rawValue}
     var color:Color {
         switch self {
         case .clear:.clear
+        case .paper:Color(red:0.957,green:0.941,blue:0.913)
         case .cream:Color(red:0.95,green:0.92,blue:0.86)
         case .sage:Color(red:0.86,green:0.90,blue:0.85)
         case .gray:Color(red:0.89,green:0.89,blue:0.88)
@@ -24,16 +25,17 @@ struct CollectionStickerArtwork: View {
     var widthScale:Double=0.35
     var trim:TemplateStickerTrim?=nil
     var playMotion=false
-    @AppStorage("moments.sticker.list.edge") private var edgeWidth=2.2
+    var surfaceBackdrop=true
+    @AppStorage("moments.sticker.list.edge") private var edgeWidth=2.0
     @AppStorage("moments.sticker.list.shadow") private var shadow=true
-    @AppStorage("moments.sticker.list.backdrop") private var backdrop=StickerListBackdrop.clear.rawValue
+    @AppStorage("moments.sticker.list.backdrop") private var backdrop=StickerListBackdrop.paper.rawValue
     @AppStorage("moments.sticker.list.outline") private var outline=true
     @AppStorage("moments.sticker.list.outline.color") private var outlineColor="#FFFDF8"
     @AppStorage("moments.sticker.list.shadow.color") private var shadowColor="#302820"
-    @AppStorage("moments.sticker.list.shadow.opacity") private var shadowOpacity=0.10
-    @AppStorage("moments.sticker.list.shadow.radius") private var shadowRadius=4.0
+    @AppStorage("moments.sticker.list.shadow.opacity") private var shadowOpacity=0.18
+    @AppStorage("moments.sticker.list.shadow.radius") private var shadowRadius=5.0
     @AppStorage("moments.sticker.list.shadow.x") private var shadowX=0.0
-    @AppStorage("moments.sticker.list.shadow.y") private var shadowY=2.0
+    @AppStorage("moments.sticker.list.shadow.y") private var shadowY=3.0
     private var appearanceShadow: StickerDisplayShadow {
         StickerDisplayShadow(color:(JournalColorPalette.parse(shadowColor)?.color ?? .black).opacity(min(0.4,max(0,shadowOpacity))),
             radius:CGFloat(min(10,max(0,shadowRadius))),
@@ -41,7 +43,7 @@ struct CollectionStickerArtwork: View {
     }
     var body:some View {
         let record=store.dailySticker(id)
-        let bg=record?.listBackdrop ?? StickerListBackdrop(rawValue:backdrop) ?? .clear
+        let bg=record?.listBackdrop ?? StickerListBackdrop(rawValue:backdrop) ?? .paper
         JournalThumbnail(store:store,key:record?.displayAsset ?? id,tier:tier,showProgress:false) {image in
             if playMotion, let record, record.displayAsset==record.id,
                let motion=record.dynamicSticker, motion.valid {
@@ -51,7 +53,7 @@ struct CollectionStickerArtwork: View {
             } else {
                 artwork(image,record:record)
             }
-        }.background(bg.color,in:RoundedRectangle(cornerRadius:9))
+        }.background(surfaceBackdrop && bg != .paper ? bg.color:.clear,in:RoundedRectangle(cornerRadius:9))
     }
 
     private func artwork(_ image:UIImage,record:PersonalSticker?) -> some View {
@@ -62,7 +64,8 @@ struct CollectionStickerArtwork: View {
                     customTint:style.color.color,outlinePattern:style.pattern,outlineGap:style.gap,outlineUnit:widthScale,displayShadow:appearanceShadow)
             } else {
                 PersonalCutout(image:visible,edge:outline ? .white:.original,width:min(4,max(1,edgeWidth)),hasShadow:shadow,
-                    customTint:JournalColorPalette.parse(outlineColor)?.color,displayShadow:appearanceShadow)
+                    customTint:JournalColorPalette.parse(outlineColor)?.color,displayShadow:appearanceShadow,
+                    outerContourTint:outline ? Color(red:0.80,green:0.75,blue:0.69).opacity(0.70):nil)
             }
         }
     }
@@ -144,10 +147,11 @@ struct StickerGridArtwork:View {
     var reveal:JournalRevealPhase = .immediate
     var revealOrder:Int=0
     var playMotion=false
+    var surfaceBackdrop=true
     var body:some View {
         Color.clear.aspectRatio(aspect,contentMode:.fit)
             .overlay {
-                CollectionStickerArtwork(store:store,id:asset,tier:tier,trim:trim,playMotion:playMotion)
+                CollectionStickerArtwork(store:store,id:asset,tier:tier,trim:trim,playMotion:playMotion,surfaceBackdrop:surfaceBackdrop)
                     .padding(StickerGridMetrics.artworkInset)
                     .journalReveal(reveal,style:.tile,order:revealOrder)
             }
@@ -164,16 +168,16 @@ struct StickerGridArtwork:View {
 struct StickerListSettings: View {
     let store: PersonalStore
     let previewAssets: [String]
-    @AppStorage("moments.sticker.list.edge") private var edgeWidth=2.2
+    @AppStorage("moments.sticker.list.edge") private var edgeWidth=2.0
     @AppStorage("moments.sticker.list.shadow") private var shadow=true
-    @AppStorage("moments.sticker.list.backdrop") private var backdrop=StickerListBackdrop.clear.rawValue
+    @AppStorage("moments.sticker.list.backdrop") private var backdrop=StickerListBackdrop.paper.rawValue
     @AppStorage("moments.sticker.list.outline") private var outline=true
     @AppStorage("moments.sticker.list.outline.color") private var outlineColor="#FFFDF8"
     @AppStorage("moments.sticker.list.shadow.color") private var shadowColor="#302820"
-    @AppStorage("moments.sticker.list.shadow.opacity") private var shadowOpacity=0.10
-    @AppStorage("moments.sticker.list.shadow.radius") private var shadowRadius=4.0
+    @AppStorage("moments.sticker.list.shadow.opacity") private var shadowOpacity=0.18
+    @AppStorage("moments.sticker.list.shadow.radius") private var shadowRadius=5.0
     @AppStorage("moments.sticker.list.shadow.x") private var shadowX=0.0
-    @AppStorage("moments.sticker.list.shadow.y") private var shadowY=2.0
+    @AppStorage("moments.sticker.list.shadow.y") private var shadowY=3.0
     @AppStorage("moments.sticker.ribbon.density") private var density=4.5
     @AppStorage("moments.sticker.ribbon.spacing") private var spacing=10.0
 
@@ -223,9 +227,9 @@ struct StickerListSettings: View {
             }
         }
         Button(MomentL10n.text("Restore default")) {
-            outline=true;edgeWidth=2.2;outlineColor="#FFFDF8"
-            shadow=true;shadowColor="#302820";shadowOpacity=0.10;shadowRadius=4;shadowX=0;shadowY=2
-            backdrop=StickerListBackdrop.clear.rawValue;density=4.5;spacing=10
+            outline=true;edgeWidth=2.0;outlineColor="#FFFDF8"
+            shadow=true;shadowColor="#302820";shadowOpacity=0.18;shadowRadius=5;shadowX=0;shadowY=3
+            backdrop=StickerListBackdrop.paper.rawValue;density=4.5;spacing=10
         }.accessibilityIdentifier("sticker-list-restore-default")
     }
 }

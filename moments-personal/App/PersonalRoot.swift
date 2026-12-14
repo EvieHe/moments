@@ -2407,14 +2407,15 @@ struct PersonalRoot: View {
     private func stepHomeRibbon(_ amount: Int) {
         guard amount == -1 || amount == 1,
               !dailyExpanded, capture.route == .home, tab == .time, activeBook == nil,
-              let date = PersonalDay.date(dailyDay),
-              let next = PersonalDay.calendar.date(byAdding: .day, value: amount, to: date)
+              let key=DailyRibbonGeometry.nearestDay(dailyDay,direction:amount,
+                  available:(store.notebook.dailyStickers ?? []).map(\.day),today:PersonalDay.today),
+              let next=PersonalDay.date(key)
         else { return }
-        let key = PersonalDay.key(next)
-        guard key <= PersonalDay.today else { return }
-        withAnimation(JournalMotion.local(reduced: reduceMotion)) {
+        var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+        withTransaction(transaction) {
             dailyRibbonTailDay = amount < 0 ? key : nil
-            dailyRibbonAnchor = nil
+            let records=store.dailyRecords(key)
+            dailyRibbonAnchor = amount<0 ? records.last?.id:records.first?.id
             dailyDay = key
             dailySelection.removeAll()
             if !PersonalDay.calendar.isDate(next, equalTo: month, toGranularity: .month) {
@@ -2433,7 +2434,6 @@ struct PersonalRoot: View {
             rememberedPosition: $dailyRibbonAnchor, openJournal: { open(dailyDay) },touchGate:dailyRibbonTouches,
             playbackAllowed:!settings && !dailyExpanded && capture.route == .home && tab == .time && activeBook == nil && detail == nil && newPageImport == nil && dailyDraft == nil && !workReceive,
             hostViewport:dailyRibbonHostViewport)
-            .id(dailyDay)
             .transition(.identity)
             .padding(.horizontal,4)
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:!dailyExpanded)
@@ -2825,9 +2825,10 @@ struct PersonalRoot: View {
                 guard !monthDrag.isDragging,
                       capture.route == .home, tab == .time, activeBook == nil,
                       PersonalDay.date(day).map({ PersonalDay.calendar.isDate($0, equalTo: month, toGranularity: .month) }) == true else { return }
-                withAnimation(JournalMotion.local(reduced: reduceMotion)) {
+                var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+                withTransaction(transaction) {
                     dailyRibbonTailDay = nil
-                    dailyRibbonAnchor = nil
+                    dailyRibbonAnchor = store.dailyRecords(day).first?.id
                     dailyDay = day
                     dailySelection.removeAll()
                 }

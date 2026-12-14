@@ -44,6 +44,30 @@ enum DailyRibbonGeometry {
     static func focusDistance(center:CGFloat,viewport:CGFloat)->CGFloat {
         min(1,abs(center-viewport/2)/max(1,viewport/2))
     }
+    static func nearestDay(_ day:String, direction:Int, available:[String], today:String)->String? {
+        guard direction == -1 || direction == 1 else{return nil}
+        let valid=available.filter{$0<=today}
+        return direction<0 ? valid.filter{$0<day}.max():valid.filter{$0>day}.min()
+    }
+    static func smooth(_ value:CGFloat)->CGFloat {
+        let t=min(1,max(0,value));return t*t*(3-2*t)
+    }
+    struct Depth:Equatable {
+        let scale:CGFloat
+        let opacity:Double
+        let y:CGFloat
+    }
+    // Central cells retain their native stride. Only the edges recede.
+    static func depth(center:CGFloat, viewport:CGFloat, cellWidth:CGFloat)->Depth {
+        let zone=min(viewport*0.24,max(12,cellWidth*0.64))
+        let distance=min(center,viewport-center)
+        let t=smooth((zone-distance)/max(1,zone))
+        return Depth(scale:1-0.56*t,opacity:Double(1-0.85*t),y:7*t)
+    }
+    static func rowHeight(viewport:CGFloat,density:Double,spacing:CGFloat,inset:CGFloat)->CGFloat {
+        let cell=cellWidth(viewport:max(1,viewport-2*inset),density:density,spacing:spacing)
+        return max(92,min(190,cell+24))
+    }
     static func snap(proposed: CGFloat, viewport: CGFloat, content: CGFloat,
                      cellWidth: CGFloat, spacing: CGFloat, inset: CGFloat) -> CGFloat {
         let end = max(0, content - viewport)
@@ -77,6 +101,10 @@ struct DailyRibbonHostViewport:PreferenceKey {
     static func reduce(value:inout CGRect,nextValue:()->CGRect) {value=nextValue()}
 }
 
+private struct DailyRibbonContentLeading:PreferenceKey {
+    static let defaultValue:CGFloat=0
+    static func reduce(value:inout CGFloat,nextValue:()->CGFloat){value=nextValue()}
+}
 private struct DailyRibbonMotionFrames: PreferenceKey {
     static let defaultValue:[UUID:CGRect]=[:]
     static func reduce(value:inout [UUID:CGRect],nextValue:()->[UUID:CGRect]) {value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
@@ -164,10 +192,10 @@ struct DailyHomeRibbon: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position: UUID?
     @State private var viewportWidth: CGFloat = 350
+    @State private var contentLeading:CGFloat = 0
     private var scrollAnchor: Binding<UUID?> { rememberedPosition ?? $position }
     private var rowHeight: CGFloat {
-        let cell = DailyRibbonGeometry.cellWidth(viewport: max(1, viewportWidth - 2 * inset), density: pinchDensity ?? density, spacing: gap)
-        return max(92, min(190, cell + 20))
+        DailyRibbonGeometry.rowHeight(viewport:viewportWidth,density:pinchDensity ?? density,spacing:gap,inset:inset)
     }
     @State private var localTouches = InteractionTouchGate()
     private var touches: InteractionTouchGate { touchGate ?? localTouches }
@@ -199,10 +227,34 @@ struct DailyHomeRibbon: View {
     private let inset: CGFloat = 4
     private var gap: CGFloat { CGFloat(min(20, max(4, spacing))) }
 
+    @AppStorage("moments.sticker.list.backdrop") private var backdrop=StickerListBackdrop.paper.rawValue
+    private var availableDays:[String] { (store.notebook.dailyStickers ?? []).map(\.day) }
     private func neighbor(_ direction:Int)->String? {
-        guard let date=PersonalDay.date(day),let next=PersonalDay.calendar.date(byAdding:.day,value:direction,to:date) else{return nil}
-        let key=PersonalDay.key(next)
-        return key<=PersonalDay.today ? key:nil
+        DailyRibbonGeometry.nearestDay(day,direction:direction,available:availableDays,today:PersonalDay.today)
+    }
+    private func stackRecords(_ direction:Int,width:CGFloat,cellWidth:CGFloat)->[DailyStickerRecord] {
+        let stride=max(1,cellWidth+gap)
+        let first=max(0,min(records.count,Int(floor((-contentLeading-inset)/stride))))
+        let end=max(0,min(records.count,Int(ceil((width-contentLeading-inset)/stride))))
+        let hidden=direction<0 ? Array(records.prefix(first).suffix(3).reversed()):Array(records.dropFirst(end).prefix(3))
+        if !hidden.isEmpty{return hidden}
+        guard let key=neighbor(direction) else{return []}
+        let values=store.dailyRecords(key)
+        return direction<0 ? Array(values.suffix(3).reversed()):Array(values.prefix(3))
+    }
+    private func edgeStack(_ direction:Int,width:CGFloat,cellWidth:CGFloat)->some View {
+        let values=stackRecords(direction,width:width,cellWidth:cellWidth)
+        let progress=min(1,abs(edgeShift)/max(1,width))
+        let visibility=edgeDirection==direction ? 1-DailyRibbonGeometry.smooth(progress*3):1
+        return ZStack {
+            ForEach(Array(values.enumerated().reversed()),id:\.element.id) {index,record in
+                let size=min(38,max(20,cellWidth*0.44))-CGFloat(index)*3
+                DailyStickerTile(store:store,record:record,showTime:false,showPlace:false,height:size,surfaceBackdrop:false)
+                    .frame(width:size,height:size)
+                    .opacity((0.24-Double(index)*0.055)*Double(visibility))
+                    .position(x:direction<0 ? 3+CGFloat(index)*4:width-3-CGFloat(index)*4,y:rowHeight*0.55+CGFloat(index)*2)
+            }
+        }.frame(width:width,height:rowHeight).allowsHitTesting(false).accessibilityHidden(true)
     }
     private func clearEdge() {edgeEpoch=UUID();edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgeSettling=false;edgePreviewRecords=[]}
     private func previewEdge(_ direction:Int?,_ distance:CGFloat,_ nativeOffset:CGFloat,width:CGFloat) {
@@ -262,10 +314,11 @@ struct DailyHomeRibbon: View {
                     .frame(maxWidth:.infinity)
             } else {
                 ForEach(Array(visible.enumerated()),id:\.element.id) {index,record in
-                    let distance=scrollable ? DailyRibbonGeometry.focusDistance(center:leading+CGFloat(index)*(cellWidth+gap)+cellWidth/2,viewport:width):0
-                    DailyStickerTile(store:store,record:record,showTime:false,showPlace:false,height:cellWidth)
+                    let center=leading+CGFloat(index)*(cellWidth+gap)+cellWidth/2+CGFloat(direction)*width+edgeShift+lastEdgeOffset
+                    let pose=DailyRibbonGeometry.depth(center:center,viewport:width,cellWidth:cellWidth)
+                    DailyStickerTile(store:store,record:record,showTime:false,showPlace:false,height:cellWidth,surfaceBackdrop:false)
                         .frame(width:cellWidth,height:rowHeight-8)
-                        .scaleEffect(1-0.14*distance).opacity(1-0.15*Double(distance)).offset(y:3*distance)
+                        .scaleEffect(pose.scale).opacity(pose.opacity).offset(y:pose.y)
                 }
             }
         }.padding(.horizontal,inset).frame(width:width,height:rowHeight,alignment:direction<0 && scrollable ? .trailing:.leading)
@@ -287,6 +340,13 @@ struct DailyHomeRibbon: View {
     // Separate the rail, gesture and lifecycle generic expressions for Swift's type checker.
     private func ribbonRail(width: CGFloat, cellWidth: CGFloat, scrollable: Bool, geometry: GeometryProxy) -> some View {
         ZStack {
+            RoundedRectangle(cornerRadius:10)
+                .fill((StickerListBackdrop(rawValue:backdrop) ?? .paper).color)
+                .allowsHitTesting(false).accessibilityHidden(true)
+            if !reduceMotion {
+                edgeStack(-1,width:width,cellWidth:cellWidth)
+                edgeStack(1,width:width,cellWidth:cellWidth)
+            }
             if let direction=edgeDirection,!reduceMotion {
                 previewRow(direction,width:width,cellWidth:cellWidth)
                     .offset(x:CGFloat(direction)*width+edgeShift+lastEdgeOffset)
@@ -313,6 +373,11 @@ struct DailyHomeRibbon: View {
                     }
                     .scrollTargetLayout()
                     .padding(.horizontal, inset)
+                    .background {
+                        GeometryReader {proxy in
+                            Color.clear.preference(key:DailyRibbonContentLeading.self,value:proxy.frame(in:.named("dailyRibbonViewport")).minX)
+                        }.allowsHitTesting(false)
+                    }
                 }
             }
             .background {
@@ -334,6 +399,9 @@ struct DailyHomeRibbon: View {
         .scrollTargetBehavior(DailyRibbonSnap(cellWidth: cellWidth, spacing: gap, inset: inset,
             enabled: scrollable && !pinching))
         .scrollDisabled(pinching || edgeSettling)
+        .onPreferenceChange(DailyRibbonContentLeading.self) {value in
+            if value.isFinite,abs(contentLeading-value)>0.5 {contentLeading=value}
+        }
         .onPreferenceChange(DailyRibbonMotionFrames.self) {frames in
             updateMotion(frames,viewport:geometry.frame(in:.global))
         }
@@ -418,7 +486,21 @@ struct DailyHomeRibbon: View {
             .accessibilityAction(named: Text(MomentL10n.text("Previous day"))) { if !edgeSettling {stepDay(-1)} }
             .accessibilityAction(named: Text(MomentL10n.text("Next day"))) { if !edgeSettling {stepDay(1)} }
             .accessibilityAction(named: Text(MomentL10n.text("Open journal"))) { if !edgeSettling {openJournal?()} }
-            .onChange(of: width, initial: true) { _, next in viewportWidth = next }
+            .onChange(of: width, initial: true) { _, next in
+                var tx=Transaction(animation:nil);tx.disablesAnimations=true
+                withTransaction(tx) {viewportWidth=next}
+            }
+            .onChange(of: day) {_,_ in
+                // Preserve the outer geometry and stop animations at the logical commit.
+                var tx=Transaction(animation:nil);tx.disablesAnimations=true
+                withTransaction(tx) {
+                    clearEdge();activeMotion=[];motionCandidates=[];motionGeometry.frames=[:]
+                    dragging=false;pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false
+                    let count=CGFloat(records.count)
+                    contentLeading=enterAtEnd ? min(0,width-(count*cellWidth+max(0,count-1)*gap+2*inset)):0
+                    scrollAnchor.wrappedValue=enterAtEnd ? records.last?.id:records.first?.id
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) {_ in
                 memorySuspended=true;activeMotion=[]
             }
@@ -441,7 +523,7 @@ struct DailyHomeRibbon: View {
             guard !touches.blocked, !pinching, !edgeSettling, !dragging else { return }
             if let focusRecord { focusRecord(record.id) } else { openCollection() }
         } label: {
-            DailyStickerTile(store: store, record: record, showTime: showTime, showPlace: showPlace, height: width,playMotion:canPlay && activeMotion.contains(record.id))
+            DailyStickerTile(store: store, record: record, showTime: showTime, showPlace: showPlace, height: width,playMotion:canPlay && activeMotion.contains(record.id),surfaceBackdrop:false)
                 .frame(width: width, height: rowHeight - 8)
                 .contentShape(Rectangle())
         }
@@ -455,11 +537,9 @@ struct DailyHomeRibbon: View {
             }.allowsHitTesting(false)
         }
         .visualEffect { content, proxy in
-            let center = proxy.frame(in: .named("dailyRibbonViewport")).midX
-            let distance = animateFocus ? DailyRibbonGeometry.focusDistance(center:center,viewport:viewport) : 0
-            return content.scaleEffect(1 - 0.14 * distance)
-                .opacity(1 - 0.15 * Double(distance))
-                .offset(y: 3 * distance)
+            let center = proxy.frame(in: .named("dailyRibbonViewport")).midX+edgeShift
+            let pose = animateFocus ? DailyRibbonGeometry.depth(center:center,viewport:viewport,cellWidth:width):DailyRibbonGeometry.Depth(scale:1,opacity:1,y:0)
+            return content.scaleEffect(pose.scale).opacity(pose.opacity).offset(y:pose.y)
         }
     }
 }

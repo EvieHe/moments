@@ -404,6 +404,17 @@ final class PersonalNavigationTests: XCTestCase {
             return ["id":id,"day":fixture.day,"asset":sticker,"source":source,
                     "recorded":1000+index,"metadata":[:]] as [String:Any]
         }
+        let dayFormatter=DateFormatter()
+        dayFormatter.calendar=Calendar(identifier:.gregorian)
+        dayFormatter.locale=Locale(identifier:"en_US_POSIX")
+        dayFormatter.dateFormat="yyyy-MM-dd"
+        let current=try XCTUnwrap(dayFormatter.date(from:fixture.day))
+        let prior=try XCTUnwrap(dayFormatter.calendar.date(byAdding:.day,value:-3,to:current))
+        let priorKey=dayFormatter.string(from:prior)
+        var daily=try XCTUnwrap(notebook["dailyStickers"] as? [[String:Any]])
+        var older=try XCTUnwrap(daily.first)
+        older["id"]=UUID().uuidString;older["day"]=priorKey
+        daily.append(older);notebook["dailyStickers"]=daily
         root["notebook"]=notebook;root["media"]=media;root["version"]=4
         let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
         app.buttons["day-"+fixture.day].tap()
@@ -444,20 +455,19 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["daily-banner-options"].exists)
         XCTAssertTrue(app.buttons["journal-settings"].exists)
 
-        let dayFormatter=DateFormatter()
-        dayFormatter.calendar=Calendar(identifier:.gregorian)
-        dayFormatter.locale=Locale(identifier:"en_US_POSIX")
-        dayFormatter.dateFormat="yyyy-MM-dd"
-        let current=try XCTUnwrap(dayFormatter.date(from:fixture.day))
-        let prior=try XCTUnwrap(dayFormatter.calendar.date(byAdding:.day,value:-1,to:current))
-        let olderRibbon=app.scrollViews["daily-ribbon-"+dayFormatter.string(from:prior)].firstMatch
+        let notebooks=app.staticTexts["Notebooks"].firstMatch
+        XCTAssertTrue(notebooks.exists)
+        let stableY=notebooks.frame.minY
+        let olderRibbon=app.scrollViews["daily-ribbon-"+priorKey].firstMatch
         strip.swipeRight()
         XCTAssertTrue(strip.exists,"Returning toward the first card cannot cross dates in the same gesture")
         for _ in 0..<8 where strip.exists && !olderRibbon.exists { strip.swipeRight() }
-        XCTAssertTrue(olderRibbon.waitForExistence(timeout:5),"A separate outward swipe at the boundary should reach the previous day")
-        captureScreenshot(app,name:"Daily-ribbon-empty-adjacent-date")
+        XCTAssertTrue(olderRibbon.waitForExistence(timeout:5),"A separate outward swipe skips the two empty dates")
+        XCTAssertEqual(notebooks.frame.minY,stableY,accuracy:1)
+        captureScreenshot(app,name:"Daily-ribbon-sparse-previous-date")
         olderRibbon.swipeLeft()
-        XCTAssertTrue(strip.waitForExistence(timeout:5),"Returning from an empty date restores the next day's first sticker")
+        XCTAssertTrue(strip.waitForExistence(timeout:5),"Returning across empty dates restores the next day's first sticker")
+        XCTAssertEqual(notebooks.frame.minY,stableY,accuracy:1)
         XCTAssertTrue(app.buttons["day-"+fixture.day].isSelected || strip.exists)
         captureScreenshot(app,name:"Daily-ribbon-return-to-leading-edge")
     }

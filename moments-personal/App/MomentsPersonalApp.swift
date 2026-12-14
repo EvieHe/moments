@@ -267,6 +267,7 @@ struct PersonalCutout: View {
     var material:JournalMaterial?=nil
     var materialUnit:CGFloat=1
     var displayShadow:StickerDisplayShadow?=nil
+    var outerContourTint:Color?=nil
     private var style: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
     private var tint: Color {
         if let customTint { return customTint }
@@ -278,7 +279,7 @@ struct PersonalCutout: View {
     }
     var body: some View {
         GeometryReader { proxy in
-            let inset = outlinePattern != nil ? 0 : (style == .original ? 0.0 : width)
+            let inset = outlinePattern != nil ? 0 : (style == .original ? 0.0 : width+(outerContourTint == nil ? 0:0.5))
             let available = CGSize(width: max(1, proxy.size.width - 2 * inset), height: max(1, proxy.size.height - 2 * inset))
             let ratio = min(available.width / max(1, image.size.width), available.height / max(1, image.size.height))
             let fitted = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
@@ -308,7 +309,10 @@ struct PersonalCutout: View {
                 } else if style != .original {
                     // Use the padded, cached alpha dilation. Keep the previous
                     // ring renderer as a fallback if Core Image cannot render.
-                    if let mask = StickerContourCache.shared.mask(image: image, size: proxy.size, fitted: rect, radius: inset) {
+                    if let outerContourTint,let outer=StickerContourCache.shared.mask(image:image,size:proxy.size,fitted:rect,radius:inset) {
+                        outerContourTint.mask {Image(uiImage:outer).resizable()}
+                    }
+                    if let mask = StickerContourCache.shared.mask(image: image, size: proxy.size, fitted: rect, radius: width) {
                         tint.mask { Image(uiImage: mask).resizable() }
                     } else {
                     tint.mask {

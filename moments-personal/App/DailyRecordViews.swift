@@ -420,10 +420,11 @@ struct DailyStickerTile: View {
     var trim:TemplateStickerTrim?=nil
     var selected=false
     var playMotion=false
+    var surfaceBackdrop=true
     var body: some View {
         let caption=record.metadata.label(recorded:record.recorded,day:record.day,time:showTime,location:showPlace)
         VStack(spacing:5) {
-            StickerGridArtwork(store:store,asset:record.asset,tier:height>=115 ? .medium:.small,trim:trim,selected:selected,aspect:smartAspect ?? 1,playMotion:playMotion)
+            StickerGridArtwork(store:store,asset:record.asset,tier:height>=115 ? .medium:.small,trim:trim,selected:selected,aspect:smartAspect ?? 1,playMotion:playMotion,surfaceBackdrop:surfaceBackdrop)
                 .background {GeometryReader {g in Color.clear.preference(key:DailyTargetFrames.self,value:[record.id:g.frame(in:.global)])}}
             if !caption.isEmpty {
                 Text(caption).font(.custom("AvenirNext-Regular",size:10,relativeTo:.caption2))

@@ -88,6 +88,37 @@ final class DailyHomeRibbonSwipeTests: XCTestCase {
         XCTAssertEqual(chosen,[ids[0]],"Static and noneligible assets cannot start a playback task")
     }
 
+    func testSparseCollectionNavigationSkipsEmptyDaysAndNeverWraps() {
+        let dates=["2025-12-28","2026-01-02","2026-01-09","2026-01-02","2026-01-11"]
+        XCTAssertEqual(DailyRibbonGeometry.nearestDay("2026-01-02",direction:-1,available:dates,today:"2026-01-10"),"2025-12-28")
+        XCTAssertEqual(DailyRibbonGeometry.nearestDay("2026-01-02",direction:1,available:dates,today:"2026-01-10"),"2026-01-09")
+        XCTAssertEqual(DailyRibbonGeometry.nearestDay("2026-01-04",direction:1,available:dates,today:"2026-01-10"),"2026-01-09")
+        XCTAssertNil(DailyRibbonGeometry.nearestDay("2026-01-09",direction:1,available:dates,today:"2026-01-10"))
+        XCTAssertNil(DailyRibbonGeometry.nearestDay("2025-12-28",direction:-1,available:dates,today:"2026-01-10"))
+        XCTAssertNil(DailyRibbonGeometry.nearestDay("2026-01-02",direction:1,available:[],today:"2026-01-10"))
+    }
+    func testDepthKeepsCentralStrideAndIsContinuousAtBothEdges() {
+        for width in [CGFloat(250),320,375,430,768] {
+            for density in [2.0,3,4.5,6] {
+                let cell=DailyRibbonGeometry.cellWidth(viewport:width-8,density:density,spacing:10)
+                let center=DailyRibbonGeometry.depth(center:width/2,viewport:width,cellWidth:cell)
+                XCTAssertEqual(center.scale,1);XCTAssertEqual(center.opacity,1)
+                var previous=DailyRibbonGeometry.depth(center:0,viewport:width,cellWidth:cell)
+                XCTAssertEqual(previous.opacity,0.15,accuracy:0.0001)
+                for x in stride(from:CGFloat(0.25),through:width/2,by:0.25) {
+                    let left=DailyRibbonGeometry.depth(center:x,viewport:width,cellWidth:cell)
+                    let right=DailyRibbonGeometry.depth(center:width-x,viewport:width,cellWidth:cell)
+                    XCTAssertEqual(left.scale,right.scale,accuracy:0.0001)
+                    XCTAssertEqual(left.opacity,right.opacity,accuracy:0.0001)
+                    XCTAssertGreaterThanOrEqual(left.opacity,previous.opacity-0.0001)
+                    XCTAssertLessThan(abs(left.opacity-previous.opacity),0.035)
+                    XCTAssertLessThanOrEqual(cell*left.scale,cell)
+                    previous=left
+                }
+            }
+        }
+    }
+
     func testNeighborWindowCoversViewportAtEveryDensity() {
         for density in [2.0,3,4.5,5,6] {
             let viewport:CGFloat=350,gap:CGFloat=10,inset:CGFloat=4
