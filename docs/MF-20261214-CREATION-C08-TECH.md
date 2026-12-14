@@ -14,3 +14,7 @@ T05 接入矩阵：JournalNewPageImportFlow 的 collect/extract/daily/readyStick
 - 原生 UI/集成：按产品 A1–A7 逐项真实入口、存储及重开；预览数据不得仅用 mock 证明业务完整；保留历史门禁。真机录屏/性能指标单列，未运行不宣称通过。
 - 实施顺序：先公共候选和选择契约，再 UI 与全局/编辑器入口，继而旧批量/动态/模板适配及回归；集中提交不等待中间 CI，最终按 runbook 触发同源 CI 与安全个人内测。不新增发布分支。若某个入口仍直写，不能标记 C08-r2 完成。
 - 状态：文档基线，未宣称业务实现/自测/核对通过。后续以真实提交、精确 CI/Job、TestFlight 与实机证据更新本节。
+
+
+## 3. 累计实现证据
+候选 `1305ec6034d0e24017f69939af85e1923505d512`（产品分支），共用 JournalSubjectReviewSelection / JournalSubjectReviewGrid，原生选材 sheet 与磁盘批量 overlay 两个轻量宿主；DynamicStickerSession.reviewSource/trackReviewCandidate 只跟踪选中主体。旧 startBatch 复用源文件工作区，JournalBatchSource.selectingSubjects 同步过滤 URL/几何/日期元数据；确认和失败重试均校验原目标。共享资源按不可变 Data 去重预算，原 Store 事务保留。4 个新增 XCTest、1 个系统 picker UI 测试已入库，独立 Swift 逻辑检查 6633 断言通过（metadata 替身，非原生整体验收）。同源 [CI 49199965434](https://github.com/EvieHe/moments/actions/runs/49199965434) pending；旧候选仅 Linux 已过。剩余专用模板/替换自动提取入口核验、动态显式静态回退、真机动效/性能、Native 与 Release 验收见产品文档实施检查点；不声称全量闭环。没有绕过 TestFlight 必要安全门禁。
