@@ -88,6 +88,13 @@ private struct DailyRibbonMotionFrames: PreferenceKey {
 private final class DailyRibbonPinchAnchor {
     private weak var scroll: UIScrollView?
     private var fraction: CGFloat?
+    private(set) var touchStartEdge:DailyHomeRibbonSwipe.Edge?
+    func recordTouchStart() {
+        guard let scroll else {touchStartEdge=nil;return}
+        let low = -scroll.adjustedContentInset.left
+        let high=max(low,scroll.contentSize.width-scroll.bounds.width+scroll.adjustedContentInset.right)
+        touchStartEdge=DailyHomeRibbonSwipe.Edge(offset:scroll.contentOffset.x,minimum:low,maximum:high)
+    }
     private var focal: CGFloat = 0
     private var requested: (stride: CGFloat, expected: CGFloat, inset: CGFloat)?
     func connect(_ view: UIScrollView) {
@@ -180,10 +187,11 @@ struct DailyHomeRibbon: View {
     @State private var railViewport:CGRect = .zero
     @State private var lastEdgeOffset:CGFloat=0
     @State private var edgePreviewRecords:[DailyStickerRecord]=[]
+    @State private var memorySuspended=false
     private final class DailyRibbonMotionGeometry {
         var frames:[UUID:CGRect]=[:]
     }
-    private var canPlay:Bool { playbackAllowed && scenePhase == .active && !reduceMotion && !pinching && !dragging && !edgeSettling && edgeDirection==nil }
+    private var canPlay:Bool { playbackAllowed && scenePhase == .active && !reduceMotion && !pinching && !dragging && !edgeSettling && edgeDirection==nil && !memorySuspended }
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("moments.sticker.ribbon.density") private var density = 4.5
     @AppStorage("moments.sticker.ribbon.spacing") private var spacing = 10.0
@@ -299,7 +307,8 @@ struct DailyHomeRibbon: View {
                 }
                 .background {
                     DailyHomePanObserver(preview:{ direction,distance,nativeOffset in previewEdge(direction,distance,nativeOffset,width:width) },
-                        tracking:{ active in dragging=active;if active {activeMotion=[]} },
+                        tracking:{ active in dragging=active;if active {activeMotion=[];memorySuspended=false} },
+                        initialEdge:{pinchAnchor.touchStartEdge},
                         finish:{ direction in finishEdge(direction,width:width) }).frame(width: 0, height: 0)
                         .allowsHitTesting(false).accessibilityHidden(true)
                     CaptureScrollProbe(tracksLayout:true) {pinchAnchor.connect($0)}
@@ -322,7 +331,7 @@ struct DailyHomeRibbon: View {
             .offset(x:edgeShift)
             }
             .background {
-                InteractionTouchProbe(gate: touches, enabled:scenePhase == .active, begin: { point in
+                InteractionTouchProbe(gate: touches, enabled:scenePhase == .active, first:{pinchAnchor.recordTouchStart()}, begin: { point in
                     clearEdge();activeMotion=[]
                     pinchEpoch=UUID()
                     pinchStart = density
@@ -359,7 +368,9 @@ struct DailyHomeRibbon: View {
             .clipped()
             .onChange(of:geometry.frame(in:.global),initial:true) {_,frame in railViewport=frame;updateMotion(motionGeometry.frames,viewport:frame)}
             .onChange(of:hostViewport) {_,_ in updateMotion(motionGeometry.frames,viewport:railViewport)}
-            .task(id:day+":"+String(Int(cellWidth.rounded()))+":"+String(Int(gap.rounded()))) {
+            .environment(\.journalMotionLoad,max(1,activeMotion.count))
+            .task(id:day+":"+String(Int(cellWidth.rounded()))+":"+String(Int(gap.rounded()))+":"+String(playbackAllowed && !memorySuspended)) {
+                guard playbackAllowed,!memorySuspended else{return}
                 // Warm only the two adjacent edge windows; no animation frames
                 // are decoded for a day that has not been selected.
                 let count=DailyRibbonGeometry.windowCount(viewport:width,cellWidth:cellWidth,spacing:gap,inset:inset)
@@ -390,7 +401,11 @@ struct DailyHomeRibbon: View {
             .accessibilityAction(named: Text(MomentL10n.text("Next day"))) { if !edgeSettling {stepDay(1)} }
             .accessibilityAction(named: Text(MomentL10n.text("Open journal"))) { if !edgeSettling {openJournal?()} }
             .onChange(of: width, initial: true) { _, next in viewportWidth = next }
+            .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) {_ in
+                memorySuspended=true;activeMotion=[]
+            }
             .onChange(of:scenePhase) {_,phase in
+                if phase == .active {memorySuspended=false}
                 if phase != .active {clearEdge();activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
             }
             .onDisappear {clearEdge();activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
@@ -438,6 +453,7 @@ struct DailyHomeRibbon: View {
 private struct DailyHomePanObserver: UIViewRepresentable {
     let preview:(Int?,CGFloat,CGFloat)->Void
     let tracking:(Bool)->Void
+    let initialEdge:()->DailyHomeRibbonSwipe.Edge?
     let finish:(Int?)->Void
 
     final class Probe: UIView {
@@ -455,6 +471,7 @@ private struct DailyHomePanObserver: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject {
         var preview:(Int?,CGFloat,CGFloat)->Void={_,_,_ in}
         var tracking:(Bool)->Void={_ in}
+        var initialEdge:()->DailyHomeRibbonSwipe.Edge?={nil}
         var finish:(Int?)->Void={_ in}
         weak var scroll: UIScrollView?
         var start: DailyHomeRibbonSwipe.Edge?
@@ -482,7 +499,7 @@ private struct DailyHomePanObserver: UIViewRepresentable {
             case .began:
                 let minimum = -scroll.adjustedContentInset.left
                 let maximum = max(minimum, scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right)
-                start = DailyHomeRibbonSwipe.Edge(offset: scroll.contentOffset.x, minimum: minimum, maximum: maximum)
+                start = initialEdge() ?? DailyHomeRibbonSwipe.Edge(offset: scroll.contentOffset.x, minimum: minimum, maximum: maximum)
                 tracking(true)
             case .changed:
                 let translation=pan.translation(in:scroll)
@@ -513,6 +530,7 @@ private struct DailyHomePanObserver: UIViewRepresentable {
     func updateUIView(_ view: Probe, context: Context) {
         context.coordinator.preview=preview
         context.coordinator.tracking=tracking
+        context.coordinator.initialEdge=initialEdge
         context.coordinator.finish=finish
         context.coordinator.connect(view)
     }
