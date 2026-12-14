@@ -1397,6 +1397,17 @@
         "actual_read_and_cas_write": "success",
         "scheduled_execution": "not_yet_verified"
       }
+    },
+    {
+      "id": "ci-49209761340-paired-device-evidence-workdir",
+      "status": "repair_committed_verification_pending",
+      "failed_source": "843a266dc1a3d41a3365f97c9b55087e1df8aa86",
+      "failed_run": 49209761340,
+      "job": 151391046585,
+      "observed": "Paired signed archive audit succeeded; Ubuntu receipt step failed because its inherited moments-personal working directory did not exist on the checkout-free reuse lane.",
+      "repair_source": "d1fb574a7dfa924d7f0ff899cfabad41ee0f1a97",
+      "repair": "Explicit github.workspace for the receipt step; no weakening of actual device audit.",
+      "next": "Preserve in-flight TestFlight 49209792110 and exact-source CI 49209761340; the diagnostic gate checks native and Release smoke plus independent archive audit. Do not rerun old workflow or cancel current archive. On the next real candidate, verify fixed paired receipt and single-build Release smoke (87534d089cc3f8c355f4d40446c2842410e4a3e2), retaining all three cold starts and three UI tests; only close on actual passing evidence."
     }
   ],
   "integration_ci_handoff": {
