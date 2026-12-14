@@ -80,6 +80,7 @@ struct JournalStaticCanvas: View {
     var playForeground=false
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     var sampleTime:Double?=nil
+    @Environment(\.notebookStickerMotion) private var notebookStickerMotion
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -143,6 +144,8 @@ struct JournalStaticCanvas: View {
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:order))
             .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
+            .rotationEffect(.degrees(notebookStickerMotion.rotation(item,order:order)))
+            .offset(notebookStickerMotion.offset(item,order:order))
             .position(board.local(item.at))
     }
 }
@@ -162,7 +165,7 @@ struct JournalCoverPreview: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if page.paperRatio != nil {
+            if page.paperRatio != nil || fullPage {
                 let extent=page.boardExtent()
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
@@ -226,14 +229,14 @@ struct JournalCoverFlight: View, Animatable {
         set { progress = newValue }
     }
     var body: some View {
-        let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: progress)
-        let radius: CGFloat = 22 * (1 - min(1, max(0, progress)))
-        let opacity = min(1.0, max(0.0, (1.0 - Double(progress)) * 4.0))
-        JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true)
+        let q=min(1,max(0,progress))
+        let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: q)
+            .offsetBy(dx:0,dy:-20*sin(q * .pi))
+        let radius: CGFloat = 5 * (1-q)
+        JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true,playBackground:true,playbackSurface:.notebookPager)
             .frame(width: rect.width, height: rect.height)
             .clipShape(RoundedRectangle(cornerRadius: radius))
             .position(x: rect.midX, y: rect.midY)
-            .opacity(opacity)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

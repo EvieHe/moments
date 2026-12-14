@@ -875,6 +875,7 @@ enum JournalDynamicPlayback {
     }
 }
 
+@MainActor
 struct JournalDynamicStickerFrame:View {
     let motion:JournalDynamicSticker
     let store:PersonalStore
@@ -887,7 +888,11 @@ struct JournalDynamicStickerFrame:View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.displayScale) private var displayScale
     @Environment(\.journalMotionLoad) private var motionLoad
+    @Environment(\.notebookPlaybackScope) private var notebookPlayback
     @State private var playbackToken:UUID?
+    private var continuityKey:String? {
+        notebookPlayback?.key("sticker|"+layer.id.uuidString+"|"+motion.frames.joined(separator:",")+"|"+String(motion.fps))
+    }
     private struct Playback:Equatable {
         let motion:JournalDynamicSticker
         let tier:JournalPreviewTier
@@ -897,10 +902,13 @@ struct JournalDynamicStickerFrame:View {
     var body:some View {
         let tier=JournalDynamicPlayback.tier(logical:layer.logicalSize(),unit:unit,displayScale:displayScale)
         let playback=Playback(motion:motion,tier:tier,active:scenePhase == .active && !reducedMotion,sampleRate:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:motion.fps))
-        let showingFrame=playback.active && frame != nil && motion.frames.contains(frameKey ?? "")
-        let image=showingFrame ? (frame ?? still):still
+        let retained=continuityKey.flatMap { notebookPlayback?.continuity.lastFrame($0) }
+        let candidateKey=frameKey ?? retained?.key
+        let candidate=frame ?? retained?.image
+        let showingFrame=playback.active && candidate != nil && motion.frames.contains(candidateKey ?? "")
+        let image=showingFrame ? (candidate ?? still):still
         let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
-        let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:(showingFrame ? (frameKey ?? layer.sticker):layer.sticker)+String(describing:layer.templateStickerTrim))
+        let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:(showingFrame ? (candidateKey ?? layer.sticker):layer.sticker)+String(describing:layer.templateStickerTrim))
         PersonalCutout(image:visible,whiteEdge:layer.whiteEdge,edge:layer.displayEdge,
             width:layer.displayEdgeWidth,hasShadow:layer.displayShadow,customTint:layer.customEdge?.color,
             backingTint:layer.backing?.color,raised:layer.raisedShadow==true,outlinePattern:layer.outlinePattern,
@@ -913,15 +921,28 @@ struct JournalDynamicStickerFrame:View {
                 let span=JournalTrace.begin("DynamicStickerPlayback")
                 defer {JournalTrace.end(span)}
                 let started=ProcessInfo.processInfo.systemUptime
+                let scope=notebookPlayback
+                let sharedKey=continuityKey
+                if let scope,let sharedKey {
+                    _=scope.continuity.elapsed(sharedKey,now:started)
+                    if let cached=scope.continuity.lastFrame(sharedKey),playback.motion.frames.contains(cached.key) {
+                        frame=cached.image;frameKey=cached.key
+                    }
+                }
                 let clock=ContinuousClock()
                 let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.sampleRate))
                 while !Task.isCancelled,playbackToken==token {
                     let deadline=clock.now+tick
-                    if let index=JournalDynamicPlayback.index(elapsed:ProcessInfo.processInfo.systemUptime-started,fps:playback.motion.fps,count:playback.motion.frames.count) {
+                    let now=ProcessInfo.processInfo.systemUptime
+                    let elapsed:TimeInterval
+                    if let scope,let sharedKey {elapsed=scope.continuity.elapsed(sharedKey,now:now)}
+                    else {elapsed=now-started}
+                    if let index=JournalDynamicPlayback.index(elapsed:elapsed,fps:playback.motion.fps,count:playback.motion.frames.count) {
                         let key=playback.motion.frames[index]
                         if key != frameKey,let decoded=await store.paperImage(key,tier:playback.tier) {
                             guard !Task.isCancelled,playbackToken==token else{return}
                             frame=decoded;frameKey=key
+                            if let scope,let sharedKey {scope.continuity.remember(decoded,frame:key,for:sharedKey)}
                         }
                     }
                     // Retain the last valid frame on a transient decode miss;
