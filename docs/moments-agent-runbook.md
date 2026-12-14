@@ -37,18 +37,18 @@
 复用阶段 A 文档，按 AGENTS.md 对原始需求、实际界面、完整路径、相邻入口、异常及统一性逐项核验，修偏差后复验。记录各 ID 实现、实际执行结果、SHA/证据、失败/未执行/阻塞及需真机项；源码、可达、真实行为及真机视觉分开，未完成体验代码与未验证分别报告，用户验收失败重开。必要时用真实截图/录屏/性能证据，不用主观判断或绿灯证明动效。
 
 ### 阶段 E：CI
-- 业务及可行自检完成后冻结候选、实际触发最新 CI、回读 Run ID；按第5节并行发个人内测。纯文档/发布元数据不触发。integration/ios-v1 的 push/dispatch 所有模式共用 latest-only concurrency，取消同 workflow/仓库/分支较旧 run（含遗留并发组，仅较小 run number），不取消较新 run、其他分支、PR 必需检查或 TestFlight。取消不等通过，未解决失败带入最新回归。
+- 业务及可行自检完成后冻结候选、实触发最新 CI 并回读 Run ID；同轮请求个人内测。中间模块统一 [skip ci]，纯文档/发布元数据不触发；普通 push 在 Linux 合并窗口 90 秒后才占 Mac，显式 full/repair/focus/build/paired-release 不等待。integration/ios-v1 的 push/dispatch 所有模式共用 latest-only，取消同 workflow/仓库/分支较旧 run（含遗留组），不取消较新 run、其他分支、PR 必需检查或 TestFlight。未解决失败带入最新回归，取消不是通过。
 - GitHub hosted runner；普通产品 push iteration（Linux、simulator/device builds、units/startup smoke）；[ci:focus] + 精确 CI-Tests: 选受影响 native UI/units；[ci:repair-only] 仅 integration、不可混其他模式，CI-Tests: 后1–8逗号分隔精确 UI 方法，只跑选定 UI 与必要构建，不覆盖 units/完整验收；涉及 units 用 checkpoint/全量。必要时 [ci:repair] 先定向再剩余完整回归。共享/未知影响、持久化/迁移/全局路由及最终交付走 [ci:full]，以实际 workflow 的覆盖证据为准；fast/build、局部及 draft skipped 均非完整门禁，严格 affected baseline 必须是真实通过的必要 native/full 门禁。
 - 失败看原始 job/step 日志修首个根因，精确复验；只对真实 runner 故障重跑同源失败 job，不重跑被最新源码替代的旧 CI，不删用例/降断言。Native UI Debug；unsigned arm64 与 Archive 的 Xcode/SDK/Release 配置一致，工具链改动核对双 workflow。完整批次及正式合并须最新精确源码全量门禁通过。
-- TestFlight 已等待 Mac 时，latest-source Linux job 优先取消旧 CI，原生编译/设备 SDK 可在 Linux 等 Archive 获 Runner/结束（最多9分钟，到期放行并记录资源限制；不得占 Mac 等待）。依第5节必须同源三项已成功才能提交诊断发布请求，不为全量回归等待；缓存只做性能优化，证据/产物与源码、配置、工具链严格对应。
+- 发布与 CI 同时开始，不再让 native jobs 等 queued Archive；scope 在 Linux 生成，Release smoke 与 Debug build 并行。已批准的批次用 [ci:full] [ci:paired-release]（修复模式按需替换 full）后同轮发精确同源请求：CI 优先复用实际签名 arm64 Archive 的成功栈帧/隐私审计，缺失或失败则独立设备编译；全量门禁及普通 CI 不降级。Release CAS 按工具链与工程指纹隔离，命中仍执行真正编译/归档/签名/审计；缓存异常设 MOMENTS_DISABLE_RELEASE_CAS=1 恢复冷编译。公开仓库签名归档和凭据只留临时 Mac，不上传 artifact；必要安全证据未过则不上 Apple。
 
 ### 阶段 F：交付报告
 实际触发验证后同轮简报：修订/候选 SHA，代码实现/实际自测/产品符合分别分子分母及百分比，三维通过/总数与缺口，CI/TestFlight 真实状态、证据、必要风险与最小真机验收步骤。无需等全量/Apple，不夸大完成；实质变化再补差异，不重复刷屏。发布通知按第5节。
 
 ## 5. 内部发布约束（以当前 workflow 为准）
-**必要稳定性门禁**：重复真机栈溢出后，诊断包必须有当前精确 source SHA、正确 workflow/分支/run attempt 的三个实际成功 job：Native build (once)、Device SDK build (unsigned arm64)（含设备二进制栈帧审计）、Release cold-start smoke（排版、重入、单/多选及栈预算）。全量其他 job 不阻塞个人内测。失败先修，禁止绕过或改断言虚绿；不重发已知坏包。启动故障以真机首业务帧查相邻路由/挂载/恢复，台账现有 owner 协调，不双修，真实设备复验才关闭（含 tf-54.1-editor-stack-root，具体状态以台账为准）。
+**必要稳定性门禁**：重复真机栈溢出后，诊断包可先开始 Archive，但上传前必须核当前精确 source SHA、正确 workflow/分支/run attempt 的 Native build (once)、Release cold-start smoke（原三次冷启动及排版/重入/单多选断言）成功，以及实际待上传签名 arm64 Archive 的栈帧、隐私清单、签名/profile 审计成功。paired CI 可复用该实际设备审计，否则独立 arm64 编译；首次绿包仍严格核全量门禁。失败/取消/证据不完整不上传，不重发已知坏包，不删测试降断言。启动故障以真机首业务帧查相邻路由/挂载/恢复，现有 owner 协调，不双修，真实设备复验才关闭（含 tf-54.1-editor-stack-root，以台账为准）。
 
-**发布请求**：任何 Agent 可成为当次唯一提交者。使用当前产品分支 `moments-personal/TestFlightRequest.txt`，按 expected HEAD 非 force 追加 MOMENTS_RELEASE_V1 JSON（batch,source,ci_state,ci_run,stage,modules）并提交 [testflight:internal-diagnostic]；禁止 external 标签。冻结 source 必须是请求祖先，App/Tests/UITests/project.yml/design-assets 等产品树完全一致；并发变更则重新冻结核验。诊断 stage=repair-diagnostic，ci_state=pending/failed/not_run，ci_run 必须为上述三项已过的实际同源 run ID；全量首次通过补发 stage=first_green、ci_state=passed，核验完整门禁及实际 run。按批次+产品源码+阶段去重，纯请求不触发 CI；同源在途/成功复用，Apple 处理中不重复上传。用户要求最新版本替换时用 [replace-queued-beta] 取消旧队列并回读；普通请求不取消有效 archive/upload，不因中间提交反复发包。
+**发布请求**：任何 Agent 可成为当次唯一提交者。当前产品分支 `moments-personal/TestFlightRequest.txt` 按 expected HEAD 非 force 追加 MOMENTS_RELEASE_V1 JSON（batch,source,ci_state,ci_run,stage,modules），提交 [testflight:internal-diagnostic]；禁止 external。冻结 source 是请求祖先，产品树与关键 workflow 一致；并发变动则重新冻结核验。诊断 stage=repair-diagnostic，ci_state=pending/failed/not_run，ci_run 为实际同源有效 Run ID（允许在途）；预检后直接归档，上传前核必要安全门禁。全量首次通过补发 stage=first_green、ci_state=passed，核真实完整门禁。按批次+源码+阶段去重，纯请求不触发 CI；同源在途/成功复用，Apple 处理中不重复上传。用户要求最新替换用 [replace-queued-beta] 并回读；普通请求不取消有效 archive/upload，不因中间提交反复发包。
 
 **签名**：仅用既有 APPLE_CERTIFICATE_P12_BASE64、APPLE_CERTIFICATE_PASSWORD、APPLE_PROVISIONING_PROFILE_BASE64 和 ASC 原凭据；云 Mac 临时钥匙串，核证书私钥/团队/有效期/profile/com.eviehe.moments.ios，Manual Signing、验证、上传、清理保留失败退出码。不得自动创建/撤销证书、改变 Bundle ID 或要求重复配置；缺资源先查复用，确需授权只通知一次，解除后重试对应环节。检查真实 preflight/archive/export/upload 日志及版本，通知 self-check/绿色 job 不等上传；虚假成功纠正并修门禁。SMTP/合规/分组故障单独恢复，不重复打包，不擅填合规声明。
 
