@@ -18,3 +18,7 @@ T05 接入矩阵：JournalNewPageImportFlow 的 collect/extract/daily/readyStick
 
 ## 3. 累计实现证据
 候选 `1305ec6034d0e24017f69939af85e1923505d512`（产品分支），共用 JournalSubjectReviewSelection / JournalSubjectReviewGrid，原生选材 sheet 与磁盘批量 overlay 两个轻量宿主；DynamicStickerSession.reviewSource/trackReviewCandidate 只跟踪选中主体。旧 startBatch 复用源文件工作区，JournalBatchSource.selectingSubjects 同步过滤 URL/几何/日期元数据；确认和失败重试均校验原目标。共享资源按不可变 Data 去重预算，原 Store 事务保留。4 个新增 XCTest、1 个系统 picker UI 测试已入库，独立 Swift 逻辑检查 6633 断言通过（metadata 替身，非原生整体验收）。同源 [CI 49199965434](https://github.com/EvieHe/moments/actions/runs/49199965434) pending；旧候选仅 Linux 已过。剩余专用模板/替换自动提取入口核验、动态显式静态回退、真机动效/性能、Native 与 Release 验收见产品文档实施检查点；不声称全量闭环。没有绕过 TestFlight 必要安全门禁。
+
+
+## 4. 剩余业务实现
+候选 `b2ad37533154c62d15707b2e9ec4c47edc70ef68`。stageReviewedLayoutMedia 复用 prepareCreationMedia、mergeLayoutStage、validateLayoutMedia、withDurableLayoutFiles，静态/动态贴纸引用校验包含 sourcePhoto、帧、movie；replaceWithReviewedSticker 以 expected page 与目标相等为事务门槛。DynamicStickerSession.staticReviewCandidate 使用同一采样 frame + candidate.url，JournalSubjectTrackRecovery 统一逐项回退、重试与调整，保留其他候选。keepReviewedStickers 支持同一批混合静态/动态结果，不以两次提交实现。原生 SwiftUI 复杂类型错误已针对性拆分视图与显式化资源数组构造。新增模板零写入与回退精确资源 XCTest，尚未执行；同源 [CI 49203873455](https://github.com/EvieHe/moments/actions/runs/49203873455) pending。见产品第5节；保留真实验证和发布门禁。

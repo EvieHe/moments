@@ -42,3 +42,12 @@
 - 新增四个 XCTest：选择保留、批量资源/坐标对齐、单选切换、共享字节预算；新增一个真实系统相册 UI 测试 testPaperStickerExtractionShowsReviewBeforeAnyWrite（识别后预览可达及取消零写入）。未运行这些 iOS XCTest。Linux Swift 6 独立执行从 c8dacc1 回读的生产 selection/filtering 结构（metadata 为替身），6,633 个断言通过；不代表 Vision/SwiftUI/持久化通过。最后提交不改这两段纯逻辑。
 - 旧候选 c8dacc1 [49199646962](https://github.com/EvieHe/moments/actions/runs/49199646962) Linux 通过，但原生未全部通过（被最新候选替代）；最终候选全量 [49199965434](https://github.com/EvieHe/moments/actions/runs/49199965434) 已建立，回写时 pending。PR Draft 诊断成功不是原生门禁。TestFlight 未请求：最新精确源必要 Native/Device SDK/Release cold-start 三门禁尚无通过证据。
 - 严格状态：S01、S02、S03、S05 核心源码接入（4/6）；S04 动态静态回退/专用模板及替换接入核查、S06 视觉与体验验证仍开放。完整 A1–A7 自测与产品实证 0/7；不以新增测试、独立断言、源码存在或旧 CI 代替。待按同源原生结果修复任何编译/测试问题，核实真实多主体输入、模板单槽作用域、全路径提交/重开及物理设备动效性能后关闭。
+
+
+## 5. C08-r2 剩余业务集中补齐（2026-12-14）
+- 最新产品候选 `b2ad37533154c62d15707b2e9ec4c47edc70ef68`，基线 4fba7c4，提交 b35aacf → 3e5bd88 → b2ad375。旧检查点中的专用模板入口与动态显式静态回退已有实际源码实现，不再列为未编码项。
+- 模板：已应用模板/预览模板的填槽菜单与日历指定空槽加入“从照片提取贴纸”。经同一选材抽屉、真实主体四列、容量限制、单槽单选；选择确认后调用 stageReviewedLayoutMedia，把透明资源、动态帧及原始来源仅暂存到既有 StagedLayoutMedia，复用 assigningStudioPreviewFill / studioStagedProposal / fillStudioFromStage / updateStagedLayout。草稿应用前不写持久化；应用已有模板时沿用现有事务。保存页的照片与模板贴纸替换提供明确“提取贴纸替换”，锁定旧页/对象，保持 ID、位置、槽位及组属性，不追加新对象。普通相册和收藏选择路径不变。
+- 动态：两类自动提取宿主共用失败主体角标及逐项恢复控件；可单项重试、手动调整、显式转静态或反选。恢复动作本身不自动保存。转静态复用同一候选的真实分离 PNG 与取样帧（非整张照片冒充贴纸），只替换该 ID 的准备结果，不删除同源其他候选。专用动态入口可混合提交静态与动态，复用 prepareCreationMedia 与单一 durable store 事务，保留原收藏/日期记录目标。
+- 体验与编译：共同四列 cell、计数条、失败恢复视图拆分；44pt 控件、自适应横/纵按钮、无障碍失败标签、缩略图等比。保留同一抽屉、已有视口/JournalMotion、渐进展示。上一候选 4fba7c4 的原生日志（Run 49200858729, Job 151358049628）出现 SwiftUI type-check 超时与数组 + 类型推断错误；本轮已修改对应视图结构及显式数组类型，不能在新编译未完成时宣称编译修复已通过。
+- 新增 2 个 XCTest：testReviewedStickerTemplateStageIsZeroWriteAndReplacementKeepsSlot（草稿零写入、应用、精确槽位替换、过期目标拒绝、重开），testExplicitDynamicStillFallbackUsesExactSampleAndCutout（精确来源与分离主体、无效序号拒绝）。均尚未原生执行。此前 4 个逻辑测试和 1 个相册 UI 测试保留。
+- 同源全量 CI [49203873455](https://github.com/EvieHe/moments/actions/runs/49203873455) 已创建，检查点时 pending。尚未获得最新原生/设备 SDK/Release smoke 通过证据，未请求 TestFlight。A1–A7 整体验收仍开放；特别是实际识别输入、模板/替换端到端、草稿动态帧预览、真机动效/小屏/性能尚需实证。源码接入及已定位错误修复不等于通过。无主动缩减获批范围。
