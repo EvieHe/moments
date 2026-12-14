@@ -371,6 +371,30 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertEqual(PersonalStore(root:root).displayPage(day),saved)
     }
 
+    @MainActor
+    func testRestoredDateLabelIsNotTombstonedOnLaterPeriodExpansion() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Calendar restore",finish:.fine)
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:1,day:1,hour:12)))
+        let january=MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))
+        try store.applyStudio(january,day:day)
+        let role=PersonalPage.stableID("studio-foreground-date-30")
+        let page=store.displayPage(day)
+        let index=try XCTUnwrap(page.items.firstIndex(where:{$0.id==role}))
+        let label=page.items[index]
+        try store.remove(role,day:day)
+        XCTAssertTrue(store.displayPage(day).studioForegroundTombstones?.contains(role)==true)
+        try store.restoreRemovedLayer(label,day:day,index:index)
+        XCTAssertFalse(store.displayPage(day).studioForegroundTombstones?.contains(role)==true)
+        let february=try XCTUnwrap(january.shiftedPeriod(1))
+        try store.applyStudio(february,day:day,metadata:true)
+        XCTAssertFalse(store.displayPage(day).items.contains(where:{$0.id==role}))
+        try store.applyStudio(january,day:day,metadata:true)
+        XCTAssertTrue(store.displayPage(day).items.contains(where:{$0.id==role}))
+    }
+
     func testPageRoundTripAndIncrementalImport() throws {
         var page = try MomentTemplate(.summer).apply(to:page(0))
         let first = try page.studioBatch(self.page(1).items,fillTemplate:true)
