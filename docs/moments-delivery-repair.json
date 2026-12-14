@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T09:26:46.501Z",
+  "updated_at": "2026-12-14T09:27:24.341Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1567,11 +1567,12 @@
       "test": "testPhotoReaderPreviewAndStyleCancelPreserveOriginal",
       "failed_source": "542ca05b8bc848308a729edc5533608b2a5dd068",
       "repair_source": "9f57765fb10dc4ae2292cfe03e6351b188b0c8a7",
-      "verification_source": "e068299b91aebecc002efd57000c7b5bbbfb10e8",
-      "verification_run": 49252846488,
+      "verification_source": "9e72a5545f32cefc62fe09c5ae43c42fd2a5be99",
+      "verification_run": 49254175130,
       "observed": "Photo More existed but was not hittable in the Release original test. Added photo actions precede existing More in horizontal dock; moved unchanged menu ahead of overflow, without new control or test edits.",
       "next": "Previous candidate archive passed but required Release check blocked upload; no Apple upload. Verification moved to newest descendant; confirm original assertion and whether paired owner submitted a release before dispatching.",
-      "previous_verification_run": 49252214289
+      "previous_verification_run": 49252214289,
+      "next_release_run": 49254301983
     },
     {
       "id": "ci-49252846488-ribbon-typecheck",
@@ -1582,7 +1583,10 @@
       "blocked_release": 49252941413,
       "repair_source": "9e72a5545f32cefc62fe09c5ae43c42fd2a5be99",
       "observed": "DailyHomeRibbon.swift:417:20 native Swift type-check exhausted. Separated rail, gesture surface and lifecycle expressions without changing behavior or assertions.",
-      "next": "Read exact rebuilt native result; use newest paired strict release, never publish frozen failed source."
+      "next": "Read exact rebuilt native result; use newest paired strict release, never publish frozen failed source.",
+      "verification_source": "9e72a5545f32cefc62fe09c5ae43c42fd2a5be99",
+      "verification_run": 49254175130,
+      "next_release_run": 49254301983
     }
   ],
   "integration_ci_handoff": {
