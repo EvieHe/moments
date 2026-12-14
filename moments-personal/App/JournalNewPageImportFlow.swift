@@ -863,14 +863,17 @@ struct JournalNewPageImportFlow:View {
                 guard !Task.isCancelled,token==epoch,let item=source[index] else{return}
                 do {
                     let prepared:JournalLayoutPreparedSticker
-                    let bytes=item.still
-                    let transparent:Bool
-                    if item.movie==nil {
-                        transparent=await Task.detached(priority:.userInitiated) {Self.nativeTransparentSticker(bytes)}.value
-                    } else {transparent=false}
-                    if transparent {prepared = .still(original:bytes,cutout:bytes)}
-                    else if asIs {throw JournalLiftError.invalidPhoto}
-                    else {prepared=try await JournalLayoutPreparedSticker.extract(item)}
+                    if asIs {
+                        let bytes=item.still
+                        guard item.movie==nil else{throw JournalLiftError.invalidPhoto}
+                        let transparent=await Task.detached(priority:.userInitiated) {
+                            Self.nativeTransparentSticker(bytes)
+                        }.value
+                        guard transparent else{throw JournalLiftError.invalidPhoto}
+                        prepared = .still(original:bytes,cutout:bytes)
+                    } else {
+                        prepared=try await JournalLayoutPreparedSticker.extract(item)
+                    }
                     guard !Task.isCancelled,token==epoch else{return}
                     let media=JournalLayoutPreparedMedia.sticker(prepared)
                     guard JournalImportBudget.fits(adding:media.byteCount,occupied:preparedSubjects.values.map(\.byteCount)) else {

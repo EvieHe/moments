@@ -350,6 +350,15 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertFalse(JournalSubjectLiftService.isReliableDailySubject(pixelCount:1,totalPixels:0))
     }
 
+    func testSubjectExtractionRejectsWholeFrameMasks() {
+        XCTAssertFalse(JournalSubjectLiftService.isSeparatedSubject(pixelCount:10_000,totalPixels:10_000))
+        XCTAssertFalse(JournalSubjectLiftService.isSeparatedSubject(pixelCount:9_999,totalPixels:10_000))
+        XCTAssertFalse(JournalSubjectLiftService.isSeparatedSubject(pixelCount:9_901,totalPixels:10_000))
+        XCTAssertFalse(JournalSubjectLiftService.isSeparatedSubject(pixelCount:0,totalPixels:10_000))
+        XCTAssertTrue(JournalSubjectLiftService.isSeparatedSubject(pixelCount:9_900,totalPixels:10_000))
+        XCTAssertTrue(JournalSubjectLiftService.isSeparatedSubject(pixelCount:6_000,totalPixels:10_000))
+    }
+
     func testManualContourPreservesOriginalAndProducesTransparentCutout() async throws {
         let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:folder)}

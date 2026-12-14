@@ -176,10 +176,12 @@ final class JournalSubjectLiftService {
             labels = copy
         }
         var bounds: [Int: CGRect] = [:]
+        var foregroundPixels: [Int:Int] = [:]
         for (offset, label) in labels.enumerated() where label != 0 {
             let pixel = CGRect(x: offset % width, y: offset / width, width: 1, height: 1)
             let index = Int(label)
             bounds[index] = bounds[index]?.union(pixel) ?? pixel
+            foregroundPixels[index,default:0] += 1
         }
         for (index, rect) in bounds {
             bounds[index] = CGRect(x: rect.minX / CGFloat(width), y: rect.minY / CGFloat(height),
@@ -189,7 +191,10 @@ final class JournalSubjectLiftService {
         var cutouts: [Int: CGImage] = [:]
         // Bounded experiment: pre-render up to eight subjects so lifting
         // does not require another Vision call during the active touch.
-        for index in observation.allInstances.prefix(8) {
+        let separateInstances=observation.allInstances.filter { index in
+            Self.isSeparatedSubject(pixelCount:foregroundPixels[index,default:0],totalPixels:labels.count)
+        }
+        for index in separateInstances.prefix(8) {
             try autoreleasepool {
                 let buffer = try observation.generateMaskedImage(ofInstances: IndexSet(integer: index),
                     from: handler, croppedToInstancesExtent: true)
@@ -238,6 +243,14 @@ extension JournalSubjectLiftService {
         // Conservative initial noise floor. Do not filter a subject merely
         // because it has a thin bounding box; count actual foreground pixels.
         return pixelCount>=max(4,Int(ceil(Double(totalPixels)*0.0005)))
+    }
+
+    /// Vision can label an entire photo as one instance. Require meaningful
+    /// background removal in source-mask coordinates, before cropping to the subject.
+    static func isSeparatedSubject(pixelCount:Int,totalPixels:Int)->Bool {
+        guard totalPixels>0,pixelCount>0,pixelCount<totalPixels else{return false}
+        let minimumBackground=max(1,Int(ceil(Double(totalPixels)*0.01)))
+        return totalPixels-pixelCount>=minimumBackground
     }
 
     private struct InstanceGeometry {
@@ -294,9 +307,10 @@ extension JournalSubjectLiftService {
         var sourceBounds:[CGRect]=[]
         for index in observation.allInstances {
             try Task.checkCancellation()
-            if filterFragments {
-                guard let geometry=instanceBounds[index],Self.isReliableDailySubject(pixelCount:geometry.pixels,totalPixels:geometry.total) else {continue}
-            }
+            guard let geometry=instanceBounds[index],
+                  Self.isSeparatedSubject(pixelCount:geometry.pixels,totalPixels:geometry.total),
+                  !filterFragments || Self.isReliableDailySubject(pixelCount:geometry.pixels,totalPixels:geometry.total)
+            else{continue}
             let url = directory.appendingPathComponent("subject-\(index).png")
             try autoreleasepool {
                 let buffer = try observation.generateMaskedImage(ofInstances: IndexSet(integer: index),
@@ -316,7 +330,7 @@ extension JournalSubjectLiftService {
                 guard CGImageDestinationFinalize(encoder) else { throw JournalLiftError.invalidMask }
             }
             urls.append(url)
-            sourceBounds.append(instanceBounds[index]?.bounds ?? .null)
+            sourceBounds.append(geometry.bounds)
         }
         try Task.checkCancellation()
         return urls.isEmpty ? nil:JournalBatchSource(original:original,cutouts:urls,sourceBounds:sourceBounds)
