@@ -4443,6 +4443,11 @@ final class PersonalStore: ObservableObject {
                 page.items[i].studioSlotIndex=nil
                 page.items[i].studioInstanceMember=nil
             }
+            // A detached item must not return to its former slot on expansion.
+            for i in page.offPaperMedia.indices where page.offPaperMedia[i].locked != true {
+                page.offPaperMedia[i].studioSlotIndex=nil
+                page.offPaperMedia[i].studioInstanceMember=nil
+            }
             try Self.save(page,day:day,in:&value)
             try Self.validateNotebook(value)
         }
@@ -6326,10 +6331,9 @@ extension PersonalPage {
     }
 
     mutating func refreshStudioDateOpacity() {
-        guard let studio,studio.editableForeground == true,studio.periodDriven,let paper=fixedBounds else{return}
+        guard let studio,studio.editableForeground == true,studio.periodDriven,fixedBounds != nil else{return}
         let filled=Set(items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
-        let labels=studio.generatedForeground(in:paper).filter{$0.calendarLabelDate != nil}
-        let indices=Dictionary(uniqueKeysWithValues:labels.enumerated().map{($0.element.id,$0.offset)})
+        let indices=Dictionary(uniqueKeysWithValues:(0..<studio.capacity).map{(PersonalPage.stableID("studio-foreground-date-\($0)"),$0)})
         for i in items.indices {
             if let index=indices[items[i].id] {
                 let faded=studio.calendarDefinition?.kind.filledOpacity ?? 0.4
