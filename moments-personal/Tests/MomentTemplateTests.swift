@@ -417,6 +417,41 @@ final class MomentTemplateTests: XCTestCase {
     }
 
     @MainActor
+    func testTemplatePreviewSwapAndMoveCommitOnlyOnUse() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Preview swap",finish:.fine)
+        let source=store.displayPage(day)
+        let recipe=MomentTemplate.builtIn(.summer)
+        func photo(_ color:UIColor)throws->PickedPaperBackground {
+            let data=try XCTUnwrap(UIGraphicsImageRenderer(size:CGSize(width:120,height:80)).image{context in
+                color.setFill();context.fill(CGRect(x:0,y:0,width:120,height:80))
+            }.pngData())
+            return PickedPaperBackground(still:data,movie:nil)
+        }
+        let staged=try store.stageLayoutPhotos([photo(.red),photo(.blue)],day:day)
+        let preview=try store.studioStagedProposal(recipe,staged:staged)
+        let a=try XCTUnwrap(preview.items.first{$0.studioSlotIndex==0})
+        let b=try XCTUnwrap(preview.items.first{$0.studioSlotIndex==1})
+        let swapped=try store.stagingStudioPreviewMove(a.id,to:1,day:day,preview:preview,expected:source,staged:staged)
+        let next=try store.studioStagedProposal(recipe,staged:swapped)
+        XCTAssertEqual(next.items.first{$0.studioSlotIndex==1}?.id,a.id)
+        XCTAssertEqual(next.items.first{$0.studioSlotIndex==0}?.id,b.id)
+        let moved=try store.stagingStudioPreviewMove(b.id,to:3,day:day,preview:next,expected:source,staged:swapped)
+        let final=try store.studioStagedProposal(recipe,staged:moved)
+        XCTAssertEqual(final.items.first{$0.studioSlotIndex==3}?.id,b.id)
+        XCTAssertEqual(final.studioVacantIndices,[0,2])
+        XCTAssertEqual(store.displayPage(day),source)
+        XCTAssertThrowsError(try store.stagingStudioPreviewMove(b.id,to:99,day:day,preview:final,expected:source,staged:moved))
+        try store.applyStudio(recipe,day:day,expected:source,staged:moved)
+        let saved=store.displayPage(day)
+        XCTAssertEqual(saved.items.first{$0.studioSlotIndex==3}?.id,b.id)
+        XCTAssertEqual(saved.items.first{$0.studioSlotIndex==1}?.id,a.id)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),saved)
+    }
+
+    @MainActor
     func testStagedCalendarFillSurvivesSmallerPeriodAndRestoresOriginalSlot() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}
