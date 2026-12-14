@@ -6422,54 +6422,38 @@ struct PersonalRoot: View {
                 if calendarDraft != nil {layoutSourceMenu(day)}
                 layoutDraftActions(day);layoutRecovery(day)
             }
-        } else if let calendar=source.calendarSheet {
-            EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)}) {
-                HStack {
-                    Button {perform {try store.navigateCalendar(day,delta:-1)}} label:{Image(systemName:"chevron.left").frame(minWidth:44,minHeight:44)}
-                    Spacer()
-                    Text(calendar.title).font(.caption.weight(.medium))
-                    Spacer()
-                    Button {perform {try store.navigateCalendar(day,delta:1)}} label:{Image(systemName:"chevron.right").frame(minWidth:44,minHeight:44)}
-                }.buttonStyle(.plain)
-                Text(calendar.subtitle).font(.caption2).foregroundStyle(.secondary)
-                Button(studioText("整体编辑","Edit template group")) {selectTemplateGroup(day)}.frame(minHeight:44)
-                    .disabled(source.editableTemplateMemberIDs.count<2).accessibilityIdentifier("template-group-select")
-                Button(studioText("重新套用日历","Reapply calendar")){calendarRebuildConfirm=true}.frame(minHeight:44)
-                    .confirmationDialog(studioText("重新套用日历？","Reapply calendar?"),isPresented:$calendarRebuildConfirm,titleVisibility:.visible) {
-                        Button(studioText("预览模板","Preview template")){calendarLayoutDay=day}
-                        Button(studioText("取消","Cancel"),role:.cancel){}
-                    } message:{Text(studioText("重新套用会整理模板元素；换期不会重置手工调整。","Reapplying rebuilds the template. Period navigation preserves authored edits."))}
-                ScrollView(.horizontal) {
-                    HStack(spacing:8) {
-                        ForEach(source.items.filter{$0.calendarSlotDate != nil},id:\.id) {slot in
-                            Button {
-                                editorSession.editorInspector=nil;selection=slot.id
-                            } label:{
-                                VStack(spacing:3) {
-                                    Image(systemName:slot.isEmptyPhotoFrame ? "plus.rectangle":"photo")
-                                    Text(slot.calendarSlotDate ?? "").font(.caption2)
-                                }.padding(8)
-                            }.buttonStyle(.bordered)
+        } else {
+            EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true) {
+                // Older pages keep their saved calendar data until an explicit
+                // template replacement. The same library is available here;
+                // no independent calendar rebuild is entered by a new edit.
+                if let calendar=source.calendarSheet,studioDraft==nil {
+                    HStack {
+                        Button {perform {try store.navigateCalendar(day,delta:-1)}} label:{Image(systemName:"chevron.left").frame(minWidth:44,minHeight:44)}
+                        Spacer()
+                        Text(calendar.title).font(.caption.weight(.medium))
+                        Spacer()
+                        Button {perform {try store.navigateCalendar(day,delta:1)}} label:{Image(systemName:"chevron.right").frame(minWidth:44,minHeight:44)}
+                    }.buttonStyle(.plain)
+                    Text(calendar.subtitle).font(.caption2).foregroundStyle(.secondary)
+                    Button(studioText("整体编辑","Edit template group")) {selectTemplateGroup(day)}.frame(minHeight:44)
+                        .disabled(source.editableTemplateMemberIDs.count<2).accessibilityIdentifier("template-group-select")
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:8) {
+                            ForEach(source.items.filter{$0.calendarSlotDate != nil},id:\.id) {slot in
+                                Button {
+                                    editorSession.editorInspector=nil;selection=slot.id
+                                } label:{
+                                    VStack(spacing:3) {
+                                        Image(systemName:slot.isEmptyPhotoFrame ? "plus.rectangle":"photo")
+                                        Text(slot.calendarSlotDate ?? "").font(.caption2)
+                                    }.padding(8)
+                                }.buttonStyle(.bordered)
+                            }
                         }
                     }
                 }
-                layoutRecovery(day)
-            }
-        } else {
-            EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true) {
-                HStack(spacing:12) {
-                    if source.studio != nil {
-                        Button(studioText("整体编辑","Edit template group")){selectTemplateGroup(day)}
-                            .frame(minHeight:44)
-                            .accessibilityIdentifier("template-group-select")
-                        Menu {
-                            Button(studioText("移除模板主题","Remove template theme"),role:.destructive) {
-                                templateThemeRemovalDay=day
-                            }
-                        } label:{Image(systemName:"ellipsis.circle").frame(width:44,height:44)}
-                            .accessibilityLabel(studioText("模板选项","Template options"))
-                    }
-                }
+                Color.clear.frame(height:0)
                 .confirmationDialog(studioText("移除模板主题？","Remove template theme?"),
                     isPresented:Binding(get:{templateThemeRemovalDay==day},set:{if !$0 {templateThemeRemovalDay=nil}}),
                     titleVisibility:.visible) {
@@ -6477,9 +6461,6 @@ struct PersonalRoot: View {
                             perform {try store.removeStudioTheme(day:day,expected:source)}
                         }
                     } message:{Text(studioText("保留素材、手动内容和已更换的背景。","Keeps media, authored content and any background you replaced."))}
-                if source.studio != nil && studioDraft==nil {
-                    StartupDeferredView {AnyView(studioVacantSlotButtons(day,page:source))}
-                }
                 StudioPicker(page:store.displayPage(day),previewPage:studioDraft?.proposed,store:store,drawing:$studioDrawing,apply:{value,keeping,metadata in
                     guard capture.route == .paper(day),editing else{return}
                     perform {
@@ -6500,24 +6481,36 @@ struct PersonalRoot: View {
                     return true
                 },discardPreview:{
                     invalidateArrangementImports();studioDraft=nil;stagedLayoutMedia=nil;clearStudioFill();layoutFailure=nil
-                },media:{beginStudioFill(day)},error:{show($0)})
+                },media:{beginStudioFill(day)},selectGroup:{selectTemplateGroup(day)},
+                adjustStructure:{recipe,finished in
+                    adjustStudioStructure(recipe,day:day,finished:finished)
+                },cancelAdjustment:{directParameterPreview=nil},
+                removeTheme:{templateThemeRemovalDay=day},slot:{beginStudioFill(day,slot:$0)},error:{show($0)})
                 .frame(maxHeight:.infinity)
                 layoutRecovery(day)
             }
         }
     }
 
-    private func studioVacantSlotButtons(_ day:String,page:PersonalPage)->some View {
-        ScrollView(.horizontal) {
-            HStack(spacing:8) {
-                ForEach(store.studioVacantSlots(in:page),id:\.self) {slot in
-                    Button {beginStudioFill(day,slot:slot)} label:{
-                        Label(studioText("槽位 ","Slot ")+String(slot+1),systemImage:"plus.rectangle")
-                            .font(.caption.weight(.medium)).frame(minHeight:44)
-                    }.buttonStyle(.bordered).accessibilityIdentifier("studio-fill-slot-"+String(slot))
-                }
+    private func adjustStudioStructure(_ recipe:MomentTemplate,day:String,finished:Bool)->Bool {
+        guard pendingDirectSave==nil,editing,capture.route == .paper(day),
+              editorSession.editorInspector == .studio,studioDraft==nil else{return false}
+        let source=store.displayPage(day)
+        do {
+            let next=try store.studioAdjustedProposal(recipe,source:source)
+            if finished {
+                directParameterPreview=nil
+                return commitDirectSave(day,source:source,preview:next,action:{
+                    try store.applyStudio(recipe,day:day,metadata:true,expected:source)
+                })
             }
-        }.scrollBounceBehavior(.basedOnSize)
+            var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+            withTransaction(transaction){directParameterPreview=next}
+            return true
+        } catch {
+            if finished {directParameterPreview=nil;show(error.localizedDescription)}
+            return false
+        }
     }
 
     private func layoutSourceMenuAction(_ day:String) {
@@ -8207,9 +8200,9 @@ struct PersonalRoot: View {
             }
         }
         if editing,!paperPinching,editorSession.editorInspector == .studio,
-           studioDraft==nil,calendarDraft==nil,selection==nil,studioFillDay==nil {
-            let page=store.displayPage(day)
-            if page.studio != nil {studioVacantCanvasGuides(day,page:page,board:board,allowFill:true)}
+           calendarDraft==nil,selection==nil,studioFillDay==nil,pendingDirectSave==nil {
+            let page=directParameterPreview ?? studioDraft?.proposed ?? store.displayPage(day)
+            if page.studio != nil {studioVacantCanvasGuides(day,page:page,board:board,allowFill:directParameterPreview==nil)}
         }
         if editing,!paperPinching,let draft=calendarDraft,draft.day==day {
             ForEach(draft.proposed.items.filter{$0.calendarSlotDate != nil && $0.locked != true}) {layer in
