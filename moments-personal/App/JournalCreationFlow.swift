@@ -54,6 +54,7 @@ struct JournalCreationStickerSelection: View {
     let allowedIDs: Set<String>?
     let confirm: () -> Void
     let makeSticker: () -> Void
+    var useTemplate: (() -> Void)? = nil
     @State private var query = ""
     @State private var collection: UUID?
     @State private var sweep = StickerSweepController()
@@ -120,13 +121,20 @@ struct JournalCreationStickerSelection: View {
                     if let adjusted = sweep.updateFrames(frames) { selected = adjusted }
                 }
             }
-            Button(action: confirm) {
-                Text(studioText("开始创作", "Start creating"))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(ids.isEmpty || ids.count > limit)
-            .accessibilityIdentifier("creation-use-stickers")
+            HStack(spacing:8) {
+                Button(action: confirm) {
+                    Text(studioText("开始创作", "Start creating"))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("creation-use-stickers")
+                if let useTemplate {
+                    Button(action:useTemplate) {
+                        Text(studioText("使用模板","Use template"))
+                            .frame(maxWidth:.infinity,minHeight:44)
+                    }.buttonStyle(.bordered).accessibilityIdentifier("creation-stickers-template")
+                }
+            }.disabled(ids.isEmpty || ids.count > limit)
             Text(MomentL10n.format("%lld selected", Int64(ids.count))).font(.caption).foregroundStyle(.secondary)
         }
         .padding(.bottom, 12)
