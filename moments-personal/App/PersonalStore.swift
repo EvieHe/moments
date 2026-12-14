@@ -1330,9 +1330,9 @@ final class PersonalStore: ObservableObject {
         TextSessionCheckpoint(day:day,id:id,affectedIDs:[id],before:notebook,undo:undoHistory,redo:redoHistory)
     }
 
-    func discardTextSession(_ checkpoint:TextSessionCheckpoint,expected:PersonalLayer)throws {
+    func discardTextSession(_ checkpoint:TextSessionCheckpoint,expected:PersonalLayer,allowSticker:Bool=false)throws {
         let day=checkpoint.day,id=checkpoint.id,affected=checkpoint.affectedIDs
-        guard expected.id==id,expected.isText,expected.locked != true,affected.contains(id),
+        guard expected.id==id,(expected.isText || (allowSticker && expected.isSticker && affected.count==1)),expected.locked != true,affected.contains(id),
               displayPage(day).items.first(where:{$0.id==id})==expected else{throw PersonalStorageError.invalid}
         let initial=Self.openPage(day,in:checkpoint.before)
         var beforePage=initial
@@ -1364,7 +1364,7 @@ final class PersonalStore: ObservableObject {
             try write {value in
                 var page=Self.openPage(day,in:value)
                 guard page.items.first(where:{$0.id==id})==expected,
-                      page.items.filter({affected.contains($0.id)}).allSatisfy(\.isText) else{throw PersonalStorageError.invalid}
+                      page.items.filter({affected.contains($0.id)}).allSatisfy({$0.isText || (allowSticker && $0.isSticker && $0.id==id)}) else{throw PersonalStorageError.invalid}
                 page.items.removeAll{affected.contains($0.id)}
                 for (index,original) in initial.items.enumerated() where affected.contains(original.id) {
                     page.items.insert(original,at:min(index,page.items.count))
