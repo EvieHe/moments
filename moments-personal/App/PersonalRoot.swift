@@ -6018,7 +6018,22 @@ struct PersonalRoot: View {
         perform {
             if redo {try store.redoEdit()} else {try store.undoEdit()}
             let page=store.displayPage(day)
-            if textInspectorOpen,let checkpoint=textEditCheckpoint,checkpoint.day==day,
+            // The shared eraser is an object-local editing session. Undo/redo
+            // must not clear a photo/sticker/decoration selection and unmount
+            // its panel (including the only Cancel action). The same checkpoint
+            // continues to own the target and its original mask.
+            if editorSession.editorInspector?.isErase == true,
+               let checkpoint=eraserCheckpoint,checkpoint.day==day {
+                comparingEraserID=nil
+                if let target=page.items.first(where:{$0.id==checkpoint.id}),
+                   target.supportsEraser,target.locked != true {
+                    selection=target.id
+                } else {
+                    eraserCheckpoint=nil;textBrushSizing=false
+                    editorSession.editorInspector=nil
+                    selection=nil
+                }
+            } else if textInspectorOpen,let checkpoint=textEditCheckpoint,checkpoint.day==day,
                let active=checkpoint.withPresentTarget(in:page) {
                 textEditCheckpoint=active
                 selection=active.id

@@ -1506,10 +1506,15 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
         XCTAssertEqual(photo.frame.midX,before.midX,accuracy:3)
         XCTAssertEqual(photo.frame.midY,before.midY,accuracy:3)
+        let cancel=app.buttons["editor-eraser-cancel"]
         app.buttons["Undo edit"].tap()
+        XCTAssertTrue(canvas.waitForExistence(timeout:5),"Undo must retain the active artwork eraser")
+        XCTAssertTrue(cancel.isHittable)
         XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
         app.buttons["Redo edit"].tap()
-        app.buttons["editor-eraser-cancel"].tap()
+        XCTAssertTrue(canvas.waitForExistence(timeout:5),"Redo must retain the same eraser session")
+        XCTAssertTrue(cancel.isHittable)
+        cancel.tap()
         XCTAssertFalse(canvas.exists)
         XCTAssertFalse(app.buttons["Undo edit"].isEnabled)
     }
