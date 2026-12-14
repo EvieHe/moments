@@ -4177,6 +4177,51 @@ final class PersonalStore: ObservableObject {
         return placed
     }
 
+    /// Explicit slot editing is separate from ordinary object movement. The
+    /// source-space crop and media identity travel with the object, while the
+    /// destination's actual instance geometry supplies the new outer frame.
+    func studioMovedMediaProposal(_ source:PersonalPage,id:UUID,to target:Int)throws->PersonalPage {
+        guard let recipe=source.studio,let paper=source.fixedBounds,
+              let fromIndex=source.items.firstIndex(where:{$0.id==id && $0.studioMedia}),
+              let origin=source.items[fromIndex].studioSlotIndex,
+              origin != target,(0..<recipe.capacity).contains(origin),
+              source.studioAvailableIndices(for:recipe,usingInstance:true).contains(target),
+              source.studioAvailableIndices(for:recipe,usingInstance:true).contains(origin)
+        else{throw PersonalStorageError.invalid}
+        let occupied=source.items.indices.filter{source.items[$0].hasMedia && source.items[$0].studioSlotIndex==target}
+        guard occupied.count<=1,occupied.allSatisfy({source.items[$0].studioMedia}) else{throw PersonalStorageError.invalid}
+        let transform=source.studioInstanceTransform ?? StudioInstanceTransform()
+        func place(_ item:PersonalLayer,_ slot:Int)throws->PersonalLayer {
+            try transform.applying(to:studioArranged(recipe,item:item,index:slot,bounds:paper,defaults:source.elementStyleDefaults ?? [:]))
+        }
+        var next=source
+        next.items[fromIndex]=try place(source.items[fromIndex],target)
+        if let other=occupied.first {
+            next.items[other]=try place(source.items[other],origin)
+        }
+        // Retain the media ordering for unrelated items, while the moved
+        // template members now follow their explicit visual slot order.
+        let bound=next.items.filter{$0.studioMedia && $0.studioSlotIndex != nil}
+            .sorted{($0.studioSlotIndex ?? 0)<($1.studioSlotIndex ?? 0)}.map(\.id)
+        let boundIDs=Set(bound)
+        var iterator=bound.makeIterator()
+        next.studioMediaOrder=source.studioMediaCandidates.map{item in
+            boundIDs.contains(item.id) ? iterator.next() ?? item.id:item.id
+        }
+        next.refreshStudioDateOpacity()
+        guard next.fitsPaper,next.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
+
+    func moveStudioMedia(_ id:UUID,to slot:Int,day:String,expected:PersonalPage)throws {
+        let proposed=try studioMovedMediaProposal(expected,id:id,to:slot)
+        try write {value in
+            guard Self.openPage(day,in:value)==expected else{throw PersonalStorageError.invalid}
+            try Self.save(proposed,day:day,in:&value)
+            try Self.validateNotebook(value)
+        }
+    }
+
     func fillStudioFromOffPaper(_ ids:[UUID],day:String) throws {
         guard !ids.isEmpty,Set(ids).count==ids.count else {throw PersonalStorageError.invalid}
         try write { value in
