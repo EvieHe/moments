@@ -3895,7 +3895,12 @@ final class PersonalNavigationTests: XCTestCase {
         let field = app.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue((field.placeholderValue ?? "").isEmpty, "A new notebook page must be visually blank")
-        field.tap(); field.typeText("Espresso")
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5),
+                      "Tapping the blank new notebook page must focus its editor")
+        field.typeText("Espresso")
+        let typed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@", "Espresso"),object:field)
+        XCTAssertEqual(XCTWaiter.wait(for:[typed],timeout:5),.completed)
         app.buttons["journal-done"].tap()
         let add = app.buttons["notebook-new-page"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
