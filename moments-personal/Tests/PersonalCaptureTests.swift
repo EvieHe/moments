@@ -528,10 +528,14 @@ final class PersonalCaptureTests: XCTestCase {
         capture.materialImage={_ in image}
         capture.frames=[
             .dailyRibbonViewport:CGRect(x:10,y:300,width:300,height:90),
+            .dailyRibbonHostViewport:CGRect(x:10,y:290,width:300,height:110),
             .dailyMaterial(id,"daily-asset",origin):CGRect(x:20,y:310,width:75,height:75),
             .dailyMaterial(UUID(),"offscreen",origin):CGRect(x:320,y:310,width:75,height:75)
         ]
         XCTAssertFalse(capture.canBegin(CGPoint(x:350,y:340)))
+        capture.frames[.dailyRibbonHostViewport]=CGRect(x:10,y:350,width:300,height:50)
+        XCTAssertFalse(capture.canBegin(CGPoint(x:55,y:340)))
+        capture.frames[.dailyRibbonHostViewport]=CGRect(x:10,y:290,width:300,height:110)
         XCTAssertTrue(capture.canBegin(CGPoint(x:55,y:340)))
         var count=0
         capture.onDrop={_,_,_,_,_ in count+=1}
@@ -545,6 +549,7 @@ final class PersonalCaptureTests: XCTestCase {
         XCTAssertEqual(count,0)
         capture.frames=[
             .dailyRibbonViewport:CGRect(x:10,y:300,width:300,height:90),
+            .dailyRibbonHostViewport:CGRect(x:10,y:290,width:300,height:110),
             .dailyMaterial(id,"daily-asset",origin):CGRect(x:20,y:310,width:75,height:75)
         ]
         capture.touch(.began,at:CGPoint(x:55,y:340))
