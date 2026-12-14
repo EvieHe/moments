@@ -2,6 +2,20 @@ import XCTest
 @testable import MomentsPersonal
 
 final class MomentsSchemaTests:XCTestCase {
+    func testElementMaskRequiresNewReaderAcrossAllFormats() {
+        XCTAssertEqual(MomentsSchema.backupVersion(capture:true,composition:false,v31:false,editor:true,elementMask:true),10)
+        XCTAssertEqual(MomentsSchema.archiveVersion(capture:true,composition:false,v31:false,editor:true,offPaper:true,elementMask:true),11)
+        XCTAssertEqual(MomentsSchema.workVersion(extendedPage:true,editor:true,elementMask:true),5)
+        for version in 0...12 {
+            XCTAssertEqual(MomentsSchema.acceptsBackup(version,capture:true,composition:false,editor:true,elementMask:true),version==10)
+            XCTAssertEqual(MomentsSchema.acceptsArchive(version,capture:true,composition:false,editor:true,elementMask:true),version==11)
+            XCTAssertEqual(MomentsSchema.acceptsWork(version,minimumReader:version,extendedPage:true,editor:true,elementMask:true),version==5)
+        }
+        XCTAssertFalse(MomentsSchema.acceptsBackup(10,capture:true,composition:false,editor:true))
+        XCTAssertFalse(MomentsSchema.acceptsArchive(11,capture:true,composition:false,editor:true))
+        XCTAssertFalse(MomentsSchema.acceptsWork(5,minimumReader:5,extendedPage:true,editor:true))
+    }
+
     func testPaperBackgroundVersionGates() {
         XCTAssertEqual(MomentsSchema.backupVersion(capture:true,composition:false,v31:false,paperBackground:true),7)
         XCTAssertEqual(MomentsSchema.archiveVersion(capture:true,composition:false,v31:false,paperBackground:true),8)

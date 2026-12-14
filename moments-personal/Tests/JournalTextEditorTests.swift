@@ -6,9 +6,11 @@ import UIKit
 final class JournalTextEditorTests:XCTestCase {
     func testEraserFeedbackMatchesInverseMaskCoordinatesAndAvoidsCursor() {
         let center=CGPoint(x:170,y:210)
-        for kind in [PaperObjectKind.sticker,.text] {
+        for kind in [PaperObjectKind.sticker,.text,.photo,.decoration] {
             var layer=PersonalLayer(sticker:"test",at:.center,kind:kind)
             if kind == .text {layer.content="test"}
+            if kind == .photo {layer.photoAspect=0.7}
+            if kind == .decoration {layer.sticker="";layer.decoration = .preset(.rectangle,date:"") }
             layer.stickerAspect=0.7
             layer.scale=1.35
             for angle in [0.0,37,90,270] {
@@ -228,15 +230,58 @@ final class JournalTextEditorTests:XCTestCase {
                 let actual=try pixels(layer,angle:angle)
                 XCTAssertEqual(Double(area(actual)),Double(area(reference)),accuracy:Double(area(reference))*0.04)
             }
-            if kind == .sticker {
+            if kind == .sticker || kind == .photo {
                 let erase=JournalTextMaskStroke(points:[.init(x:0,y:0)],radius:400,hardness:1,restore:false)
                 var restore=erase;restore.restore=true
                 let visible=try pixels(layer,angle:45)
-                layer.stickerMask=[erase]
+                layer.eraserHistory=[erase]
                 XCTAssertEqual(area(try pixels(layer,angle:45)),0)
-                layer.stickerMask=[erase,restore]
+                layer.eraserHistory=[erase,restore]
                 XCTAssertEqual(try pixels(layer,angle:45),visible)
             }
+        }
+    }
+
+    @MainActor func testVectorMaskAndMovieFrameUseIdenticalLocalAlpha() throws {
+        var decor=PersonalLayer(sticker:"",at:.center,kind:.decoration)
+        decor.decoration = .preset(.rectangle,date:"")
+        decor.decorationMotion=JournalDecorationMotion(effect:.pulse,speed:1)
+        let erase=JournalTextMaskStroke(points:[.init(x:0,y:0)],radius:400,hardness:1,restore:false)
+        var restore=erase;restore.restore=true
+        func pixels(_ layer:PersonalLayer,image:UIImage?=nil,time:Double?)throws->[UInt8] {
+            let size=layer.logicalSize()
+            let renderer=ImageRenderer(content:PaperObjectArt(layer:layer,image:image,unit:1,rasterGrade:true,decorationSampleTime:time)
+                .frame(width:size.width,height:size.height))
+            renderer.scale=1
+            let cg=try XCTUnwrap(renderer.uiImage?.cgImage)
+            var bytes=[UInt8](repeating:0,count:cg.width*cg.height*4)
+            try bytes.withUnsafeMutableBytes { raw in
+                let context=try XCTUnwrap(CGContext(data:raw.baseAddress,width:cg.width,height:cg.height,bitsPerComponent:8,
+                    bytesPerRow:cg.width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(cg,in:CGRect(x:0,y:0,width:cg.width,height:cg.height))
+            }
+            return bytes
+        }
+        func alpha(_ bytes:[UInt8])->Int {stride(from:3,to:bytes.count,by:4).reduce(0){$0+Int(bytes[$1])}}
+        for t in [0.0,0.625,1.25] {
+            decor.elementMask=nil
+            let visible=try pixels(decor,time:t)
+            XCTAssertGreaterThan(alpha(visible),0)
+            decor.elementMask=[erase]
+            XCTAssertEqual(alpha(try pixels(decor,time:t)),0)
+            decor.elementMask=[erase,restore]
+            XCTAssertEqual(try pixels(decor,time:t),visible)
+        }
+        let red=UIGraphicsImageRenderer(size:CGSize(width:100,height:80)).image{ctx in UIColor.red.setFill();ctx.fill(CGRect(x:0,y:0,width:100,height:80))}
+        let blue=UIGraphicsImageRenderer(size:CGSize(width:100,height:80)).image{ctx in UIColor.blue.setFill();ctx.fill(CGRect(x:0,y:0,width:100,height:80))}
+        var photo=PersonalLayer(sticker:"poster",at:.center,kind:.photo)
+        photo.photoAspect=1.25;photo.photoMovie="clip";photo.elementMask=[erase]
+        var page=PersonalPage();page.items=[photo]
+        for frame in [red,blue] {
+            let sampled=try StudioMovie.sampledInputs(page:page,images:["poster":red],trim:[:],samples:["clip":frame],time:0,frameData:{_ in nil})
+            let item=try XCTUnwrap(sampled.page.items.first)
+            XCTAssertEqual(item.elementMask,[erase])
+            XCTAssertEqual(alpha(try pixels(item,image:sampled.images[item.sticker],time:nil)),0)
         }
     }
 

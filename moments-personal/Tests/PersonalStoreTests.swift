@@ -4,6 +4,66 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+    func testPhotoDecorationMasksRoundTripCancelCopyReplaceAndArchive() throws {
+        let root=directory(),restoredRoot=directory(),archiveRoot=directory()
+        let file=directory().appendingPathExtension("momentsarchive")
+        defer {for url in [root,restoredRoot,archiveRoot,file] {try? FileManager.default.removeItem(at:url)}}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let original=try png(.red),replacement=try png(.blue)
+        let photo=try XCTUnwrap(store.keepPhotos([original],day:day).first)
+        let decor=try store.addDecoration(.preset(.rectangle,date:""),day:day)
+        let erase=JournalTextMaskStroke(points:[.init(x:0,y:0),.init(x:12,y:5)],radius:9,hardness:1,restore:false)
+        store.beginHistory()
+        let checkpoint=store.textSessionCheckpoint(photo.id,day:day)
+        var masked=photo;masked.elementMask=[erase]
+        try store.update(masked,day:day,expected:photo)
+        XCTAssertEqual(store.displayPage(day).items.first{$0.id==photo.id}?.elementMask,[erase])
+        try store.undoEdit()
+        XCTAssertNil(store.displayPage(day).items.first{$0.id==photo.id}?.elementMask)
+        try store.redoEdit()
+        var decorated=decor;decorated.elementMask=[erase]
+        try store.update(decorated,day:day,expected:decor)
+        let current=try XCTUnwrap(store.displayPage(day).items.first{$0.id==photo.id})
+        try store.discardTextSession(checkpoint,expected:current,allowArtwork:true)
+        XCTAssertNil(store.displayPage(day).items.first{$0.id==photo.id}?.elementMask)
+        XCTAssertEqual(store.displayPage(day).items.first{$0.id==decor.id}?.elementMask,[erase])
+        let restoredPhoto=try XCTUnwrap(store.displayPage(day).items.first{$0.id==photo.id})
+        masked=restoredPhoto;masked.elementMask=[erase];masked.angle=12;masked.scale=0.8
+        try store.update(masked,day:day,expected:restoredPhoto)
+        let copy=try store.duplicateLayer(decorated,day:day)
+        XCTAssertEqual(copy.elementMask,[erase]);XCTAssertNotEqual(copy.id,decor.id)
+        var cleared=copy;cleared.elementMask=nil
+        try store.update(cleared,day:day,expected:copy)
+        XCTAssertEqual(store.displayPage(day).items.first{$0.id==decor.id}?.elementMask,[erase])
+        try store.remove(copy.id,day:day)
+        let saved=store.displayPage(day)
+        XCTAssertEqual(store.bytes(photo.sticker),original)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),saved)
+        store.endHistory()
+        let backup=try store.backup()
+        let restored=PersonalStore(root:restoredRoot);try restored.restore(backup)
+        XCTAssertEqual(restored.displayPage(day),saved)
+        let (snapshot,media)=try store.archiveSnapshot()
+        try PersonalArchive.export(snapshot,mediaDirectory:media,to:file)
+        let archiveStore=PersonalStore(root:archiveRoot)
+        guard case .archive(let payload)=try PersonalArchive.read(file,stagingIn:archiveRoot.appendingPathComponent("Media")) else{return XCTFail("Expected masked archive")}
+        try archiveStore.commitArchive(payload)
+        XCTAssertEqual(archiveStore.displayPage(day),saved)
+        let work=try store.workSelection(pageKeys:[day])
+        XCTAssertEqual(work.manifest.version,5);XCTAssertEqual(work.manifest.minimumReader,5)
+        XCTAssertEqual(work.manifest.pages.first?.page.items.filter{$0.elementMask != nil}.count,2)
+        let fixed=try XCTUnwrap(decorated.studioFixed(at:.center))
+        XCTAssertEqual(fixed.elementMask,[erase])
+        var empty=photo;empty.sticker="";empty.emptyPhotoFrame=true;empty.elementMask=[erase]
+        XCTAssertFalse(empty.editorPropertiesValid)
+        store.beginHistory()
+        try store.replacePhoto(replacement,objectID:photo.id,day:day)
+        XCTAssertNil(store.displayPage(day).items.first{$0.id==photo.id}?.elementMask)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day),saved)
+        XCTAssertEqual(store.bytes(photo.sticker),original)
+    }
+
 
     func testMaterialsPersistWithoutChangingMediaOrGeometry() throws {
         let root=directory(),restoredRoot=directory(),day=PersonalDay.today

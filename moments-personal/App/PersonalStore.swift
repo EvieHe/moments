@@ -1488,31 +1488,53 @@ final class PersonalStore: ObservableObject {
     private static func recoverLocalTextMasks(_ data: Data, decoder: JSONDecoder) throws -> PersonalNotebook? {
         guard var root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         var recovered = false
+        func sanitize(_ item:inout [String:Any]) {
+            for field in ["textMask","stickerMask","elementMask"] {
+                guard let rawMask=item[field],!(rawMask is NSNull) else{continue}
+                let kind=item["kind"] as? String
+                let compatible:Bool
+                switch field {
+                case "textMask": compatible = kind == PaperObjectKind.text.rawValue
+                case "stickerMask": compatible = kind == nil || kind == PaperObjectKind.sticker.rawValue
+                default: compatible = (kind == PaperObjectKind.photo.rawValue && (item["emptyPhotoFrame"] as? Bool) != true) || (kind == PaperObjectKind.decoration.rawValue && item["decoration"] != nil)
+                }
+                if compatible,let array=rawMask as? [Any],
+                   let encoded=try? JSONSerialization.data(withJSONObject:array),
+                   let strokes=try? decoder.decode([JournalTextMaskStroke].self,from:encoded),
+                   JournalTextMaskStroke.validHistory(strokes) {continue}
+                item.removeValue(forKey:field)
+                recovered=true
+            }
+        }
+        // UUID-keyed dictionaries encode as alternating key/value arrays;
+        // accept object form as well without touching any unrelated fields.
+        func sanitizeOverride(_ raw:Any)->Any {
+            guard var override=raw as? [String:Any],var style=override["style"] as? [String:Any] else{return raw}
+            sanitize(&style);override["style"]=style
+            return override
+        }
         for key in ["pages", "deletedPages"] {
             guard var pages = root[key] as? [String: [String: Any]] else { continue }
             for day in Array(pages.keys) {
                 guard var page = pages[day] else { continue }
                 for collection in ["items", "layers", "offPaperMedia"] {
                     guard var items = page[collection] as? [[String: Any]] else { continue }
-                    for index in items.indices {
-                        for field in ["textMask","stickerMask","elementMask"] {
-                            guard let rawMask=items[index][field],!(rawMask is NSNull) else{continue}
-                            let kind=items[index]["kind"] as? String
-                            let compatible:Bool
-                            switch field {
-                            case "textMask": compatible = kind == PaperObjectKind.text.rawValue
-                            case "stickerMask": compatible = kind == nil || kind == PaperObjectKind.sticker.rawValue
-                            default: compatible = (kind == PaperObjectKind.photo.rawValue && items[index]["emptyPhotoFrame"] as? Bool != true) || (kind == PaperObjectKind.decoration.rawValue && items[index]["decoration"] != nil)
-                            }
-                            if compatible,let array=rawMask as? [Any],
-                               let encoded=try? JSONSerialization.data(withJSONObject:array),
-                               let strokes=try? decoder.decode([JournalTextMaskStroke].self,from:encoded),
-                               JournalTextMaskStroke.validHistory(strokes) {continue}
-                            items[index].removeValue(forKey:field)
-                            recovered=true
-                        }
-                    }
+                    for index in items.indices {sanitize(&items[index])}
                     page[collection] = items
+                }
+                if var studio=page["studio"] as? [String:Any] {
+                    if var fixed=studio["fixed"] as? [[String:Any]] {
+                        for index in fixed.indices {sanitize(&fixed[index])}
+                        studio["fixed"]=fixed
+                    }
+                    if var overrides=studio["foregroundOverrides"] as? [String:Any] {
+                        for key in Array(overrides.keys) {if let value=overrides[key] {overrides[key]=sanitizeOverride(value)}}
+                        studio["foregroundOverrides"]=overrides
+                    } else if var overrides=studio["foregroundOverrides"] as? [Any] {
+                        for index in stride(from:1,to:overrides.count,by:2) {overrides[index]=sanitizeOverride(overrides[index])}
+                        studio["foregroundOverrides"]=overrides
+                    }
+                    page["studio"]=studio
                 }
                 pages[day] = page
             }
@@ -3119,7 +3141,7 @@ final class PersonalStore: ObservableObject {
                 }
                 var replacement = original
                 replacement.sticker = key
-                replacement.elementMask=nil // A different source starts un-erased; Undo restores the old source and mask.
+                if original.sticker != key {replacement.elementMask=nil} // A different source starts un-erased; Undo restores the old source and mask.
                 replacement.emptyPhotoFrame=nil
                 replacement.photoMovie=movieKey;replacement.motionPaused=nil
                 replacement.photoAspect = aspect

@@ -5694,7 +5694,7 @@ struct PersonalRoot: View {
         if comparingPhotoID==layer.id && layer.isPhoto {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
-        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && selection==layer.id && editorSession.editorInspector?.isErase == true)
+        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && selection==layer.id && editorSession.editorInspector?.isErase == true)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             // Movie/cutout renderers are intentionally non-interactive. A stable
@@ -6712,10 +6712,10 @@ struct PersonalRoot: View {
         }
         let paperTheme=theme
         let originalStore=store
-        @MainActor func render(_ framePage:PersonalPage,_ frameImages:[String:UIImage],_ frameTrim:[UUID:UIImage])throws->UIImage {
+        @MainActor func render(_ framePage:PersonalPage,_ frameImages:[String:UIImage],_ frameTrim:[UUID:UIImage],sampleTime:Double?=nil)throws->UIImage {
         let (renderedPage, renderedImages) = try JournalExport.rasterInputs(page: framePage, images: frameImages)
         let content = JournalStaticCanvas(page: renderedPage, board: board, visibleHeight: board.size.height,
-                                          images: renderedImages, trimmedImages: frameTrim, rasterGrade: true)
+                                          images: renderedImages, trimmedImages: frameTrim, rasterGrade: true,sampleTime:sampleTime)
             .background {
                 if page.compositionPaper == nil {
                     Group {
@@ -6739,7 +6739,7 @@ struct PersonalRoot: View {
             try Task.checkCancellation()
             let frame=try StudioMovie.sampledInputs(page:page,images:images,trim:trimmed,
                 samples:samples,time:time,frameData:{originalStore.bytes($0)})
-            return try render(frame.page,frame.images,frame.trim)
+            return try render(frame.page,frame.images,frame.trim,sampleTime:time)
         },motionDuration:{
             try await StudioMovie.previewDuration(page:page,store:originalStore)
         })
@@ -7038,12 +7038,12 @@ struct PersonalRoot: View {
                     editorDuplicateButton(layer, day: day)
                 } else {
                     editorDockButton("crop", "Crop", "Crop photo") { beginEditorCrop(layer, day: day) }.disabled(layer.isEmptyPhotoFrame)
+                    if layer.supportsEraser {editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)}
                     editorDockButton("photo.badge.plus", layer.isEmptyPhotoFrame ? "Fill":"Replace", "Replace photo") {
                         beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
                     }
                     editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
                     editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
-                    if layer.supportsEraser {editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)}
                     if !layer.isEmptyPhotoFrame {editorSectionButton(.material,icon:"square.grid.3x3.fill",label:studioText("材质","Material"),day:day)}
                 }
                 if layer.locked != true && (layer.photoMovie != nil || layer.dynamicSticker != nil) {
@@ -8184,7 +8184,7 @@ struct PersonalRoot: View {
     }
     private func motionURL(_ layer:PersonalLayer,day:String)->URL? {
         guard capture.route == .paper(day),!reduceMotion,!paperPinching,readerTurn==nil,capture.held==nil,
-              !editing || (motionPreviewLayerID==layer.id && editorSession.cropOriginal?.id != layer.id),
+              !editing || (editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && editorSession.cropOriginal?.id != layer.id),
               layer.motionPaused != true,let key=layer.photoMovie else{return nil}
         return store.paperMovieURL(key)
     }
@@ -8287,7 +8287,14 @@ struct PersonalRoot: View {
             .buttonStyle(.plain)
             .accessibilityLabel(MomentL10n.text(section == .paper ? "Paper finish" : label))
             .accessibilityAddTraits(editorSession.editorInspector == section ? .isSelected : [])
-            .accessibilityIdentifier("editor-tool-" + section.rawValue)
+            .accessibilityIdentifier(eraserDockIdentifier(section,day:day))
+    }
+    private func eraserDockIdentifier(_ section:EditorV3Section,day:String)->String {
+        if section == .stickerErase,let selected=store.displayPage(day).items.first(where:{$0.id==selection}) {
+            if selected.isPhoto {return "editor-tool-Photo eraser"}
+            if selected.isDecoration {return "editor-tool-Decoration eraser"}
+        }
+        return "editor-tool-" + section.rawValue
     }
 
     private func editorDuplicateButton(_ layer: PersonalLayer, day: String) -> some View {

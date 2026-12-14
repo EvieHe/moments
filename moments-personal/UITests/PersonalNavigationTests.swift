@@ -1351,6 +1351,57 @@ final class PersonalNavigationTests: XCTestCase {
 
     // Real paper gesture, not a precision-inspector command or a direct store edit.
     @MainActor
+    func testPhotoEraserSharesGestureAndUndoWithoutMovingPlacement() throws {
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
+        let photo=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:5))
+        photo.tap()
+        let eraser=app.buttons["editor-tool-Photo eraser"].firstMatch
+        XCTAssertTrue(eraser.waitForExistence(timeout:5))
+        XCTAssertTrue(eraser.isHittable)
+        eraser.tap()
+        let canvas=app.descendants(matching:.any)["photo-eraser-canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout:5))
+        let before=photo.frame
+        let center=photo.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        center.press(forDuration:0.05,thenDragTo:center.withOffset(CGVector(dx:12,dy:4)))
+        XCTAssertTrue(app.buttons["Undo edit"].isEnabled)
+        XCTAssertEqual(photo.frame.midX,before.midX,accuracy:3)
+        XCTAssertEqual(photo.frame.midY,before.midY,accuracy:3)
+        app.buttons["Undo edit"].tap()
+        XCTAssertTrue(app.buttons["Redo edit"].isEnabled)
+        app.buttons["Redo edit"].tap()
+        app.buttons["editor-eraser-cancel"].tap()
+        XCTAssertFalse(canvas.exists)
+        XCTAssertFalse(app.buttons["Undo edit"].isEnabled)
+    }
+
+    @MainActor
+    func testDecorationEraserUsesSameControlsAndReturnsToOriginalSelection() throws {
+        let app=app(run:UUID().uuidString)
+        tapWriteToday(app)
+        tapEditorTool(app,"Decor")
+        selectDecorationCategory(app,"ins")
+        let search=app.textFields["decor-search"]
+        XCTAssertTrue(search.waitForExistence(timeout:5));search.tap();search.typeText("headphones")
+        app.buttons["decor-search-done"].tap()
+        let asset=app.buttons["vector-add-ds2-ins-headphones"]
+        XCTAssertTrue(asset.waitForExistence(timeout:5));asset.tap()
+        let eraser=app.buttons["editor-tool-Decoration eraser"].firstMatch
+        XCTAssertTrue(eraser.waitForExistence(timeout:5));eraser.tap()
+        let canvas=app.descendants(matching:.any)["decoration-eraser-canvas"].firstMatch
+        XCTAssertTrue(canvas.waitForExistence(timeout:5))
+        XCTAssertTrue(app.sliders["Brush size"].exists)
+        XCTAssertTrue(app.sliders["Brush hardness"].exists)
+        app.buttons["Done Eraser"].tap()
+        XCTAssertFalse(canvas.exists)
+        XCTAssertTrue(eraser.exists)
+    }
+
+    @MainActor
     func testStickerEraserDoesNotMoveOrRemovePlacement() throws {
         let fixture=try mixedJournalBackup()
         let app=app(run:UUID().uuidString,backup:fixture.data)
