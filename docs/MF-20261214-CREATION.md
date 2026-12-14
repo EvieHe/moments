@@ -350,3 +350,7 @@ flowchart TD
 - V06、V24 补充：仅「导入透明贴纸」允许直接使用已带透明背景的静态素材。「提取贴纸」始终执行主体分离。识别蒙版覆盖整幅或超过 99% 时，不收录原图，沿用重试和手选主体。
 - 修复 `8457763`，含两项新增原生回归的候选 `b20ad33ff7d7270705e2eb6114495e9de7cc2d17`。覆盖整幅／近整幅蒙版门槛，以及透明素材直导和主体提取的独立路由。提交时已完成 Swift 语法解析及差异检查，[同源原生与 Release 检查](https://github.com/EvieHe/moments/actions/runs/49188380591) 已触发。原始反馈照片、真机交互、Apple 处理及个人 TestFlight 可安装状态均待实证。
 - 首轮 [arm64 日志](https://github.com/EvieHe/moments/actions/runs/49188380591/job/151317623186) 暴露同期模板代码两处 `Double`／`CGFloat` 除法歧义。现已明确坐标运算类型，重新冻结 `f2c0ae81fa1d703ec879d2b691ecdb125a24dcbb`。[同源 Native build](https://github.com/EvieHe/moments/actions/runs/49189386437/job/151321990902) 和 [iPhoneOS Release arm64](https://github.com/EvieHe/moments/actions/runs/49189386437/job/151321990916) 均已成功，[Release 冷启动与编辑器检查](https://github.com/EvieHe/moments/actions/runs/49189386437/job/151325288876) 运行中。贴纸用例和个人 TestFlight 沿用各自的执行证据。
+
+
+### C08-r2 · 自动主体提取公共预览（负责人已确认）
+- 新增正式补充：[产品与交互](MF-20261214-CREATION-C08.md)、[技术方案](MF-20261214-CREATION-C08-TECH.md)。覆盖 C04/C08/C09/C13/C14/C15 相关自动提取路径：全部有效主体、固定四列、默认全选/反选、确认才提交，原图/手动/跟手拖放不增加确认。旧有效安全门禁保留。
