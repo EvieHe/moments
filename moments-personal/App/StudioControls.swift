@@ -556,7 +556,8 @@ struct StudioTemplateArt<Media:View>:View {
             .overlay {
                 GeometryReader { proxy in
                     let transform=recipe.initialTransform ?? StudioInstanceTransform()
-                    ForEach(filledSlots,id:\.self) { index in
+                    let fits=recipe.calendarDefinition.map{$0.slots(in:paper)?.count==recipe.capacity} ?? true
+                    ForEach(fits ? filledSlots:[],id:\.self) { index in
                         let spec=recipe.slot(index,in:paper),frame=spec.frame
                         let center=transform.point(LayerPoint(x:frame.midX,y:frame.midY*paper.height/340))
                         media(index)
@@ -568,7 +569,11 @@ struct StudioTemplateArt<Media:View>:View {
                 }
             }
             .overlay {
-                StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true,previewFilledSlots:Set(filledSlots),previewPaper:paper)
+                if recipe.calendarDefinition.map({$0.slots(in:paper)?.count==recipe.capacity}) ?? true {
+                    StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true,previewFilledSlots:Set(filledSlots),previewPaper:paper)
+                } else {
+                    Text(studioText("当前参数不适合此纸幅","Layout does not fit this paper")).font(.caption2).multilineTextAlignment(.center).padding(4)
+                }
             }
             .clipped().accessibilityHidden(true)
     }
