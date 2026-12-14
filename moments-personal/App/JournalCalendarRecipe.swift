@@ -115,6 +115,26 @@ struct JournalCalendarRecipe: Codable, Equatable {
 
     func safeRect(in paper:CGRect)->CGRect {(margins ?? .init(margin)).inset(paper)}
 
+    /// The calendar grid owns full cells, including leading and trailing
+    /// blanks. Photo frames can be smaller than cells; neither gaps nor a
+    /// custom photo shape should move the date labels or the grid itself.
+    func monthGrid(in paper:CGRect)->(rect:CGRect,rows:Int,offset:Int)? {
+        guard kind == .quiet || kind == .blue,valid,let date,
+              let start=calendar.dateInterval(of:.month,for:date)?.start,
+              let range=calendar.range(of:.day,in:.month,for:date) else{return nil}
+        let safe=safeRect(in:paper)
+        let top=safe.minY+min(72,safe.height*0.2)
+        let available=CGRect(x:safe.minX,y:top,width:safe.width,height:safe.maxY-top)
+        let width=available.width*size,height=available.height*size
+        let y=kind == .blue ? available.maxY-height:available.midY-height/2
+        let offset=(calendar.component(.weekday,from:start)-calendar.firstWeekday+7)%7
+        let rows=(offset+range.count+6)/7
+        let rect=CGRect(x:available.midX-width/2-gapX/2,y:y+14-gapY/2,
+                        width:width+gapX,height:height-14+gapY)
+        guard rect.width>0,rect.height>0,rows>0 else{return nil}
+        return (rect,rows,offset)
+    }
+
     /// Logical 340-point paper geometry. Empty and filled slots have exactly
     /// the same label anchor. Dates are never shifted to make room for media.
     func slots(in paper:CGRect)->[Slot]? {
@@ -162,7 +182,7 @@ struct JournalCalendarRecipe: Codable, Equatable {
                 let cx=target.minX+Double(cell%7)*(cw+gapX)+cw/2
                 let cy=target.minY+14+Double(cell/7)*(ch+gapY)+ch/2
                 let frame=CGRect(x:cx-edge/2,y:cy-edge/2,width:edge,height:edge)
-                let anchor=kind == .blue ? CGPoint(x:frame.minX+7,y:frame.minY+7):CGPoint(x:cx,y:cy+3)
+                let anchor=kind == .blue ? CGPoint(x:cx-(cw+gapX)/2+7,y:cy-(ch+gapY)/2+7):CGPoint(x:cx,y:cy+3)
                 slots.append(Slot(key:key(d),label:String(index+1),frame:frame,labelCenter:anchor))
             }
         }
