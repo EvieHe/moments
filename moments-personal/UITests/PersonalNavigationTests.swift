@@ -450,7 +450,7 @@ final class PersonalNavigationTests: XCTestCase {
         let cards = strip.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-"))
         let first=cards.firstMatch
         XCTAssertTrue(first.exists)
-        XCTAssertLessThanOrEqual(first.frame.minX-strip.frame.minX,46,"The first sticker begins after the compact edge stack lane, not at the center")
+        XCTAssertLessThanOrEqual(first.frame.minX-strip.frame.minX,46,"A long day's first sticker starts at the natural scroll boundary")
         XCTAssertFalse(app.buttons["daily-open-collection"].exists)
         let central=cards.allElementsBoundByIndex.filter {
             $0.isHittable && $0.frame.minX>=strip.frame.minX && $0.frame.maxX<=strip.frame.maxX
@@ -508,8 +508,8 @@ final class PersonalNavigationTests: XCTestCase {
     private func assertDailyRibbonEdgeInk(_ app:XCUIApplication,strip:XCUIElement,leading:Bool,
                                           file:StaticString=#filePath,line:UInt=#line) {
         // Verify *rendered pixels*, not the existence of a view or its alpha.
-        // The outer 32pt belongs to the display-only lane. Compare to the
-        // same paper at the top of the lane, outside the poster.
+        // The outer 32pt contains a faint, non-overlapping neighboring-day
+        // preview. Compare it with the page above the sticker.
         guard let image=app.screenshot().image.cgImage else {
             XCTFail("Missing native screenshot",file:file,line:line);return
         }
@@ -537,10 +537,10 @@ final class PersonalNavigationTests: XCTestCase {
             guard let paper=rgb(x,frame.minY+frame.height*0.13) else{continue}
             for y in stride(from:frame.midY-12,through:frame.midY+24,by:2) {
                 guard let ink=rgb(x,y) else{continue}
-                if zip(paper,ink).contains(where:{abs(Int($0.0)-Int($0.1))>=18}) {distinct+=1}
+                if zip(paper,ink).contains(where:{abs(Int($0.0)-Int($0.1))>=5}) {distinct+=1}
             }
         }
-        XCTAssertGreaterThanOrEqual(distinct,12,"The edge stack must visibly differ from bare paper, not disappear behind the rail",file:file,line:line)
+        XCTAssertGreaterThanOrEqual(distinct,4,"The adjacent day must leave a faint visible silhouette without a stack",file:file,line:line)
     }
 
     @MainActor
@@ -619,6 +619,11 @@ final class PersonalNavigationTests: XCTestCase {
         }
         XCTAssertEqual(seen,Set(ids.map{"daily-ribbon-record-"+$0}))
         captureScreenshot(app,name:"Daily-ribbon-thirty-records-tail")
+        // This fixture has no neighboring dates. Repeated outward drags
+        // must leave the rail interactive, not trap it in presentation state.
+        for _ in 0..<3 {strip.swipeLeft();XCTAssertTrue(strip.exists)}
+        strip.swipeRight()
+        XCTAssertTrue(strip.exists)
         let last=try XCTUnwrap(cards.allElementsBoundByIndex.last(where:{$0.isHittable && strip.frame.intersects($0.frame)}))
         last.tap()
         XCTAssertTrue(app.buttons["daily-back"].waitForExistence(timeout:5),"A normal tap must work after the pinch sequence")
