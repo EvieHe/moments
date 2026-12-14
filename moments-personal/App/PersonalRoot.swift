@@ -190,6 +190,7 @@ struct PersonalRoot: View {
         let hit:UUID?
         let corner:Int?
         let slotBrowsing:Bool
+        let wholeStudio:Bool
         var swapping=false
         var moving=false
         var swapTarget:UUID?
@@ -502,6 +503,7 @@ struct PersonalRoot: View {
         let anchor:CGPoint
         let unit:CGFloat
         let slotCropID:UUID?
+        let wholeStudio:Bool
         var ids:Set<UUID> {
             switch owner {
             case .object(let id):return [id]
@@ -513,6 +515,7 @@ struct PersonalRoot: View {
     @EditorHeapState private var paperPairSession:PaperPairSession? = nil
     @EditorHeapState private var paperPairPreview:PersonalPage? = nil
     @State private var selectionModeBeforeTouch:DirectLayoutSelection = .none
+    @State private var studioGroupBeforeTouch=false
     private func cancelPaperPair() {
         paperPairSession=nil;paperPairPreview=nil;paperPinching=false
         paperPinchAnchor=nil;paperFeedback.reset()
@@ -4828,6 +4831,7 @@ struct PersonalRoot: View {
                 first:{
                     selectionBeforeTouch=selection
                     selectionModeBeforeTouch=directSelection
+                    studioGroupBeforeTouch = !activeTemplateIDs.isEmpty && store.displayPage(day).studio != nil
                 },
                 pairBegan:{a,b in beginPaperPair(day,board:board,a:a,b:b)},
                 pairChanged:{scale,translation,rotation in updatePaperPair(day,scale:scale,translation:translation,rotation:rotation)},
@@ -4942,7 +4946,10 @@ struct PersonalRoot: View {
             JournalDirectLayout.updateOuterBounds(source:source,proposed:&baseline,ids:continued)
             if !baseline.fitsPaper {baseline=source}
         }
-        paperPairSession=PaperPairSession(day:day,revision:store.manifestRevision,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit,slotCropID:slotCropID)
+        let wholeStudio:Bool
+        if case .group(let ids)=owner {wholeStudio=studioGroupBeforeTouch && source.studio != nil && ids==source.editableTemplateMemberIDs}
+        else {wholeStudio=false}
+        paperPairSession=PaperPairSession(day:day,revision:store.manifestRevision,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit,slotCropID:slotCropID,wholeStudio:wholeStudio)
         if baseline != source {paperPairPreview=baseline}
         if owner == .viewport {
             let local=CGPoint(x:(a.x+b.x)/2+viewport.minX-paper.minX,y:(a.y+b.y)/2+viewport.minY-paper.minY)
@@ -4963,9 +4970,10 @@ struct PersonalRoot: View {
         } else if session.owner == .viewport {
             paperFeedback.update(zoom:paperZoom,magnification:scale,translation:translation)
         } else if let page=try? PaperPairGeometry.transformed(session.baseline,ids:session.ids,anchor:session.anchor,
-                    factor:Double(scale),rotation:{if case .object=session.owner{return rotation};return 0}(),
+                    factor:Double(scale),rotation:{if case .object=session.owner{return rotation};return session.wholeStudio ? rotation:0}(),
                     translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit),
-                    allowIndependentClipping:{if case .object=session.owner{return true};return false}()) {
+                    allowIndependentClipping:{if case .object=session.owner{return true};return false}(),allowGroupRotation:session.wholeStudio) {
+            if session.wholeStudio,(try? session.source.studioTransform(after:page,ids:session.ids)) == nil {return}
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             if paperPairPreview != page {withTransaction(transaction){paperPairPreview=page}}
         }
@@ -4986,7 +4994,7 @@ struct PersonalRoot: View {
                 if let id=session.slotCropID {
                     commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applyDirectSlotCrop(proposed,source:session.source,id:id,day:day)})
                 } else {
-                    commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day)})
+                    commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day,wholeStudio:session.wholeStudio)})
                 }
             }
         }
@@ -6952,7 +6960,7 @@ struct PersonalRoot: View {
         let delta=center ? CGSize(width:paper.midX-box.midX,height:paper.midY-box.midY):.zero
         do {
             let next=try PaperPairGeometry.transformed(source,ids:ids,anchor:pivot,factor:factor,rotation:0,translation:delta,allowIndependentClipping:false)
-            commitDirectSave(day,source:source,preview:next,action:{try store.applySelectionTransform(next,source:source,ids:ids,day:day)})
+            commitDirectSave(day,source:source,preview:next,action:{try store.applySelectionTransform(next,source:source,ids:ids,day:day,wholeStudio:source.studio != nil)})
         } catch {show(error.localizedDescription)}
     }
 
@@ -8393,7 +8401,7 @@ struct PersonalRoot: View {
             let slotHit=directSlotHit(point,page:source,ids:eligible)
             let seed=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
                 started:value.time,hit:body ? (browsingDirectSlots ? slotHit:topHit):nil,corner:corner,
-                slotBrowsing:body && browsingDirectSlots)
+                slotBrowsing:body && browsingDirectSlots,wholeStudio:!activeTemplateIDs.isEmpty && source.studio != nil)
             directGroupGesture=seed
         }
         if holdRecognized {recognizeDirectSlotSwap(day)}
@@ -8433,6 +8441,7 @@ struct PersonalRoot: View {
             } else {
                 proposed=try PaperPairGeometry.transformed(seed.source,ids:seed.ids,anchor:CGPoint(x:seed.box.midX,y:seed.box.midY),factor:1,rotation:0,translation:CGSize(width:dx,height:dy),allowIndependentClipping:false)
             }
+            if seed.wholeStudio {_ = try seed.source.studioTransform(after:proposed,ids:seed.ids)}
             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
             withTransaction(transaction){multiTransformPreview=proposed}
         } catch { /* retain the last legal preview */ }
@@ -8476,7 +8485,7 @@ struct PersonalRoot: View {
             if seed.slotBrowsing,let hit=seed.hit {
                 withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applyDirectSlotCrop(proposed,source:seed.source,id:hit,day:day)})}
             } else if !seed.slotBrowsing {
-                withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day)})}
+                withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day,wholeStudio:seed.wholeStudio)})}
             }
         } else if body && seed.slotBrowsing && !seed.moving {
             let point=CGPoint(x:seed.box.minX+value.location.x/seed.unit,y:seed.box.minY+value.location.y/seed.unit)
