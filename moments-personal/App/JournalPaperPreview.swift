@@ -116,9 +116,9 @@ struct JournalStaticCanvas: View {
         }
         .frame(width: board.size.width, height: visibleHeight)
         .background {
-            if let asset=page.paperBackground {PaperBackgroundSurface(asset:asset,store:store,image:images[asset.still],play:playBackground,framing:page.backgroundFraming ?? .initial)}
-            else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe)}
-            else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight)}
+            if let asset=page.paperBackground {PaperBackgroundSurface(asset:asset,store:store,image:images[asset.still],play:playBackground,framing:page.backgroundFraming ?? .initial).journalMaterial(page.paperMaterial,unit:board.unit)}
+            else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).journalMaterial(page.paperMaterial,unit:board.unit)}
+            else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight).journalMaterial(page.paperMaterial,unit:board.unit)}
         }
         .overlay {if let recipe=page.studio {StudioMarks(recipe:recipe,replay:nil,seconds:sampleTime)}}
         .environment(\.journalMotionLoad,activeIDs.count + (playBackground && page.paperBackground?.movie != nil ? 1:0))
@@ -167,7 +167,7 @@ struct JournalCoverPreview: View {
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
                 JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:playBackground,playForeground:playBackground,playbackSurface:playbackSurface)
-                    .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
+                    .background {Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit)}
                     .journalGrade(page.pageGrade)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
             } else {
@@ -190,9 +190,11 @@ struct JournalCoverPreview: View {
             .padding(.horizontal, 25).padding(.top, 20).padding(.bottom, 20)
             .frame(width: 390, height: visibleHeight, alignment: .topLeading)
             .background {
-                if let color=page.paperColor {color.color}
-                else if page.compositionPaper != nil || page.finish == .fine { Color.white }
-                else { PersonalPaper(theme: theme, finish: page.finish) }
+                Group {
+                    if let color=page.paperColor {color.color}
+                    else if page.compositionPaper != nil || page.finish == .fine { Color.white }
+                    else { PersonalPaper(theme: theme, finish: page.finish) }
+                }.journalMaterial(page.basePaperMaterial,unit:board.unit)
             }
             .journalGrade(page.pageGrade)
             .scaleEffect(scale, anchor: .topLeading)

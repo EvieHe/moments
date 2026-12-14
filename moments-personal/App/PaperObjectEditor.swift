@@ -96,7 +96,7 @@ struct PaperObjectArt: View {
                 PersonalCutout(image: visible, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
                                width: layer.displayEdgeWidth, hasShadow: layer.displayShadow,
                                customTint: layer.customEdge?.color, backingTint: layer.backing?.color, raised: layer.raisedShadow == true,
-                               outlinePattern:layer.outlinePattern, outlineGap:layer.outlineGap ?? 0, outlineUnit:unit*layer.displayScale)
+                               outlinePattern:layer.outlinePattern, outlineGap:layer.outlineGap ?? 0, outlineUnit:unit*layer.displayScale,material:layer.material,materialUnit:unit*layer.displayScale)
                     .scaleEffect(x: layer.flippedX == true ? -1 : 1, y: layer.flippedY == true ? -1 : 1)
                     .opacity(layer.displayOpacity)
                 } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
@@ -119,7 +119,7 @@ struct PaperObjectArt: View {
                               borderColor: layer.photoBorderColor?.color ?? .white,
                               brightness: layer.photoBrightness ?? 0,
                               saturation: layer.photoSaturation ?? 1,
-                              grade:layer.photoGrade,filter:layer.photoFilter,rasterGrade:rasterGrade,motionURL:motionURL)
+                              grade:layer.photoGrade,filter:layer.photoFilter,rasterGrade:rasterGrade,motionURL:motionURL,material:layer.material)
                     .opacity(layer.displayOpacity)
                     .shadow(color: layer.shadow == true ? .black.opacity(0.17) : .clear, radius: 3, y: 3)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
@@ -162,6 +162,7 @@ struct PaperPhotoArt: View {
     var filter:JournalPhotoFilter?=nil
     var rasterGrade=false
     var motionURL:URL?=nil
+    var material:JournalMaterial?=nil
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.displayScale) private var displayScale
@@ -189,6 +190,7 @@ struct PaperPhotoArt: View {
                     .offset(x: -crop.minX * fullWidth, y: -crop.minY * fullHeight)
                     .frame(width: width, height: height, alignment: .topLeading)
                     .clipped()
+                    .journalMaterial(material,unit:paddingScale)
                     .clipShape(JournalEditorPhotoMask(shape:shape,fraction:cornerFraction,legacyRadius:style == .rounded ? 12:0,contour:contour))
                     .offset(x: inset, y: inset)
             }

@@ -66,7 +66,7 @@ private struct JournalExportPaper: View {
             JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages,rasterGrade:true,sampleTime:sampleTime).frame(width:390,alignment:.leading)
         } else if page.paperRatio != nil {
             JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:images,trimmedImages:trimmedImages,rasterGrade:true,sampleTime:sampleTime)
-                .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
+                .background {Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit)}
         } else {
         VStack(alignment: .leading, spacing: 12) {
             JournalPaperHeader(day: day, theme: theme, finish: page.finish, pageTitle: pageTitle)
@@ -74,7 +74,7 @@ private struct JournalExportPaper: View {
         }
         .padding(.horizontal, 25).padding(.top, 16).padding(.bottom, 40)
         .frame(width: 390, alignment: .leading)
-        .background {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
+        .background {Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit)}
         }
     }
 }

@@ -185,6 +185,10 @@ struct PageStyleDraft {
             page.compositionPaper=style
         }
     }
+    mutating func material(_ value:JournalMaterial?) {
+        guard selected.isEmpty,value?.valid ?? true else{return}
+        page.paperMaterial=value
+    }
     mutating func grade(_ value:ArtStudioColorGrade?) {
         guard selected.isEmpty,value?.journalValid ?? true else{return}
         page.pageGrade=value?.nonNeutral
@@ -277,7 +281,7 @@ struct PageStylePanel: View {
             .accessibilityAddTraits(selected ? .isSelected:[])
     }
     private enum PaperSection:String,CaseIterable,Identifiable {
-        case all="All",colors="Color",patterns="Pattern",photos="Photos",live="Live"
+        case all="All",colors="Color",patterns="Pattern",photos="Photos",live="Live",material="Material"
         var id:String {rawValue}
     }
     @State private var paperSection:PaperSection = .all
@@ -673,7 +677,7 @@ struct PageStylePanel: View {
                         }
                     }) {section in
                         Button {paperSection=section} label:{
-                            Text(MomentL10n.text(section.rawValue)).font(.caption2)
+                            Text(section == .material ? studioText("材质","Material"):MomentL10n.text(section.rawValue)).font(.caption2)
                                 .padding(.horizontal,9).frame(minWidth:44,minHeight:44)
                                 .studioIndicator(paperSection==section,ink:ink)
                         }.buttonStyle(.plain).accessibilityIdentifier("paper-section-"+section.rawValue)
@@ -727,6 +731,19 @@ struct PageStylePanel: View {
                         .accessibilityIdentifier("paper-custom-hex-set")
                 }.frame(minHeight:44)
             }
+            }
+            if paperSection == .material {
+                JournalMaterialPresets(value:draft.page.paperMaterial,ink:ink) { preset in
+                    finishAdjustment()
+                    var next=draft
+                    next.material(preset.map{JournalMaterial(preset:$0,strength:draft.page.paperMaterial?.strength ?? 0.6)})
+                    publish(next)
+                }
+                if let value=draft.page.paperMaterial {
+                    knob(studioText("强度","Strength"),value:value.strength*100,range:0...100) { v in
+                        var next=draft;next.material(JournalMaterial(preset:value.preset,strength:v/100));publish(next)
+                    }
+                }
             }
             if includesPaper(.patterns),draft.page.paperRatio == .portrait {
                 HStack {

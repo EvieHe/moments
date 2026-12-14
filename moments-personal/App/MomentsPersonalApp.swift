@@ -256,6 +256,8 @@ struct PersonalCutout: View {
     var outlinePattern: JournalStrokePattern? = nil
     var outlineGap: Double = 0
     var outlineUnit: CGFloat = 1
+    var material:JournalMaterial?=nil
+    var materialUnit:CGFloat=1
     private var style: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
     private var tint: Color {
         if let customTint { return customTint }
@@ -317,6 +319,7 @@ struct PersonalCutout: View {
                     }
                 }
                 Image(uiImage: image).resizable().scaledToFit().frame(width: fitted.width, height: fitted.height)
+                    .journalMaterial(material,unit:materialUnit)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

@@ -117,6 +117,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var kind: PaperObjectKind?
     var content: String?
     var primaryNote: Bool?
+    var material:JournalMaterial?
     var photoFrame: PhotoFrameStyle?
     var crop: PhotoCrop?
     var photoAspect: Double?
@@ -269,10 +270,11 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         if calendarSlotDate != nil || calendarLabelDate != nil || calendarHeaderRole != nil {return true}
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
         if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
-        return refinement != nil || textAppearance != nil || textMask != nil || stickerMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
+        return material != nil || refinement != nil || textAppearance != nil || textMask != nil || stickerMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
     }
     var editorPropertiesValid:Bool {
         guard authoredPaperOverflow != true || supportsAuthoredMediaOverflow,
+              material.map({hasMedia && $0.valid}) ?? true,
               (photoFrameWidth == nil) == (photoFrameHeight == nil),
               photoFrameWidth.map({isPhoto && $0.isFinite && ((directLayoutContainsPhoto ? 0.1:12.0)...680).contains($0)}) ?? true,
               photoFrameHeight.map({isPhoto && $0.isFinite && ((directLayoutContainsPhoto ? 0.1:12.0)...680).contains($0)}) ?? true,
@@ -479,6 +481,7 @@ struct PersonalPage: Codable, Equatable {
     var representative: UUID?
     var paperRatio: JournalPaperRatio?
     var paperColor: JournalRGB?
+    var paperMaterial:JournalMaterial?
     var compositionPaper: CompositionPaperStyle?
     var paperBackground:PaperBackgroundAsset?
     var backgroundFraming:PaperBackgroundFraming?
@@ -494,7 +497,7 @@ struct PersonalPage: Codable, Equatable {
     var elementStyleDefaults:[PageElementStyleProperty:Data]?
     var fixedBounds: CGRect? {paperRatio?.extent}
     var paperGeometryValid:Bool {
-        guard studio?.valid ?? true, studioInstanceTransform?.valid ?? true,
+        guard paperMaterial?.valid ?? true, studio?.valid ?? true, studioInstanceTransform?.valid ?? true,
               studioInstanceTransform == nil || studio != nil, calendarSheet?.valid ?? true, frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
         guard let style=compositionPaper else {return true}
         guard style.valid else {return false}
@@ -503,7 +506,7 @@ struct PersonalPage: Codable, Equatable {
     }
     func boardExtent(reserve:CGRect?=nil)->CGRect {compositionExtent(reserve:reserve)}
     var requiresEditorReader:Bool {
-        elementStyleDefaults?.isEmpty == false || !offPaperMedia.isEmpty || studio != nil || calendarSheet != nil || frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
+        paperMaterial != nil || elementStyleDefaults?.isEmpty == false || !offPaperMedia.isEmpty || studio != nil || calendarSheet != nil || frozenLayout != nil || revealRecipe != nil || backgroundFraming != nil || pageGrade != nil || items.contains(where: \.requiresEditorReader)
     }
     var requiresExtendedWorkReader:Bool {
         requiresCompositionReader || paperRatio != nil || paperColor != nil || paperBackground != nil || requiresEditorReader
@@ -540,13 +543,14 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults, studioInstanceTransform, studioForegroundTombstones }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, paperMaterial, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults, studioInstanceTransform, studioForegroundTombstones }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
         representative = try c.decodeIfPresent(UUID.self, forKey: .representative)
         paperRatio=try c.decodeIfPresent(JournalPaperRatio.self,forKey:.paperRatio)
         paperColor=try c.decodeIfPresent(JournalRGB.self,forKey:.paperColor)
+        paperMaterial=try c.decodeIfPresent(JournalMaterial.self,forKey:.paperMaterial)
         compositionPaper=try c.decodeIfPresent(CompositionPaperStyle.self,forKey:.compositionPaper)
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
         studio=try c.decodeIfPresent(MomentTemplate.self,forKey:.studio)
@@ -604,6 +608,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(representative, forKey: .representative)
         try c.encodeIfPresent(paperRatio,forKey:.paperRatio)
         try c.encodeIfPresent(paperColor,forKey:.paperColor)
+        try c.encodeIfPresent(paperMaterial,forKey:.paperMaterial)
         try c.encodeIfPresent(compositionPaper,forKey:.compositionPaper)
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
         try c.encodeIfPresent(studio,forKey:.studio)
@@ -675,7 +680,7 @@ struct PersonalPage: Codable, Equatable {
         }
     }
 
-    var hasContent: Bool { !offPaperMedia.isEmpty || studio != nil || pageGrade?.nonNeutral != nil || paperBackground != nil || items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    var hasContent: Bool { paperMaterial != nil || !offPaperMedia.isEmpty || studio != nil || pageGrade?.nonNeutral != nil || paperBackground != nil || items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
     var allText: String { items.filter(\.isText).compactMap(\.content).joined(separator: "\n") }
     var paperHeight: Double { max(340, bottom + 24, compositionPaper?.reserve.maxY ?? 0) }
     private var bottom: Double {
@@ -3213,7 +3218,7 @@ final class PersonalStore: ObservableObject {
         let source=draft.source,proposed=draft.page
         guard displayPage(day)==source,source.items.map(\.id)==proposed.items.map(\.id),
               source.representative==proposed.representative,source.paperRatio==proposed.paperRatio,
-              (draft.selected.isEmpty || proposed.pageGrade==source.pageGrade),
+              (draft.selected.isEmpty || (proposed.pageGrade==source.pageGrade && proposed.paperMaterial==source.paperMaterial)),
               proposed.paperGeometryValid,proposed.fitsPaper else {throw PersonalStorageError.invalid}
         for (before,after) in zip(source.items,proposed.items) {
             guard before.sticker==after.sticker,before.photoMovie==after.photoMovie,before.emptyPhotoFrame==after.emptyPhotoFrame,before.dynamicSticker==after.dynamicSticker,before.artOriginal==after.artOriginal,before.artColorBase==after.artColorBase,
@@ -3541,6 +3546,7 @@ final class PersonalStore: ObservableObject {
         next.artColorBase=source.artColorBase
         next.collectionStickerID=source.collectionStickerID
         next.stickerMask=source.isSticker ? source.stickerMask:nil
+        next.material=source.hasMedia ? source.material:nil
         next.flippedX=source.flippedX
         next.flippedY=source.flippedY
         next.angle=source.angle
@@ -6132,6 +6138,7 @@ final class PersonalStore: ObservableObject {
             for item in page.retainedItems {
                 guard item.authoredPaperOverflow != true || item.supportsAuthoredMediaOverflow,
                       item.at.x.isFinite, item.at.y.isFinite, item.angle.isFinite,
+                      item.material.map({item.hasMedia && $0.valid}) ?? true,
                       PaperBoardGeometry.limit.contains(item.at.x), PaperBoardGeometry.limit.contains(item.at.y),
                       item.scale.map({ $0.isFinite && (0.25...2.5).contains($0) }) ?? true,
                       item.edgeWidth.map({ $0.isFinite && (1...6).contains($0) }) ?? true,

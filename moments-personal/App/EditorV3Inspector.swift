@@ -7,7 +7,7 @@ enum EditorV3Section: String, Hashable {
     var isErase:Bool {self == .textErase || self == .stickerErase}
     case studio = "Presets"
     case pageStyle = "Page style", pageLayout = "Page layout", pageMotion = "Page motion"
-    case outline = "Outline", effect = "Effect", flip = "Flip"
+    case outline = "Outline", effect = "Effect", flip = "Flip", material = "Material"
     case shape = "Shape", frame = "Frame", adjust = "Adjust", paper = "Paper", layers = "Layers"
     case decorLibrary = "Decor", decorStyle = "Decoration style", decorStroke = "Stroke", decorSize = "Size"
 }
@@ -229,6 +229,7 @@ struct EditorV3Inspector: View {
     @AppStorage("moments.photo.filter-recent.v1") private var recentFilters=""
     @State private var showRecentFilters=false
     @State private var subtab = 0
+    @State private var materialEffectTab=false
     @AppStorage("moments.editor.text-style-tab.v2") private var textStyleTab = 0
     @Environment(\.accessibilityReduceMotion) private var textReduceMotion
     @State private var photoGradeChannel:JournalGradeChannel = .brightness
@@ -322,6 +323,16 @@ struct EditorV3Inspector: View {
                 sliderTouches.remove(key)
                 if activeSlider==key {_ = flushSlider()}
             }
+    }
+    @ViewBuilder private var materialControls:some View {
+        JournalMaterialPresets(value:layer.material,ink:ink) { preset in
+            set {$0.material=preset.map{JournalMaterial(preset:$0,strength:layer.material?.strength ?? 0.6)}}
+        }
+        if let value=layer.material {
+            knob(studioText("强度","Strength"),value:value.strength*100,range:0...100,step:1) {
+                $0.material=JournalMaterial(preset:value.preset,strength:$1/100)
+            }
+        }
     }
     private func chip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -586,7 +597,16 @@ struct EditorV3Inspector: View {
                         if value.outlinePattern == nil { value.edge = .white }
                     }
                 }
+            case .material:
+                materialControls
             case .effect:
+                Picker(studioText("效果","Effect"),selection:$materialEffectTab) {
+                    Text(studioText("效果","Effect")).tag(false)
+                    Text(studioText("材质","Material")).tag(true)
+                }.pickerStyle(.segmented).accessibilityIdentifier("sticker-effect-tab")
+                if materialEffectTab {
+                    materialControls
+                } else {
                 HStack {
                     chip("None",selected:!layer.displayShadow) { set { $0.shadow=false; $0.raisedShadow=false } }
                     chip("Soft",selected:layer.displayShadow && layer.raisedShadow != true) { set { $0.shadow=true; $0.raisedShadow=false } }
@@ -596,6 +616,7 @@ struct EditorV3Inspector: View {
                     knob("Opacity",value:layer.displayOpacity,range:0.15...1) { $0.objectOpacity = $1 }
                     editorColorButton("Paper backing", selected:layer.backing ?? JournalRGB(r:1,g:1,b:1)) { value,rgb in value.backing=rgb }
                     Button { set { $0.backing=nil } } label: { Image(systemName:"nosign").frame(width:44,height:44) }.buttonStyle(.plain).accessibilityLabel("Remove backing")
+                }
                 }
             case .flip:
                 HStack {

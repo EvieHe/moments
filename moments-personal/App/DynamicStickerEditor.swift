@@ -904,7 +904,7 @@ struct JournalDynamicStickerFrame:View {
         PersonalCutout(image:visible,whiteEdge:layer.whiteEdge,edge:layer.displayEdge,
             width:layer.displayEdgeWidth,hasShadow:layer.displayShadow,customTint:layer.customEdge?.color,
             backingTint:layer.backing?.color,raised:layer.raisedShadow==true,outlinePattern:layer.outlinePattern,
-            outlineGap:layer.outlineGap ?? 0,outlineUnit:unit*layer.displayScale)
+            outlineGap:layer.outlineGap ?? 0,outlineUnit:unit*layer.displayScale,material:layer.material,materialUnit:unit*layer.displayScale)
             .task(id:playback) {
                 let token=UUID()
                 playbackToken=token;frame=nil;frameKey=nil

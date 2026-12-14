@@ -4002,7 +4002,7 @@ struct PersonalRoot: View {
         let extent = page.compositionExtent()
         let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:fitViewport)/max(1,extent.width))
         return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate)
-            .background { if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)} }
+            .background { Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit) }
             .journalGrade(page.pageGrade)
             .frame(maxWidth:.infinity,alignment:.top)
             .padding(.top,16)
@@ -5127,9 +5127,9 @@ struct PersonalRoot: View {
               ZStack {
                 if let asset=page.paperBackground {
                     PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && !paperPinching && capture.held==nil,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
-                        .zIndex(-1)
-                } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).zIndex(-1)}
-                else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1)}
+                        .journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)
+                } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
+                else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
@@ -5167,8 +5167,10 @@ struct PersonalRoot: View {
               }
               .background {
                 if graded && page.compositionPaper == nil {
-                    if let color=page.paperColor {color.color}
-                    else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
+                    Group {
+                        if let color=page.paperColor {color.color}
+                        else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
+                    }.journalMaterial(page.basePaperMaterial,unit:board.unit)
                 }
               }
               .overlay {
@@ -5251,8 +5253,10 @@ struct PersonalRoot: View {
         .frame(width: board.size.width, height: board.size.height)
         .background {
             if page.pageGrade?.nonNeutral == nil && page.compositionPaper == nil {
-                if let color = page.paperColor { color.color }
-                else { PersonalPaper(theme:theme,finish:paperPreview ?? page.finish) }
+                Group {
+                    if let color = page.paperColor { color.color }
+                    else { PersonalPaper(theme:theme,finish:paperPreview ?? page.finish) }
+                }.journalMaterial(page.basePaperMaterial,unit:board.unit)
             }
         }
         .overlay {
@@ -6703,8 +6707,10 @@ struct PersonalRoot: View {
                                           images: renderedImages, trimmedImages: frameTrim, rasterGrade: true)
             .background {
                 if page.compositionPaper == nil {
-                    if let color = page.paperColor { color.color }
-                    else { PersonalPaper(theme: paperTheme, finish: page.finish) }
+                    Group {
+                        if let color = page.paperColor { color.color }
+                        else { PersonalPaper(theme: paperTheme, finish: page.finish) }
+                    }.journalMaterial(page.basePaperMaterial,unit:board.unit)
                 }
             }
         let renderer=ImageRenderer(content:content)
@@ -6993,6 +6999,7 @@ struct PersonalRoot: View {
                     }
                     editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
                     editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
+                    if !layer.isEmptyPhotoFrame {editorSectionButton(.material,icon:"square.grid.3x3.fill",label:studioText("材质","Material"),day:day)}
                 }
                 if layer.locked != true && (layer.photoMovie != nil || layer.dynamicSticker != nil) {
                     editorDockButton(layer.motionPaused == true ? "play.fill":"pause.fill",layer.motionPaused == true ? "Play":"Pause","Motion playback") {
