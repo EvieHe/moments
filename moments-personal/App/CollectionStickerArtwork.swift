@@ -80,24 +80,26 @@ private struct JournalListMotionArtwork<Artwork:View>:View {
     @ViewBuilder let artwork:(UIImage)->Artwork
     @Environment(\.scenePhase) private var scene
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.journalMotionLoad) private var motionLoad
     @State private var frame:UIImage?
     @State private var token:UUID?
     private struct Request:Equatable {
         let motion:JournalDynamicSticker
         let tier:JournalPreviewTier
         let active:Bool
+        let sampleRate:Int
     }
     var body:some View {
-        let request=Request(motion:motion,tier:tier,active:scene == .active && !reduced)
+        let rate=max(1,min(JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:motion.fps),12/max(1,motionLoad)))
+        let request=Request(motion:motion,tier:tier,active:scene == .active && !reduced,sampleRate:rate)
         artwork(request.active ? (frame ?? still):still)
             .task(id:request) {
                 let id=UUID();token=id;frame=nil
                 defer {if token==id {token=nil;frame=nil}}
                 guard request.active,motion.valid else{return}
                 let started=ProcessInfo.processInfo.systemUptime
-                let rate=max(1,min(6,motion.fps))
                 let clock=ContinuousClock()
-                let tick=Duration.nanoseconds(Int64(1_000_000_000/rate))
+                let tick=Duration.nanoseconds(Int64(1_000_000_000/request.sampleRate))
                 var previous:String?
                 while !Task.isCancelled,token==id {
                     let deadline=clock.now+tick
@@ -195,14 +197,14 @@ struct StickerListSettings: View {
             }.padding(.vertical,8).accessibilityHidden(true)
         }
         DisclosureGroup(MomentL10n.text("Outline")) {
-            Toggle(MomentL10n.text("Outline"),isOn:$outline)
+            Toggle(MomentL10n.text("Outline"),isOn:$outline).accessibilityIdentifier("sticker-list-outline-enabled")
             if outline {
                 ColorPicker(MomentL10n.text("Edge color"),selection:color($outlineColor,fallback:.white),supportsOpacity:false)
                 adjustment("Width",$edgeWidth,range:1...4,step:0.2)
             }
-        }
+        }.accessibilityIdentifier("sticker-list-outline-controls")
         DisclosureGroup(MomentL10n.text("Shadow")) {
-            Toggle(MomentL10n.text("Shadow"),isOn:$shadow)
+            Toggle(MomentL10n.text("Shadow"),isOn:$shadow).accessibilityIdentifier("sticker-list-shadow-enabled")
             if shadow {
                 ColorPicker(MomentL10n.text("Color"),selection:color($shadowColor,fallback:.black),supportsOpacity:false)
                 adjustment("Opacity",$shadowOpacity,range:0...0.4,step:0.01)
@@ -210,11 +212,11 @@ struct StickerListSettings: View {
                 adjustment("Horizontal offset",$shadowX,range:-8...8,step:0.5)
                 adjustment("Vertical offset",$shadowY,range:-8...8,step:0.5)
             }
-        }
+        }.accessibilityIdentifier("sticker-list-shadow-controls")
         DisclosureGroup(MomentL10n.text("Size & spacing")) {
             adjustment("Size",$density,range:2...6,step:0.5)
             adjustment("Spacing",$spacing,range:4...20,step:1)
-        }
+        }.accessibilityIdentifier("sticker-list-density-controls")
         Picker(MomentL10n.text("Background"),selection:$backdrop) {
             ForEach(StickerListBackdrop.allCases) {value in
                 Text(MomentL10n.text(value.rawValue)).tag(value.rawValue)
@@ -224,6 +226,6 @@ struct StickerListSettings: View {
             outline=true;edgeWidth=2.2;outlineColor="#FFFDF8"
             shadow=true;shadowColor="#302820";shadowOpacity=0.10;shadowRadius=4;shadowX=0;shadowY=2
             backdrop=StickerListBackdrop.clear.rawValue;density=4.5;spacing=10
-        }
+        }.accessibilityIdentifier("sticker-list-restore-default")
     }
 }
