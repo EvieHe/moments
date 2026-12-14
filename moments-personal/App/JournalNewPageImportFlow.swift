@@ -226,6 +226,7 @@ struct JournalLegacySubjectReviewDrawer:View {
     let toggle:(JournalSubjectReviewID)->Void
     let toggleAll:()->Void
     let confirm:()->Void
+    let retry:()->Void
     let cancel:()->Void
 
     var body:some View {
@@ -262,6 +263,9 @@ struct JournalLegacySubjectReviewDrawer:View {
                             if review.unavailable>0 {
                                 Text(studioText("未能提取的素材","Items without subjects")+" "+String(review.unavailable))
                                     .font(.caption).foregroundStyle(.secondary)
+                                if review.ready {
+                                    Button(studioText("重试失败项","Retry unavailable items"),action:retry).frame(minHeight:44)
+                                }
                             }
                         }.padding(.horizontal,16).padding(.vertical,8)
                     }.scrollIndicators(.hidden)

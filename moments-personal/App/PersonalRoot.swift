@@ -740,6 +740,7 @@ struct PersonalRoot: View {
     @State private var batchTask: Task<Void, Never>?
     @EditorHeapState private var batchSubjectReview:JournalLegacySubjectReview? = nil
     @EditorHeapState private var batchSubjectDecision:Set<JournalSubjectReviewID>? = nil
+    @State private var batchSubjectRetry=false
     @State private var batchProgress = ""
     @State private var batchImportMessage: String?
     @State private var batchCompleted = 0
@@ -1516,7 +1517,7 @@ struct PersonalRoot: View {
                     guard let current=batchSubjectReview,current.ready,!current.selection.selected.isEmpty,
                           batchSubjectDecision==nil else{return}
                     batchSubjectDecision=current.selection.selected
-                },cancel:{batchTask?.cancel()})
+                },retry:{if batchSubjectReview?.ready==true && batchSubjectDecision==nil {batchSubjectRetry=true}},cancel:{batchTask?.cancel()})
                     .tint(theme.ink).transition(.move(edge:.bottom).combined(with:.opacity)))
             } else if let draft=dailyDraft {
                 return AnyView(DailyCapturePreview(draft:draft,ink:theme.ink,paper:ivory,message:batchImportMessage,
@@ -1682,11 +1683,11 @@ struct PersonalRoot: View {
             dynamicStickerDestination=nil;dynamicStickerSources=[];dynamicStickerDay=nil
         }){
             DynamicStickerBatchEditor(initialSources:dynamicStickerSources) {results in
-                guard let destination=dynamicStickerDestination else{throw PersonalStorageError.invalid}
+                guard let destination=dynamicStickerDestination,scenePhase == .active,(!privacyEnabled || unlocked) else{throw PersonalStorageError.invalid}
                 switch destination {
                 case .paper(let day):
                     guard capture.route == .paper(day),editing else{throw PersonalStorageError.invalid}
-                    let added=try store.keepDynamicStickers(results,day:day)
+                    let added=try store.keepDynamicStickers(results,day:day,automatic:false)
                     finishOrdinaryImport(added,day:day)
                 case .daily(let day):
                     guard capture.route == .home,PersonalDay.date(day) != nil else{throw PersonalStorageError.invalid}
@@ -9814,7 +9815,7 @@ struct PersonalRoot: View {
         batchCompleted = 0
         batchTotal = count
         batchProgress = MomentL10n.text("Finding subjects…")
-        batchSubjectDecision=nil
+        batchSubjectDecision=nil;batchSubjectRetry=false
         let reviewTitle=dailyDraftID != nil ? studioText("记录","Record"):(libraryTarget != nil ? studioText("收藏","Collect"):studioText("确认使用","Use stickers"))
         withAnimation(JournalMotion.local(reduced:reduceMotion)) {
             batchSubjectReview=JournalLegacySubjectReview(title:reviewTitle,total:count)
@@ -9823,15 +9824,19 @@ struct PersonalRoot: View {
             let workspace = FileManager.default.temporaryDirectory.appendingPathComponent("MomentsBatch-" + UUID().uuidString, isDirectory: true)
             defer {
                 try? FileManager.default.removeItem(at: workspace)
-                batchSubjectReview=nil;batchSubjectDecision=nil
+                batchSubjectReview=nil;batchSubjectDecision=nil;batchSubjectRetry=false
                 batchTask = nil
             }
             do {
                 try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
                 var sources:[JournalBatchSource]=[]
                 var recovery=DailyBatchRecovery()
-                for index in 0..<count {
+                var pendingIndices=Array(0..<count)
+                while true {
+                batchSubjectReview?.ready=false
+                for index in pendingIndices {
                     try Task.checkCancellation()
+                    recovery.beginRetry(index)
                     batchProgress = MomentL10n.format("Photo %lld of %lld", Int64(index + 1), Int64(count))
                     do {
                         let extracted:JournalBatchSource?
@@ -9840,7 +9845,9 @@ struct PersonalRoot: View {
                         } else {
                             let data = try await load(index)
                             try Task.checkCancellation()
-                            extracted=try await JournalSubjectLiftService.extractAll(data, into: workspace.appendingPathComponent("photo-\(index)"),filterFragments:dailyDraftID != nil)
+                            let directory=workspace.appendingPathComponent("photo-\(index)")
+                            try? FileManager.default.removeItem(at:directory)
+                            extracted=try await JournalSubjectLiftService.extractAll(data, into:directory,filterFragments:dailyDraftID != nil)
                         }
                         try Task.checkCancellation()
                         if var source = extracted {
@@ -9852,17 +9859,16 @@ struct PersonalRoot: View {
                                 return JournalSubjectReviewTile(id:JournalSubjectReviewID(source:index,ordinal:ordinal),preview:preview,motion:false,original:false)
                             }
                             batchSubjectReview?.tiles.append(contentsOf:tiles)
+                            batchSubjectReview?.tiles.sort{$0.id<$1.id}
                             batchSubjectReview?.selection.replace(source:index,count:tiles.count)
                         } else {recovery.foundNoSubject(index)}
                     } catch is CancellationError {throw CancellationError()}
                     catch {
-                        // Existing explicit paper/library imports retain their
-                        // previous all-or-nothing failure behavior.
-                        guard dailyDraftID != nil else {throw error}
                         recovery.didFail(index)
                     }
-                    batchCompleted = index + 1
-                    batchSubjectReview?.completed=index+1
+                    let done=min(count,(batchSubjectReview?.completed ?? 0)+1)
+                    batchCompleted=done
+                    batchSubjectReview?.completed=done
                     batchSubjectReview?.unavailable=recovery.empty.count+recovery.failed.count
                 }
                 try Task.checkCancellation()
@@ -9873,17 +9879,23 @@ struct PersonalRoot: View {
                 } else if let sourceID {
                     guard capture.route == .photo, capture.origin == day, capture.source?.id == sourceID else { return }
                 } else { guard capture.route == .paper(day) else { return } }
-                guard !sources.isEmpty else {
-                    reportBatchMessage(!recovery.failed.isEmpty ? "Could not add stickers. Try again.":"No separate subjects found.")
-                    return
-                }
                 batchSubjectReview?.ready=true
                 // Keep the original workspace alive until an explicit decision.
                 // Cancellation/route changes release it through the task defer.
-                while batchSubjectDecision==nil {
+                while batchSubjectDecision==nil && !batchSubjectRetry {
                     try Task.checkCancellation()
                     try await Task.sleep(for:.milliseconds(40))
                 }
+                try Task.checkCancellation()
+                if batchSubjectRetry && batchSubjectDecision==nil {
+                    batchSubjectRetry=false
+                    pendingIndices=recovery.retryIndices
+                    batchSubjectReview?.completed=count-pendingIndices.count
+                    continue
+                }
+                break
+                }
+                sources.sort{($0.photoIndex ?? 0)<($1.photoIndex ?? 0)}
                 try Task.checkCancellation()
                 guard let chosen=batchSubjectDecision,!chosen.isEmpty,scenePhase == .active,
                       !privacyEnabled || unlocked else{return}

@@ -118,6 +118,7 @@ struct DailyBatchRecovery {
     private(set) var empty=Set<Int>()
     mutating func didFail(_ index:Int) {failed.insert(index);empty.remove(index)}
     mutating func foundNoSubject(_ index:Int) {if !failed.contains(index) {empty.insert(index)}}
+    mutating func beginRetry(_ index:Int) {failed.remove(index);empty.remove(index)}
     var retryIndices:[Int] {failed.union(empty).sorted()}
 }
 

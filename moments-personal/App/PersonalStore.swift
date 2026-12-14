@@ -2387,7 +2387,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func keepDynamicStickers(_ results:[DynamicStickerResult],day:String,collection:UUID?=nil,
-                             insertIntoPage:Bool=true,recordDaily:Bool=true,assignDefault:Bool=false)throws->[PersonalLayer] {
+                             insertIntoPage:Bool=true,recordDaily:Bool=true,assignDefault:Bool=false,automatic:Bool=true)throws->[PersonalLayer] {
         guard (1...6).contains(results.count),canOpen(day),!stagingPlacement,pendingPlacement==nil,
               !(assignDefault && collection != nil),
               collection.map({id in (notebook.stickerCollections ?? []).contains(where:{$0.id==id})}) ?? true else {
@@ -2423,7 +2423,7 @@ final class PersonalStore: ObservableObject {
             try write {value in
                 if insertIntoPage {
                     var page=Self.openPage(day,in:value)
-                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:incoming.count>1)
+                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic && incoming.count>1,natural:!automatic)
                     try Self.save(page,day:day,in:&value)
                 }
                 for (key,still,sequence) in records {

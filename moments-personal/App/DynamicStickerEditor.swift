@@ -468,152 +468,240 @@ struct JournalLayoutStaticSubjectPicker:View {
 
 /// Production multi-selection path. The same tracking session used by the
 /// manual editor processes one source at a time and rejects ambiguous tracks.
+@MainActor
 struct DynamicStickerBatchEditor:View {
     var initialSources:[PickedPaperBackground]=[]
     let save:([DynamicStickerResult])throws->Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
-    @StateObject private var session=DynamicStickerSession()
     @State private var picker=false
     @State private var manual=false
     @State private var started=false
     @State private var task:Task<Void,Never>?
-    @State private var pending:[NSItemProvider]=[]
-    @State private var manualSource:PickedPaperBackground?
+    @State private var token=UUID()
+    private enum Input {
+        case provider(NSItemProvider)
+        case picked(PickedPaperBackground)
+    }
+    @State private var inputs:[Input]=[]
+    @State private var sourceCache:[Int:PickedPaperBackground]=[:]
+    @State private var sessions:[Int:DynamicStickerSession]=[:]
+    @State private var tiles:[JournalSubjectReviewTile]=[]
+    @State private var selection=JournalSubjectReviewSelection()
+    @State private var results:[JournalSubjectReviewID:DynamicStickerResult]=[:]
+    @State private var failedSources:Set<Int>=[]
+    @State private var failedTracks:Set<JournalSubjectReviewID>=[]
     @State private var completed=0
     @State private var count=0
+    @State private var tracking=false
     @State private var message:String?
+    @State private var manualIndex:Int?
+    @State private var manualCommitted=false
 
     var body:some View {
         NavigationStack {
-            VStack(spacing:18) {
-                if task != nil {
-                    ProgressView(value:Double(completed)+session.progress,total:Double(max(1,count)))
-                    Text("\(completed) / \(count)").font(.caption.monospacedDigit())
-                    Text("Extracting dynamic stickers locally").font(.footnote)
-                }
-                if let message {Text(message).font(.footnote).multilineTextAlignment(.center)}
-                Button("Choose Live Photos"){picker=true}.disabled(task != nil)
-                if !pending.isEmpty {
-                    Button("Retry failed"){process(pending)}.disabled(task != nil)
-                } else if let manualSource {
-                    Button("Retry Live Photo"){process(sources:[manualSource])}.disabled(task != nil)
-                }
-                Button("Choose subject manually"){manual=true}.disabled(task != nil)
-            }.padding(24).navigationTitle("Dynamic Stickers")
+            VStack(spacing:0) {
+                HStack {
+                    Text(studioText("已识别","Found")+" "+String(tiles.count)+" · "+studioText("已选","Selected")+" "+String(selection.selected.count))
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                    Spacer()
+                    if !tiles.isEmpty {
+                        Button(selection.selected == selection.available ? studioText("取消全选","Deselect all"):studioText("全选","Select all")) {
+                            selection.toggleAll()
+                        }.frame(minHeight:44).disabled(tracking)
+                    }
+                }.padding(.horizontal,16)
+                ScrollView {
+                    VStack(alignment:.leading,spacing:12) {
+                        JournalSubjectReviewGrid(tiles:tiles.sorted{$0.id<$1.id},selected:selection.selected,toggle:{id in
+                            guard !tracking else{return}
+                            selection.toggle(id,limit:6)
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        })
+                        if task != nil {
+                            ProgressView(value:Double(completed),total:Double(max(1,count)))
+                            Text((tracking ? studioText("正在生成动态贴纸","Creating dynamic stickers"):studioText("正在提取主体","Extracting subjects"))+" "+String(completed)+"/"+String(count))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if !failedSources.isEmpty {
+                            Text(studioText("未能识别的素材","Unavailable sources")+" "+String(failedSources.count))
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button(studioText("重试失败项","Retry unavailable items")) {load(failedSources.sorted())}
+                                .frame(minHeight:44).disabled(task != nil)
+                        }
+                        if !failedTracks.isDisjoint(with:selection.selected) {
+                            Text(studioText("部分主体跟踪失败，可反选或再次确认重试。","Some tracks failed. Deselect them or confirm again to retry."))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if let message {Text(message).font(.caption).foregroundStyle(.secondary)}
+                        if task == nil && tiles.isEmpty && inputs.isEmpty {
+                            Button(studioText("选择实况照片","Choose Live Photos")) {picker=true}.frame(minHeight:44)
+                        }
+                        if task == nil && (tiles.isEmpty || !failedSources.isEmpty || !failedTracks.isEmpty) {
+                            Button(studioText("手动选择主体","Choose subject manually")) {
+                                manualIndex=failedSources.sorted().first(where:{sourceCache[$0] != nil}) ?? failedTracks.sorted().first?.source
+                                manual=true
+                            }.frame(minHeight:44)
+                        }
+                    }.padding(.horizontal,16).padding(.vertical,8)
+                }.scrollIndicators(.hidden)
+                VStack(spacing:8) {
+                    if selection.selected.count>6 {
+                        Text(studioText("最多选择 6 个动态贴纸","Select up to 6 dynamic stickers"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Button(action:confirm) {
+                        Text(studioText("确认使用","Use stickers")+" ("+String(selection.selected.count)+")")
+                            .font(.body.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44)
+                    }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
+                        .disabled(task != nil || selection.selected.isEmpty || selection.selected.count>6)
+                        .accessibilityIdentifier("subject-review-confirm")
+                }.padding(.horizontal,16).padding(.vertical,12).background(.regularMaterial)
+            }.navigationTitle(studioText("贴纸预览","Preview stickers"))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar {ToolbarItem(placement:.cancellationAction) {
-                    Button("Cancel"){stop();dismiss()}
-                }}
+                .toolbar {
+                    ToolbarItem(placement:.cancellationAction) {
+                        Button(MomentL10n.text("Cancel")) {stop();dismiss()}
+                    }
+                    ToolbarItem(placement:.primaryAction) {
+                        Button {picker=true} label:{Image(systemName:"photo.on.rectangle")}
+                            .accessibilityLabel(studioText("选择实况照片","Choose Live Photos")).disabled(task != nil)
+                    }
+                }
         }
         .sheet(isPresented:$picker) {
             LiveForegroundPicker(limit:6) {providers in
                 picker=false
-                if !providers.isEmpty {process(providers)}
+                if !providers.isEmpty {begin(Array(providers.prefix(6)).map(Input.provider))}
             }
         }
-        .sheet(isPresented:$manual) {
-            DynamicStickerEditor(initialSource:manualSource) {result in try save([result])}
+        .sheet(isPresented:$manual,onDismiss:{if manualCommitted {dismiss()}}) {
+            DynamicStickerEditor(initialSource:manualIndex.flatMap{sourceCache[$0]}) {result in
+                guard let index=manualIndex else {try save([result]);manualCommitted=true;return}
+                let id=JournalSubjectReviewID(source:index,ordinal:0)
+                let other=results.filter{$0.key.source != index}.values.map(Self.byteCount)
+                guard JournalImportBudget.fits(adding:Self.byteCount(result),occupied:other) else{throw PersonalStorageError.invalid}
+                sessions[index]?.cancel();sessions[index]=nil
+                results=results.filter{$0.key.source != index};results[id]=result
+                tiles.removeAll{$0.id.source==index}
+                let preview=result.frames.first.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)}
+                tiles.append(JournalSubjectReviewTile(id:id,preview:preview,motion:true,original:false))
+                selection.replace(source:index,count:1)
+                if !selection.selected.contains(id) {selection.toggle(id,limit:6)}
+                failedSources.remove(index);failedTracks=failedTracks.filter{$0.source != index}
+            }
         }
         .onAppear {
             if !started {
                 started=true
                 if initialSources.isEmpty {picker=true}
-                else {process(sources:initialSources)}
+                else {begin(Array(initialSources.prefix(6)).map(Input.picked))}
             }
         }
         .onChange(of:phase) {_,value in
             if value == .background && task != nil {
-                stop()
-                message="Processing interrupted. Retry the selected Live Photos."
+                interrupt()
+                failedSources.formUnion(inputs.indices.filter{index in
+                    !tiles.contains(where:{$0.id.source==index})
+                })
+                message=studioText("处理已中断，可继续重试。","Processing interrupted. You can retry.")
             }
         }
-        .onDisappear {stop()}
+        .onDisappear {if !manual && !picker {stop()}}
     }
 
+    private static func byteCount(_ result:DynamicStickerResult)->Int {
+        result.still.count+result.movie.count+result.frames.reduce(0){$0+$1.count}
+    }
+
+    private func interrupt() {
+        token=UUID();task?.cancel();task=nil;tracking=false
+        for session in sessions.values where session.working {session.stopTracking()}
+    }
     private func stop() {
-        task?.cancel()
-        task=nil
-        session.cancel()
+        interrupt()
+        for session in sessions.values {session.cancel()}
+        sessions=[:]
     }
-
-    private func waitForSession() async throws {
-        while session.working {
-            try Task.checkCancellation()
-            try await Task.sleep(for:.milliseconds(30))
-        }
-        try Task.checkCancellation()
+    private func begin(_ next:[Input]) {
+        guard task==nil,!next.isEmpty else{return}
+        stop()
+        inputs=next;sourceCache=[:];tiles=[];selection = .init();results=[:]
+        failedSources=[];failedTracks=[];message=nil
+        load(Array(inputs.indices))
     }
-
-    private enum Input {
-        case provider(NSItemProvider)
-        case picked(PickedPaperBackground)
-    }
-    private func process(_ providers:[NSItemProvider]) {
-        let selected=Array(providers.prefix(6))
-        process(selected.map(Input.provider),retryProviders:selected)
-    }
-    private func process(sources:[PickedPaperBackground]) {
-        let selected=Array(sources.prefix(6))
-        process(selected.map(Input.picked),retryProviders:[])
-        manualSource=selected.first
-    }
-    private func process(_ inputs:[Input],retryProviders:[NSItemProvider]) {
-        guard task==nil,!inputs.isEmpty else{return}
-        pending=retryProviders;manualSource=nil;count=inputs.count;completed=0;message=nil
+    private func load(_ indices:[Int]) {
+        guard task==nil,!indices.isEmpty else{return}
+        let epoch=UUID();token=epoch;completed=0;count=indices.count;message=nil
         task=Task { @MainActor in
-            defer {if !Task.isCancelled {task=nil;session.cancel()}}
-            var results:[DynamicStickerResult]=[],failed:[NSItemProvider]=[],totalBytes=0
-            for input in inputs {
-                var fallback:PickedPaperBackground?
+            defer {if token==epoch {task=nil}}
+            for index in indices {
+                guard !Task.isCancelled,token==epoch,inputs.indices.contains(index) else{return}
                 do {
-                    try Task.checkCancellation()
                     let picked:PickedPaperBackground
-                    switch input {
-                    case .provider(let provider):picked=try await PaperBackgroundLoader.load(provider)
-                    case .picked(let value):picked=value
+                    if let cached=sourceCache[index] {picked=cached}
+                    else {
+                        switch inputs[index] {
+                        case .provider(let provider):picked=try await PaperBackgroundLoader.load(provider)
+                        case .picked(let value):picked=value
+                        }
+                        guard !Task.isCancelled,token==epoch else{return}
+                        let occupied=sourceCache.values.map{$0.still.count+($0.movie?.count ?? 0)}
+                        guard JournalImportBudget.fits(adding:picked.still.count+(picked.movie?.count ?? 0),occupied:occupied) else{throw PersonalStorageError.invalid}
+                        sourceCache[index]=picked
                     }
-                    fallback=picked
-                    try Task.checkCancellation()
-                    session.load(picked)
-                    try await waitForSession()
-                    if session.candidates.isEmpty && session.duration>0.4 {
-                        session.seek(session.duration*0.25)
-                        try await waitForSession()
-                    }
-                    let ranked=session.candidates.sorted {
-                        let lhs=$0.bounds.width*$0.bounds.height,rhs=$1.bounds.width*$1.bounds.height
-                        return lhs == rhs ? $0.id<$1.id : lhs>rhs
-                    }
-                    guard let subject=ranked.first else{throw JournalLiftError.noSubjects}
-                    // Do not guess between two similarly prominent subjects.
-                    if ranked.count>1 {
-                        let runner=ranked[1].bounds.width*ranked[1].bounds.height
-                        guard subject.bounds.width*subject.bounds.height>=runner*1.2 else{throw JournalLiftError.noSubjects}
-                    }
-                    session.selected=subject.id
-                    session.generate(length:3)
-                    try await waitForSession()
-                    guard let result=session.result else{throw JournalLiftError.noSubjects}
-                    let bytes=result.still.count+result.movie.count+result.frames.reduce(0){$0+$1.count}
-                    guard bytes<=128_000_000-totalBytes else{throw JournalLiftError.invalidMask}
-                    results.append(result);totalBytes+=bytes
+                    let session=try await DynamicStickerSession.reviewSource(picked,acceptsLongVideo:false)
+                    guard !Task.isCancelled,token==epoch else{session.cancel();return}
+                    sessions[index]?.cancel();sessions[index]=session
+                    let choices=session.reviewCandidates
+                    tiles.removeAll{$0.id.source==index}
+                    tiles.append(contentsOf:choices.enumerated().map {ordinal,candidate in
+                        let bytes=try? Data(contentsOf:candidate.url,options:.mappedIfSafe)
+                        return JournalSubjectReviewTile(id:.init(source:index,ordinal:ordinal),preview:bytes.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)},motion:true,original:false)
+                    })
+                    selection.replace(source:index,count:choices.count)
+                    failedSources.remove(index)
                 } catch {
-                    if Task.isCancelled {return}
-                    if let fallback {manualSource=fallback}
-                    if case .provider(let provider)=input {failed.append(provider)}
+                    guard !Task.isCancelled,token==epoch else{return}
+                    failedSources.insert(index)
                 }
                 completed+=1
-                session.cancel()
             }
-            guard !Task.isCancelled else{return}
-            guard !results.isEmpty else{message="No unambiguous subject could be tracked. Retry or choose a subject manually.";return}
-            do {
-                try save(results)
-                pending=failed
-                if failed.isEmpty {dismiss()}
-                else {message="\(results.count) added; \(failed.count) could not be tracked. Retry or choose the subject manually."}
-            } catch {message=error.localizedDescription}
+        }
+    }
+
+    private func confirm() {
+        let ids=selection.ordered
+        guard task==nil,phase == .active,(1...6).contains(ids.count) else{return}
+        let unresolved=ids.filter{results[$0]==nil}
+        if unresolved.isEmpty {
+            let chosen=ids.compactMap{results[$0]}
+            guard chosen.count==ids.count else{return}
+            do {try save(chosen);stop();dismiss()}
+            catch {message=error.localizedDescription}
+            return
+        }
+        let epoch=UUID();token=epoch;tracking=true;completed=0;count=unresolved.count;message=nil
+        failedTracks.subtract(unresolved)
+        task=Task { @MainActor in
+            defer {if token==epoch {task=nil;tracking=false}}
+            for id in unresolved {
+                guard !Task.isCancelled,token==epoch else{return}
+                do {
+                    guard let session=sessions[id.source] else{throw JournalLiftError.noSubjects}
+                    let result=try await session.trackReviewCandidate(id.ordinal)
+                    guard !Task.isCancelled,token==epoch else{return}
+                    guard JournalImportBudget.fits(adding:Self.byteCount(result),occupied:results.values.map(Self.byteCount)) else{throw PersonalStorageError.invalid}
+                    results[id]=result
+                } catch {
+                    guard !Task.isCancelled,token==epoch else{return}
+                    failedTracks.insert(id)
+                }
+                completed+=1
+            }
+            guard !Task.isCancelled,token==epoch else{return}
+            task=nil;tracking=false
+            if failedTracks.isDisjoint(with:selection.selected) {confirm()}
         }
     }
 }
