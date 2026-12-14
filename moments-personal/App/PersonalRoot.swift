@@ -8220,7 +8220,7 @@ struct PersonalRoot: View {
             let page=directParameterPreview ?? studioDraft?.proposed ?? store.displayPage(day)
             if page.studio != nil {
                 studioVacantCanvasGuides(day,page:page,board:board,allowFill:directParameterPreview==nil && !studioSlotEditing)
-                if studioSlotEditing,studioDraft==nil,directParameterPreview==nil {
+                if studioSlotEditing,directParameterPreview==nil {
                     studioSlotEditCanvas(day,page:page,board:board)
                 }
             }
@@ -8336,11 +8336,30 @@ struct PersonalRoot: View {
         }
     }
 
+    private func studioSlotSourceIsCurrent(_ day:String,page:PersonalPage)->Bool {
+        if let draft=studioDraft {
+            return draft.day==day && draft.proposed==page && store.displayPage(day)==draft.source
+        }
+        return store.displayPage(day)==page
+    }
+
     private func completeStudioSlotMove(_ day:String,page:PersonalPage,id:UUID,target:Int) {
         guard studioSlotEditing,editing,capture.route == .paper(day),
-              editorSession.editorInspector == .studio,studioDraft==nil,
-              !paperTouches.blocked,!paperPinching,store.displayPage(day)==page else{return}
+              editorSession.editorInspector == .studio,
+              !paperTouches.blocked,!paperPinching,studioSlotSourceIsCurrent(day,page:page) else{return}
         do {
+            if let draft=studioDraft {
+                let staged=try store.stagingStudioPreviewMove(id,to:target,day:day,preview:page,
+                    expected:draft.source,staged:stagedLayoutMedia)
+                let proposed=try store.studioStagedProposal(draft.recipe,staged:staged)
+                invalidateArrangementImports()
+                stagedLayoutMedia=staged
+                studioDraft=StudioDraft(day:day,source:draft.source,proposed:proposed,
+                    recipe:draft.recipe,keeping:nil,package:draft.package,
+                    importedBackgroundPreview:draft.importedBackgroundPreview,preserveGrid:false)
+                UISelectionFeedbackGenerator().selectionChanged()
+                return
+            }
             let next=try store.studioMovedMediaProposal(page,id:id,to:target)
             if commitDirectSave(day,source:page,preview:next,action:{try store.moveStudioMedia(id,to:target,day:day,expected:page)}) {
                 UISelectionFeedbackGenerator().selectionChanged()
@@ -8381,7 +8400,7 @@ struct PersonalRoot: View {
                 .sequenced(before:DragGesture(minimumDistance:0,coordinateSpace:.named("personalCapture")))
                 .updating($studioSlotGestureActive){_,active,transaction in active=true;transaction.animation=nil}
                 .onChanged {value in
-                    guard studioSlotEditing,!paperTouches.blocked,!paperPinching,store.displayPage(day)==page,
+                    guard studioSlotEditing,!paperTouches.blocked,!paperPinching,studioSlotSourceIsCurrent(day,page:page),
                           case .second(true,let drag)=value else{return}
                     if studioSlotDragSource==nil {
                         studioSlotDragSource=page;calendarSlotDragID=layer.id
