@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T07:41:28.052Z",
+  "updated_at": "2026-12-14T08:53:19.941Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1540,6 +1540,16 @@
       "repair_source": "8db1a16bb82a47f2235a35d2cb653897d5b92d7a",
       "repair": "Opt-in async with exact full-green ancestor and cumulative diff allowlist, Native + actual signed arm64 audit before upload; known Release failures block, unknown/high-risk strict. 9 classifier and 7 upload-gate mock scenarios passed. Main receipt workflow de6ddf08706461ef4ed0188197cfc73fb304a67a adds CI safety and TestFlight completion callbacks, 4 mock checks passed. Runbook 033c4cdc0e4c4ff74fb32a28375e385d3cb9757b defines durable Work handoff, not a claim of Work wakeup.",
       "next": "Preserve current CI/TestFlight runs 49242540110 / 49242806970 and 49240943466 / 49241087420. First candidate including workflow change must use strict lane and form a new full-green baseline. Then verify a naturally occurring eligible visual candidate actually uploads with Release still running, callback receipt source/attempt matches, CI completes and first_green publishes. If post-upload safety fails, notify owner and repair urgently. Validate real scheduled receipt consumption; Work callback requires supported explicit binding."
+    },
+    {
+      "id": "ci-49240943466-release-smoke-timeout",
+      "status": "open",
+      "failed_source": "bb5b6c5bdf6bbcaf4069071860968b168d30f8c2",
+      "failed_run": 49240943466,
+      "job": 151487715456,
+      "blocked_release": 49241087420,
+      "observed": "Release smoke job hit configured 40-minute limit while UI smoke was still operating; no assertion failure observed. Build Timing Summary 08:43:11Z, canceled 08:47:40Z; archive passed 08:22:54Z but upload blocked.",
+      "next": "Do not restart superseded release. Track exact latest eraser release 49242806970/CI 49242540110; compare Release build and simulator timings without weakening checks."
     }
   ],
   "integration_ci_handoff": {
