@@ -508,7 +508,10 @@ struct StudioPicker: View {
                                 .position(x:frame.midX*66,y:frame.midY*88)
                         }
                     }
-                    StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true)
+                    let shown=Set((0..<min(recipe.capacity,31)).filter{ i in
+                        i<media.count || recipe.kind != .lamp || i%3 == 1
+                    })
+                    StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true,previewFilledSlots:shown)
                 }.frame(width:66,height:88).clipShape(RoundedRectangle(cornerRadius:7))
                  .overlay {if recipe == (selectedTemplate ?? page.studio) {RoundedRectangle(cornerRadius:7).strokeBorder(lineWidth:2)}}
                 Text(verbatim:name).font(.caption)
