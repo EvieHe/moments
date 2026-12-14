@@ -3286,7 +3286,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout:5))
         XCTAssertFalse(transform.exists)
         original.tap()
-        XCTAssertFalse(open.exists)
+        let deselected=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:open)
+        XCTAssertEqual(XCTWaiter.wait(for:[deselected],timeout:2),.completed,
+                       "A second physical tap on the same text must close the normal selection tools")
     }
 
     @MainActor
