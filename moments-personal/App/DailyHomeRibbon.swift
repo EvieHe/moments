@@ -191,6 +191,7 @@ struct DailyHomeRibbon: View {
     private final class DailyRibbonMotionGeometry {
         var frames:[UUID:CGRect]=[:]
     }
+    private var prewarmAllowed:Bool { playbackAllowed && scenePhase == .active && !memorySuspended && !pinching && !dragging && !edgeSettling }
     private var canPlay:Bool { playbackAllowed && scenePhase == .active && !reduceMotion && !pinching && !dragging && !edgeSettling && edgeDirection==nil && !memorySuspended }
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("moments.sticker.ribbon.density") private var density = 4.5
@@ -203,7 +204,7 @@ struct DailyHomeRibbon: View {
         let key=PersonalDay.key(next)
         return key<=PersonalDay.today ? key:nil
     }
-    private func clearEdge() {edgeEpoch=UUID();edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgeSettling=false;dragging=false;edgePreviewRecords=[]}
+    private func clearEdge() {edgeEpoch=UUID();edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgeSettling=false;edgePreviewRecords=[]}
     private func previewEdge(_ direction:Int?,_ distance:CGFloat,_ nativeOffset:CGFloat,width:CGFloat) {
         guard !edgeSettling,!touches.blocked,!pinching else{return}
         guard let direction,let key=neighbor(direction) else{edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgePreviewRecords=[];return}
@@ -369,8 +370,8 @@ struct DailyHomeRibbon: View {
             .onChange(of:geometry.frame(in:.global),initial:true) {_,frame in railViewport=frame;updateMotion(motionGeometry.frames,viewport:frame)}
             .onChange(of:hostViewport) {_,_ in updateMotion(motionGeometry.frames,viewport:railViewport)}
             .environment(\.journalMotionLoad,max(1,activeMotion.count))
-            .task(id:day+":"+String(Int(cellWidth.rounded()))+":"+String(Int(gap.rounded()))+":"+String(playbackAllowed && !memorySuspended)) {
-                guard playbackAllowed,!memorySuspended else{return}
+            .task(id:day+":"+String(density)+":"+String(Int(gap.rounded()))+":"+String(prewarmAllowed)) {
+                guard prewarmAllowed else{return}
                 // Warm only the two adjacent edge windows; no animation frames
                 // are decoded for a day that has not been selected.
                 let count=DailyRibbonGeometry.windowCount(viewport:width,cellWidth:cellWidth,spacing:gap,inset:inset)
@@ -406,9 +407,9 @@ struct DailyHomeRibbon: View {
             }
             .onChange(of:scenePhase) {_,phase in
                 if phase == .active {memorySuspended=false}
-                if phase != .active {clearEdge();activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
+                if phase != .active {clearEdge();dragging=false;activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
             }
-            .onDisappear {clearEdge();activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
+            .onDisappear {clearEdge();dragging=false;activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
             .onAppear {
                 // An explicit day selection starts at the first photo; entering
                 // from the following day starts at the last photo instead.
@@ -475,11 +476,28 @@ private struct DailyHomePanObserver: UIViewRepresentable {
         var finish:(Int?)->Void={_ in}
         weak var scroll: UIScrollView?
         var start: DailyHomeRibbonSwipe.Edge?
+        private var settleTask:Task<Void,Never>?
+
+        private func settleAfterNativeScroll() {
+            settleTask?.cancel()
+            settleTask=Task { @MainActor [weak self] in
+                // UIKit publishes deceleration immediately after pan-end.
+                // Keep motion paused through the full native inertial scroll.
+                while !Task.isCancelled {
+                    do {try await Task.sleep(for:.milliseconds(50))} catch {return}
+                    guard let self,let scroll=self.scroll else{return}
+                    if !scroll.isTracking && !scroll.isDragging && !scroll.isDecelerating {
+                        self.tracking(false);return
+                    }
+                }
+            }
+        }
 
         func disconnect() {
             scroll?.panGestureRecognizer.removeTarget(self, action: #selector(observePan(_:)))
             scroll = nil
             start = nil
+            settleTask?.cancel();settleTask=nil
         }
 
         func connect(_ view: UIView) {
@@ -497,6 +515,7 @@ private struct DailyHomePanObserver: UIViewRepresentable {
             guard let scroll else { return }
             switch pan.state {
             case .began:
+                settleTask?.cancel();settleTask=nil
                 let minimum = -scroll.adjustedContentInset.left
                 let maximum = max(minimum, scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right)
                 start = initialEdge() ?? DailyHomeRibbonSwipe.Edge(offset: scroll.contentOffset.x, minimum: minimum, maximum: maximum)
@@ -510,10 +529,10 @@ private struct DailyHomePanObserver: UIViewRepresentable {
             case .ended:
                 let edge = start
                 start = nil
-                tracking(false)
                 finish(edge.flatMap{DailyHomeRibbonSwipe.dayOffset(from:$0,translation:pan.translation(in:scroll))})
+                settleAfterNativeScroll()
             case .cancelled, .failed:
-                start = nil;tracking(false);finish(nil)
+                start = nil;finish(nil);settleAfterNativeScroll()
             default:
                 break
             }
