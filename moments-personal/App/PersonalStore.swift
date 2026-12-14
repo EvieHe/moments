@@ -3912,6 +3912,12 @@ final class PersonalStore: ObservableObject {
             value.calendarLabelDate=target.calendarLabelDate
             if item.photoFrameWidth==prior.photoFrameWidth {value.photoFrameWidth=target.photoFrameWidth}
             if item.photoFrameHeight==prior.photoFrameHeight {value.photoFrameHeight=target.photoFrameHeight}
+            // A structural shape/corner adjustment affects inherited slot
+            // appearance, not a photo's explicit local style.
+            if item.photoShape==prior.photoShape && item.photoContour==prior.photoContour {
+                value.photoShape=target.photoShape;value.photoContour=target.photoContour
+            }
+            if item.cornerFraction==prior.cornerFraction {value.cornerFraction=target.cornerFraction}
             if item.templateStickerBaseEdge==prior.templateStickerBaseEdge {value.templateStickerBaseEdge=target.templateStickerBaseEdge}
             if item.isLamplightGrid,let newGrid=target.decoration,let oldGrid=prior.decoration {
                 if item.decoration?.width==oldGrid.width {value.decoration?.width=newGrid.width}
@@ -3947,12 +3953,17 @@ final class PersonalStore: ObservableObject {
             changed.append(try transform.applying(to:layer))
         }
         next.items=changed
-        var occupied=Set(changed.compactMap(\.studioSlotIndex))
+        var vacant=Set(next.studioVacantIndices)
         var remaining:[PersonalLayer]=[]
         for item in overflow {
-            guard let index=item.studioSlotIndex,index>=0,index<recipe.capacity,!occupied.contains(index),item.locked != true else{remaining.append(item);continue}
+            guard let index=item.studioSlotIndex,vacant.contains(index),item.locked != true else{remaining.append(item);continue}
             let placed=try transform.applying(to:studioArranged(recipe,item:item,index:index,bounds:paper,defaults:source.elementStyleDefaults ?? [:]))
-            next.items.append(placed);occupied.insert(index)
+            var candidate=next;candidate.items.append(placed)
+            // Never cover a locked obstruction, take an explicitly occupied
+            // slot, or reject the whole period just because a shelf item
+            // cannot safely return to the new paper geometry.
+            guard candidate.fitsPaper,candidate.paperGeometryValid else{remaining.append(item);continue}
+            next.items.append(placed);vacant.remove(index)
         }
         next.offPaperMedia=remaining
         if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}
