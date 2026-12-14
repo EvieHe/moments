@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T06:47:59.086Z",
+  "updated_at": "2026-12-14T07:19:16.349Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1462,13 +1462,20 @@
     },
     {
       "id": "ci-49209761340-daily-empty-page-swipe",
-      "status": "open",
+      "status": "verified_passed",
       "failed_source": "843a266dc1a3d41a3365f97c9b55087e1df8aa86",
       "failed_run": 49209761340,
       "job": 151390540040,
       "test": "testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal",
       "observed": "Previous-week navigation succeeded, then physical left swipe on empty collection did not reach an adjacent date. Edge-back and zero-write assertions not reached; independent monthly swipe has passed.",
-      "next": "After native build recovers, rerun exact UI scenario. Investigate empty-state child vertical scroll competing with horizontal paging if reproducible; preserve all original assertions."
+      "next": "Original exact simulator path passed; device usability is separate.",
+      "verification_source": "cfc5d5eddc6a7c98687b829e02f0ac03020557ce",
+      "verification_run": 49224207715,
+      "evidence": {
+        "job": 151436989019,
+        "test": "testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal",
+        "result": "passed 126.080s; UI-3 25/25"
+      }
     },
     {
       "id": "ci-49219430466-eraser-and-sticker-ui-compile",
