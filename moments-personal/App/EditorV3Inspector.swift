@@ -131,6 +131,7 @@ struct EditorV3Panel<Content: View>: View {
     var textWorkspaceHeight:CGFloat?=nil
     var confirmClose:Bool=false
     var cancel:(()->Void)?=nil
+    var cancelImmediately=false
     @ViewBuilder let content: () -> Content
     @State private var confirmDiscard=false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -153,9 +154,9 @@ struct EditorV3Panel<Content: View>: View {
             } else {
             HStack {
                 if cancel != nil {
-                    Button {confirmDiscard=true} label: {
+                    Button {if cancelImmediately {cancel?()} else {confirmDiscard=true}} label: {
                         Image(systemName:"xmark").font(.system(size:11,weight:.semibold)).frame(width:44,height:44).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text("Discard text edits"))
+                    }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text(cancelImmediately ? "Cancel":"Discard text edits"))
                 }
                 Text(MomentL10n.text(title)).font(.system(size: 13, weight: .semibold))
                     .accessibilityIdentifier("editor-inspector-" + title)
