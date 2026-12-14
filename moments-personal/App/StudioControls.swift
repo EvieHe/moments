@@ -251,6 +251,8 @@ struct StudioPicker: View {
     @State private var managingPreset:StudioSavedPreset?
     @State private var presetName=""
     @State private var namingPreset=false
+    @State private var presetIncludesBackground=false
+    @State private var presetIncludesAuthored=false
     @AppStorage(MomentTemplate.defaultKey) private var preferred = Data()
     @State private var importing = false
     @State private var editing = false
@@ -268,7 +270,7 @@ struct StudioPicker: View {
             if let managingPreset,let index=values.firstIndex(where:{$0.id==managingPreset.id}) {
                 values[index].name=String(name.prefix(60))
             } else {
-                let recipe=try MomentTemplate.capture(page)
+                let recipe=try MomentTemplate.capture(page,includeBackground:presetIncludesBackground,includeAuthored:presetIncludesAuthored)
                 values.append(StudioSavedPreset(name:String(name.prefix(60)),recipe:recipe))
             }
             libraryData=try StudioSavedPreset.encoded(values)
@@ -377,10 +379,11 @@ struct StudioPicker: View {
                                 Button(studioText("改文字","Caption")) {caption=current.caption;editing=true}
                                 Button(studioText("装饰","Ornaments")) {var next=current;next.ornaments.toggle();apply(next,nil,true)}
                                 Button(studioText("保存为模板","Save as template")) {
-                                    managingPreset=nil;presetName=current.displayTitle;namingPreset=true
+                                    managingPreset=nil;presetName=current.displayTitle
+                                    presetIncludesBackground=false;presetIncludesAuthored=false;namingPreset=true
                                 }.accessibilityIdentifier("studio-save-preset")
                                 Button(studioText("设为默认模板","Set as default")) {
-                                    do {preferred=try JSONEncoder().encode(MomentTemplate.capture(page))}
+                                    do {preferred=try JSONEncoder().encode(MomentTemplate.capture(page,includeBackground:false,includeAuthored:false))}
                                     catch {self.error(error.localizedDescription)}
                                 }
                                 if !preferred.isEmpty {Button(studioText("清除默认模板","Clear default")){preferred=Data()}}
@@ -420,10 +423,34 @@ struct StudioPicker: View {
             StudioMediaChoice(choice:item,store:store){ ids in request(item.recipe,keeping:ids,preserveGrid:preserveGridOnSelection) }
         }
         .disabled(reading)
-        .alert(managingPreset == nil ? studioText("保存模板","Save template"):studioText("重命名模板","Rename template"),isPresented:$namingPreset) {
-            TextField(studioText("模板名称","Name"),text:$presetName)
-            Button(studioText("保存","Save")) {savePreset()}
-            Button(studioText("取消","Cancel"),role:.cancel) {managingPreset=nil}
+        .sheet(isPresented:$namingPreset,onDismiss:{managingPreset=nil}) {
+            NavigationStack {
+                Form {
+                    TextField(studioText("模板名称","Name"),text:$presetName)
+                    if managingPreset == nil {
+                        Section {
+                            if page.paperBackground != nil {
+                                Toggle(studioText("包含当前背景","Include current background"),isOn:$presetIncludesBackground)
+                            }
+                            Toggle(studioText("包含自编文字和装饰","Include authored text and decorations"),isOn:$presetIncludesAuthored)
+                        } footer:{
+                            Text(studioText("默认仅保存模板结构与主题，不包含照片、贴纸或私人文字。日历日期仍随期间变化。","By default, save the template structure and theme only. Photos, stickers and private text are excluded. Calendar dates remain period-driven."))
+                        }
+                    }
+                }
+                .navigationTitle(managingPreset == nil ? studioText("保存模板","Save template"):studioText("重命名模板","Rename template"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement:.cancellationAction) {
+                        Button(studioText("取消","Cancel")) {namingPreset=false}
+                    }
+                    ToolbarItem(placement:.confirmationAction) {
+                        Button(studioText("保存","Save")) {
+                            savePreset();namingPreset=false
+                        }.disabled(presetName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }.presentationDetents([.medium,.large])
         }
         .alert(studioText("文字","Caption"),isPresented:$editing) {
             TextField("",text:$caption)
