@@ -1,7 +1,7 @@
 name: Moments CI delivery receipt
 on:
   workflow_run:
-    workflows: ['Moments Personal iOS']
+    workflows: ['Moments Personal iOS', 'Moments TestFlight']
     types: [completed]
     branches: ['integration/ios-v1']
 permissions:
@@ -9,7 +9,7 @@ permissions:
   contents: write
 jobs:
   record:
-    name: Persist exact CI result for the three-agent loop
+    name: Persist exact CI and TestFlight completion callbacks
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -24,35 +24,68 @@ jobs:
                 !['push', 'workflow_dispatch'].includes(run.event) ||
                 !/^[0-9a-f]{40}$/.test(run.head_sha ?? '') ||
                 !Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.run_attempt)) return;
-            const {data: workflow} = await github.rest.actions.getWorkflow({...repo, workflow_id:'moments-personal.yml'});
-            if (run.workflow_id !== workflow.id) return;
+            const {data: ciWorkflow} = await github.rest.actions.getWorkflow({...repo, workflow_id:'moments-personal.yml'});
+            const {data: releaseWorkflow} = await github.rest.actions.getWorkflow({...repo, workflow_id:'moments-testflight.yml'});
+            const release=run.workflow_id===releaseWorkflow.id;
+            if (!release && run.workflow_id!==ciWorkflow.id) return;
+            if (release && run.event!=='push') return;
             const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
               ...repo, run_id:run.id, attempt_number:run.run_attempt, per_page:100
             });
-            const full = jobs.some(j => j.name === 'Full regression gate and verified simulator app' &&
-              j.status === 'completed' && j.conclusion === 'success') && run.conclusion === 'success';
+            const state=name=>{
+              const matches=jobs.filter(j=>j.name===name);
+              return matches.length===1 && matches[0].status==='completed' ? (matches[0].conclusion||'unknown') : 'missing';
+            };
             const failed = jobs.filter(j => ['failure','timed_out','action_required','startup_failure'].includes(j.conclusion))
               .slice(0,32).map(j=>({id:j.id, name:j.name, conclusion:j.conclusion}));
-            const receipt = {run:run.id, attempt:run.run_attempt, source:run.head_sha,
-              branch:run.head_branch, conclusion:run.conclusion, full_gate:full, failed_jobs:failed,
-              completed_at:run.updated_at};
+            let receipt, bucket='receipts';
+            if (release) {
+              // The callback reads only metadata from the frozen public manifest. Never
+              // checkout or execute candidate code in this privileged workflow_run job.
+              if (run.conclusion==='skipped') return;
+              const {data: file}=await github.rest.repos.getContent({...repo,
+                path:'moments-personal/TestFlightRequest.txt',ref:run.head_sha});
+              if(Array.isArray(file)||file.encoding!=='base64'||typeof file.content!=='string') throw new Error('Invalid frozen manifest');
+              const prefix='MOMENTS_RELEASE_V1 ';
+              const row=Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/).filter(s=>s.startsWith(prefix)).at(-1);
+              if(!row) return;
+              const request=JSON.parse(row.slice(prefix.length));
+              if(!/^[0-9a-f]{40}$/.test(request.source??'')||!Number.isSafeInteger(request.ci_run)||request.ci_run<=0||
+                !['repair-diagnostic','first_green'].includes(request.stage)) throw new Error('Invalid release callback identity');
+              const archive=jobs.filter(j=>j.name==='Archive and upload TestFlight beta');
+              const uploaded=archive.length===1 && (archive[0].steps||[]).some(s=>
+                s.name==='Verify, export and upload exact audited archive' && s.conclusion==='success');
+              bucket='release_receipts';
+              receipt={run:run.id,attempt:run.run_attempt,source:request.source,request_sha:run.head_sha,
+                ci_run:request.ci_run,stage:request.stage,requested_async:request.verification==='async',
+                build:run.run_number+'.'+run.run_attempt,branch:run.head_branch,conclusion:run.conclusion,
+                uploaded,apple_installable:'unverified',failed_jobs:failed,completed_at:run.updated_at};
+            } else {
+              const full = state('Full regression gate and verified simulator app')==='success' && run.conclusion==='success';
+              receipt = {run:run.id, attempt:run.run_attempt, source:run.head_sha,
+                branch:run.head_branch, conclusion:run.conclusion, full_gate:full, failed_jobs:failed,
+                safety:{native:state('Native build (once)'),device:state('Device SDK build (unsigned arm64)'),
+                  release:state('Release cold-start smoke')},completed_at:run.updated_at};
+            }
             const path = 'docs/moments-ci-results.json';
             const branch = context.payload.repository.default_branch;
             for (let attempt=0; attempt<4; attempt++) {
-              let sha, current={schema:1, receipts:[]};
+              let sha, current={schema:1, receipts:[], release_receipts:[]};
               try {
                 const {data} = await github.rest.repos.getContent({...repo, path, ref:branch});
                 sha=data.sha;
                 current=JSON.parse(Buffer.from(data.content,'base64').toString('utf8'));
                 if (current.schema!==1 || !Array.isArray(current.receipts)) throw new Error('Invalid CI receipt file');
               } catch (e) { if (e.status!==404) throw e; }
-              if (current.receipts.some(x=>x.run===receipt.run && x.attempt===receipt.attempt)) return;
-              current.receipts=[receipt,...current.receipts].slice(0,32);
+              if (current[bucket]===undefined) current[bucket]=[];
+              if(!Array.isArray(current[bucket])) throw new Error('Invalid receipt bucket');
+              if (current[bucket].some(x=>x.run===receipt.run && x.attempt===receipt.attempt)) return;
+              current[bucket]=[receipt,...current[bucket]].slice(0,32);
               try {
                 await github.rest.repos.createOrUpdateFileContents({...repo,path,branch,...(sha ? {sha} : {}),
-                  message:`docs: record Moments CI run ${receipt.run} attempt ${receipt.attempt} [skip ci]`,
+                  message:`docs: record Moments completion run ${receipt.run} attempt ${receipt.attempt} [skip ci]`,
                   content:Buffer.from(JSON.stringify(current,null,2)+'\n').toString('base64')});
-                core.info(`Recorded CI run ${receipt.run} attempt ${receipt.attempt}: ${receipt.conclusion}`);
+                core.info(`Recorded completion run ${receipt.run} attempt ${receipt.attempt}: ${receipt.conclusion}`);
                 return;
               } catch (e) { if (e.status!==409 && e.status!==422) throw e; }
             }
