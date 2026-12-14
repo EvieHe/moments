@@ -171,7 +171,16 @@ final class DailyHomeRibbonSwipeTests: XCTestCase {
                 let center=DailyRibbonGeometry.depth(center:width/2,viewport:width,cellWidth:cell)
                 XCTAssertEqual(center.scale,1);XCTAssertEqual(center.opacity,1)
                 var previous=DailyRibbonGeometry.depth(center:0,viewport:width,cellWidth:cell)
-                XCTAssertEqual(previous.opacity,0.15,accuracy:0.0001)
+                // The closest overflow poster peaks at 0.44; the live rail
+                // must remain above it in both visual priority and opacity.
+                XCTAssertEqual(previous.opacity,0.45,accuracy:0.0001)
+                XCTAssertGreaterThan(previous.opacity,0.44)
+                var lastAlpha = center.opacity
+                for fraction in [CGFloat(0.1),0.25,0.5,0.75,0.9,1] {
+                    let pose = DailyRibbonGeometry.depth(center:width/2*(1-fraction),viewport:width,cellWidth:cell)
+                    XCTAssertLessThan(pose.opacity,lastAlpha,"No flat central opacity band")
+                    lastAlpha=pose.opacity
+                }
                 for x in stride(from:CGFloat(0.25),through:width/2,by:0.25) {
                     let left=DailyRibbonGeometry.depth(center:x,viewport:width,cellWidth:cell)
                     let right=DailyRibbonGeometry.depth(center:width-x,viewport:width,cellWidth:cell)
