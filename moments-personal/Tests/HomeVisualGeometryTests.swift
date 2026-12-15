@@ -181,4 +181,30 @@ final class HomeVisualGeometryTests: XCTestCase {
         XCTAssertGreaterThan(HomeVisualGeometry.dailyEntranceProgress(elapsed:0.225),0.5)
     }
 
+
+    func testFeedbackReturnGeometryAndTapOwnership() {
+        let viewport=CGRect(x:0,y:0,width:400,height:700)
+        let center=CGRect(x:60,y:100,width:280,height:450)
+        XCTAssertTrue(HomeVisualGeometry.isBlank(CGPoint(x:20,y:20),viewport:viewport,occupied:[center]))
+        XCTAssertFalse(HomeVisualGeometry.isBlank(CGPoint(x:58,y:120),viewport:viewport,occupied:[center]))
+        XCTAssertFalse(HomeVisualGeometry.isBlank(CGPoint(x:100,y:150),viewport:viewport,occupied:[center]))
+        XCTAssertFalse(HomeVisualGeometry.isBlank(CGPoint(x:500,y:150),viewport:viewport,occupied:[center]))
+        XCTAssertFalse(HomeVisualGeometry.isBlank(CGPoint(x:20,y:20),viewport:viewport,occupied:[]))
+        XCTAssertEqual(HomeVisualGeometry.readerReturnLift(0),0,accuracy:0.001)
+        XCTAssertEqual(HomeVisualGeometry.readerReturnLift(1),0,accuracy:0.001)
+        XCTAssertEqual(HomeVisualGeometry.readerReturnLift(0.5),-32,accuracy:0.001)
+        XCTAssertEqual(HomeVisualGeometry.notebookFlightDuration,0.56)
+        XCTAssertLessThan(HomeVisualGeometry.coverFlight(0.2,referenceWidth:403).angle,0)
+    }
+
+    func testSparseDailyDatesRemainNavigableAfterSkippingSeveralEmptyDays() {
+        let dates=["2026-12-09","2026-12-13","2026-12-15","2026-12-17"]
+        let today="2026-12-15"
+        XCTAssertEqual(DailyRibbonGeometry.nearestDay("2026-12-09",direction:1,available:dates,today:today),"2026-12-13")
+        XCTAssertEqual(DailyRibbonGeometry.nearestDay("2026-12-13",direction:1,available:dates,today:today),"2026-12-15")
+        XCTAssertEqual(DailyRibbonGeometry.nearestDay("2026-12-13",direction:-1,available:dates,today:today),"2026-12-09")
+        XCTAssertNil(DailyRibbonGeometry.nearestDay("2026-12-15",direction:1,available:dates,today:today))
+        XCTAssertNil(DailyRibbonGeometry.nearestDay("2026-12-09",direction:-1,available:dates,today:today))
+        XCTAssertEqual(DailyHomeRibbonSwipe.direction(from:.init(offset:0,minimum:0,maximum:0),translation:CGPoint(x:-80,y:2)),1)
+    }
 }
