@@ -702,6 +702,12 @@ struct PersonalRoot: View {
         let rect: CGRect
         let viewport: CGRect
     }
+    private struct CoverFlightNeighbor {
+        let key:String
+        let distance:CGFloat
+        let page:PersonalPage
+        let size:CGSize
+    }
     private struct CoverFlight {
         let id = UUID()
         let origin: CoverOrigin
@@ -709,6 +715,7 @@ struct PersonalRoot: View {
         let theme: PaperTheme
         var readerRect: CGRect
         var upwardReturn = false
+        var neighbors:[CoverFlightNeighbor]=[]
     }
     @State private var month = PersonalDay.calendar.startOfDay(for: .now)
     @State private var targetMonth = PersonalDay.calendar.startOfDay(for: .now)
@@ -3691,9 +3698,7 @@ struct PersonalRoot: View {
                 }
             }
             .frame(width:plan.size.width,height:plan.size.height)
-            .clipShape(RoundedRectangle(cornerRadius:8))
-            .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(.white.opacity(0.13),lineWidth:0.5).allowsHitTesting(false) }
-            .shadow(color:.black.opacity(0.16),radius:9,y:5)
+            .modifier(NotebookPaperEdge(radius:8))
         }
         .buttonStyle(CalendarTapOnlyStyle())
         .accessibilityLabel(plan.accessibilityTitle)
@@ -11814,7 +11819,7 @@ struct PersonalRoot: View {
 
     private func startCoverFlight(_ origin: CoverOrigin, opening: Bool, readerRect: CGRect? = nil, upwardReturn:Bool = false) {
         guard homeMotionEnabled, capture.held == nil, opening || readerRect != nil else { coverFlight = nil; return }
-        let flight = CoverFlight(origin: origin, page: store.displayPage(origin.day), theme: theme,readerRect:readerRect ?? origin.rect,upwardReturn:upwardReturn)
+        let flight = preparedCoverFlight(origin,readerRect:readerRect ?? origin.rect,upwardReturn:upwardReturn)
         coverMotion.reset()
         coverMotion.update(offset:opening ? 0:1,inertia:0)
         coverFlight = flight
@@ -11847,23 +11852,30 @@ struct PersonalRoot: View {
         }
     }
 
-    @ViewBuilder private func notebookFlightNeighbors(_ flight:CoverFlight,progress:CGFloat)->some View {
+    private func preparedCoverFlight(_ origin:CoverOrigin,readerRect:CGRect,upwardReturn:Bool)->CoverFlight {
         let keys=bookKeys
-        if let index=keys.firstIndex(of:flight.origin.day) {
-            ForEach(Array(keys.enumerated()).filter { abs($0.offset-index)<=3 && $0.offset != index },id:\.element) { i,key in
-                let frame=flight.origin.viewport
-                let d=CGFloat(i-index)
-                let extent=store.displayPage(key).compositionExtent()
-                let size=NotebookBrowseGeometry.paperSize(in:frame.size,extent:CGSize(width:extent.width,height:extent.height))
-                NotebookNeighborZoom(distance:d,viewport:frame,browseSize:size,centerBrowseWidth:flight.origin.rect.width,
-                                     readerRect:flight.readerRect,progress:progress) {
-                    JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,fullPage:true,
-                                        playBackground:abs(d)<1.5 && !reduceMotion,playbackSurface:.notebookPager,
-                                        playForeground:abs(d)<1.5 && !reduceMotion,playAuthoredEffects:abs(d)<2.25 && !reduceMotion)
-                        .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
-                }
-                .zIndex(-Double(abs(d)))
+        var neighbors:[CoverFlightNeighbor]=[]
+        if let index=keys.firstIndex(of:origin.day) {
+            for i in max(0,index-2)..<min(keys.count,index+3) where i != index {
+                let key=keys[i],page=store.displayPage(key),extent=page.compositionExtent()
+                let size=NotebookBrowseGeometry.paperSize(in:origin.viewport.size,extent:CGSize(width:extent.width,height:extent.height))
+                neighbors.append(CoverFlightNeighbor(key:key,distance:CGFloat(i-index),page:page,size:size))
             }
+        }
+        return CoverFlight(origin:origin,page:store.displayPage(origin.day),theme:theme,readerRect:readerRect,upwardReturn:upwardReturn,neighbors:neighbors)
+    }
+
+    @ViewBuilder private func notebookFlightNeighbors(_ flight:CoverFlight,progress:CGFloat)->some View {
+        ForEach(flight.neighbors,id:\.key) { neighbor in
+            let d=neighbor.distance
+            NotebookNeighborZoom(distance:d,viewport:flight.origin.viewport,browseSize:neighbor.size,centerBrowseWidth:flight.origin.rect.width,
+                                 readerRect:flight.readerRect,progress:progress) {
+                JournalCoverPreview(day:neighbor.key,page:neighbor.page,theme:flight.theme,store:store,fullPage:true,
+                                    playBackground:abs(d)<1.5 && !reduceMotion,playbackSurface:.notebookPager,
+                                    playForeground:abs(d)<1.5 && !reduceMotion,playAuthoredEffects:abs(d)<2.25 && !reduceMotion)
+                    .environment(\.notebookPlaybackScope,notebookPlaybackScope(neighbor.key))
+            }
+            .zIndex(-Double(abs(d)))
         }
     }
 
@@ -11887,7 +11899,7 @@ struct PersonalRoot: View {
                 guard let origin=notebookReaderOrigin(day),let rect=capture.frames[.paper(day)],rect.width>1,rect.height>1 else{return false}
                 coverMotion.reset();coverMotion.update(offset:1,inertia:0)
                 coverDragBase=1
-                coverFlight=CoverFlight(origin:origin,page:store.displayPage(day),theme:theme,readerRect:rect,upwardReturn:true)
+                coverFlight=preparedCoverFlight(origin,readerRect:rect,upwardReturn:true)
             }
             readerPageIntent=false;notebookReaderCollapsing=true
         }

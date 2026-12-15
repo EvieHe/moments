@@ -465,10 +465,29 @@ struct NotebookProjectedCard:ViewModifier {
             focusWidth:focus,pageWidth:pageWidth,reveal:HomeVisualGeometry.readerChrome(opening))
         content.modifier(NotebookPageLighting(projection:p))
             .opacity(p.opacity)
-            .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width)+p.offset,y:viewport.height/2)
+            .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width),y:viewport.height/2)
+            .offset(x:p.offset)
             .zIndex(p.depth)
             .allowsHitTesting(p.opacity>0.03)
             .accessibilityHidden(p.opacity<=0.03)
+    }
+}
+
+/// A thin paper edge, not a white picture frame. The shadow belongs to
+/// the physical sheet and disappears as the reader becomes immersive.
+struct NotebookPaperEdge:ViewModifier {
+    let radius:CGFloat
+    var depth:CGFloat=1
+    func body(content:Content)->some View {
+        let d=Double(min(1,max(0,depth)))
+        content.clipShape(RoundedRectangle(cornerRadius:radius))
+            .overlay {
+                RoundedRectangle(cornerRadius:radius).strokeBorder(
+                    LinearGradient(colors:[.white.opacity(0.20*d),.black.opacity(0.07*d)],startPoint:.topLeading,endPoint:.bottomTrailing),
+                    lineWidth:0.5).allowsHitTesting(false)
+            }
+            .shadow(color:.black.opacity(0.075*d),radius:2,y:1)
+            .shadow(color:.black.opacity(0.12*d),radius:10,y:5)
     }
 }
 
@@ -518,11 +537,11 @@ struct NotebookNeighborZoom<Content:View>:View,Animatable {
                                                  focusWidth:centerWidth,pageWidth:width,reading:q)
         let centerY=viewport.midY+(readerRect.midY-viewport.midY)*q
         content.frame(width:finalWidth,height:finalWidth/ratio)
-            .clipShape(RoundedRectangle(cornerRadius:8))
+            .modifier(NotebookPaperEdge(radius:8/max(0.01,width/finalWidth),depth:1-q))
             .scaleEffect(width/max(1,finalWidth))
-            .frame(width:width,height:width/ratio)
             .modifier(NotebookPageLighting(projection:p))
-            .position(x:viewport.midX+distance*NotebookBrowseGeometry.stride(viewport.width)+p.offset,y:centerY)
+            .position(x:viewport.midX+distance*NotebookBrowseGeometry.stride(viewport.width),y:viewport.midY)
+            .offset(x:p.offset,y:centerY-viewport.midY)
             .opacity(p.opacity*Double(1-q*q))
             .allowsHitTesting(false)
             .accessibilityHidden(true)

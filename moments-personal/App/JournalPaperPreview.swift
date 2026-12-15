@@ -320,10 +320,10 @@ struct JournalCoverFlight: View, Animatable {
         let radius: CGFloat = 8 * (1-q)/max(0.01,min(sx,sy))
         JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true,playBackground:true,playbackSurface:.notebookPager)
             .frame(width:base.width,height:base.height)
-            .clipShape(RoundedRectangle(cornerRadius:radius))
+            .modifier(NotebookPaperEdge(radius:radius,depth:1-q))
             .scaleEffect(x:sx,y:sy)
-            .frame(width:rect.width,height:rect.height)
-            .position(x: rect.midX, y: rect.midY)
+            .position(x:destination.midX,y:destination.midY)
+            .offset(x:rect.midX-destination.midX,y:rect.midY-destination.midY)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }
