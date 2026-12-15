@@ -12733,12 +12733,21 @@ private struct EditorObjectDragPosition: ViewModifier {
     let presentation:EditorObjectDragPresentation
     let enabled:Bool
     let center:CGPoint
+    @State private var translation:CGSize = .zero
     func body(content:Content)->some View {
-        if enabled {
-            EditorObjectDragHandles(presentation:presentation,center:center) {point in
-                content.position(point)
+        // Keep the exact same subtree when an unselected item becomes
+        // selected during the first drag sample. Swapping conditional
+        // wrappers here could cancel its in-flight gesture recognizer.
+        let shift=enabled ? translation:.zero
+        content.position(x:center.x+shift.width,y:center.y+shift.height)
+            .onReceive(presentation.$sample) {sample in
+                let next=enabled ? sample.translation:.zero
+                if translation != next {translation=next}
             }
-        } else {content.position(center)}
+            .onChange(of:enabled,initial:true) {_,active in
+                let next=active ? presentation.translation:.zero
+                if translation != next {translation=next}
+            }
     }
 }
 
