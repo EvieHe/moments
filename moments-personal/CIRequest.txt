@@ -53,3 +53,5 @@ Retest after simplifying the home-ribbon compiler expression. Native units also 
 Retest the fixed reduced-motion actor isolation and cumulative layout/template work.
 
 M04 integrated compile and focused run: staged Photos and Live, shared paper gestures, material shelf, lamplight grid and style scope.
+
+2026-12-15 — User-requested latest integration TestFlight; full exact-source verification and paired internal diagnostic, preserve all safety gates.
