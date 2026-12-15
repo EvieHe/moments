@@ -2234,6 +2234,11 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    func setDefaultPaper(finish:PaperFinish,color:JournalRGB?) throws {
+        guard color?.valid ?? true else{throw PersonalStorageError.invalid}
+        try write(record:false) {$0.defaultFinish=finish;$0.defaultPaperColor=color}
+    }
+
     func defaultPaperColor(_ color:JournalRGB?) throws {
         guard color?.valid ?? true else{throw PersonalStorageError.invalid}
         try write(record:false) {$0.defaultPaperColor=color}

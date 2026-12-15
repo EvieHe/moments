@@ -858,8 +858,11 @@ struct PersonalRoot: View {
     private var homeAppearance: HomeAppearance { store.notebook.homeAppearance ?? HomeAppearance() }
     private var libraryAppearance: HomeAppearance { store.notebook.libraryAppearance ?? HomeAppearance() }
     private var homeMotionEnabled: Bool { homeAppearance.motion && !reduceMotion }
-    private var homeInk: Color { homeAppearance.source == .original ? browseInk : homeAppearance.ink }
-    private var homeShelfInk: Color { homeAppearance.source == .original ? browseInk : homeAppearance.shelfInk }
+    private var spacePalette:SpacePalette? {store.notebook.spacePalette}
+    private var homeInk: Color { spacePalette?.foreground(for:homeAppearance) ?? (homeAppearance.source == .original ? browseInk : homeAppearance.ink) }
+    private var homeShelfInk: Color { homeInk }
+    private var libraryInk:Color {spacePalette?.foreground(for:libraryAppearance) ?? libraryAppearance.ink}
+    private var spaceDockInk:Color {spacePalette?.ink.color ?? browseInk}
     private let calendarBanner = Color(red: 242.0/255, green: 240.0/255, blue: 236.0/255)
 
     var body: some View {
@@ -1141,7 +1144,7 @@ struct PersonalRoot: View {
                 paperWorkspaceChrome.ignoresSafeArea()
             } else {ivory.ignoresSafeArea()}
         }
-        .tint(store.notebook.theme.ink)
+        .tint(capture.route == .home && activeBook == nil ? (spacePalette?.accent.color ?? store.notebook.theme.ink):store.notebook.theme.ink)
         .momentsTypeBoundary()
         .onAppear {
             capture.reduceMotion = reduceMotion
@@ -2067,7 +2070,7 @@ struct PersonalRoot: View {
 
     private var browseHeader: AnyView {
         let stickerTab = tab == .library
-        let ink = stickerTab ? libraryAppearance.ink : homeInk
+        let ink = stickerTab ? libraryInk : homeInk
         return AnyView(HStack(spacing: 6) {
             Text(MomentL10n.text(tab.rawValue))
                 .font(.system(size: 29, weight: .semibold)).foregroundStyle(ink)
@@ -2235,11 +2238,11 @@ struct PersonalRoot: View {
             navigationItem(.time)
             Button { beginGlobalCapture() } label: {
                 MomentIcon("plus", size: 24)
-                    .foregroundStyle(browseInk)
+                    .foregroundStyle(spaceDockInk)
                     .frame(width: 54, height: 54)
                     .background {
-                        if reduceTransparency {Circle().fill(browseTile)}
-                        else {Circle().fill(.regularMaterial)}
+                        if reduceTransparency {Circle().fill(spacePalette?.control.color ?? ivory)}
+                        else {Circle().fill(.regularMaterial).overlay {Circle().fill((spacePalette?.control.color ?? .clear).opacity(0.14)).allowsHitTesting(false)}}
                     }
                     .overlay {Circle().strokeBorder(.white.opacity(0.65),lineWidth:1)}
             }
@@ -2251,8 +2254,8 @@ struct PersonalRoot: View {
         .padding(.horizontal,8)
         .padding(.vertical,6)
         .background {
-            if reduceTransparency {Capsule().fill(ivory)}
-            else {Capsule().fill(.ultraThinMaterial)}
+            if reduceTransparency {Capsule().fill(spacePalette?.control.color ?? ivory)}
+            else {Capsule().fill(.ultraThinMaterial).overlay {Capsule().fill((spacePalette?.control.color ?? .clear).opacity(0.14)).allowsHitTesting(false)}}
         }
         .overlay {Capsule().strokeBorder(.white.opacity(0.62),lineWidth:1).allowsHitTesting(false)}
         .shadow(color:.black.opacity(0.10),radius:12,x:0,y:5)
@@ -2285,11 +2288,11 @@ struct PersonalRoot: View {
             withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
         } label: {
             MomentIcon(item.icon, selected: tab == item, size: 26)
-                .foregroundStyle(tab == item ? browseInk : browseInk.opacity(0.43))
+                .foregroundStyle(tab == item ? (spacePalette?.accent.color ?? spaceDockInk) : spaceDockInk.opacity(0.43))
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background {
                     if tab == item {
-                        Capsule().fill(browseInk.opacity(0.075))
+                        Capsule().fill((spacePalette?.accent.color ?? spaceDockInk).opacity(0.10))
                             .matchedGeometryEffect(id:"dock-selection",in:dockGlassSelection)
                     }
                 }
@@ -2573,9 +2576,10 @@ struct PersonalRoot: View {
         .padding(.horizontal, 6)
     }
 
-    private func calendarGrid(_ date: Date, target: Bool,reveal:JournalRevealPhase = .immediate, preview: HomeAppearance? = nil) -> AnyView {
+    private func calendarGrid(_ date: Date, target: Bool,reveal:JournalRevealPhase = .immediate, preview: HomeAppearance? = nil, previewPalette:SpacePalette?=nil) -> AnyView {
         let appearance = preview ?? homeAppearance
-        let ink = target ? browseInk : appearance.ink
+        let palette=previewPalette ?? spacePalette
+        let ink = target ? browseInk : (palette?.foreground(for:appearance) ?? appearance.ink)
         let joined = !target && appearance.dayShape == .square
         let columnGap: CGFloat = joined ? 0 : 3
         let rowGap: CGFloat = joined ? 0 : 5
@@ -2597,7 +2601,7 @@ struct PersonalRoot: View {
                                 if cells.indices.contains(index), let value = cells[index] {
                                     let key = PersonalDay.key(value)
                                     StartupDeferredView {
-                                        AnyView(dayCell(key,target:target,reveal:target || preview != nil ? .immediate:reveal,order:week*2+column/3,preview:preview))
+                                        AnyView(dayCell(key,target:target,reveal:target || preview != nil ? .immediate:reveal,order:week*2+column/3,preview:preview,previewPalette:previewPalette))
                                     }.id(key).frame(maxWidth: .infinity).onAppear {
                                         if preview == nil && !target && date == month && !monthSettling { markStartupCalendarMounted() }
                                     }
@@ -2612,7 +2616,7 @@ struct PersonalRoot: View {
 
         }
         .padding(8)
-        .background(Color.white.opacity(target || reduceTransparency ? 1 : appearance.panelOpacity), in: RoundedRectangle(cornerRadius:22))
+        .background((target ? Color.white:(palette?.control.color ?? .white)).opacity(target || reduceTransparency ? 1 : appearance.panelOpacity), in: RoundedRectangle(cornerRadius:22))
         )
     }
 
@@ -3051,15 +3055,16 @@ struct PersonalRoot: View {
         return cells + Array(repeating: nil, count: max(0, rows * 7 - cells.count))
     }
 
-    private func homeDateCellFill(_ day: String, target: Bool, hovering: Bool, appearance: HomeAppearance) -> Color {
+    private func homeDateCellFill(_ day: String, target: Bool, hovering: Bool, appearance: HomeAppearance, palette:SpacePalette?) -> Color {
         if target { return hovering ? theme.tint.opacity(0.65) : calendarTile }
-        if dailyDay == day { return theme.tint.opacity(0.75) }
+        if dailyDay == day { return (palette?.tint.color ?? theme.tint).opacity(0.75) }
         return Color(red: 239.0/255, green: 238.0/255, blue: 234.0/255).opacity(reduceTransparency ? 1 : appearance.dayOpacity)
     }
 
-    private func dayCell(_ day: String,target:Bool,reveal:JournalRevealPhase = .immediate,order:Int=0,preview: HomeAppearance? = nil) -> some View {
+    private func dayCell(_ day: String,target:Bool,reveal:JournalRevealPhase = .immediate,order:Int=0,preview: HomeAppearance? = nil,previewPalette:SpacePalette?=nil) -> some View {
         let appearance = preview ?? homeAppearance
-        let ink = appearance.ink
+        let palette=previewPalette ?? spacePalette
+        let ink = target ? browseInk:(palette?.foreground(for:appearance) ?? appearance.ink)
         let page = store.displayPage(day)
         let hasContent = store.hasVisibleContent(day)
         let dailyMark = target ? nil : store.homeCalendarDailyMark(day)
@@ -3111,7 +3116,7 @@ struct PersonalRoot: View {
                         }
                     }
                     .frame(maxWidth:.infinity,minHeight:target ? 63:homeCalendarCellHeight,maxHeight:target ? 63:homeCalendarCellHeight)
-                    .background(homeDateCellFill(day, target: target, hovering: hovering, appearance: appearance), in: target ? HomeDayShape.rounded.shape : appearance.dayShape.shape)
+                    .background(homeDateCellFill(day, target: target, hovering: hovering, appearance: appearance,palette:palette), in: target ? HomeDayShape.rounded.shape : appearance.dayShape.shape)
                     .overlay {
                         if !target && appearance.dayShape == .square {
                             Rectangle().strokeBorder(ink.opacity(0.12),lineWidth:0.5)
@@ -3124,7 +3129,7 @@ struct PersonalRoot: View {
                     }
                     .overlay(alignment: .topTrailing) {
                         if day == PersonalDay.today {
-                            Circle().fill(theme.ink).frame(width: 5, height: 5).padding(5)
+                            Circle().fill(target ? theme.ink:(palette?.accent.color ?? theme.ink)).frame(width: 5, height: 5).padding(5)
                         }
                     }
 
@@ -10842,8 +10847,8 @@ struct PersonalRoot: View {
             beginCreation(.collection,day:PersonalDay.today,scope:scope)
         } label: {
             Color.clear.aspectRatio(1,contentMode:.fit).overlay {
-                MomentIcon("plus",size:24).foregroundStyle(libraryAppearance.ink.opacity(0.8))
-                    .frame(width:46,height:46).background(libraryAppearance.ink.opacity(0.10),in:Circle())
+                MomentIcon("plus",size:24).foregroundStyle(libraryInk.opacity(0.8))
+                    .frame(width:46,height:46).background(libraryInk.opacity(0.10),in:Circle())
             }
         }.buttonStyle(.plain)
             .disabled(!interactive || !libraryImportEnabled)
@@ -11428,25 +11433,79 @@ struct PersonalRoot: View {
             .filter { seen.insert($0).inserted }.prefix(3).map { $0 }
     }
 
-    private func libraryAppearancePreview(_ appearance: HomeAppearance) -> some View {
-        let columns = StickerCollectionDensity.clamp(libraryColumns)
-        let keys = store.notebook.stickers.values.sorted { $0.created > $1.created }.prefix(columns * 2).map(\.id)
-        let tier: JournalPreviewTier = columns <= 3 ? .medium : .small
-        return VStack(alignment: .leading, spacing: 12) {
-            Text(studioText("贴纸", "Stickers")).font(.title2.weight(.semibold)).foregroundStyle(appearance.ink)
-            LazyVGrid(columns: StickerGridMetrics.columns(columns), spacing: StickerGridMetrics.rowGap) {
-                ForEach(keys, id: \.self) { key in
+    private func libraryAppearancePreview(_ appearance:HomeAppearance,palette:SpacePalette?=nil) -> some View {
+        let columns=StickerCollectionDensity.clamp(libraryColumns)
+        let keys=store.notebook.stickers.values.sorted{$0.created>$1.created}.prefix(columns*2).map(\.id)
+        let tier:JournalPreviewTier=columns<=3 ? .medium:.small
+        let ink=palette?.foreground(for:appearance) ?? appearance.ink
+        return VStack(alignment:.leading,spacing:12) {
+            Text(studioText("贴纸","Stickers")).font(.system(size:29,weight:.semibold)).foregroundStyle(ink)
+            LazyVGrid(columns:StickerGridMetrics.columns(columns),spacing:StickerGridMetrics.rowGap) {
+                ForEach(keys,id:\.self){key in
                     StickerGridArtwork(store:store,asset:key,tier:tier,selected:false,reveal:.immediate,revealOrder:0)
                 }
             }
-            if keys.isEmpty { Text(studioText("暂无贴纸", "No stickers yet")).font(.caption).foregroundStyle(appearance.ink) }
-        }.padding(16).frame(maxWidth: .infinity, minHeight: 160, alignment: .topLeading)
-        .allowsHitTesting(false).accessibilityHidden(true)
+        }.padding(16).frame(maxWidth:.infinity,alignment:.topLeading)
+            .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func spaceAppearancePreview(_ snapshot:SpaceThemeSnapshot,library:Bool)->AnyView {
+        let appearance=library ? snapshot.library.appearance():snapshot.home.appearance()
+        let palette=snapshot.palette
+        return AnyView(VStack(spacing:6) {
+            if library {libraryAppearancePreview(appearance,palette:palette)}
+            else {
+                HStack {
+                    Text(month.formatted(.dateTime.month(.wide))).font(.system(size:26,weight:.medium,design:.serif))
+                    Spacer()
+                    Text(month.formatted(.dateTime.year())).font(.caption)
+                }.foregroundStyle(palette.foreground(for:appearance)).padding(.horizontal,14)
+                calendarGrid(month,target:false,preview:appearance,previewPalette:palette).padding(.horizontal,8)
+                HStack(spacing:10) {
+                    ForEach(stickerSettingsPreviewAssets,id:\.self){key in
+                        CollectionStickerArtwork(store:store,id:key,tier:.small,surfaceBackdrop:false)
+                            .frame(width:54,height:54)
+                    }
+                }.frame(maxWidth:.infinity)
+            }
+            Spacer(minLength:0)
+            HStack(spacing:22) {
+                MomentIcon("calendar",size:20)
+                MomentIcon("plus",size:23)
+                MomentIcon("square.grid.2x2",size:20)
+            }.foregroundStyle(palette.ink.color).padding(9)
+                .background(palette.control.color.opacity(0.76),in:Capsule())
+        }.padding(.vertical,10).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+            .background {HomeAppearanceSurface(appearance:appearance,store:store,play:false)}
+            .allowsHitTesting(false).accessibilityHidden(true))
     }
 
     private var settingsView: some View {
         NavigationStack {
             Form {
+                Section(studioText("外观","Appearance")) {
+                    NavigationLink {
+                        SpaceThemeGallery(store:store,preview:spaceAppearancePreview)
+                    } label:{SpaceThemeSummary(store:store)}
+                    .accessibilityIdentifier("settings-themes")
+                    NavigationLink {
+                        SpaceThemeEditor(store:store,preview:spaceAppearancePreview)
+                    } label:{Label(studioText("编辑主题","Customize theme"),systemImage:"slider.horizontal.3")}
+                    .accessibilityIdentifier("settings-customize-theme")
+                }
+                Section(studioText("偏好","Preferences")) {
+                    NavigationLink {
+                        StickerListSettings(store:store,previewAssets:stickerSettingsPreviewAssets)
+                    } label:{Label(studioText("贴纸展示","Sticker display"),systemImage:"square.grid.2x2")}
+                    .accessibilityIdentifier("settings-sticker-display")
+                    NavigationLink {
+                        DefaultPaperSettings(store:store,sampleDay:orderedDays.first)
+                    } label:{Label(studioText("默认纸张","Default paper"),systemImage:"book")}
+                    .accessibilityIdentifier("settings-default-paper")
+                    Toggle(studioText("空间动效","Spatial motion"),isOn:Binding(
+                        get:{homeAppearance.motion},set:{value in perform {try store.setSpatialMotion(value)}}
+                    )).accessibilityIdentifier("settings-spatial-motion")
+                }
                 Section {
                     NavigationLink(MomentsReleaseNotesView.title) { MomentsReleaseNotesView() }
                         .accessibilityIdentifier("settings-release-notes")
@@ -11460,42 +11519,6 @@ struct PersonalRoot: View {
                         Text("System").tag("system")
                     }
                     .accessibilityIdentifier("app-language")
-                }
-                Section("Appearance") {
-                    NavigationLink(studioText("首页外观", "Home appearance")) {
-                        HomeAppearanceEditor(store: store) { appearance in
-                            AnyView(calendarGrid(month, target: false, preview: appearance).allowsHitTesting(false).accessibilityHidden(true).padding(8))
-                        }
-                    }.accessibilityIdentifier("settings-home-appearance")
-                    NavigationLink(studioText("贴纸页外观", "Sticker appearance")) {
-                        HomeAppearanceEditor(store: store, library: true) { appearance in
-                            AnyView(libraryAppearancePreview(appearance))
-                        }
-                    }.accessibilityIdentifier("settings-library-appearance")
-                    Picker("Theme", selection: Binding(
-                        get: { store.notebook.theme },
-                        set: { theme in perform { try store.theme(theme) } }
-                    )) {
-                        ForEach(PaperTheme.allCases, id: \.self) { Text(MomentL10n.text($0.rawValue)).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    let sampleDay = orderedDays.first
-                    JournalPaperSample(day: sampleDay, page: sampleDay.map { store.displayPage($0) } ?? PersonalPage(),
-                                       theme: theme, finish: store.notebook.defaultFinish ?? .fine, store: store)
-                        .frame(height: 116)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .accessibilityLabel("Theme preview")
-                }
-                Section(MomentL10n.text("Stickers")) {
-                    StickerListSettings(store:store,previewAssets:stickerSettingsPreviewAssets)
-                }
-                Section("Default paper") {
-                    Picker("Paper", selection: Binding(
-                        get: { store.notebook.defaultFinish ?? .fine },
-                        set: { value in perform { try store.defaultPaper(value) } }
-                    )) {
-                        ForEach(PaperFinish.allCases, id: \.self) { Text(MomentL10n.text($0.rawValue)).tag($0) }
-                    }
                 }
                 Section("Privacy") {
                     Toggle("Lock with device authentication", isOn: Binding(
