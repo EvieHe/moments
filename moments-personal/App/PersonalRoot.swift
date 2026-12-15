@@ -954,10 +954,21 @@ struct PersonalRoot: View {
 
     // 31.1 device frames locate Swift type instantiation in the home column's
     // VStack closure. Keep its two child types concrete at the builder boundary.
+    private var notebookEnvironmentProgress: CGFloat {
+        homeNotebookFlight != nil ? homeNotebookProgress : (activeBook == nil ? 0 : 1)
+    }
+
+    private var notebookReaderEnvironment: Bool {
+        guard activeBook != nil, capture.held == nil, !editing else { return false }
+        if case .paper = capture.route { return notebookReaderSession }
+        return false
+    }
+
     private var startupHomeColumn: AnyView {
         AnyView(VStack(spacing: 0) {
             StartupDeferredView { home }.frame(maxWidth: .infinity, maxHeight: .infinity)
             StartupDeferredView { navigation }
+                .modifier(NotebookFlightDock(progress: notebookEnvironmentProgress))
         }.frame(maxWidth: .infinity, maxHeight: .infinity))
     }
 
@@ -970,25 +981,23 @@ struct PersonalRoot: View {
 
     private var captureSurfaceContent: some View {
         AnyView(ZStack(alignment: .topLeading) {
-            if capture.route == .home {
-                // Keep the actual home hierarchy alive while the cover flies.
-                // Its scroll position and the source artwork must not vanish
-                // before the shared element has left the tile.
-                if activeBook == nil || homeNotebookFlight != nil {
-                    StartupDeferredView {
-                        activeBook == nil && dailyExpanded && homeNotebookFlight == nil
-                            ? AnyView(dailyCollectionView) : startupHomeColumn
-                    }
-                    .opacity(homeNotebookFlight == nil ? 1 : Double(1-homeNotebookProgress))
-                    .allowsHitTesting(homeNotebookFlight == nil && activeBook == nil)
-                    .accessibilityHidden(homeNotebookFlight != nil || activeBook != nil)
+            // The actual home stays behind the reader: no crossfade to an
+            // unrelated ivory screen. Retain scroll position and cover identity.
+            if capture.route == .home || notebookReaderEnvironment {
+                StartupDeferredView {
+                    activeBook == nil && dailyExpanded && homeNotebookFlight == nil
+                        ? AnyView(dailyCollectionView) : startupHomeColumn
                 }
-                if activeBook != nil {
-                    StartupDeferredView { AnyView(bookBrowser) }
-                        .opacity(homeNotebookFlight == nil ? 1 : Double(homeNotebookProgress))
-                        .allowsHitTesting(homeNotebookFlight == nil && coverFlight == nil)
-                        .accessibilityHidden(homeNotebookFlight != nil || coverFlight != nil)
-                }
+                .modifier(NotebookEnvironmentTransition(progress: notebookEnvironmentProgress,
+                                                        reduceTransparency: reduceTransparency))
+                .allowsHitTesting(capture.route == .home && homeNotebookFlight == nil && activeBook == nil)
+                .accessibilityHidden(homeNotebookFlight != nil || activeBook != nil || capture.route != .home)
+            }
+            if capture.route == .home, activeBook != nil {
+                StartupDeferredView { AnyView(bookBrowser) }
+                    .modifier(NotebookFlightChrome(progress: notebookEnvironmentProgress))
+                    .allowsHitTesting(homeNotebookFlight == nil && coverFlight == nil)
+                    .accessibilityHidden(homeNotebookFlight != nil || coverFlight != nil)
             }
             if let day = mountedPaperDay {
                 StartupDeferredView { AnyView(paper(day)) }.id(day)
@@ -1056,7 +1065,7 @@ struct PersonalRoot: View {
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
         .onPreferenceChange(HomeNotebookCoverFrames.self) { frames in
-            if activeBook == nil || homeNotebookFlight != nil { homeNotebookFrames = frames }
+            if capture.route == .home && !frames.isEmpty { homeNotebookFrames = frames }
         }
         .momentsTypeBoundary()
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -3011,7 +3020,8 @@ struct PersonalRoot: View {
         let origin=homeNotebookOrigin
         homeNotebookOrigin=nil
         if let origin, let key, let inner, !reduceMotion, capture.held == nil {
-            homeNotebookFrames=[:]
+            // Home is retained while browsing; do not discard its current
+            // source rect and wait for a preference that may not change.
             runHomeNotebookFlight(origin,page:key,opening:false,inner:inner)
         } else { completeHomeNotebookClose() }
     }
@@ -3088,7 +3098,7 @@ struct PersonalRoot: View {
                 }
                 Spacer(minLength: 0)
                 Text(activeBook.map { store.bookName($0) } ?? MomentL10n.text("Notebook"))
-                    .font(.system(size: 20, weight: .semibold)).foregroundStyle(browseInk).lineLimit(1)
+                    .font(.system(size: 20, weight: .semibold)).foregroundStyle(Color.white).lineLimit(1)
                 Spacer(minLength: 0)
                 Menu {
                     Button("New blank page") {newPage()}
@@ -3106,7 +3116,7 @@ struct PersonalRoot: View {
             if bookKeys.isEmpty {
                 VStack(spacing: 12) {
                     Spacer()
-                    Text("No pages yet").font(.callout).foregroundStyle(browseInk.opacity(0.55))
+                    Text("No pages yet").font(.callout).foregroundStyle(Color.white.opacity(0.55))
                     Button("New page") {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)}.buttonStyle(.bordered)
                     Spacer()
                 }.frame(maxWidth: .infinity)
@@ -3129,10 +3139,10 @@ struct PersonalRoot: View {
                 }.buttonStyle(.plain).disabled(bookKeys.isEmpty).accessibilityIdentifier("notebook-page-jump")
                 Spacer()
                 Button {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)} label: {
-                    MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(browseTile, in: Circle())
+                    MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(Color.white.opacity(0.18), in: Circle())
                 }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
-            }.foregroundStyle(browseInk).padding(.horizontal, 20).padding(.bottom, 8)
-        }.background(ivory)
+            }.foregroundStyle(Color.white).padding(.horizontal, 20).padding(.bottom, 8)
+        }.foregroundStyle(.white)
         .task(id:currentCover) {
             guard let key=currentCover else {return}
             await store.prefetchBookCovers(bookKeys,around:key)
@@ -3197,7 +3207,7 @@ struct PersonalRoot: View {
                                                 guard !bookTouches.blocked, !bookMorphing, !notebookPagerMotion.sample.moving,
                                                       coverFlight == nil, homeNotebookFlight == nil else { return }
                                                 if currentCover != key || abs(notebookPagerMotion.sample.position-CGFloat(index))>0.12 {
-                                                    withAnimation(reduceMotion ? nil:.easeOut(duration:0.28)) {
+                                                    withAnimation(reduceMotion ? nil:.timingCurve(0.2, 0.76, 0.22, 1, duration:0.44)) {
                                                         currentCover=key
                                                         proxy.scrollTo(key,anchor:.center)
                                                     }
@@ -4061,7 +4071,9 @@ struct PersonalRoot: View {
         }
         // Fixed and legacy free paper use the same workbench. The sheet
         // itself still owns its color, texture, geometry and export data.
-        .background(paperWorkspaceChrome.ignoresSafeArea())
+        .background {
+            if !notebookReaderEnvironment { paperWorkspaceChrome.ignoresSafeArea() }
+        }
         .onChange(of:directGroupGestureActive) {was,active in
             if was && !active {
                 let token=directGroupGesture?.token
@@ -4222,7 +4234,7 @@ struct PersonalRoot: View {
             .frame(maxWidth:.infinity,alignment:.top)
             .padding(.top,16)
             .frame(width:viewport.width,height:viewport.height,alignment:.top)
-            .background(paperWorkspaceChrome)
+            .background(notebookReaderEnvironment ? Color.clear : paperWorkspaceChrome)
             .clipped()
     }
 
@@ -4252,7 +4264,7 @@ struct PersonalRoot: View {
         let advance=commit && canTurnReaderPage(day) && store.canOpen(turn.destination)
         if reduceMotion {resetReaderTurn();if advance {open(turn.destination,edit:false)};return}
         let token=UUID();readerTurnToken=token;readerTurnSettling=true
-        withAnimation(.easeOut(duration:0.22),completionCriteria:.logicallyComplete) {
+        withAnimation(.timingCurve(0.2, 0.76, 0.22, 1, duration:notebookReaderSession ? 0.44 : 0.22),completionCriteria:.logicallyComplete) {
             readerTurnOffset=advance ? -CGFloat(turn.direction)*turn.width : 0
         } completion: {
             guard readerTurnToken==token else {return}
@@ -4427,6 +4439,7 @@ struct PersonalRoot: View {
                 Color.clear.frame(height: 49).accessibilityHidden(true)
             }
             }
+            .foregroundStyle(notebookReaderEnvironment ? Color.white : Color.primary)
             .transaction { if !activePaper { $0.animation = nil } }
             .personalRegion(.top)
         )
@@ -11370,7 +11383,7 @@ struct PersonalRoot: View {
     }
 
     private func animateCoverFlight(_ id:UUID,to progress:CGFloat) {
-        withAnimation(.easeOut(duration:0.29),completionCriteria:.logicallyComplete) {
+        withAnimation(.timingCurve(0.42, 0, 0.58, 1, duration:0.36),completionCriteria:.logicallyComplete) {
             coverProgress=progress
         } completion: {
             if coverFlight?.id==id { coverFlight=nil;notebookReaderCollapsing=false }
