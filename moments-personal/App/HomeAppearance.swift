@@ -1,0 +1,212 @@
+import SwiftUI
+import PhotosUI
+
+enum HomeBackgroundSource: String, Codable, CaseIterable {
+    case original, solid, photo
+}
+
+enum HomeCalendarStyle: String, Codable, CaseIterable {
+    case original, plain, soft, lines
+}
+
+struct HomeAppearance: Codable, Equatable {
+    var source: HomeBackgroundSource = .original
+    var color = JournalRGB(r: 245/255, g: 241/255, b: 231/255)
+    var material: JournalMaterial?
+    var photo: PaperBackgroundAsset?
+    var blur: Double = 28
+    var calendar: HomeCalendarStyle = .original
+    var motion = true
+    var valid: Bool {
+        color.valid && (material?.valid ?? true) && (photo?.valid ?? true) &&
+        blur.isFinite && (0...100).contains(blur) && (source != .photo || photo != nil)
+    }
+    var ink: Color {
+        source == .solid && HomeAppearancePalette.dark(color) ? .white : Color(red: 27/255, green: 48/255, blue: 55/255)
+    }
+    var shelfInk: Color { source == .photo ? .white : ink }
+}
+
+enum NotebookCoverSource: String, Codable, CaseIterable {
+    case automatic, solid, photo, framed
+}
+
+struct NotebookCoverAppearance: Codable, Equatable {
+    var source: NotebookCoverSource = .automatic
+    var color = JournalRGB(r: 51/255, g: 86/255, b: 79/255)
+    var material: JournalMaterial?
+    var photo: PaperBackgroundAsset?
+    var valid: Bool {
+        color.valid && (material?.valid ?? true) && (photo?.valid ?? true) &&
+        ((source != .photo && source != .framed) || photo != nil)
+    }
+    var ink: Color {
+        source == .photo || HomeAppearancePalette.dark(color) ?
+            Color(red: 1, green: 0.953, blue: 0.843) : Color(red: 0.263, green: 0.227, blue: 0.192)
+    }
+}
+
+enum HomeAppearancePalette {
+    static let colors: [JournalRGB] = [
+        "#F5F1E7", "#E5D7C0", "#E4C8C3", "#CBDDE3", "#C9D8CC", "#D5D0DE",
+        "#A05843", "#723943", "#624B42", "#33564F", "#314760", "#343536"
+    ].compactMap(JournalColorPalette.parse)
+    static func dark(_ color: JournalRGB) -> Bool {
+        func linear(_ value: Double) -> Double {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126*linear(color.r) + 0.7152*linear(color.g) + 0.0722*linear(color.b) < 0.193
+    }
+}
+
+/// Uses the existing paper renderer, including its bounded image cache.
+struct HomeAppearanceSurface: View {
+    let appearance: HomeAppearance
+    let store: PersonalStore
+    let play: Bool
+    @ObservedObject var motion: HomeScrollMotion
+    let motionEnabled: Bool
+    var body: some View {
+        GeometryReader { geometry in
+            let u = motionEnabled ? min(1, max(0, motion.distance / 300)) : 0
+            ZStack {
+                if appearance.source == .photo, let asset = appearance.photo {
+                    PaperBackgroundSurface(asset: asset, store: store, image: nil,
+                                           play: play, framing: .initial)
+                        .frame(width: geometry.size.width * 1.08, height: geometry.size.height * 1.08)
+                        .blur(radius: appearance.blur * 0.105)
+                        .scaleEffect(1 + u * 0.06)
+                        .offset(y: -20 * u)
+                    LinearGradient(colors: [Color(red: 0.99, green: 0.97, blue: 0.92).opacity(0.81),
+                                            Color(red: 0.99, green: 0.97, blue: 0.92).opacity(0.59),
+                                            Color(red: 0.11, green: 0.15, blue: 0.23).opacity(0.45)],
+                                   startPoint: .top, endPoint: .bottom)
+                } else if appearance.source == .solid {
+                    appearance.color.color
+                } else {
+                    Color(red: 0.997, green: 0.991, blue: 0.979)
+                }
+            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .clipped()
+            .journalMaterial(appearance.source == .original ? nil : appearance.material, unit: 1)
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
+struct NotebookMaterialCover: View {
+    let appearance: NotebookCoverAppearance
+    let name: String
+    let store: PersonalStore
+    var body: some View {
+        GeometryReader { geometry in
+            let w = geometry.size.width
+            let h = geometry.size.height
+            ZStack {
+                ForEach(0..<4, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(i.isMultiple(of: 2) ? Color(red: 0.83, green: 0.81, blue: 0.74) : Color(red: 0.98, green: 0.95, blue: 0.86))
+                        .offset(x: CGFloat(i+1)*0.65, y: CGFloat(4-i)*1.3)
+                }
+                ZStack {
+                    appearance.color.color
+                    if let photo = appearance.photo, appearance.source == .photo || appearance.source == .framed {
+                        PaperBackgroundSurface(asset: photo, store: store, image: nil, play: false, framing: .initial)
+                            .frame(width: appearance.source == .framed ? w*0.58 : w,
+                                   height: appearance.source == .framed ? h*0.43 : h)
+                            .overlay {
+                                if appearance.source == .framed { Rectangle().strokeBorder(appearance.ink.opacity(0.5), lineWidth: 1) }
+                            }
+                            .offset(y: appearance.source == .framed ? h*0.08 : 0)
+                        if appearance.source == .photo {
+                            LinearGradient(colors: [.black.opacity(0.43), .clear, .black.opacity(0.24)], startPoint: .top, endPoint: .bottom)
+                        }
+                    }
+                }
+                .journalMaterial(appearance.material, unit: 1)
+                .overlay(alignment: .leading) {
+                    LinearGradient(colors: [.black.opacity(0.28), .white.opacity(0.12), .clear, .black.opacity(0.13), .clear],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: w*0.105)
+                }
+                .overlay {
+                    if appearance.source == .solid {
+                        RoundedRectangle(cornerRadius: 1).strokeBorder(appearance.ink.opacity(0.43), lineWidth: 0.7)
+                            .padding(w*0.095)
+                    }
+                }
+                .overlay {
+                    VStack(spacing: 4) {
+                        if appearance.source == .solid { Spacer(minLength: 0) }
+                        Text(name)
+                            .font(.system(size: w*(appearance.source == .solid ? 0.13 : 0.11), weight: .medium, design: .serif))
+                            .tracking(w*0.012).lineLimit(1).minimumScaleFactor(0.45)
+                            .padding(.horizontal, w*0.11)
+                        Spacer(minLength: 0)
+                        Image(systemName: "sparkle").font(.system(size: max(7, w*0.05), weight: .light))
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.top, h*(appearance.source == .solid ? 0.12 : 0.12))
+                    .padding(.bottom, h*0.075)
+                    .foregroundStyle(appearance.ink)
+                }
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 9, topTrailingRadius: 9))
+            }
+            .padding(.trailing, 4).padding(.bottom, 6)
+        }
+        .aspectRatio(3.0/4.0, contentMode: .fit)
+        .shadow(color: .black.opacity(0.23), radius: 8, x: 1, y: 8)
+    }
+}
+
+struct AppearanceColorMaterialControls: View {
+    @Binding var color: JournalRGB
+    @Binding var material: JournalMaterial?
+    @State private var hex = ""
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 4) {
+                ForEach(Array(HomeAppearancePalette.colors.enumerated()), id: \.offset) { _, swatch in
+                    Button {
+                        color = swatch
+                        hex = JournalColorPalette.hex(swatch)
+                    } label: {
+                        Circle().fill(swatch.color).frame(width: 30, height: 30)
+                            .padding(4)
+                            .overlay { if swatch == color { Circle().strokeBorder(.primary, lineWidth: 1.2) } }
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(JournalColorPalette.hex(swatch))
+                    .accessibilityAddTraits(swatch == color ? .isSelected : [])
+                }
+            }
+            ColorPicker(studioText("自定义颜色", "Custom color"), selection: Binding(
+                get: { color.color },
+                set: { if let rgb = JournalRGB(color: $0) { color = rgb; hex = JournalColorPalette.hex(rgb) } }
+            ), supportsOpacity: false)
+            TextField("#RRGGBB", text: $hex)
+                .font(.system(.body, design: .monospaced))
+                .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                .foregroundStyle(JournalColorPalette.parse(hex) == nil ? Color.red : Color.primary)
+                .onChange(of: hex) { _, text in
+                    if let rgb = JournalColorPalette.parse(text) { color = rgb }
+                }
+                .onAppear { hex = JournalColorPalette.hex(color) }
+            JournalMaterialPresets(value: material, ink: .primary) { preset in
+                material = preset.map { JournalMaterial(preset: $0, strength: material?.strength ?? 0.48) }
+            }
+            if let value = material {
+                HStack {
+                    Text(studioText("质感强度", "Texture strength"))
+                    Slider(value: Binding(get: { value.strength }, set: {
+                        material = JournalMaterial(preset: value.preset, strength: $0)
+                    }), in: 0...1)
+                    Text("\(Int(value.strength*100))").monospacedDigit().font(.caption)
+                }
+            }
+        }
+    }
+}
