@@ -9,6 +9,17 @@ enum HomeCalendarStyle: String, Codable, CaseIterable {
     case original, plain, soft, lines
 }
 
+enum HomeDayShape: String, Codable, CaseIterable {
+    case circle, rounded, square
+    var shape: AnyShape {
+        switch self {
+        case .circle: return AnyShape(Circle())
+        case .rounded: return AnyShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        case .square: return AnyShape(Rectangle())
+        }
+    }
+}
+
 struct HomeAppearance: Codable, Equatable {
     var source: HomeBackgroundSource = .original
     var color = JournalRGB(r: 245/255, g: 241/255, b: 231/255)
@@ -17,14 +28,22 @@ struct HomeAppearance: Codable, Equatable {
     var blur: Double = 28
     var calendar: HomeCalendarStyle = .original
     var motion = true
+    // Optional for manifests written before the spatial refinement.
+    var calendarPanelOpacity: Double?
+    var calendarDayOpacity: Double?
+    var calendarDayShape: HomeDayShape?
+    var panelOpacity: Double { calendarPanelOpacity ?? (calendar == .original ? 0.48 : 0) }
+    var dayOpacity: Double { calendarDayOpacity ?? (calendar == .original ? 0.40 : calendar == .soft ? 0.21 : 0) }
+    var dayShape: HomeDayShape { calendarDayShape ?? .rounded }
     var valid: Bool {
         color.valid && (material?.valid ?? true) && (photo?.valid ?? true) &&
-        blur.isFinite && (0...100).contains(blur) && (source != .photo || photo != nil)
+        blur.isFinite && (0...100).contains(blur) && (source != .photo || photo != nil) &&
+        [calendarPanelOpacity, calendarDayOpacity].compactMap { $0 }.allSatisfy { $0.isFinite && (0...1).contains($0) }
     }
     var ink: Color {
         source == .solid && HomeAppearancePalette.dark(color) ? .white : Color(red: 27/255, green: 48/255, blue: 55/255)
     }
-    var shelfInk: Color { source == .photo ? .white : ink }
+    var shelfInk: Color { ink }
 }
 
 enum NotebookCoverSource: String, Codable, CaseIterable {
@@ -64,22 +83,18 @@ struct HomeAppearanceSurface: View {
     let appearance: HomeAppearance
     let store: PersonalStore
     let play: Bool
-    @ObservedObject var motion: HomeScrollMotion
-    let motionEnabled: Bool
+    // Keep the scenery independent of the scroll observer.
     var body: some View {
         GeometryReader { geometry in
-            let u = motionEnabled ? min(1, max(0, motion.distance / 300)) : 0
             ZStack {
                 if appearance.source == .photo, let asset = appearance.photo {
                     PaperBackgroundSurface(asset: asset, store: store, image: nil,
                                            play: play, framing: .initial)
                         .frame(width: geometry.size.width * 1.08, height: geometry.size.height * 1.08)
                         .blur(radius: appearance.blur * 0.105)
-                        .scaleEffect(1 + u * 0.06)
-                        .offset(y: -20 * u)
-                    LinearGradient(colors: [Color(red: 0.99, green: 0.97, blue: 0.92).opacity(0.81),
-                                            Color(red: 0.99, green: 0.97, blue: 0.92).opacity(0.59),
-                                            Color(red: 0.11, green: 0.15, blue: 0.23).opacity(0.45)],
+                    LinearGradient(colors: [Color.white.opacity(0.48),
+                                            Color.white.opacity(0.32),
+                                            Color.white.opacity(0.28)],
                                    startPoint: .top, endPoint: .bottom)
                 } else if appearance.source == .solid {
                     appearance.color.color
@@ -263,26 +278,23 @@ struct HomeAppearanceEditor: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var error: String?
     @State private var importing = false
-    @State private var previewMotion = HomeScrollMotion()
     @State private var pendingScene: AppearanceScene?
+    let library: Bool
+    let preview: (HomeAppearance) -> AnyView
 
-    init(store: PersonalStore) {
+    init(store: PersonalStore, library: Bool = false, preview: @escaping (HomeAppearance) -> AnyView) {
         self.store = store
-        _draft = State(initialValue: store.notebook.homeAppearance ?? HomeAppearance())
+        self.library = library
+        self.preview = preview
+        _draft = State(initialValue: (library ? store.notebook.libraryAppearance : store.notebook.homeAppearance) ?? HomeAppearance())
     }
 
     var body: some View {
         Form {
             Section {
-                HomeAppearanceSurface(appearance: draft, store: store, play: false,
-                                      motion: previewMotion, motionEnabled: false)
-                    .overlay(alignment: .topLeading) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("12").font(.system(size: 48, design: .serif))
-                            Text("SUN   MON   TUE   WED   THU   FRI   SAT").font(.system(size: 9))
-                        }.padding(18).foregroundStyle(draft.ink)
-                    }
-                    .frame(height: 200).clipShape(RoundedRectangle(cornerRadius: 14))
+                preview(draft)
+                    .background { HomeAppearanceSurface(appearance: draft, store: store, play: false) }
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
                 Picker(studioText("背景", "Background"), selection: $draft.source) {
                     Text(studioText("原始", "Original")).tag(HomeBackgroundSource.original)
                     Text(studioText("纯色", "Color")).tag(HomeBackgroundSource.solid)
@@ -308,18 +320,50 @@ struct HomeAppearanceEditor: View {
             Section(studioText("实景背景 · 22款", "Real scenery · 22 photos")) {
                 AppearanceScenePicker(disabled:importing || pendingScene != nil,pendingID:pendingScene?.id) { pendingScene=$0 }
             }
-            Section(studioText("日历与动效", "Calendar & motion")) {
+            if !store.reusableAppearancePhotos.isEmpty {
+                Section(studioText("我的背景", "My backgrounds")) {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 10) {
+                            ForEach(store.reusableAppearancePhotos) { asset in
+                                Button {
+                                    draft.photo = asset; draft.source = .photo
+                                } label: {
+                                    PaperBackgroundSurface(asset: asset, store: store, image: nil, play: false, framing: .initial)
+                                        .frame(width: 64, height: 82).clipped()
+                                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(draft.photo == asset && draft.source == .photo ? Color.accentColor : .clear, lineWidth: 2) }
+                                }.buttonStyle(.plain).accessibilityLabel(studioText("已保存背景", "Saved background"))
+                            }
+                        }
+                    }
+                }
+            }
+            if !library { Section(studioText("日历与动效", "Calendar & motion")) {
                 Picker(studioText("日历样式", "Calendar style"), selection: $draft.calendar) {
                     Text(studioText("原始", "Original")).tag(HomeCalendarStyle.original)
                     Text(studioText("无框", "Plain")).tag(HomeCalendarStyle.plain)
                     Text(studioText("柔格", "Soft grid")).tag(HomeCalendarStyle.soft)
                     Text(studioText("细线", "Fine lines")).tag(HomeCalendarStyle.lines)
                 }
-                Toggle(studioText("环境与视差动效", "Environment & parallax"), isOn: $draft.motion)
-            }
+                .onChange(of: draft.calendar) { _, _ in
+                    draft.calendarPanelOpacity = nil; draft.calendarDayOpacity = nil
+                }
+                Picker(studioText("日期形状", "Day shape"), selection: Binding(get: { draft.dayShape }, set: { draft.calendarDayShape = $0 })) {
+                    Text(studioText("圆形", "Circle")).tag(HomeDayShape.circle)
+                    Text(studioText("圆角", "Rounded")).tag(HomeDayShape.rounded)
+                    Text(studioText("方格", "Square")).tag(HomeDayShape.square)
+                }
+                LabeledContent(studioText("日历背景", "Calendar background")) {
+                    Slider(value: Binding(get: { draft.panelOpacity }, set: { draft.calendarPanelOpacity = $0 }), in: 0...1)
+                }
+                LabeledContent(studioText("日期背景", "Day background")) {
+                    Slider(value: Binding(get: { draft.dayOpacity }, set: { draft.calendarDayOpacity = $0 }), in: 0...1)
+                }
+                Toggle(studioText("空间动效", "Spatial motion"), isOn: $draft.motion)
+            } }
             if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
         }
-        .navigationTitle(studioText("首页外观", "Home appearance"))
+        .navigationTitle(library ? studioText("贴纸页外观", "Sticker appearance") : studioText("首页外观", "Home appearance"))
         .navigationBarTitleDisplayMode(.inline)
         .task(id: draft) {
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
@@ -332,7 +376,7 @@ struct HomeAppearanceEditor: View {
             defer { importing = false }
             do {
                 guard let bytes = try await item.loadTransferable(type: Data.self), !Task.isCancelled else { return }
-                draft = try store.importHomeAppearancePhoto(bytes, draft: draft)
+                draft = try store.importHomeAppearancePhoto(bytes, draft: draft, library: library)
                 error = nil
             } catch { if !Task.isCancelled { self.error = studioText("无法读取照片，请换一张。", "Unable to use this photo. Choose another.") } }
         }
@@ -343,7 +387,7 @@ struct HomeAppearanceEditor: View {
                 let data=try await scene.download()
                 try Task.checkCancellation()
                 guard pendingScene?.id==scene.id else{return}
-                draft=try store.importHomeAppearancePhoto(data,draft:draft)
+                draft=try store.importHomeAppearancePhoto(data,draft:draft,library:library)
                 error=nil
             } catch {if !Task.isCancelled {self.error=studioText("背景下载失败，请检查网络后重试。","Could not download background. Try again online.")}}
         }
@@ -351,8 +395,8 @@ struct HomeAppearanceEditor: View {
     }
 
     private func save() {
-        guard draft.valid, draft != (store.notebook.homeAppearance ?? HomeAppearance()) else { return }
-        do { try store.setHomeAppearance(draft); error = nil }
+        guard draft.valid, draft != ((library ? store.notebook.libraryAppearance : store.notebook.homeAppearance) ?? HomeAppearance()) else { return }
+        do { try store.setHomeAppearance(draft, library: library); error = nil }
         catch { self.error = studioText("外观未保存，请重试。", "Appearance could not be saved.") }
     }
 }
