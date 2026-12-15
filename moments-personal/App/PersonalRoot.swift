@@ -641,6 +641,7 @@ struct PersonalRoot: View {
     @State private var homeNotebookFlight: HomeNotebookFlight?
     @State private var homeNotebookProgress: CGFloat = 0
     @State private var homeScrollMotion = HomeScrollMotion()
+    @Namespace private var dockGlassSelection
     @State private var homeDailySelectionGeometry = HomeDailySelectionGeometry()
     @State private var homeDailyFlight: HomeDailySelectionFlight?
     @State private var homeDailyFlightProgress: CGFloat = 0
@@ -979,20 +980,16 @@ struct PersonalRoot: View {
     }
 
     private var startupHomeColumn: AnyView {
-        AnyView(VStack(spacing: 0) {
-            StartupDeferredView { home }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        AnyView(ZStack(alignment:.bottom) {
+            StartupDeferredView { home }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                // The library keeps its reserved space; the time scroll has
+                // a permanent bottom content margin and flows behind glass.
+                .padding(.bottom,tab == .library ? 76:0)
             StartupDeferredView { navigation }
-                .modifier(HomeDirectionalDock(motion: homeScrollMotion, enabled: tab == .time && homeMotionEnabled && capture.held == nil))
-                .modifier(NotebookFlightDock(progress: notebookEnvironmentProgress))
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                if tab == .time {
-                    HomeAppearanceSurface(appearance: homeAppearance, store: store,
-                                          play: homeMotionEnabled && activeBook == nil && capture.route == .home && !settings,
-                                          motion: homeScrollMotion, motionEnabled: homeMotionEnabled)
-                        .ignoresSafeArea()
-                } else { ivory.ignoresSafeArea() }
-            })
+                .padding(.bottom,6)
+                .modifier(HomeDirectionalDock(motion:homeScrollMotion,enabled:tab == .time && homeMotionEnabled && capture.held == nil))
+                .modifier(NotebookFlightDock(progress:notebookEnvironmentProgress))
+        }.frame(maxWidth:.infinity,maxHeight:.infinity))
     }
 
     private var startupHomeRoute: AnyView {
@@ -1011,8 +1008,7 @@ struct PersonalRoot: View {
                     activeBook == nil && dailyExpanded && homeNotebookFlight == nil
                         ? AnyView(dailyCollectionView) : startupHomeColumn
                 }
-                .modifier(NotebookEnvironmentTransition(progress: notebookEnvironmentProgress,
-                                                        reduceTransparency: reduceTransparency))
+                .modifier(NotebookHomeContentTransition(progress:notebookEnvironmentProgress))
                 .allowsHitTesting(capture.route == .home && homeNotebookFlight == nil && activeBook == nil)
                 .accessibilityHidden(homeNotebookFlight != nil || activeBook != nil || capture.route != .home)
             }
@@ -1109,7 +1105,15 @@ struct PersonalRoot: View {
         .disabled(pendingDrop != nil || savingDrop)
         .overlay(alignment: .bottom) { pendingPlacementNotice }
         .background {
-            if case .paper=capture.route {
+            if (capture.route == .home && tab == .time) || notebookReaderEnvironment {
+                ZStack {
+                    ivory
+                    HomeAppearanceSurface(appearance:homeAppearance,store:store,
+                        play:homeMotionEnabled && activeBook == nil && capture.route == .home && !settings,
+                        motion:homeScrollMotion,motionEnabled:homeMotionEnabled)
+                        .modifier(NotebookEnvironmentTransition(progress:notebookEnvironmentProgress,reduceTransparency:reduceTransparency))
+                }.ignoresSafeArea()
+            } else if case .paper=capture.route {
                 paperWorkspaceChrome.ignoresSafeArea()
             } else {ivory.ignoresSafeArea()}
         }
@@ -2208,20 +2212,28 @@ struct PersonalRoot: View {
                 MomentIcon("plus", size: 24)
                     .foregroundStyle(browseInk)
                     .frame(width: 54, height: 54)
-                    .background(browseTile, in: Circle())
+                    .background {
+                        if reduceTransparency {Circle().fill(browseTile)}
+                        else {Circle().fill(.regularMaterial)}
+                    }
+                    .overlay {Circle().strokeBorder(.white.opacity(0.65),lineWidth:1)}
             }
-            .buttonStyle(.plain)
+            .buttonStyle(GlassDockPressStyle(reduced:reduceMotion))
             .accessibilityLabel(studioText("创作","Create"))
             .accessibilityIdentifier("write-today")
             navigationItem(.library)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 6)
+        .padding(.horizontal,8)
+        .padding(.vertical,6)
         .background {
-            if tab == .time && homeAppearance.source != .original {
-                Capsule().fill(.regularMaterial).padding(.horizontal, 28)
-            } else { ivory.ignoresSafeArea(edges: .bottom) }
+            if reduceTransparency {Capsule().fill(ivory)}
+            else {Capsule().fill(.ultraThinMaterial)}
         }
+        .overlay {Capsule().strokeBorder(.white.opacity(0.62),lineWidth:1).allowsHitTesting(false)}
+        .shadow(color:.black.opacity(0.10),radius:12,x:0,y:5)
+        .padding(.horizontal,28)
+        .environment(\.colorScheme,.light)
+        .animation(reduceMotion ? nil:.spring(response:0.34,dampingFraction:0.86),value:tab)
         return AnyView(bar)
     }
 
@@ -2250,9 +2262,15 @@ struct PersonalRoot: View {
             MomentIcon(item.icon, selected: tab == item, size: 26)
                 .foregroundStyle(tab == item ? browseInk : browseInk.opacity(0.43))
                 .frame(maxWidth: .infinity, minHeight: 54)
-            .contentShape(Rectangle())
+                .background {
+                    if tab == item {
+                        Capsule().fill(browseInk.opacity(0.075))
+                            .matchedGeometryEffect(id:"dock-selection",in:dockGlassSelection)
+                    }
+                }
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassDockPressStyle(reduced:reduceMotion))
         .accessibilityLabel(MomentL10n.text(item.rawValue))
         .accessibilityAddTraits(tab == item ? .isSelected : [])
         .accessibilityIdentifier("tab-\(item.rawValue)")
@@ -2334,6 +2352,7 @@ struct PersonalRoot: View {
                     }
                 }
             }
+            .contentMargins(.bottom,target ? 0:82,for:.scrollContent)
             .clipped()
             .accessibilityIdentifier(target ? "capture-target-scroll" : "calendar-browse-scroll")
             .background {
@@ -2595,7 +2614,11 @@ struct PersonalRoot: View {
             openCollection: { dailyRibbonFocusID=nil;openDailyCollection() },
             add: { beginDailyCapture(dailyDay) }, stepDay: stepHomeRibbon,
             focusRecord: { id in dailyRibbonFocusID=id;openDailyCollection() },
-            rememberedPosition: $dailyRibbonAnchor, openJournal: { open(dailyDay) },touchGate:dailyRibbonTouches,
+            rememberedPosition: Binding(get:{dailyRibbonAnchor},set:{ id in
+                // Ignore disappearing scroll-view reports and old-day IDs.
+                guard let id,store.dailyRecords(dailyDay).contains(where:{$0.id==id}) else{return}
+                dailyRibbonAnchor=id
+            }), openJournal: { open(dailyDay) },touchGate:dailyRibbonTouches,
             playbackAllowed:!settings && !dailyExpanded && capture.route == .home && tab == .time && activeBook == nil && detail == nil && newPageImport == nil && dailyDraft == nil && !workReceive,
             hostViewport:dailyRibbonHostViewport,
             flightRecord: homeDailyFlight?.record.id, environmentMotionEnabled: homeMotionEnabled,
