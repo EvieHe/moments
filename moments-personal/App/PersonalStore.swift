@@ -2673,7 +2673,7 @@ final class PersonalStore: ObservableObject {
                 guard let index=value.books?.firstIndex(where:{$0.id==id && !$0.archived}),
                       let book=value.books?[index] else{throw PersonalStorageError.invalid}
                 var page=PersonalPage(finish:ref == .diary ? (value.defaultFinish ?? .fine):book.finish)
-                Self.applyCreationColor(&page,in:value)
+                if template==nil {Self.applyCreationColor(&page,in:value)}
                 page.paperRatio=ref == .diary ? .portrait:book.fixedPaperRatio
                 if let template {
                     page.items=incoming

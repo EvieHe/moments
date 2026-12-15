@@ -4,6 +4,111 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+    func testR7BuiltInThemesOnlyChangeSpace() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        try store.theme(.rose)
+        let key=try store.createBook(name:"Existing",finish:.rough)
+        var cover=NotebookCoverAppearance();cover.source = .solid;cover.color=SpacePalette.rgb("#738C81")
+        try store.setNotebookCoverAppearance(cover,for:store.bookRef(key))
+        try store.setSpatialMotion(false)
+        try store.setDefaultPaper(finish:.frosted,color:SpacePalette.rgb("#E7E4DD"))
+        let before=store.notebook
+        XCTAssertEqual(BuiltInSpaceThemes.all.count,6)
+        for theme in BuiltInSpaceThemes.all {
+            try store.applySpaceTheme(theme.id)
+            XCTAssertEqual(store.notebook.currentSpaceTheme,theme.snapshot)
+            XCTAssertEqual(store.notebook.theme,before.theme)
+            XCTAssertEqual(store.notebook.pages,before.pages)
+            XCTAssertEqual(store.notebook.books,before.books)
+            XCTAssertEqual(store.notebook.notebookCoverAppearances,before.notebookCoverAppearances)
+            XCTAssertEqual(store.notebook.defaultFinish,before.defaultFinish)
+            XCTAssertEqual(store.notebook.defaultPaperColor,before.defaultPaperColor)
+            XCTAssertEqual(store.notebook.homeAppearance?.motion,false)
+            XCTAssertFalse(store.notebook.spaceThemeDirty)
+            let encoded=try JSONEncoder().encode(theme.snapshot)
+            let json=try XCTUnwrap(JSONSerialization.jsonObject(with:encoded) as? [String:Any])
+            XCTAssertEqual(Set(json.keys),Set(["palette","home","library"]))
+            let home=try XCTUnwrap(json["home"] as? [String:Any])
+            XCTAssertNil(home["motion"])
+        }
+    }
+
+    func testR7PersonalThemeLifecycleRetainsPhotosAcrossCleanupAndRestore() throws {
+        let root=directory(),restoredRoot=directory()
+        defer {for url in [root,restoredRoot] {try? FileManager.default.removeItem(at:url)}}
+        let store=PersonalStore(root:root)
+        try store.applySpaceTheme("builtin.forest")
+        let bytes=try png(.blue)
+        let imported=try store.importHomeAppearancePhoto(bytes,draft:store.notebook.homeAppearance ?? HomeAppearance())
+        let asset=try XCTUnwrap(imported.photo)
+        let saved=store.notebook.currentSpaceTheme
+        let id=try store.saveSpaceTheme("My forest")
+        var changed=saved;changed.home.panel=0.7;changed.palette.accent=SpacePalette.rgb("#123456")
+        try store.editSpaceTheme(changed)
+        XCTAssertTrue(store.notebook.spaceThemeDirty)
+        XCTAssertEqual(store.notebook.selectedSpaceTheme?.snapshot,saved)
+        try store.updateSelectedSpaceTheme()
+        XCTAssertFalse(store.notebook.spaceThemeDirty)
+        try store.renameSpaceTheme(id,name:"Evening")
+        let duplicate=try store.saveSpaceTheme("Copy",snapshot:saved,select:false)
+        XCTAssertEqual(store.notebook.activeSpaceThemeID,id)
+        try store.applySpaceTheme("builtin.ivory")
+        _=try store.cleanUnusedMedia()
+        XCTAssertEqual(store.bytes(asset.still),bytes)
+        try store.applySpaceTheme(duplicate)
+        XCTAssertEqual(store.notebook.currentSpaceTheme,saved)
+        try store.deleteSpaceTheme(duplicate)
+        XCTAssertEqual(store.notebook.currentSpaceTheme,saved)
+        XCTAssertNil(store.notebook.activeSpaceThemeID)
+        let cold=PersonalStore(root:root)
+        XCTAssertNil(cold.openingError)
+        XCTAssertEqual(cold.notebook.currentSpaceTheme,saved)
+        let restored=PersonalStore(root:restoredRoot)
+        try restored.restore(store.backup())
+        try restored.applySpaceTheme(id)
+        XCTAssertEqual(restored.notebook.currentSpaceTheme,changed)
+        XCTAssertEqual(restored.bytes(asset.still),bytes)
+        XCTAssertEqual(restored.notebook.selectedSpaceTheme?.name,"Evening")
+    }
+
+    func testR7DefaultPaperDoesNotRewritePagesOrCreateCalendarRecords() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let oldKey=try store.createBook(name:"Old",finish:.fine)
+        let oldPage=store.displayPage(oldKey)
+        let color=SpacePalette.rgb("#D9E1CF")
+        try store.setDefaultPaper(finish:.rough,color:color)
+        XCTAssertEqual(store.displayPage(oldKey),oldPage)
+        XCTAssertFalse(store.hasVisibleContent(PersonalDay.today))
+        let draft=try store.beginCreationDraft(in:.diary,day:PersonalDay.today)
+        XCTAssertEqual(store.displayPage(draft).paperColor,color)
+        XCTAssertEqual(store.displayPage(draft).finish,.rough)
+        store.cancelCreationDraft(draft)
+        let key=try store.appendBookPage(.diary)
+        let page=store.displayPage(key)
+        XCTAssertEqual(page.paperColor,color)
+        XCTAssertEqual(page.paperMaterial,CreationPaperAppearance.material(for:.rough))
+        XCTAssertFalse(page.hasContent)
+        try store.setDefaultPaper(finish:.fine,color:nil)
+        XCTAssertEqual(store.displayPage(key),page)
+    }
+
+    func testR7InvalidThemeDoesNotChangeCurrentSpace() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        try store.applySpaceTheme("builtin.blue")
+        let before=store.notebook
+        var invalid=before.currentSpaceTheme;invalid.home.panel=1.5
+        XCTAssertThrowsError(try store.editSpaceTheme(invalid))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertThrowsError(try store.applySpaceTheme("unknown"))
+        XCTAssertEqual(store.notebook,before)
+    }
+
     func testSpatialAppearanceBackgroundsRemainIndependentAndReusableAfterRestore() throws {
         let root=directory(),restoredRoot=directory()
         defer { for url in [root,restoredRoot] {try? FileManager.default.removeItem(at:url)} }
