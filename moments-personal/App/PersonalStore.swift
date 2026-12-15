@@ -1037,12 +1037,17 @@ struct DailyPlacementEvent: Codable, Equatable {
 enum DailyJournalGenerationError: Error { case overflow }
 
 struct PersonalNotebook: Codable, Equatable {
+    var spacePalette: SpacePalette?
+    var activeSpaceThemeID: String?
+    var spaceThemeBaseline: SpaceThemeSnapshot?
+    var savedSpaceThemes: [SpaceThemeRecord]?
+    var defaultPaperColor: JournalRGB?
     var homeAppearance: HomeAppearance?
     var libraryAppearance: HomeAppearance?
     var savedAppearancePhotos: [PaperBackgroundAsset]?
     var notebookCoverAppearances: [String: NotebookCoverAppearance]?
     var appearanceAssets: [PaperBackgroundAsset] {
-        [homeAppearance?.photo, libraryAppearance?.photo].compactMap { $0 } + (savedAppearancePhotos ?? []) + (notebookCoverAppearances ?? [:]).values.compactMap(\.photo)
+        [homeAppearance?.photo, libraryAppearance?.photo].compactMap { $0 } + (savedAppearancePhotos ?? []) + (notebookCoverAppearances ?? [:]).values.compactMap(\.photo) + spaceThemeAssets
     }
     var dailyStickers: [DailyStickerRecord]? = nil
     var dailyRepresentatives:[String:UUID]? = nil
@@ -1403,6 +1408,12 @@ final class PersonalStore: ObservableObject {
         previous.homeAppearance=notebook.homeAppearance
         previous.libraryAppearance=notebook.libraryAppearance
         previous.savedAppearancePhotos=notebook.savedAppearancePhotos
+        previous.spacePalette=notebook.spacePalette
+        previous.activeSpaceThemeID=notebook.activeSpaceThemeID
+        previous.spaceThemeBaseline=notebook.spaceThemeBaseline
+        previous.savedSpaceThemes=notebook.savedSpaceThemes
+        previous.defaultPaperColor=notebook.defaultPaperColor
+        previous.defaultFinish=notebook.defaultFinish
         previous.notebookCoverAppearances=notebook.notebookCoverAppearances?.filter { key, _ in
             key == NotebookRef.diary.id || previous.books?.contains(where: { NotebookRef.custom($0.id).id == key }) == true
         }
@@ -1424,6 +1435,12 @@ final class PersonalStore: ObservableObject {
         next.homeAppearance=notebook.homeAppearance
         next.libraryAppearance=notebook.libraryAppearance
         next.savedAppearancePhotos=notebook.savedAppearancePhotos
+        next.spacePalette=notebook.spacePalette
+        next.activeSpaceThemeID=notebook.activeSpaceThemeID
+        next.spaceThemeBaseline=notebook.spaceThemeBaseline
+        next.savedSpaceThemes=notebook.savedSpaceThemes
+        next.defaultPaperColor=notebook.defaultPaperColor
+        next.defaultFinish=notebook.defaultFinish
         next.notebookCoverAppearances=notebook.notebookCoverAppearances?.filter { key, _ in
             key == NotebookRef.diary.id || next.books?.contains(where: { NotebookRef.custom($0.id).id == key }) == true
         }
@@ -1494,6 +1511,7 @@ final class PersonalStore: ObservableObject {
                 value.requiresCaptureReader || value.dailyStickers != nil || value.dailyRepresentatives != nil ||
                 value.retainedDailyStickers != nil || value.books != nil ||
                 value.homeAppearance != nil || value.libraryAppearance != nil || value.savedAppearancePhotos != nil || value.notebookCoverAppearances != nil ||
+                value.spacePalette != nil || value.activeSpaceThemeID != nil || value.spaceThemeBaseline != nil || value.savedSpaceThemes != nil || value.defaultPaperColor != nil ||
                 (Array(value.pages.values) + Array((value.deletedPages ?? [:]).values))
                     .contains(where: { $0.items.contains { $0.decoration?.isKitArtwork == true } }) {
                 try Self.validateNotebook(value)
@@ -1630,6 +1648,7 @@ final class PersonalStore: ObservableObject {
         }
         let key=PageRef.notebook(bookID:book.id,pageID:UUID()).key
         var page=PersonalPage(finish:book.finish)
+        Self.applyCreationColor(&page,in:notebook)
         page.paperRatio=book.fixedPaperRatio
         if let template {page=try studioProposal(template,source:page)}
         let draft=NewPageDraft(key:key,ref:ref,day:day,newBook:newBook,page:page)
@@ -1769,6 +1788,7 @@ final class PersonalStore: ObservableObject {
         try write(record: false) {
             $0.books = ($0.books ?? []) + [book]
             var fixed = PersonalPage(finish: finish)
+            Self.applyCreationColor(&fixed,in:$0)
             fixed.paperRatio = ratio
             $0.pages[key] = fixed
         }
@@ -1789,6 +1809,7 @@ final class PersonalStore: ObservableObject {
                 value.books?[index].lastPage = pageID
                 value.books?[index].updated = .now
                 var page = PersonalPage(finish: value.defaultFinish ?? .fine)
+                Self.applyCreationColor(&page,in:value)
                 page.paperRatio = .portrait
                 value.pages[key] = page
                 var names = value.pageNames ?? [:]
@@ -1810,7 +1831,7 @@ final class PersonalStore: ObservableObject {
             $0.books?[index].lastPage = pageID
             $0.books?[index].updated = .now
             var page = sourcePage ?? PersonalPage(finish: book.finish)
-            if source == nil { page.paperRatio = book.fixedPaperRatio }
+            if source == nil { page.paperRatio = book.fixedPaperRatio;Self.applyCreationColor(&page,in:$0) }
             if source != nil {
                 var ids:[UUID:UUID]=[:]
                 page.remapDirectLayoutGroups()
@@ -1926,7 +1947,10 @@ final class PersonalStore: ObservableObject {
     func page(_ day: String) -> PersonalPage {
         if let draft=newPageDraft,draft.key==day {return draft.page}
         var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
-        if notebook.pages[day] == nil { page.paperRatio = Self.ratio(for:day,in:notebook) }
+        if notebook.pages[day] == nil {
+            page.paperRatio=Self.ratio(for:day,in:notebook)
+            if notebook.drafts[day]==nil && notebook.draftFinishes?[day]==nil {Self.applyCreationColor(&page,in:notebook)}
+        }
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page
     }
@@ -2043,7 +2067,10 @@ final class PersonalStore: ObservableObject {
 
     private static func openPage(_ day: String, in notebook: PersonalNotebook) -> PersonalPage {
         var page = notebook.pages[day] ?? PersonalPage(finish: notebook.defaultFinish ?? .fine)
-        if notebook.pages[day] == nil { page.paperRatio = Self.ratio(for:day,in:notebook) }
+        if notebook.pages[day] == nil {
+            page.paperRatio=Self.ratio(for:day,in:notebook)
+            if notebook.drafts[day]==nil && notebook.draftFinishes?[day]==nil {Self.applyCreationColor(&page,in:notebook)}
+        }
         if let draft = notebook.drafts[day] { page.text = draft }
         if let finish = notebook.draftFinishes?[day] { page.finish = finish }
         return page
@@ -2118,10 +2145,116 @@ final class PersonalStore: ObservableObject {
 
     func theme(_ theme: PaperTheme) throws { try write { $0.theme = theme } }
 
+    private static func installSpace(_ snapshot:SpaceThemeSnapshot,in value:inout PersonalNotebook) {
+        for asset in snapshot.assets { Self.retainAppearancePhoto(asset,in:&value) }
+        Self.retainAppearancePhoto(value.homeAppearance?.photo,in:&value)
+        Self.retainAppearancePhoto(value.libraryAppearance?.photo,in:&value)
+        value.spacePalette=snapshot.palette
+        value.homeAppearance=snapshot.home.appearance(over:value.homeAppearance ?? HomeAppearance())
+        value.libraryAppearance=snapshot.library.appearance(over:value.libraryAppearance ?? HomeAppearance())
+    }
+
+    private func checkSpace(_ snapshot:SpaceThemeSnapshot) throws {
+        guard snapshot.valid, snapshot.assets.allSatisfy({notebook.appearanceAssets.contains($0) || paperBackgroundAssets.contains($0)}),
+              pendingPlacement==nil,!stagingPlacement else {throw PersonalStorageError.invalid}
+    }
+
+    func editSpaceTheme(_ snapshot:SpaceThemeSnapshot) throws {
+        try checkSpace(snapshot)
+        guard snapshot != notebook.currentSpaceTheme else{return}
+        try write(record:false) { value in
+            if value.spaceThemeBaseline==nil {value.spaceThemeBaseline=value.currentSpaceTheme}
+            Self.installSpace(snapshot,in:&value)
+        }
+    }
+
+    func applySpaceTheme(_ id:String) throws {
+        guard let record=notebook.spaceThemes.first(where:{$0.id==id}) else{throw PersonalStorageError.invalid}
+        try checkSpace(record.snapshot)
+        try write(record:false) {value in
+            Self.installSpace(record.snapshot,in:&value)
+            value.activeSpaceThemeID=id
+            value.spaceThemeBaseline=record.snapshot
+        }
+    }
+
+    @discardableResult
+    func saveSpaceTheme(_ name:String,snapshot:SpaceThemeSnapshot?=nil,select:Bool=true) throws -> String {
+        let title=String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(80))
+        let snapshot=snapshot ?? notebook.currentSpaceTheme
+        try checkSpace(snapshot)
+        guard !title.isEmpty,(notebook.savedSpaceThemes ?? []).count<200 else{throw PersonalStorageError.invalid}
+        let record=SpaceThemeRecord(id:UUID().uuidString,name:title,snapshot:snapshot)
+        try write(record:false) {value in
+            value.savedSpaceThemes=(value.savedSpaceThemes ?? [])+[record]
+            for asset in snapshot.assets {Self.retainAppearancePhoto(asset,in:&value)}
+            if select {
+                Self.installSpace(snapshot,in:&value)
+                value.activeSpaceThemeID=record.id;value.spaceThemeBaseline=snapshot
+            }
+        }
+        return record.id
+    }
+
+    func renameSpaceTheme(_ id:String,name:String) throws {
+        let title=String(name.trimmingCharacters(in:.whitespacesAndNewlines).prefix(80))
+        guard !title.isEmpty else{throw PersonalStorageError.invalid}
+        try write(record:false) {value in
+            guard let index=value.savedSpaceThemes?.firstIndex(where:{$0.id==id}) else{throw PersonalStorageError.invalid}
+            value.savedSpaceThemes?[index].name=title
+        }
+    }
+
+    func updateSelectedSpaceTheme() throws {
+        let snapshot=notebook.currentSpaceTheme
+        try checkSpace(snapshot)
+        try write(record:false) {value in
+            guard let index=value.savedSpaceThemes?.firstIndex(where:{$0.id==value.activeSpaceThemeID}) else{throw PersonalStorageError.invalid}
+            value.savedSpaceThemes?[index].snapshot=snapshot
+            value.spaceThemeBaseline=snapshot
+            for asset in snapshot.assets {Self.retainAppearancePhoto(asset,in:&value)}
+        }
+    }
+
+    func deleteSpaceTheme(_ id:String) throws {
+        try write(record:false) {value in
+            guard let index=value.savedSpaceThemes?.firstIndex(where:{$0.id==id}) else{throw PersonalStorageError.invalid}
+            value.savedSpaceThemes?.remove(at:index)
+            if value.activeSpaceThemeID==id {value.activeSpaceThemeID=nil;value.spaceThemeBaseline=nil}
+        }
+    }
+
+    func setSpatialMotion(_ enabled:Bool) throws {
+        try write(record:false) {value in
+            var appearance=value.homeAppearance ?? HomeAppearance()
+            appearance.motion=enabled;value.homeAppearance=appearance
+        }
+    }
+
+    func defaultPaperColor(_ color:JournalRGB?) throws {
+        guard color?.valid ?? true else{throw PersonalStorageError.invalid}
+        try write(record:false) {$0.defaultPaperColor=color}
+    }
+
+    /// Apply only to newly created paper, before any explicit template/style.
+    private static func applyCreationColor(_ page:inout PersonalPage,in value:PersonalNotebook) {
+        guard let color=value.defaultPaperColor else{return}
+        page.paperColor=color
+        let material:JournalMaterialPreset
+        switch page.finish {
+        case .fine:material = .finePaper
+        case .rough:material = .handmade
+        case .frosted:material = .matte
+        }
+        page.paperMaterial=JournalMaterial(preset:material,strength:0.48)
+    }
+
+
     func setHomeAppearance(_ appearance: HomeAppearance, library: Bool = false) throws {
         guard appearance.valid, appearance.photo.map({ notebook.appearanceAssets.contains($0) || paperBackgroundAssets.contains($0) }) ?? true,
               pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
         try write(record: false) { value in
+            if value.spaceThemeBaseline==nil {value.spaceThemeBaseline=value.currentSpaceTheme}
             Self.retainAppearancePhoto(value.homeAppearance?.photo, in: &value)
             Self.retainAppearancePhoto(value.libraryAppearance?.photo, in: &value)
             Self.retainAppearancePhoto(appearance.photo, in: &value)
@@ -2135,6 +2268,8 @@ final class PersonalStore: ObservableObject {
               pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
         try write(record: false) { value in
             var covers = value.notebookCoverAppearances ?? [:]
+            Self.retainAppearancePhoto(covers[ref.id]?.photo,in:&value)
+            Self.retainAppearancePhoto(appearance.photo,in:&value)
             covers[ref.id] = appearance
             value.notebookCoverAppearances = covers
         }
@@ -2164,6 +2299,7 @@ final class PersonalStore: ObservableObject {
         guard next.valid else { throw PersonalStorageError.invalid }
         try withDurableMediaFiles(stills: [asset.still: data], movies: [:]) {
             try write(record: false) { value in
+                if value.spaceThemeBaseline==nil {value.spaceThemeBaseline=value.currentSpaceTheme}
                 Self.retainAppearancePhoto(value.homeAppearance?.photo, in: &value)
                 Self.retainAppearancePhoto(value.libraryAppearance?.photo, in: &value)
                 Self.retainAppearancePhoto(asset, in: &value)
@@ -2186,6 +2322,8 @@ final class PersonalStore: ObservableObject {
         try withDurableMediaFiles(stills: [asset.still: data], movies: [:]) {
             try write(record: false) { value in
                 var covers = value.notebookCoverAppearances ?? [:]
+                Self.retainAppearancePhoto(covers[ref.id]?.photo,in:&value)
+                Self.retainAppearancePhoto(next.photo,in:&value)
                 covers[ref.id] = next
                 value.notebookCoverAppearances = covers
             }
@@ -2531,6 +2669,7 @@ final class PersonalStore: ObservableObject {
                 guard let index=value.books?.firstIndex(where:{$0.id==id && !$0.archived}),
                       let book=value.books?[index] else{throw PersonalStorageError.invalid}
                 var page=PersonalPage(finish:ref == .diary ? (value.defaultFinish ?? .fine):book.finish)
+                Self.applyCreationColor(&page,in:value)
                 page.paperRatio=ref == .diary ? .portrait:book.fixedPaperRatio
                 if let template {
                     page.items=incoming
@@ -5773,7 +5912,7 @@ final class PersonalStore: ObservableObject {
         return page.layers.first { $0.id == page.representative } ?? page.layers.first
     }
 
-    func defaultPaper(_ finish: PaperFinish) throws { try write { $0.defaultFinish = finish } }
+    func defaultPaper(_ finish: PaperFinish) throws { try write(record:false) { $0.defaultFinish = finish } }
     func timeView(_ timeline: Bool) throws { try write(record: false) { $0.timeTimeline = timeline } }
 
     func deletePage(_ day: String) throws {
@@ -6184,7 +6323,7 @@ final class PersonalStore: ObservableObject {
         let destination=book.map{PageRef.notebook(bookID:$0.id,pageID:newPageID).key} ?? day
         try write(record:false) {value in
             var page=book.map{PersonalPage(finish:$0.finish)} ?? Self.openPage(day,in:value)
-            if let book {page.paperRatio=book.fixedPaperRatio}
+            if let book {page.paperRatio=book.fixedPaperRatio;Self.applyCreationColor(&page,in:value)}
             let objects = try records.map { record -> PersonalLayer in
                 guard bytes(record.asset) != nil, bytes(record.source) != nil else { throw PersonalStorageError.invalid }
                 let sticker = value.stickers[record.asset] ?? value.retainedDailyStickers?[record.asset]
@@ -6353,7 +6492,7 @@ final class PersonalStore: ObservableObject {
               Set(definitionIDs).count==definitionIDs.count else{throw PersonalStorageError.invalid}
         let records = value.dailyStickers ?? []
         let backgroundAssets=value.appearanceAssets+(value.paperBackgrounds ?? [])+pages.compactMap(\.paperBackground)
-        guard value.homeAppearance?.valid ?? true, value.libraryAppearance?.valid ?? true,
+        guard value.spaceThemeValid, value.homeAppearance?.valid ?? true, value.libraryAppearance?.valid ?? true,
               Set((value.savedAppearancePhotos ?? []).map(\.id)).count == (value.savedAppearancePhotos ?? []).count,
               (value.notebookCoverAppearances ?? [:]).allSatisfy({ key, style in
                   style.valid && (key == NotebookRef.diary.id || books.contains { NotebookRef.custom($0.id).id == key })
