@@ -210,11 +210,25 @@ final class JournalSystemMotionFrames:@unchecked Sendable {
         images.setObject(image,forKey:key,cost:image.bytesPerRow*image.height)
         return image
     }
+    private final class DecodeCancellation: @unchecked Sendable {
+        private let lock=NSLock()
+        private var cancelled=false
+        func cancel(){lock.lock();cancelled=true;lock.unlock()}
+        var isCancelled:Bool {lock.lock();defer{lock.unlock()};return cancelled}
+    }
     func asyncFrame(_ preset:JournalSystemMotionPreset,index:Int,maximum:Int) async -> CGImage? {
         guard !Task.isCancelled else{return nil}
-        return await withCheckedContinuation { continuation in
-            queue.async {continuation.resume(returning:self.frame(preset,index:index,maximum:maximum))}
-        }
+        if let cached=cachedFrame(preset,index:index,maximum:maximum){return cached}
+        let token=DecodeCancellation()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                queue.async {
+                    guard !token.isCancelled else{continuation.resume(returning:nil);return}
+                    let image=self.frame(preset,index:index,maximum:maximum)
+                    continuation.resume(returning:token.isCancelled ? nil:image)
+                }
+            }
+        } onCancel: {token.cancel()}
     }
 }
 struct JournalSystemMotionMissing:View {

@@ -639,6 +639,10 @@ struct PaperRasterMovie:View {
     @State private var frame:UIImage?
     @State private var frameURL:URL?
     @State private var session:UUID?
+    // The sample rate is not a decoder identity. Changing the number of
+    // visible clips must not reopen the asset or seek the player.
+    private final class Cadence { var fps=24 }
+    @State private var cadence=Cadence()
     @Environment(\.journalMotionLoad) private var motionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlayback
     private func continuityKey(_ url:URL)->String? {notebookPlayback?.key("movie|"+url.absoluteString)}
@@ -646,19 +650,20 @@ struct PaperRasterMovie:View {
         let url:URL
         let active:Bool
         let maxPixel:Int
-        let fps:Int
     }
     var body:some View {
         // A zoom changes the display geometry on every frame, not the clip
         // identity. Keep a stable decoder resolution throughout a notebook
         // session to avoid reopening the video on every animation sample.
-        let playback=Playback(url:url,active:playing && scenePhase == .active && !reduced,maxPixel:notebookPlayback == nil ? maxPixel:960,fps:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24))
+        let playback=Playback(url:url,active:playing && scenePhase == .active && !reduced,maxPixel:notebookPlayback == nil ? maxPixel:960)
+        let fps=JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24)
         let retained=continuityKey(url).flatMap { notebookPlayback?.continuity.lastFrame($0)?.image }
         Group {
             if (playback.active || (notebookPlayback != nil && scenePhase == .active && !reduced)),let current=(frameURL==url ? frame:nil) ?? retained {Image(uiImage:current).resizable().scaledToFill()}
             else {Color.clear}
         }
-        .task(id:playback) { await display(playback) }
+        .onChange(of:fps,initial:true) {_,value in cadence.fps=value}
+        .task(id:playback) { cadence.fps=fps; await display(playback) }
         .allowsHitTesting(false)
     }
 
@@ -711,8 +716,8 @@ struct PaperRasterMovie:View {
             }
             player.play()
             let clock=ContinuousClock()
-            let tick=Duration.nanoseconds(Int64(1_000_000_000/playback.fps))
             while !Task.isCancelled,session==token,item.status != .failed {
+                let tick=Duration.nanoseconds(Int64(1_000_000_000/max(1,cadence.fps)))
                 let deadline=clock.now+tick
                 // Pull only newly available frames from the sequential decoder,
                 // instead of seeking and decoding independently at each tick.
@@ -763,7 +768,7 @@ enum PaperRasterMovieGeometry {
     }
     static func scale(for extent:CGRect,maxPixel:Int=720)->CGFloat? {
         let edge=max(extent.width,extent.height)
-        guard extent.width>0,extent.height>0,edge.isFinite,(240...720).contains(maxPixel) else{return nil}
+        guard extent.width>0,extent.height>0,edge.isFinite,(240...960).contains(maxPixel) else{return nil}
         return min(1,CGFloat(maxPixel)/edge)
     }
 }

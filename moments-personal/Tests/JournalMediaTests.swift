@@ -76,6 +76,8 @@ final class JournalMediaTests: XCTestCase {
         let source=CGRect(x:0,y:0,width:1920,height:1080)
         XCTAssertEqual(try XCTUnwrap(PaperRasterMovieGeometry.scale(for:source,maxPixel:240)),0.125,accuracy:0.0001)
         XCTAssertEqual(try XCTUnwrap(PaperRasterMovieGeometry.scale(for:source,maxPixel:720)),0.375,accuracy:0.0001)
+        XCTAssertEqual(try XCTUnwrap(PaperRasterMovieGeometry.scale(for:source,maxPixel:960)),0.5,accuracy:0.0001)
+        XCTAssertNil(PaperRasterMovieGeometry.scale(for:source,maxPixel:961))
         XCTAssertNil(PaperRasterMovieGeometry.scale(for:source,maxPixel:10000))
         XCTAssertEqual(PaperRasterMovieGeometry.scale(for:CGRect(x:0,y:0,width:80,height:100),maxPixel:240),1)
     }
