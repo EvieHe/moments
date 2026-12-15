@@ -194,7 +194,7 @@ enum CafeLifeTemplate:String,Codable,CaseIterable {
 /// The nine approved Little Paws compositions. Photography in catalog posters
 /// is never a user layer. Busy Day is intentionally deferred.
 enum PetLifeTemplate:String,Codable,CaseIterable {
-    case adventure,trouble,mews,issue,peek,smallLove="small-love",hours,darling,chaos
+    case adventure,trouble,mews,issue,peek,smallLove="small-love",hours,darling,chaos,busyDay="busy-day"
 
     var title:String {
         switch self {
@@ -207,6 +207,7 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
         case .hours:return "24 hours of you"
         case .darling:return "Hello, darling"
         case .chaos:return "Soft little chaos"
+        case .busyDay:return "A very busy day"
         }
     }
     var posterName:String {"moments-pet-poster-"+rawValue}
@@ -223,6 +224,7 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
             case .hours:return 0x536C4F
             case .darling:return 0xFCF4ED
             case .chaos:return 0xE9E1CE
+            case .busyDay:return 0x536C4F
             }
         }())
     }
@@ -234,7 +236,7 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
         case .issue:return nil
         case .peek:return .init(preset:.matte,strength:0.95)
         case .smallLove:return .init(preset:.finePaper,strength:0.65)
-        case .hours:return .init(preset:.linen,strength:0.9)
+        case .hours,.busyDay:return .init(preset:.linen,strength:0.9)
         case .darling:return .init(preset:.finePaper,strength:0.45)
         case .chaos:return .init(preset:.handmade,strength:0.9)
         }
@@ -242,6 +244,19 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
     static func frame(_ x:Double,_ y:Double,_ w:Double,_ h:Double)->CGRect {
         CGRect(x:x/100,y:y/100,width:w/100,height:h/100)
     }
+    static let busyCenters:[CGPoint] = [
+        .init(x:70,y:24),.init(x:80,y:37),.init(x:81,y:50),.init(x:77,y:64),
+        .init(x:67,y:77),.init(x:49,y:83),.init(x:28,y:77),.init(x:18,y:64),
+        .init(x:17,y:50),.init(x:20,y:35),.init(x:30,y:23),.init(x:50,y:19)
+    ]
+    static let busyNumbers:[CGPoint] = [
+        .init(x:75,y:15),.init(x:90,y:30),.init(x:94,y:46),.init(x:91,y:63),
+        .init(x:79,y:82),.init(x:49,y:93),.init(x:17,y:84),.init(x:8,y:66),
+        .init(x:6,y:49),.init(x:10,y:29),.init(x:25,y:15),.init(x:50,y:9)
+    ]
+    static let busyTitleFont="BradleyHandITCTT-Bold"
+    static let busyHandAsset="ds2-paper-pet-busy-hand"
+    static let busyHandRoles=["pet-busy-day-minute","pet-busy-day-hour","pet-busy-day-hub"]
     var frames:[CGRect] {
         switch self {
         case .adventure:return [Self.frame(9,35,82,48)]
@@ -256,6 +271,7 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
         }
         // Deliberately oversized subject composition, but keep the logical
         // center and the slot inside the paper for compatible fixed geometry.
+        case .busyDay:return Self.busyCenters.map{Self.frame($0.x-10,$0.y-7.5,20,15)}
         case .darling:return [Self.frame(10,36,90,64)]
         case .chaos:return [Self.frame(0,29,68,71)]
         }
@@ -277,6 +293,7 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
             case .smallLove:slot.outlineWidth=2;slot.outlineColor=Self.rgb(0xF4EBD7)
                 slot.stickerFilter = .init(preset:.warm)
             case .hours:slot.outlineWidth=1;slot.stickerFilter = .init(preset:.warm)
+            case .busyDay:slot.outline = .white;slot.outlineWidth=2;slot.outlineColor=Self.rgb(0xFFF8E9);slot.stickerFilter = .init(preset:.warm)
             case .darling:slot.outlineWidth=4;slot.outlineColor=Self.rgb(0xCD7190)
             case .chaos:slot.outlineWidth=5;slot.outlineColor=Self.rgb(0x53624D);slot.stickerFilter = .init(preset:.mono)
             case .issue:break
@@ -323,6 +340,14 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
                 return .init(value:String(i),x:50+27*cos(a),y:50+25*sin(a),width:9,size:5,font:"ChalkboardSE-Regular",ink:cream)
             }
             return numbers+[.init(value:"all day, every day.",x:50,y:50,width:44,size:4.5,font:"Noteworthy-Light",ink:cream)]
+        case .busyDay:
+            let numbers=Self.busyNumbers.enumerated().map { i,p in
+                Label(value:String(i+1),x:p.x,y:p.y,width:10,size:5.3,font:"ChalkboardSE-Regular",ink:0xB51D25,angle:Double(i%3-1)*3)
+            }
+            return numbers+[
+                .init(value:"a very",x:50,y:54,width:38,size:6.6,font:Self.busyTitleFont,ink:0x1C2D44),
+                .init(value:"busy",x:50,y:60.5,width:40,size:12.5,font:Self.busyTitleFont,ink:0x1C2D44),
+                .init(value:"day",x:50,y:67.5,width:36,size:7.2,font:Self.busyTitleFont,ink:0x1C2D44)]
         case .darling:return [
             .init(value:"THE GOOD COMPANY CLUB",x:50,y:8.5,width:76,size:3,font:"Noteworthy-Light",ink:pink),
             .init(value:"Hello, darling.",x:50,y:20.5,width:87,size:13,font:"SnellRoundhand-Bold",ink:pink),
@@ -339,19 +364,20 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
         case .trouble:return "ds2-paper-pet-lime-burst"
         case .mews:return "ds2-paper-pet-cream-burst"
         case .darling:return "ds2-paper-pet-pink-grid"
+        case .busyDay:return "ds2-paper-pet-busy-face"
         default:return nil
         }
     }
     var backdropRole:String {"pet-"+rawValue+"-backdrop"}
     func labelRole(_ index:Int)->String {"pet-"+rawValue+"-label-"+String(index)}
-    var roleNames:[String] {labels.indices.map(labelRole)+(backdropAsset == nil ? []:[backdropRole])}
+    var roleNames:[String] {labels.indices.map(labelRole)+(backdropAsset == nil ? []:[backdropRole])+(self == .busyDay ? Self.busyHandRoles:[])}
     var backRoleIDs:Set<UUID> {
         let roles=labels.indices.filter{labels[$0].behind}.map(labelRole)+(backdropAsset == nil ? []:[backdropRole])
         return Set(roles.map{PersonalPage.stableID("studio-foreground-"+$0)})
     }
     static let assetsReady:Bool = {
-        allCases.allSatisfy{UIImage(named:$0.posterName) != nil} &&
-        allCases.compactMap(\.backdropAsset).allSatisfy{ id in
+        allCases.allSatisfy{$0 == .busyDay || UIImage(named:$0.posterName) != nil} &&
+        (allCases.compactMap(\.backdropAsset)+[busyHandAsset]).allSatisfy{ id in
             guard let asset=VectorKitBundle.asset(id) else{return false}
             return UIImage(named:asset.xcodeAssetName) != nil
         }
@@ -1040,12 +1066,30 @@ extension MomentTemplate {
                 item.decoration=value;item.scale=scale;item.studioOrnament=true;item.studioInstanceMember=true
                 result.append(item)
             }
+            if pet == .busyDay,let asset=VectorKitBundle.asset(PetLifeTemplate.busyHandAsset) {
+                let hub=CGPoint(x:paper.width*0.48,y:paper.height*0.48)
+                let ink=PetLifeTemplate.rgb(0x1C2D44)
+                for (index,angle,length) in [(0,13.0,Double(paper.height)*0.17),(1,250.0,Double(paper.width)*0.18)] {
+                    let radians=angle*Double.pi/180
+                    let center=CGPoint(x:hub.x+sin(radians)*length/2,y:hub.y-cos(radians)*length/2)
+                    var hand=PersonalLayer(sticker:"",at:LayerPoint(x:center.x/340,y:center.y/340),kind:.decoration)
+                    hand.id=PersonalPage.stableID("studio-foreground-"+PetLifeTemplate.busyHandRoles[index])
+                    var art=VectorKitBundle.decoration(asset);art.width=length*0.20;art.height=length
+                    hand.decoration=art;hand.angle=angle;hand.scale=1;hand.studioOrnament=true;hand.studioInstanceMember=true
+                    result.append(hand)
+                }
+                var center=PersonalLayer(sticker:"",at:LayerPoint(x:hub.x/340,y:hub.y/340),kind:.decoration)
+                center.id=PersonalPage.stableID("studio-foreground-"+PetLifeTemplate.busyHandRoles[2])
+                var disk=JournalDecoration(kind:.ellipse,width:paper.width*0.035,height:paper.width*0.035,stroke:0.5,color:ink)
+                disk.filled=true;center.decoration=disk;center.studioOrnament=true;center.studioInstanceMember=true
+                result.append(center)
+            }
             for (i,label) in pet.labels.enumerated() {
                 let center=CGPoint(x:label.x*paper.width/100,y:label.y*paper.height/100)
                 let w=label.width*paper.width/100
                 text(pet.labelRole(i),label.value,center,w,label.size*paper.width/100,PetLifeTemplate.rgb(label.ink),font:label.font,angle:label.angle)
                 if let j=result.indices.last {
-                    if label.font.contains("Snell") || label.font.contains("Noteworthy") || label.font.contains("Chalkboard") {result[j].typeface = .handwritten}
+                    if label.font.contains("Snell") || label.font.contains("Noteworthy") || label.font.contains("Chalkboard") || label.font.contains("BradleyHand") {result[j].typeface = .handwritten}
                     else if label.font.contains("Mincho") || label.font.contains("Georgia") {result[j].typeface = .serif}
                     else if label.font.contains("Courier") {result[j].typeface = .mono}
                     else {result[j].typeface = .system}
