@@ -2659,6 +2659,46 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testSystemMotionSourcePreservesPersonalSelectionAndUndo() throws {
+        continueAfterFailure=false
+        let app=app(run:UUID().uuidString,backup:try stickerBackup())
+        tapWriteToday(app)
+        let drawer=app.buttons["editor-content-drawer"]
+        XCTAssertTrue(drawer.waitForExistence(timeout:8));drawer.tap()
+        app.buttons["tray-stickers-tab"].tap()
+        let personal=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-")).firstMatch
+        XCTAssertTrue(personal.waitForExistence(timeout:5));personal.tap()
+        let add=app.buttons["tray-add-selected"]
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        XCTAssertEqual(add.label,"Add selected (1)")
+        let sources=app.segmentedControls["tray-sticker-source"]
+        XCTAssertTrue(sources.waitForExistence(timeout:5))
+        sources.buttons["System stickers"].tap()
+        selectDecorationCategory(app,"motion")
+        let preset=app.buttons["system-motion-frost-tree"]
+        XCTAssertTrue(preset.waitForExistence(timeout:5))
+        XCTAssertTrue(preset.isHittable);preset.tap()
+        // A pending personal selection keeps the drawer open. A system layer
+        // must not implicitly add it or delete it on switching sources.
+        XCTAssertTrue(sources.waitForExistence(timeout:5))
+        sources.buttons["My stickers"].tap()
+        XCTAssertTrue(add.waitForExistence(timeout:5))
+        XCTAssertEqual(add.label,"Add selected (1)")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["tray-stickers-tab"].waitForExistence(timeout:5))
+        app.buttons["Cancel"].tap()
+        let layer=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Frost tree")).firstMatch
+        XCTAssertTrue(layer.waitForExistence(timeout:5))
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed sticker").count,0,"Unsubmitted personal sticker must not be placed")
+        let undo=app.buttons["Undo edit"]
+        XCTAssertTrue(undo.isEnabled);undo.tap()
+        XCTAssertFalse(layer.exists)
+        // The same previously selected personal asset remains available.
+        drawer.tap();app.buttons["tray-stickers-tab"].tap()
+        XCTAssertTrue(personal.waitForExistence(timeout:5))
+    }
+
+    @MainActor
     func testMediaCornerActionsOpenForPhotoAndSticker() throws {
         continueAfterFailure = false
         let fixture = try mixedJournalBackup()
