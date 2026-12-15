@@ -210,3 +210,168 @@ struct AppearanceColorMaterialControls: View {
         }
     }
 }
+
+@MainActor
+struct HomeAppearanceEditor: View {
+    @ObservedObject var store: PersonalStore
+    @State private var draft: HomeAppearance
+    @State private var photoItem: PhotosPickerItem?
+    @State private var error: String?
+    @State private var importing = false
+    @State private var previewMotion = HomeScrollMotion()
+
+    init(store: PersonalStore) {
+        self.store = store
+        _draft = State(initialValue: store.notebook.homeAppearance ?? HomeAppearance())
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                HomeAppearanceSurface(appearance: draft, store: store, play: false,
+                                      motion: previewMotion, motionEnabled: false)
+                    .overlay(alignment: .topLeading) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("12").font(.system(size: 48, design: .serif))
+                            Text("SUN   MON   TUE   WED   THU   FRI   SAT").font(.system(size: 9))
+                        }.padding(18).foregroundStyle(draft.ink)
+                    }
+                    .frame(height: 200).clipShape(RoundedRectangle(cornerRadius: 14))
+                Picker(studioText("背景", "Background"), selection: $draft.source) {
+                    Text(studioText("原始", "Original")).tag(HomeBackgroundSource.original)
+                    Text(studioText("纯色", "Color")).tag(HomeBackgroundSource.solid)
+                    if draft.photo != nil {
+                        Text(studioText("照片", "Photo")).tag(HomeBackgroundSource.photo)
+                    }
+                }.pickerStyle(.segmented)
+                PhotosPicker(selection: $photoItem, matching: .images) {
+                    Label(studioText("选择背景照片", "Choose background photo"), systemImage: "photo")
+                }.disabled(importing)
+                if importing { ProgressView() }
+                if draft.source == .photo {
+                    HStack {
+                        Text(studioText("柔焦", "Soft focus"))
+                        Slider(value: $draft.blur, in: 0...100)
+                        Text("\(Int(draft.blur))").monospacedDigit().font(.caption)
+                    }
+                }
+                if draft.source != .original {
+                    AppearanceColorMaterialControls(color: $draft.color, material: $draft.material)
+                }
+            }
+            Section(studioText("日历与动效", "Calendar & motion")) {
+                Picker(studioText("日历样式", "Calendar style"), selection: $draft.calendar) {
+                    Text(studioText("原始", "Original")).tag(HomeCalendarStyle.original)
+                    Text(studioText("无框", "Plain")).tag(HomeCalendarStyle.plain)
+                    Text(studioText("柔格", "Soft grid")).tag(HomeCalendarStyle.soft)
+                    Text(studioText("细线", "Fine lines")).tag(HomeCalendarStyle.lines)
+                }
+                Toggle(studioText("环境与视差动效", "Environment & parallax"), isOn: $draft.motion)
+            }
+            if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
+        }
+        .navigationTitle(studioText("首页外观", "Home appearance"))
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: draft) {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+            save()
+        }
+        .task(id: photoItem) {
+            guard let item = photoItem else { return }
+            importing = true
+            defer { importing = false }
+            do {
+                guard let bytes = try await item.loadTransferable(type: Data.self), !Task.isCancelled else { return }
+                draft = try store.importHomeAppearancePhoto(bytes, draft: draft)
+                error = nil
+            } catch { if !Task.isCancelled { self.error = studioText("无法读取照片，请换一张。", "Unable to use this photo. Choose another.") } }
+        }
+        .onDisappear { save() }
+    }
+
+    private func save() {
+        guard draft.valid, draft != (store.notebook.homeAppearance ?? HomeAppearance()) else { return }
+        do { try store.setHomeAppearance(draft); error = nil }
+        catch { self.error = studioText("外观未保存，请重试。", "Appearance could not be saved.") }
+    }
+}
+
+@MainActor
+struct NotebookCoverAppearanceEditor: View {
+    @ObservedObject var store: PersonalStore
+    let ref: NotebookRef
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: NotebookCoverAppearance
+    @State private var photoItem: PhotosPickerItem?
+    @State private var error: String?
+    @State private var importing = false
+
+    init(store: PersonalStore, ref: NotebookRef) {
+        self.store = store
+        self.ref = ref
+        _draft = State(initialValue: store.notebook.notebookCoverAppearances?[ref.id] ?? NotebookCoverAppearance())
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    HStack {
+                        Spacer()
+                        if draft.source == .automatic {
+                            Text(store.bookName(ref)).font(.system(.title2, design: .serif))
+                                .frame(width: 112, height: 150)
+                                .background(store.notebook.theme.tint, in: RoundedRectangle(cornerRadius: 9))
+                        } else {
+                            NotebookMaterialCover(appearance: draft, name: store.bookName(ref), store: store)
+                                .frame(width: 112, height: 150)
+                        }
+                        Spacer()
+                    }.padding(.vertical, 8)
+                    Picker(studioText("封面", "Cover"), selection: $draft.source) {
+                        Text(studioText("原始", "Original")).tag(NotebookCoverSource.automatic)
+                        Text(studioText("纯色", "Color")).tag(NotebookCoverSource.solid)
+                        if draft.photo != nil {
+                            Text(studioText("照片", "Photo")).tag(NotebookCoverSource.photo)
+                            Text(studioText("相框", "Framed")).tag(NotebookCoverSource.framed)
+                        }
+                    }.pickerStyle(.segmented)
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Label(studioText("选择封面照片", "Choose cover photo"), systemImage: "photo")
+                    }.disabled(importing)
+                    if importing { ProgressView() }
+                    if draft.source != .automatic {
+                        AppearanceColorMaterialControls(color: $draft.color, material: $draft.material)
+                    }
+                }
+                if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
+            }
+            .navigationTitle(studioText("手帐封面", "Notebook cover"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { save(); dismiss() } } }
+        }
+        .task(id: draft) {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled else { return }
+            save()
+        }
+        .task(id: photoItem) {
+            guard let item = photoItem else { return }
+            importing = true
+            defer { importing = false }
+            do {
+                guard let bytes = try await item.loadTransferable(type: Data.self), !Task.isCancelled else { return }
+                draft = try store.importNotebookCoverPhoto(bytes, draft: draft, for: ref)
+                error = nil
+            } catch { if !Task.isCancelled { self.error = studioText("无法读取照片，请换一张。", "Unable to use this photo. Choose another.") } }
+        }
+        .onDisappear { save() }
+    }
+
+    private func save() {
+        guard draft.valid, draft != (store.notebook.notebookCoverAppearances?[ref.id] ?? NotebookCoverAppearance()) else { return }
+        do { try store.setNotebookCoverAppearance(draft, for: ref); error = nil }
+        catch { self.error = studioText("封面未保存，请重试。", "Cover could not be saved.") }
+    }
+}
