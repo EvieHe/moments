@@ -195,6 +195,22 @@ final class NotebookReaderMotion:NSObject,ObservableObject {
     }
     func reset() {interrupt();spring=NotebookStickerSpring();update(offset:0,inertia:0)}
 }
+/// The cover uses the same interruptible presentation clock as reader turns,
+/// but only its artwork and chrome depend on the sampled progress.
+struct NotebookCoverProgressView<Content:View>:View {
+    @ObservedObject var motion:NotebookReaderMotion
+    @ViewBuilder let content:(CGFloat)->Content
+    var body:some View {content(min(1,max(0,motion.sample.offset)))}
+}
+struct NotebookCoverChrome:ViewModifier {
+    @ObservedObject var motion:NotebookReaderMotion
+    let active:Bool
+    let reader:Bool
+    func body(content:Content)->some View {
+        let progress=min(1,max(0,motion.sample.offset))
+        content.opacity(active ? Double(reader ? min(1,max(0,(progress-0.55)/0.45)):1-progress):1)
+    }
+}
 struct NotebookReaderPageOffset:ViewModifier {
     @ObservedObject var motion:NotebookReaderMotion
     var base:CGFloat=0
