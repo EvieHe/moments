@@ -376,7 +376,7 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
         return Set(roles.map{PersonalPage.stableID("studio-foreground-"+$0)})
     }
     static let assetsReady:Bool = {
-        allCases.allSatisfy{$0 == .busyDay || UIImage(named:$0.posterName) != nil} &&
+        allCases.allSatisfy{UIImage(named:$0.posterName) != nil} &&
         (allCases.compactMap(\.backdropAsset)+[busyHandAsset]).allSatisfy{ id in
             guard let asset=VectorKitBundle.asset(id) else{return false}
             return UIImage(named:asset.xcodeAssetName) != nil
