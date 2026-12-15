@@ -1017,7 +1017,6 @@ struct PersonalRoot: View {
             }
             if capture.route == .home, activeBook != nil {
                 StartupDeferredView { AnyView(bookBrowser) }
-                    .modifier(NotebookFlightChrome(progress: notebookEnvironmentProgress))
                     .allowsHitTesting(homeNotebookFlight == nil && coverFlight == nil)
                     .accessibilityHidden(homeNotebookFlight != nil || coverFlight != nil)
             }
@@ -3295,6 +3294,8 @@ struct PersonalRoot: View {
                 } label: { MomentIcon("ellipsis", size: 22).frame(width: 44, height: 44) }
                 .accessibilityLabel("Notebook options")
             }.padding(.horizontal, 12)
+                .modifier(NotebookFlightChrome(progress:notebookEnvironmentProgress))
+                .opacity(coverFlight == nil ? 1 : Double(1-coverProgress))
             if bookKeys.isEmpty {
                 VStack(spacing: 12) {
                     Spacer()
@@ -3304,6 +3305,7 @@ struct PersonalRoot: View {
                 }.frame(maxWidth: .infinity)
             } else {
                 AnyView(bookPages)
+                    .opacity(coverFlight == nil ? 1 : 0)
             }
             HStack {
                 Menu {
@@ -3324,6 +3326,8 @@ struct PersonalRoot: View {
                     MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(Color.white.opacity(0.18), in: Circle())
                 }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
             }.foregroundStyle(Color.white).padding(.horizontal, 20).padding(.bottom, 8)
+                .modifier(NotebookFlightChrome(progress:notebookEnvironmentProgress))
+                .opacity(coverFlight == nil ? 1 : Double(1-coverProgress))
         }.foregroundStyle(.white)
         .task(id:currentCover) {
             guard let key=currentCover else {return}
@@ -3382,6 +3386,7 @@ struct PersonalRoot: View {
                                 .overlay(alignment:.topLeading) {
                                     NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:!homeMotionEnabled,
                                         playbackEnabled:!reduceMotion && scenePhase == .active && !bookMorphing && capture.route == .home && capture.held == nil && !settings && coverAppearanceRef == nil && coverFlight == nil,
+                                        openingProgress:notebookEnvironmentProgress,
                                         paperSize:{ key in
                                             let extent=store.displayPage(key).compositionExtent()
                                             return NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height))
@@ -11584,15 +11589,14 @@ struct PersonalRoot: View {
                 let d=CGFloat(i-index)
                 let extent=store.displayPage(key).compositionExtent()
                 let size=NotebookBrowseGeometry.paperSize(in:frame.size,extent:CGSize(width:extent.width,height:extent.height))
-                let p=NotebookBrowseGeometry.projection(distance:d,width:frame.width,reduced:false,focusWidth:flight.origin.rect.width,pageWidth:size.width)
-                JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,fullPage:true)
-                    .frame(width:size.width,height:size.height)
-                    .clipShape(RoundedRectangle(cornerRadius:5))
-                    .scaleEffect(p.scale)
-                    .rotation3DEffect(.degrees(p.degrees),axis:(x:0,y:1,z:0),perspective:0.55)
-                    .position(x:frame.midX+d*NotebookBrowseGeometry.stride(frame.width)+p.offset,y:frame.midY)
-                    .opacity(p.opacity*Double(1-coverProgress))
-                    .zIndex(p.depth)
+                NotebookNeighborZoom(distance:d,viewport:frame,browseSize:size,centerBrowseWidth:flight.origin.rect.width,
+                                     readerRect:flight.readerRect,progress:coverProgress) {
+                    JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,fullPage:true,
+                                        playBackground:abs(d)<=1.05 && !reduceMotion,playbackSurface:.notebookPager,
+                                        playForeground:abs(d)<=1.05 && !reduceMotion,playAuthoredEffects:abs(d)<2.25 && !reduceMotion)
+                        .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
+                }
+                .zIndex(-Double(abs(d)))
             }
         }
     }
