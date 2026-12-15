@@ -298,6 +298,9 @@ struct DailyHomeRibbon: View {
         dragging=active
         guard active else{return}
         activeMotion=[];memorySuspended=false
+        // The incoming native scroll view owns the next pan immediately.
+        // Its preview bridge must never make the scroll viewport inert.
+        if handoff?.day==day {handoff=nil}
         if edgeSettling {
             // State is the presentation coordinate, not an animated target.
             // A new pan continues from the exact currently displayed offset.
@@ -465,6 +468,7 @@ struct DailyHomeRibbon: View {
                     .padding(.horizontal, DailyRibbonGeometry.centeredInset(count:records.count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset))
                 }
             }
+            .opacity(handoff?.day==day ? 0:1)
             .background {
                 DailyHomePanObserver(preview:{ direction,distance,nativeOffset in previewEdge(direction,distance,nativeOffset,width:width) },
                     tracking:trackingChanged,
@@ -495,7 +499,9 @@ struct DailyHomeRibbon: View {
             updateMotion(frames,viewport:geometry.frame(in:.global))
         }
         .clipped()
-        .opacity(handoff?.day==day ? 0:1)
+        // Only the date's native scroll owner is replaced. The outer rail,
+        // edge artwork, selection, density and pinch state keep identity.
+        .id(day)
     }
 
     private func ribbonGestureSurface<Content: View>(_ content: Content, width: CGFloat, cellWidth: CGFloat) -> some View {
@@ -571,14 +577,14 @@ struct DailyHomeRibbon: View {
                 guard !Task.isCancelled,canPlay,candidate==motionCandidates else{return}
                 activeMotion=Set(candidate)
             }
-            .task(id:handoff?.day) {
+            .task(id:day+":"+(handoff?.day ?? "")) {
                 // Keep the same rendered neighbor until the new native target
                 // has actually laid out; avoid an uncovered scroll reset.
                 guard let pending=handoff,pending.day==day else{return}
                 await Task.yield()
                 guard !Task.isCancelled,handoff?.day==pending.day else{return}
                 scrollAnchor.wrappedValue=pending.target
-                do {try await Task.sleep(for:.milliseconds(180))} catch{return}
+                do {try await Task.sleep(for:.milliseconds(120))} catch{return}
                 // Fail safe rather than leave an inert overlay indefinitely.
                 if handoff?.day==pending.day {handoff=nil}
             }
@@ -605,6 +611,7 @@ struct DailyHomeRibbon: View {
                 var tx=Transaction(animation:nil);tx.disablesAnimations=true
                 withTransaction(tx) {
                     clearEdge();if handoff?.day != day {handoff=nil}
+                    nativeBounce=0
                     activeMotion=[];motionCandidates=[];motionGeometry.frames=[:]
                     dragging=false;pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false
                     let count=CGFloat(records.count)
@@ -768,7 +775,9 @@ private struct DailyHomePanObserver: UIViewRepresentable {
                 settleTask?.cancel();settleTask=nil
                 let minimum = -scroll.adjustedContentInset.left
                 let maximum = max(minimum, scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right)
-                start = initialEdge()
+                // A touch recorded on the previous day's scroll can race
+                // replacement; prefer the actual current recognizer geometry.
+                start = nil
                 if start == nil {
                     // The first touch may land in the same run loop as the
                     // UIKit recognizer. Reconstruct the starting offset before
