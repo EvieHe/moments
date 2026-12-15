@@ -69,9 +69,14 @@ enum DailyRibbonGeometry {
     // copy, translate it back into the viewport or compress the x stride.
     static func depth(center:CGFloat, viewport:CGFloat, cellWidth:CGFloat)->Depth {
         let d=focusDistance(center:center,viewport:viewport)
-        // Keep the artwork silhouette crisp; fully fade at the physical edge.
-        let fade=smooth(d)
-        return Depth(scale:1-0.65*fade,opacity:Double(1-fade),y:18*fade)
+        // Reference distance is in .232-width strides; preserve the real
+        // viewport edge fade instead of modulo-wrapping the user's records.
+        let a=d/0.464
+        let edge=smooth(min(1,max(0,(d-0.82)/0.18)))
+        let scale=max(0.35,1-0.275*a)
+        let alpha=max(0,1-0.37*a-0.038*a*a)
+        return Depth(scale:scale+(0.35-scale)*edge,
+                     opacity:Double(alpha*(1-edge)),y:6*a+(18-6*a)*edge)
     }
     static let edgeInset:CGFloat=36
     static func contentWidth(count:Int,cellWidth:CGFloat,spacing:CGFloat)->CGFloat {
@@ -88,7 +93,7 @@ enum DailyRibbonGeometry {
     }
     static func rowHeight(viewport:CGFloat,density:Double,spacing:CGFloat,inset:CGFloat)->CGFloat {
         let cell=cellWidth(viewport:max(1,viewport-2*inset),density:density,spacing:spacing)
-        return max(92,min(190,cell+24))
+        return max(max(92,viewport*0.30),min(190,cell+24))
     }
     static func snap(proposed: CGFloat, viewport: CGFloat, content: CGFloat,
                      cellWidth: CGFloat, spacing: CGFloat, inset: CGFloat) -> CGFloat {
@@ -123,7 +128,7 @@ struct DailyRibbonHostViewport:PreferenceKey {
     static func reduce(value:inout CGRect,nextValue:()->CGRect) {value=nextValue()}
 }
 
-private struct DailyRibbonMotionFrames: PreferenceKey {
+struct DailyRibbonMotionFrames: PreferenceKey {
     static let defaultValue:[UUID:CGRect]=[:]
     static func reduce(value:inout [UUID:CGRect],nextValue:()->[UUID:CGRect]) {value.merge(nextValue(),uniquingKeysWith:{_,new in new})}
 }
@@ -228,6 +233,8 @@ struct DailyHomeRibbon: View {
     var touchGate: InteractionTouchGate? = nil
     var playbackAllowed=true
     var hostViewport:CGRect = .zero
+    var flightRecord: UUID? = nil
+    var environmentMotionEnabled = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position: UUID?
@@ -272,7 +279,7 @@ struct DailyHomeRibbon: View {
     private var prewarmAllowed:Bool { playbackAllowed && scenePhase == .active && !memorySuspended && !pinching && !dragging && !edgeSettling }
     private var canPlay:Bool { playbackAllowed && scenePhase == .active && !reduceMotion && !pinching && !dragging && !edgeSettling && edgeDirection==nil && handoff==nil && !memorySuspended }
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("moments.sticker.ribbon.density") private var density = 4.5
+    @AppStorage("moments.sticker.ribbon.density") private var density = 3.5
     @AppStorage("moments.sticker.ribbon.spacing") private var spacing = 10.0
     private let inset: CGFloat = DailyRibbonGeometry.edgeInset
     private var gap: CGFloat { CGFloat(min(20, max(4, spacing))) }
@@ -321,13 +328,13 @@ struct DailyHomeRibbon: View {
         let next=resolved.flatMap{neighbor($0)}
         let commit=next != nil && !touches.blocked && !pinching ? resolved:nil
         guard edgeDirection != nil || commit != nil else{clearEdge();return}
-        if reduceMotion {clearEdge();if let commit {stepDay(commit)};return}
+        if reduceMotion || !environmentMotionEnabled {clearEdge();if let commit {stepDay(commit)};return}
         if let commit,edgeDirection != commit,let next {edgePreviewRecords=store.dailyRecords(next);edgeDirection=commit}
         edgeSettling=true
         let epoch=UUID();edgeEpoch=epoch
         let from=edgeShift,native=lastEdgeOffset
         let target=commit.map{-CGFloat($0)*width} ?? 0
-        edgeClock.run(duration:JournalContentTransition.settleDuration,sample:{progress in
+        edgeClock.run(duration:0.35,sample:{progress in
             guard edgeEpoch==epoch else{return}
             var tx=Transaction(animation:nil);tx.disablesAnimations=true
             withTransaction(tx) {
@@ -412,8 +419,16 @@ struct DailyHomeRibbon: View {
     // Separate the rail, gesture and lifecycle generic expressions for Swift's type checker.
     private func ribbonRail(width: CGFloat, cellWidth: CGFloat, scrollable: Bool, geometry: GeometryProxy) -> some View {
         ZStack {
-            // No independent background card and no overflow stack.
+            // A small contact shadow supplies the reference platform without
+            // adding an opaque background card or duplicating real stickers.
             Color.clear
+            if !records.isEmpty {
+                Ellipse().fill(RadialGradient(colors: [.black.opacity(0.24), .clear], center: .center, startRadius: 0, endRadius: width*0.18))
+                    .frame(width: width*0.38, height: width*0.04)
+                    .blur(radius: 3)
+                    .position(x: width/2, y: rowHeight-width*0.035)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
             neighborRow(-1,width:width,cellWidth:cellWidth)
             neighborRow(1,width:width,cellWidth:cellWidth)
             nativeRail(width:width,cellWidth:cellWidth,scrollable:scrollable,geometry:geometry)
@@ -612,7 +627,7 @@ struct DailyHomeRibbon: View {
             }
     }
     private func tile(_ record: DailyStickerRecord, width: CGFloat, viewport: CGFloat, focused: Bool) -> some View {
-        let animateFocus = !reduceMotion && focused
+        let animateFocus = !reduceMotion && focused && environmentMotionEnabled
         return Button {
             guard !touches.blocked, !pinching, !edgeSettling, !dragging,handoff==nil else { return }
             if let focusRecord { focusRecord(record.id) } else { openCollection() }
@@ -635,6 +650,7 @@ struct DailyHomeRibbon: View {
             let pose = animateFocus ? DailyRibbonGeometry.depth(center:center,viewport:viewport,cellWidth:width):DailyRibbonGeometry.Depth(scale:1,opacity:1,y:0)
             return content.scaleEffect(pose.scale).opacity(pose.opacity).offset(y:pose.y)
         }
+        .opacity(flightRecord == record.id ? 0 : 1)
     }
 }
 
