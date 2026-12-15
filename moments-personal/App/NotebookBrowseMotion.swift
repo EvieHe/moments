@@ -173,17 +173,22 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
 /// stack discarding outer pages whose projected rectangles are still visible.
 /// Hit testing stays on the transformed real buttons, not fake page slots.
 @MainActor
-struct NotebookPagerArtwork<Content:View>: View {
+struct NotebookPagerArtwork<Content:View>: View, Animatable {
     @ObservedObject var motion:NotebookPagerMotion
     let keys:[String]
     let viewport:CGSize
     let reduced:Bool
     var playbackEnabled:Bool
+    nonisolated var openingProgress:CGFloat
+    nonisolated var animatableData:CGFloat {
+        get {openingProgress}
+        set {openingProgress=newValue}
+    }
     let paperSize:(String)->CGSize
     let content:(String,Int,CGSize)->Content
-    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,playbackEnabled:Bool=true,
+    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
          paperSize:@escaping(String)->CGSize,@ViewBuilder content:@escaping(String,Int,CGSize)->Content) {
-        self.motion=motion;self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled
+        self.motion=motion;self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
         self.paperSize=paperSize;self.content=content
     }
     private var focusWidth:CGFloat {
@@ -201,17 +206,12 @@ struct NotebookPagerArtwork<Content:View>: View {
             ForEach(Array(indices.map { (index:$0,key:keys[$0]) }),id:\.key) { item in
                 let size=paperSize(item.key)
                 let d=CGFloat(item.index)-motion.sample.position
-                let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width)
+                let reveal=HomeVisualGeometry.readerChrome(openingProgress)
+                let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width,reveal:reveal)
                 content(item.key,item.index,size)
                     .environment(\.notebookPagePlayback,NotebookPagePlayback.visible(distance:d,opacity:p.opacity,enabled:playbackEnabled))
                     .environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-abs(d)*0.23)))
-                    .overlay {
-                        LinearGradient(colors:[.black.opacity(0.27),.clear,.black.opacity(0.13)],startPoint:.leading,endPoint:.trailing)
-                            .opacity(Double(p.light)*0.79)
-                            .allowsHitTesting(false)
-                    }
-                    .scaleEffect(p.scale*p.perspectiveScale)
-                    .rotation3DEffect(.degrees(p.degrees),axis:(x:0,y:1,z:0),perspective:0.55)
+                    .modifier(NotebookPageLighting(projection:p))
                     .opacity(p.opacity)
                     .position(x:(CGFloat(item.index)+0.5)*stride+p.offset,y:viewport.height/2)
                     .zIndex(p.depth)
@@ -219,6 +219,61 @@ struct NotebookPagerArtwork<Content:View>: View {
                     .accessibilityHidden(p.opacity<=0.03)
             }
         }.frame(width:max(stride,CGFloat(keys.count)*stride),height:viewport.height,alignment:.topLeading)
+    }
+}
+
+/// Identical light treatment in the live pager and the shared-element
+/// zoom; no gradient or perspective discontinuity on route handoff.
+struct NotebookPageLighting:ViewModifier {
+    let projection:NotebookBrowseGeometry.Projection
+    func body(content:Content)->some View {
+        content
+            .overlay {
+                LinearGradient(colors:[.black.opacity(0.27),.clear,.black.opacity(0.13)],startPoint:.leading,endPoint:.trailing)
+                    .opacity(Double(projection.light)*0.79)
+                    .clipShape(RoundedRectangle(cornerRadius:5))
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(projection.scale*projection.perspectiveScale)
+            .rotation3DEffect(.degrees(projection.degrees),axis:(x:0,y:1,z:0),perspective:0.55)
+    }
+}
+
+/// Side pages expand outward and flatten as the center sheet zooms.
+/// The interpolation is evaluated per animation frame, not just at endpoints.
+@MainActor
+struct NotebookNeighborZoom<Content:View>:View,Animatable {
+    let distance:CGFloat
+    let viewport:CGRect
+    let browseSize:CGSize
+    let centerBrowseWidth:CGFloat
+    let readerRect:CGRect
+    let content:Content
+    nonisolated var progress:CGFloat
+    nonisolated var animatableData:CGFloat {
+        get {progress}
+        set {progress=newValue}
+    }
+    init(distance:CGFloat,viewport:CGRect,browseSize:CGSize,centerBrowseWidth:CGFloat,readerRect:CGRect,progress:CGFloat,@ViewBuilder content:()->Content) {
+        self.distance=distance;self.viewport=viewport;self.browseSize=browseSize
+        self.centerBrowseWidth=centerBrowseWidth;self.readerRect=readerRect;self.progress=progress;self.content=content()
+    }
+    var body:some View {
+        let q=min(1,max(0,progress))
+        let ratio=max(0.01,browseSize.width/max(1,browseSize.height))
+        let finalWidth=min(readerRect.width, max(1,viewport.height)*ratio)
+        let width=browseSize.width+(finalWidth-browseSize.width)*q
+        let centerWidth=centerBrowseWidth+(readerRect.width-centerBrowseWidth)*q
+        let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:false,
+                                                 focusWidth:centerWidth,pageWidth:width,reading:q)
+        let centerY=viewport.midY+(readerRect.midY-viewport.midY)*q
+        content.frame(width:width,height:width/ratio)
+            .clipShape(RoundedRectangle(cornerRadius:5))
+            .modifier(NotebookPageLighting(projection:p))
+            .position(x:viewport.midX+distance*NotebookBrowseGeometry.stride(viewport.width)+p.offset,y:centerY)
+            .opacity(p.opacity*Double(1-q*q))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
