@@ -675,6 +675,7 @@ struct PersonalRoot: View {
         let page: PersonalPage
         let theme: PaperTheme
         var readerRect: CGRect
+        var upwardReturn = false
     }
     @State private var month = PersonalDay.calendar.startOfDay(for: .now)
     @State private var targetMonth = PersonalDay.calendar.startOfDay(for: .now)
@@ -1049,6 +1050,7 @@ struct PersonalRoot: View {
                                            destination: flight.readerRect, progress: coverProgress)
                             .environment(\.notebookPlaybackScope,notebookPlaybackScope(flight.origin.day))
                     }
+                    .modifier(NotebookReaderReturnLift(progress:coverProgress,enabled:flight.upwardReturn))
                 }
                 .allowsHitTesting(false).accessibilityHidden(true).zIndex(6)
             }
@@ -3261,7 +3263,9 @@ struct PersonalRoot: View {
             await Task.yield()
             guard homeNotebookFlight?.id == flight.id else { return }
             if opening, let page {
-                for _ in 0..<8 {
+                // Never wait through eight layout frames before starting.
+                // The fallback geometry is fixed for the duration of flight.
+                for _ in 0..<2 {
                     if let rect=capture.frames[.cover(page)], let viewport=capture.frames[.coverViewport],
                        JournalMotion.usableCover(rect,viewport:viewport) {
                         homeNotebookFlight?.innerRect=rect; break
@@ -3287,7 +3291,7 @@ struct PersonalRoot: View {
                     return
                 }
             }
-            withAnimation(.linear(duration:0.74),completionCriteria:.logicallyComplete) {
+            withAnimation(.linear(duration:HomeVisualGeometry.notebookFlightDuration),completionCriteria:.logicallyComplete) {
                 homeNotebookProgress=opening ? 1:0
             } completion: {
                 guard homeNotebookFlight?.id==flight.id else{return}
@@ -3335,6 +3339,21 @@ struct PersonalRoot: View {
             } else {
                 AnyView(bookPages)
                     .opacity(coverFlight == nil ? 1 : 0)
+                    .simultaneousGesture(SpatialTapGesture(coordinateSpace:.named("personalCapture")).onEnded { value in
+                        guard bookDensity==1,canDismissNotebookBrowser,!notebookPagerMotion.sample.moving,
+                              let viewport=capture.frames[.coverViewport],
+                              let key=currentCover,let center=capture.frames[.cover(key)],center.width>1,
+                              HomeVisualGeometry.isBlank(value.location,viewport:viewport,
+                                occupied:bookKeys.compactMap{capture.frames[.cover($0)]})
+                        else{return}
+                        closeNotebook()
+                    })
+                    .simultaneousGesture(DragGesture(minimumDistance:24).onEnded { value in
+                        guard bookDensity==1,canDismissNotebookBrowser,
+                              NotebookBrowseGeometry.readerReturn(translation:value.translation,projected:value.predictedEndTranslation)
+                        else{return}
+                        closeNotebook()
+                    })
             }
             HStack {
                 Menu {
@@ -3358,12 +3377,12 @@ struct PersonalRoot: View {
                 .modifier(NotebookFlightChrome(progress:notebookEnvironmentProgress))
                 .opacity(coverFlight == nil ? 1 : Double(1-coverProgress))
         }.foregroundStyle(.white)
-        .task(id:currentCover) {
-            guard let key=currentCover else {return}
+        .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
+            guard homeNotebookFlight==nil,coverFlight==nil,let key=currentCover else{return}
             await store.prefetchBookCovers(bookKeys,around:key)
         }
-        .task(id: currentCover) {
-            guard let key = currentCover, bookKeys.contains(key) else { return }
+        .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
+            guard homeNotebookFlight==nil,coverFlight==nil,let key=currentCover,bookKeys.contains(key) else{return}
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             guard currentCover == key else { return }
             perform { try store.rememberPage(key) }
@@ -3374,6 +3393,12 @@ struct PersonalRoot: View {
             currentCover = keys.isEmpty ? nil : keys[min(index, keys.count - 1)]
             bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: bookDensity) }
         }
+    }
+
+    private var canDismissNotebookBrowser:Bool {
+        capture.route == .home && activeBook != nil && capture.held == nil &&
+        homeNotebookFlight == nil && coverFlight == nil && !bookTouches.blocked &&
+        !bookMorphing && coverAppearanceRef == nil && !settings
     }
 
     private func changeBookDensity(_ density:Int,focus:String?=nil,focalY:CGFloat?=nil,fraction:CGFloat?=nil) {
@@ -3414,7 +3439,7 @@ struct PersonalRoot: View {
                             }.scrollTargetLayout()
                                 .overlay(alignment:.topLeading) {
                                     NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:!homeMotionEnabled,
-                                        playbackEnabled:!reduceMotion && scenePhase == .active && !bookMorphing && capture.route == .home && capture.held == nil && !settings && coverAppearanceRef == nil && coverFlight == nil,
+                                        playbackEnabled:!reduceMotion && scenePhase == .active && !bookMorphing && capture.route == .home && capture.held == nil && !settings && coverAppearanceRef == nil && coverFlight == nil && homeNotebookFlight == nil,
                                         openingProgress:notebookEnvironmentProgress,
                                         paperSize:{ key in
                                             let extent=store.displayPage(key).compositionExtent()
@@ -4696,6 +4721,12 @@ struct PersonalRoot: View {
                     }
                     .frame(width: geometry.size.width,height:geometry.size.height)
                     .clipped()
+                    .simultaneousGesture(SpatialTapGesture(coordinateSpace:.named("personalCapture")).onEnded { value in
+                        guard notebookReaderSession,canTurnReaderPage(day),!readerDragActive,!readerTurnSettling,
+                              let rect=capture.frames[.paper(day)],rect.width>1,
+                              !rect.insetBy(dx:-2,dy:-2).contains(value.location) else{return}
+                        leaveNotebookReader(day)
+                    })
                         .onAppear { boardViewport = geometry.size }
                         .onChange(of: geometry.size) { _, value in
                             boardViewport=value
@@ -5593,7 +5624,9 @@ struct PersonalRoot: View {
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
                         if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if notebookReaderSession && !editing { beginNotebookReaderEdit(day) }
+                        else if notebookReaderSession && !editing {
+                            if canTurnReaderPage(day) && !readerDragActive && !readerTurnSettling {leaveNotebookReader(day)}
+                        }
                         else if editing && !paperPinching && inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) {clearPaperTapSelection()}
                     }
                     .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
@@ -11590,9 +11623,9 @@ struct PersonalRoot: View {
         }
     }
 
-    private func startCoverFlight(_ origin: CoverOrigin, opening: Bool, readerRect: CGRect? = nil) {
+    private func startCoverFlight(_ origin: CoverOrigin, opening: Bool, readerRect: CGRect? = nil, upwardReturn:Bool = false) {
         guard homeMotionEnabled, capture.held == nil, opening || readerRect != nil else { coverFlight = nil; return }
-        let flight = CoverFlight(origin: origin, page: store.displayPage(origin.day), theme: theme,readerRect:readerRect ?? origin.rect)
+        let flight = CoverFlight(origin: origin, page: store.displayPage(origin.day), theme: theme,readerRect:readerRect ?? origin.rect,upwardReturn:upwardReturn)
         coverProgress = opening ? 0 : 1
         coverFlight = flight
         Task { @MainActor in
@@ -11655,7 +11688,7 @@ struct PersonalRoot: View {
                   let origin=notebookReaderOrigin(day),let rect=capture.frames[.paper(day)],rect.width>1,rect.height>1 else{return false}
             readerPageIntent=false
             coverProgress=1
-            coverFlight=CoverFlight(origin:origin,page:store.displayPage(day),theme:theme,readerRect:rect)
+            coverFlight=CoverFlight(origin:origin,page:store.displayPage(day),theme:theme,readerRect:rect,upwardReturn:true)
             notebookReaderCollapsing=true
         }
         coverProgress=1-min(1,max(0,-value.translation.height/270))
@@ -11745,7 +11778,7 @@ struct PersonalRoot: View {
         notebookReaderCollapsing=false
         capture.reset()
         if let flight=interactiveFlight { animateCoverFlight(flight.id,to:0) }
-        else if let origin { startCoverFlight(origin,opening:false,readerRect:readerRect) }
+        else if let origin { startCoverFlight(origin,opening:false,readerRect:readerRect,upwardReturn:true) }
     }
 
     private func beginNotebookReaderEdit(_ day: String) {
