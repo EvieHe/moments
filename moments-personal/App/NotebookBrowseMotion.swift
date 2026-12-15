@@ -207,26 +207,27 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
         get {progress}
         set {progress=newValue}
     }
-    private func phase(_ low:CGFloat,_ high:CGFloat)->CGFloat {
-        min(1,max(0,(progress-low)/(high-low)))
-    }
     var body: some View {
         let ratio=max(0.01,source.width/max(1,source.height))
         let w=min(max(inner.width,source.width),max(inner.height,source.height)*ratio)
         let h=w/ratio
         let target=CGRect(x:inner.midX-w/2,y:inner.midY-h/2,width:w,height:h)
-        let rect=JournalMotion.coverFrame(source:source,destination:target,progress:phase(0,0.58))
+        let pose = HomeVisualGeometry.coverFlight(progress, referenceWidth: max(inner.width / 0.698, source.width))
+        let rect = JournalMotion.coverFrame(source: source, destination: target, progress: pose.travel)
+            .offsetBy(dx: 0, dy: pose.lift)
         let innerScale=min(1,min(source.width/max(1,inner.width),source.height/max(1,inner.height)))
         let startInner=CGRect(x:source.midX-inner.width*innerScale/2,y:source.midY-inner.height*innerScale/2,
                               width:inner.width*innerScale,height:inner.height*innerScale)
-        let paperRect=JournalMotion.coverFrame(source:startInner,destination:inner,progress:phase(0.15,0.82))
+        let paperRect = JournalMotion.coverFrame(source: startInner, destination: inner, progress: pose.travel)
+            .offsetBy(dx: 0, dy: pose.lift)
         ZStack {
             paper.frame(width:paperRect.width,height:paperRect.height)
                 .position(x:paperRect.midX,y:paperRect.midY)
-                .opacity(Double(phase(0.28,0.65)))
+                .opacity(pose.paperOpacity)
             cover.frame(width:rect.width,height:rect.height)
-                .rotation3DEffect(.degrees(-104*Double(phase(0.27,0.91))),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.5)
-                .opacity(Double(1-phase(0.70,0.90)))
+                .rotation3DEffect(.degrees(pose.angle),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.5)
+                .rotationEffect(.degrees(pose.tilt))
+                .opacity(pose.coverOpacity)
                 .position(x:rect.midX,y:rect.midY)
         }
     }
