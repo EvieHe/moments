@@ -1346,7 +1346,7 @@ struct PersonalRoot: View {
             if phase != .active {
                 batchTask?.cancel()
                 clearDailyFlights()
-                coverFlight=nil; notebookReaderCollapsing=false; cancelHomeNotebookFlight()
+                coverFlight=nil; notebookReaderCollapsing=false; coverMotion.reset(); resetReaderTurn(); cancelHomeNotebookFlight()
                 targetListScroll.stopHeldPan()
                 boardScroll.stopHeldPan()
                 if capture.held != nil || capture.isTracking { capture.cancel() }
@@ -5651,7 +5651,7 @@ struct PersonalRoot: View {
             return AnyView(PaperLiveZoom(feedback:paperFeedback) {
                 NotebookReadPaper(page:page,board:board,theme:theme,store:store,
                     play:capture.route == .paper(day) && !reduceMotion && !paperPinching && coverFlight==nil && scenePhase == .active,
-                    actions:actions,detail:true)
+                    actions:actions,detail:coverFlight==nil)
                     .modifier(NotebookReaderAdjacentMotion(motion:readerMotion))
                     .personalBoard(day,board:board)
             })

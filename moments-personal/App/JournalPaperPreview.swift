@@ -95,7 +95,7 @@ struct JournalStaticCanvas: View {
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     var sampleTime:Double?=nil
     var readActions:NotebookReadActions?=nil
-    var readerResolution=false
+    var readerResolution:JournalPreviewTier?=nil
     @Environment(\.journalMotionLoad) private var inheritedMotionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
 
@@ -131,8 +131,8 @@ struct JournalStaticCanvas: View {
                 } else if let original=images[item.sticker],item.hasMedia {
                     positioned(item,image:original,order:order,active:activeIDs.contains(item.id))
                 } else if let store,item.hasMedia {
-                    if readerResolution {
-                        JournalPaperMedia(store:store,key:item.sticker,tier:.detail) { image in
+                    if let readerResolution {
+                        JournalPaperMedia(store:store,key:item.sticker,tier:readerResolution) { image in
                             positioned(item,image:image,order:order,active:activeIDs.contains(item.id))
                         }
                     } else {
@@ -209,7 +209,7 @@ struct NotebookReadPaper:View {
     var body:some View {
         JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,
             playBackground:play,playForeground:play,playAuthoredEffects:play,
-            playbackSurface:.readingPage,readActions:actions,readerResolution:detail)
+            playbackSurface:.readingPage,readActions:actions,readerResolution:detail ? .detail:.medium)
             .background {
                 if page.compositionPaper == nil {
                     Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
