@@ -2334,7 +2334,7 @@ struct PersonalRoot: View {
                 }
             }
             .contentMargins(.bottom,target ? 0:82,for:.scrollContent)
-            .modifier(HomeScrollEdgeFade(enabled: !target && !reduceTransparency))
+            .modifier(HomeScrollEdgeFade(enabled: !target && !reduceTransparency && capture.held == nil))
             .accessibilityIdentifier(target ? "capture-target-scroll" : "calendar-browse-scroll")
             .background {
                 if target { Color.clear.personalRegion(.targetsViewport) }
@@ -2579,8 +2579,7 @@ struct PersonalRoot: View {
     private func stepHomeRibbon(_ amount: Int) {
         guard amount == -1 || amount == 1,
               !dailyExpanded, capture.route == .home, tab == .time, activeBook == nil,
-              let key=DailyRibbonGeometry.nearestDay(dailyDay,direction:amount,
-                  available:(store.notebook.dailyStickers ?? []).map(\.day),today:PersonalDay.today),
+              let key=store.nearestDailyDate(dailyDay,direction:amount),
               let next=PersonalDay.date(key)
         else { return }
         var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
@@ -3766,16 +3765,17 @@ struct PersonalRoot: View {
             }
             .accessibilityLabel("Close sticker search")
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, inTray ? 22 : 14)
         .background {
             if !inTray {
                 if reduceTransparency { RoundedRectangle(cornerRadius: 18).fill(ivory) }
                 else { RoundedRectangle(cornerRadius: 18).fill(.regularMaterial) }
             }
         }
-        .environment(\.colorScheme, .light)
-        .padding(.horizontal, 8)
-        .padding(.horizontal, 6)
+        .overlay(alignment: .bottom) {
+            if inTray { Rectangle().fill(theme.ink.opacity(0.16)).frame(height: 0.5).padding(.horizontal, 22) }
+        }
+        .padding(.horizontal, inTray ? 0 : 14)
     }
 
     private func collectionTabs(inTray: Bool,target:Bool=false) -> some View {
