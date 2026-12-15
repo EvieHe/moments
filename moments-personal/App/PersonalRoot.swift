@@ -680,6 +680,7 @@ struct PersonalRoot: View {
     @State private var homeNotebookFlight: HomeNotebookFlight?
     @State private var shelfMotion=NotebookReaderMotion()
     @State private var shelfDragBase:CGFloat?=nil
+    @State private var shelfDragIntent:Bool?=nil
     @GestureState private var shelfDragActive=false
     @State private var homeScrollMotion = HomeScrollMotion()
     @Namespace private var dockGlassSelection
@@ -695,6 +696,7 @@ struct PersonalRoot: View {
         var innerRect: CGRect?
         var opening: Bool
         let artwork:PersonalPage?
+        let coverArt:AnyView
     }
     @State private var coverOrigin: CoverOrigin?
     @State private var coverFlight: CoverFlight?
@@ -1111,7 +1113,7 @@ struct PersonalRoot: View {
                     let inner=flight.innerRect ?? notebookFlightInnerRect(flight.page,viewport:viewport)
                     NotebookCoverProgressView(motion:shelfMotion) {progress in
                         NotebookCoverOpening(source:flight.origin.rect,inner:inner,progress:progress) {
-                            notebookCoverArt(flight.origin.ref)
+                            flight.coverArt
                         } paper: {
                             if let key=flight.page,let artwork=flight.artwork {
                                 JournalCoverPreview(day:key,page:artwork,theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
@@ -1140,7 +1142,7 @@ struct PersonalRoot: View {
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
         .onPreferenceChange(HomeNotebookCoverFrames.self) { frames in
-            if capture.route == .home && !frames.isEmpty { homeNotebookFrames = frames }
+            if capture.route == .home { homeNotebookFrames = frames }
         }
         .momentsTypeBoundary()
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -3202,7 +3204,6 @@ struct PersonalRoot: View {
 
     private func closeNotebook() {
         if let flight=homeNotebookFlight {settleShelfFlight(flight.id,to:0);return}
-        if let key=currentCover { perform { try store.rememberPage(key) } }
         let key=currentCover
         let inner=key.flatMap { capture.frames[.cover($0)] }
         let origin=homeNotebookOrigin
@@ -3216,14 +3217,15 @@ struct PersonalRoot: View {
     }
 
     private func completeHomeNotebookClose() {
-        homeNotebookFlight=nil;homeNotebookOrigin=nil;shelfDragBase=nil;shelfMotion.reset()
+        if let key=currentCover {perform {try store.rememberPage(key)}}
+        homeNotebookFlight=nil;homeNotebookOrigin=nil;shelfDragBase=nil;shelfDragIntent=nil;shelfMotion.reset()
         activeBook=nil;currentCover=nil;bookFocusRequest=nil
         notebookPlaybackContinuity.reset()
     }
 
     private func cancelHomeNotebookFlight() {
         if homeNotebookFlight?.opening==false {completeHomeNotebookClose()}
-        else {homeNotebookFlight=nil;shelfDragBase=nil;shelfMotion.reset()}
+        else {homeNotebookFlight=nil;shelfDragBase=nil;shelfDragIntent=nil;shelfMotion.reset()}
     }
 
     private func notebookFlightInnerRect(_ key:String?, viewport:CGRect)->CGRect {
@@ -3240,10 +3242,11 @@ struct PersonalRoot: View {
         if !opening {
             guard let actual=homeNotebookFrames[origin.ref.id],
                   abs(actual.midX-origin.rect.midX)<8,abs(actual.midY-origin.rect.midY)<8 else {
-                completeHomeNotebookClose();return
+                if !interactive {completeHomeNotebookClose()}
+                return
             }
         }
-        let flight=HomeNotebookFlight(origin:origin,page:page,innerRect:inner,opening:opening,artwork:page.map{store.displayPage($0)})
+        let flight=HomeNotebookFlight(origin:origin,page:page,innerRect:inner,opening:opening,artwork:page.map{store.displayPage($0)},coverArt:AnyView(notebookCoverArt(origin.ref)))
         shelfMotion.reset();shelfMotion.update(offset:opening ? 0:1,inertia:0)
         homeNotebookFlight=flight
         if interactive {return}
@@ -3262,11 +3265,10 @@ struct PersonalRoot: View {
         guard homeNotebookFlight?.id==id else{return}
         shelfDragBase=nil
         homeNotebookFlight?.opening=target>0.5
-        shelfMotion.settle(to:target,duration:HomeVisualGeometry.notebookFlightRemainingDuration(from:shelfMotion.sample.offset,to:target),motionEnabled:false) {
+        shelfMotion.settle(to:target,duration:HomeVisualGeometry.notebookFlightRemainingDuration(from:shelfMotion.sample.offset,to:target),motionEnabled:false,linear:true) {
             guard homeNotebookFlight?.id==id else{return}
             if target>0.5 {homeNotebookFlight=nil;shelfMotion.reset()}
             else {
-                if let key=currentCover {perform {try store.rememberPage(key)}}
                 completeHomeNotebookClose()
             }
         }
@@ -3275,9 +3277,11 @@ struct PersonalRoot: View {
     private func updateShelfDrag(_ value:DragGesture.Value) {
         guard capture.route == .home,activeBook != nil,bookDensity==1,capture.held==nil,coverFlight==nil,
               !bookTouches.blocked,!bookMorphing,homeMotionEnabled,coverAppearanceRef==nil,!settings else{return}
+        if shelfDragIntent==nil {
+            shelfDragIntent=abs(value.translation.height)>abs(value.translation.width)*1.4
+        }
+        guard shelfDragIntent==true else{return}
         if shelfDragBase==nil {
-            let vertical=abs(value.translation.height)>abs(value.translation.width)*1.4
-            guard vertical else{return}
             if homeNotebookFlight != nil {
                 shelfMotion.interrupt()
                 shelfDragBase=NotebookBrowseGeometry.regrabBase(presentation:shelfMotion.sample.offset,translation:value.translation.height,travel:270)
@@ -3297,6 +3301,9 @@ struct PersonalRoot: View {
     }
 
     private func finishShelfDrag(_ value:DragGesture.Value) {
+        let vertical=shelfDragIntent != false
+        shelfDragIntent=nil
+        guard vertical else{return}
         if shelfDragBase != nil,let flight=homeNotebookFlight {
             let close=NotebookBrowseGeometry.shouldFinishReturn(progress:shelfMotion.sample.offset,translation:value.translation,projected:value.predictedEndTranslation)
             settleShelfFlight(flight.id,to:close ? 0:1)
@@ -3396,9 +3403,9 @@ struct PersonalRoot: View {
             if !active {
                 Task { @MainActor in
                     await Task.yield()
-                    if !shelfDragActive,shelfDragBase != nil,let flight=homeNotebookFlight {
-                        settleShelfFlight(flight.id,to:1)
-                    }
+                    guard !shelfDragActive else{return}
+                    shelfDragIntent=nil
+                    if shelfDragBase != nil,let flight=homeNotebookFlight {settleShelfFlight(flight.id,to:1)}
                 }
             }
         }

@@ -170,6 +170,7 @@ final class NotebookReaderMotion:NSObject,ObservableObject {
         let start:CFTimeInterval
         let duration:CFTimeInterval
         let motionEnabled:Bool
+        let linear:Bool
         let completion:()->Void
     }
     func update(offset:CGFloat,inertia:CGFloat) {
@@ -187,10 +188,10 @@ final class NotebookReaderMotion:NSObject,ObservableObject {
     func interrupt() {
         clock?.invalidate();clock=nil;flight=nil;lastTime=nil
     }
-    func settle(to target:CGFloat,duration:CFTimeInterval,motionEnabled:Bool,completion:@escaping()->Void) {
+    func settle(to target:CGFloat,duration:CFTimeInterval,motionEnabled:Bool,linear:Bool=false,completion:@escaping()->Void) {
         interrupt()
         let now=CACurrentMediaTime()
-        flight=Flight(from:sample.offset,target:target,start:now,duration:max(0.01,duration),motionEnabled:motionEnabled,completion:completion)
+        flight=Flight(from:sample.offset,target:target,start:now,duration:max(0.01,duration),motionEnabled:motionEnabled,linear:linear,completion:completion)
         lastTime=now
         let link=CADisplayLink(target:self,selector:#selector(tick(_:)))
         link.add(to:.main,forMode:.common);clock=link
@@ -199,7 +200,7 @@ final class NotebookReaderMotion:NSObject,ObservableObject {
         guard let flight else {interrupt();return}
         let p=min(1,max(0,(link.timestamp-flight.start)/flight.duration))
         let q=1-p
-        let offset=flight.from+(flight.target-flight.from)*CGFloat(1-q*q*q)
+        let offset=flight.from+(flight.target-flight.from)*CGFloat(flight.linear ? p:1-q*q*q)
         drag(offset:offset,motionEnabled:flight.motionEnabled,time:link.timestamp)
         guard p>=1 else{return}
         let completion=flight.completion
@@ -600,13 +601,13 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
                 .offset(x:paperRect.midX-inner.midX,y:paperRect.midY-inner.midY)
                 .opacity(pose.paperOpacity)
             cover.frame(width:max(1,source.width),height:max(1,source.height))
-                .scaleEffect(x:rect.width/max(1,source.width),y:rect.height/max(1,source.height))
-                .frame(width:rect.width,height:rect.height)
                 .rotation3DEffect(.degrees(pose.angle),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.5)
+                .scaleEffect(x:rect.width/max(1,source.width),y:rect.height/max(1,source.height))
                 .rotationEffect(.degrees(pose.tilt))
                 .colorMultiply(Color(white:1-0.35*abs(pose.angle)/148))
                 .opacity(pose.coverOpacity)
-                .position(x:rect.midX,y:rect.midY)
+                .position(x:source.midX,y:source.midY)
+                .offset(x:rect.midX-source.midX,y:rect.midY-source.midY)
         }
     }
 }
