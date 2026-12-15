@@ -4240,7 +4240,15 @@ final class PersonalStore: ObservableObject {
         let ornaments=next.items.filter{!originalIDs.contains($0.id)}
         next.items=next.items.filter(\.isLamplightGrid) + (paperItems+restored+ornaments).filter { !$0.isLamplightGrid }
         let retainedShelf=source.offPaperMedia.filter{!candidateIDs.contains($0.id)}
-        next.offPaperMedia=candidates.filter{!selectedIDs.contains($0.id)} + retainedShelf
+        // A first-time overflow has no slot identity yet, but still belongs
+        // to the explicitly selected template media scope. Without this bit,
+        // 3 photos -> 1 slot -> 3 slots silently leaves 2 photos in the tray.
+        // Do not classify unrelated shelf media as template members.
+        next.offPaperMedia=candidates.filter{!selectedIDs.contains($0.id)}.map { item in
+            var member=item
+            member.studioInstanceMember=true
+            return member
+        } + retainedShelf
         let allMedia=source.studioMediaCandidates
         next.studioMediaOrder=allMedia.isEmpty ? nil:allMedia.map(\.id)
         if let rep=next.representative,!next.items.contains(where:{$0.id==rep}) {next.representative=nil}

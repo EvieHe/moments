@@ -41,6 +41,31 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertNil(normal.subtleShimmer)
     }
 
+    @MainActor
+    func testWinterTemplateCapacityRoundTripRestoresParticipatingShelfOnly() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let initial=page(3)
+        let ids=Set(initial.items.map(\.id))
+        let narrow=MomentTemplate(winter:.winterwish)
+        let wide=MomentTemplate(winter:.quiet)
+        var one=try store.studioProposal(narrow,source:initial)
+        XCTAssertEqual(one.items.filter(\.studioMedia).count,1)
+        XCTAssertEqual(one.offPaperMedia.count,2)
+        XCTAssertTrue(one.offPaperMedia.allSatisfy{$0.studioInstanceMember == true})
+        var unrelated=PersonalLayer(sticker:"unrelated",at:.center,kind:.photo)
+        unrelated.photoAspect=1.0
+        one.items.append(unrelated)
+        let three=try store.studioProposal(wide,source:one)
+        XCTAssertEqual(Set(three.items.filter{$0.studioSlotIndex != nil}.map(\.id)),ids)
+        XCTAssertTrue(three.offPaperMedia.isEmpty)
+        XCTAssertEqual(three.items.first{$0.id==unrelated.id},unrelated)
+        let again=try store.studioProposal(narrow,source:three)
+        XCTAssertEqual(Set(again.retainedItems.filter(\.studioMedia).map(\.id)),ids.union([unrelated.id]))
+        XCTAssertEqual(again.offPaperMedia.count,2)
+    }
+
     func testWinterV4ApplyEmptyAndExistingMedia() throws {
         for recipe in MomentTemplate.winterCatalog() {
             let empty=try recipe.apply(to:page(0))
