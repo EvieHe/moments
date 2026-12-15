@@ -235,6 +235,8 @@ struct DailyHomeRibbon: View {
     var hostViewport:CGRect = .zero
     var flightRecord: UUID? = nil
     var environmentMotionEnabled = true
+    var selectionEntrance: UUID? = nil
+    var entranceRepresentative: UUID? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position: UUID?
@@ -654,7 +656,35 @@ struct DailyHomeRibbon: View {
             let pose = animateFocus ? DailyRibbonGeometry.depth(center:center,viewport:viewport,cellWidth:width):DailyRibbonGeometry.Depth(scale:1,opacity:1,y:0)
             return content.scaleEffect(pose.scale).opacity(pose.opacity).offset(y:pose.y)
         }
+        .modifier(DailyRibbonSelectionEntrance(token: record.id == entranceRepresentative ? nil : selectionEntrance,
+                                               enabled: environmentMotionEnabled && !reduceMotion && !dragging && !pinching && !edgeSettling))
         .opacity(flightRecord == record.id ? 0 : 1)
+    }
+}
+
+/// An explicit calendar selection is one entrance, not one animation per
+/// layout update or scroll tick. The first rendered frame is concealed for
+/// a fresh token, including newly mounted lazy cells.
+private struct DailyRibbonSelectionEntrance: ViewModifier {
+    let token: UUID?
+    let enabled: Bool
+    @State private var shownToken: UUID?
+    private var shown: Bool { !enabled || token == nil || token == shownToken }
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 8)
+            .task(id: token) {
+                guard let token, token != shownToken else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                withAnimation(enabled ? .timingCurve(0.2,0.76,0.22,1,duration:0.45) : nil) {
+                    shownToken = token
+                }
+            }
+            .onChange(of: enabled) { _, active in
+                if !active { shownToken = token }
+            }
     }
 }
 
