@@ -77,3 +77,39 @@ struct HomeDirectionalDock: ViewModifier {
             .animation(.timingCurve(0.2, 0.76, 0.22, 1, duration: 0.26), value: hidden)
     }
 }
+
+
+/// The three first-appearance tracks have a shared trigger but individual
+/// reference durations. This never affects scroll geometry or hit targets.
+struct HomeLayerEntrance: ViewModifier {
+    let entered: Bool
+    let enabled: Bool
+    let duration: Double
+    let lift: CGFloat
+    var startScale: CGFloat = 1
+    func body(content: Content) -> some View {
+        let visible = entered || !enabled
+        content
+            .opacity(visible ? 1 : 0)
+            .scaleEffect(visible ? 1 : startScale)
+            .offset(y: visible ? 0 : lift)
+            .animation(enabled ? .timingCurve(0.2,0.76,0.22,1,duration:duration) : nil, value: visible)
+    }
+}
+
+/// The source cover itself tilts with viewport position, not with an arbitrary
+/// delayed animation. Native vertical scroll remains the only gesture owner.
+struct HomeShelfPerspective: ViewModifier {
+    let enabled: Bool
+    let viewport: CGRect
+    func body(content: Content) -> some View {
+        content.visualEffect { surface, proxy in
+            let height = max(1, viewport.height)
+            let top = proxy.frame(in: .global).minY - viewport.minY
+            let f = enabled && !viewport.isEmpty ? min(1,max(0,(top-height*0.62)/(height*0.42))) : 0
+            return surface
+                .rotation3DEffect(.degrees(Double(f*7)),axis:(x:1,y:0,z:0),perspective:0.45)
+                .scaleEffect(1-f*0.042)
+        }
+    }
+}
