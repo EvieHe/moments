@@ -121,11 +121,46 @@ struct NotebookStickerMotion: Equatable {
 struct NotebookReaderLayerInertia:ViewModifier {
     let layer:PersonalLayer
     let order:Int
-    let displacement:CGFloat
+    var displacement:CGFloat?=nil
+    @Environment(\.notebookStickerMotion) private var inherited
     func body(content:Content)->some View {
-        let motion=NotebookStickerMotion(displacement:displacement)
+        let motion=NotebookStickerMotion(displacement:displacement ?? inherited.displacement)
         content.rotationEffect(.degrees(motion.rotation(layer,order:order)))
             .offset(motion.offset(layer,order:order))
+    }
+}
+/// Only leaf presentation modifiers observe interactive reader samples.
+@MainActor
+final class NotebookReaderMotion:ObservableObject {
+    struct Sample:Equatable {
+        var offset:CGFloat=0
+        var inertia:CGFloat=0
+    }
+    @Published private(set) var sample=Sample()
+    func update(offset:CGFloat,inertia:CGFloat) {
+        let next=Sample(offset:offset,inertia:inertia)
+        if next != sample {sample=next}
+    }
+    func reset() {update(offset:0,inertia:0)}
+}
+struct NotebookReaderPageOffset:ViewModifier {
+    @ObservedObject var motion:NotebookReaderMotion
+    var base:CGFloat=0
+    func body(content:Content)->some View {content.offset(x:base+motion.sample.offset)}
+}
+struct NotebookReaderLiveLayerInertia:ViewModifier {
+    @ObservedObject var motion:NotebookReaderMotion
+    let layer:PersonalLayer
+    let order:Int
+    let enabled:Bool
+    func body(content:Content)->some View {
+        content.modifier(NotebookReaderLayerInertia(layer:layer,order:order,displacement:enabled ? motion.sample.inertia:0))
+    }
+}
+struct NotebookReaderAdjacentMotion:ViewModifier {
+    @ObservedObject var motion:NotebookReaderMotion
+    func body(content:Content)->some View {
+        content.environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:motion.sample.inertia))
     }
 }
 private struct NotebookStickerMotionKey: EnvironmentKey {
@@ -218,7 +253,7 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
         self.paperSize=paperSize;self.motionCount=motionCount;self.content=content
     }
     private var focusWidth:CGFloat {
-        guard !keys.isEmpty else{return viewport.width*0.698}
+        guard !keys.isEmpty else{return viewport.width*0.76}
         let p=min(CGFloat(keys.count-1),max(0,motion.sample.position))
         let lo=Int(floor(p)),hi=min(keys.count-1,lo+1)
         let q=p-CGFloat(lo)
@@ -300,8 +335,10 @@ struct NotebookNeighborZoom<Content:View>:View,Animatable {
         let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:false,
                                                  focusWidth:centerWidth,pageWidth:width,reading:q)
         let centerY=viewport.midY+(readerRect.midY-viewport.midY)*q
-        content.frame(width:width,height:width/ratio)
+        content.frame(width:finalWidth,height:finalWidth/ratio)
             .clipShape(RoundedRectangle(cornerRadius:8))
+            .scaleEffect(width/max(1,finalWidth))
+            .frame(width:width,height:width/ratio)
             .modifier(NotebookPageLighting(projection:p))
             .position(x:viewport.midX+distance*NotebookBrowseGeometry.stride(viewport.width)+p.offset,y:centerY)
             .opacity(p.opacity*Double(1-q*q))
@@ -339,7 +376,7 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
         let w=min(max(inner.width,source.width),max(inner.height,source.height)*ratio)
         let h=w/ratio
         let target=CGRect(x:inner.midX-w/2,y:inner.midY-h/2,width:w,height:h)
-        let pose = HomeVisualGeometry.coverFlight(progress, referenceWidth: max(inner.width / 0.698, source.width))
+        let pose = HomeVisualGeometry.coverFlight(progress, referenceWidth: max(inner.width / 0.76, source.width))
         let rect = JournalMotion.coverFrame(source: source, destination: target, progress: pose.travel)
             .offsetBy(dx: 0, dy: pose.lift)
         let innerScale=min(1,min(source.width/max(1,inner.width),source.height/max(1,inner.height)))

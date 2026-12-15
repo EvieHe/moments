@@ -85,7 +85,6 @@ struct JournalStaticCanvas: View {
     var playAuthoredEffects:Bool?=nil
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     var sampleTime:Double?=nil
-    @Environment(\.notebookStickerMotion) private var notebookStickerMotion
     @Environment(\.notebookArrivalTime) private var notebookArrivalTime
     @Environment(\.journalMotionLoad) private var inheritedMotionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
@@ -154,7 +153,7 @@ struct JournalStaticCanvas: View {
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .modifier(StudioSample(seconds:item.isDecoration ? nil:(sampleTime ?? notebookArrivalTime),recipe:page.revealRecipe,order:order))
             .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
-            .modifier(NotebookReaderLayerInertia(layer:item,order:order,displacement:notebookStickerMotion.displacement))
+            .modifier(NotebookReaderLayerInertia(layer:item,order:order))
             .environment(\.notebookPlaybackScope,notebookPlaybackScope?.layer(item.id))
             .position(board.local(item.at))
     }
@@ -250,10 +249,15 @@ struct JournalCoverFlight: View, Animatable {
         let q=min(1,max(0,progress))
         let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: q)
             .offsetBy(dx:0,dy:0)
-        let radius: CGFloat = 8 * (1-q)
+        // Keep the paper layout/asset tier stable during the shared-element flight.
+        let base=CGSize(width:max(1,destination.width),height:max(1,destination.height))
+        let sx=rect.width/base.width,sy=rect.height/base.height
+        let radius: CGFloat = 8 * (1-q)/max(0.01,min(sx,sy))
         JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true,playBackground:true,playbackSurface:.notebookPager)
-            .frame(width: rect.width, height: rect.height)
-            .clipShape(RoundedRectangle(cornerRadius: radius))
+            .frame(width:base.width,height:base.height)
+            .clipShape(RoundedRectangle(cornerRadius:radius))
+            .scaleEffect(x:sx,y:sy)
+            .frame(width:rect.width,height:rect.height)
             .position(x: rect.midX, y: rect.midY)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
