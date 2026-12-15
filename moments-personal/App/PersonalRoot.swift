@@ -11604,8 +11604,8 @@ struct PersonalRoot: View {
             .allowsHitTesting(false).accessibilityHidden(true))
     }
 
-    private var settingsView: some View {
-        NavigationStack {
+    private var settingsView: AnyView {
+        AnyView(NavigationStack {
             Form {
                 Section(studioText("外观","Appearance")) {
                     NavigationLink {
@@ -11617,7 +11617,7 @@ struct PersonalRoot: View {
                     } label:{Label(studioText("编辑主题","Customize theme"),systemImage:"slider.horizontal.3")}
                     .accessibilityIdentifier("settings-customize-theme")
                 }
-                Section(studioText("偏好","Preferences")) {
+                AnyView(Section(studioText("偏好","Preferences")) {
                     NavigationLink {
                         StickerListSettings(store:store,previewAssets:stickerSettingsPreviewAssets)
                     } label:{Label(studioText("贴纸展示","Sticker display"),systemImage:"square.grid.2x2")}
@@ -11630,7 +11630,7 @@ struct PersonalRoot: View {
                         get:{homeAppearance.motion},set:{value in perform {try store.setSpatialMotion(value)}}
                     )).accessibilityIdentifier("settings-spatial-motion")
                     TouchRecordingSetting(label: studioText("显示触控位置","Show touches"))
-                }
+                })
                 Section {
                     NavigationLink(MomentsReleaseNotesView.title) { MomentsReleaseNotesView() }
                         .accessibilityIdentifier("settings-release-notes")
@@ -11740,7 +11740,7 @@ struct PersonalRoot: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { settings = false } }
             }
-        }
+        })
     }
 
     private func recoveryDateSheet(_ day: String) -> some View {
