@@ -2815,29 +2815,23 @@ struct PersonalRoot: View {
         let keys=store.pageKeys(ref)
         let art=notebookArt(ref == .diary ? keys:Array(keys.reversed()))
         let note=art.isEmpty ? keys.lazy.map{store.displayPage($0).allText}.first{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}:nil
-        return AnyView(GeometryReader {g in
+        return AnyView(NotebookBindingSurface { size in
             ZStack(alignment:.topLeading) {
-                RoundedRectangle(cornerRadius:11).fill(.white)
-                    .padding(.leading,5).padding(.top,3).offset(x:3,y:4)
-                RoundedRectangle(cornerRadius:10)
-                    .fill(theme.tint.opacity(0.42))
-                Rectangle().fill(theme.ink.opacity(0.11)).frame(width:5)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius:10,bottomLeadingRadius:10))
+                theme.tint.opacity(0.42)
                 VStack(alignment:.leading,spacing:4) {
                     Text(store.bookName(ref)).font(.system(size:15,weight:.semibold)).lineLimit(2)
                         .frame(maxWidth:.infinity,alignment:.leading)
                     Spacer(minLength:6)
                     if !art.isEmpty {
                         JournalStickerStrip(items:art,store:store,contactShadow:true,stacked:true)
-                            .frame(maxWidth:.infinity).frame(height:g.size.height*0.47)
+                            .frame(maxWidth:.infinity).frame(height:size.height*0.47)
                     } else if let note {
                         Text(note).font(.caption).lineLimit(3).foregroundStyle(browseInk.opacity(0.7))
                     }
                     Spacer(minLength:6)
                 }.padding(14).padding(.leading,4)
-            }.padding(.trailing,4).padding(.bottom,6)
-        }.aspectRatio(3.0/4.0,contentMode:.fit)
-            .foregroundStyle(browseInk))
+            }
+        }.foregroundStyle(browseInk))
     }
 
     private func notebookBanner(_ ref: NotebookRef,target:Bool=false) -> some View {
