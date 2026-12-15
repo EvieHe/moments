@@ -233,13 +233,13 @@ struct PersonalRoot: View {
     }
     private var activeTemplateGroup:Bool {
         guard templateGroupSelected,editing,selection==nil,paperMultiSelection==nil,
-              (editorSession.editorInspector==nil || (editorSession.editorInspector == .studio && studioWorkspaceTab == .group && studioDraft==nil)),case .paper(let day)=capture.route else{return false}
-        let page=store.displayPage(day)
+              (editorSession.editorInspector==nil || (editorSession.editorInspector == .studio && studioWorkspaceTab == .group)),case .paper(let day)=capture.route else{return false}
+        let page=studioWorkspacePage(day)
         return page.studio != nil || !page.editableTemplateMemberIDs.isEmpty
     }
     private var activeTemplateIDs:Set<UUID> {
         guard activeTemplateGroup,case .paper(let day)=capture.route else{return []}
-        return store.displayPage(day).editableTemplateMemberIDs
+        return studioWorkspacePage(day).editableTemplateMemberIDs
     }
     private var directSelection:DirectLayoutSelection {
         if activeTemplateGroup{return .multi(activeTemplateIDs)}
@@ -394,6 +394,43 @@ struct PersonalRoot: View {
         let preserveGrid:Bool
     }
     @EditorHeapState private var studioDraft:StudioDraft? = nil
+
+    private func studioWorkspacePage(_ day:String)->PersonalPage {
+        let saved=store.displayPage(day)
+        if let draft=studioDraft,draft.day==day,draft.source==saved {return draft.proposed}
+        return saved
+    }
+
+    @discardableResult private func replaceStudioDraft(_ day:String,source:PersonalPage,proposed:PersonalPage)->Bool {
+        guard let draft=studioDraft,draft.day==day,draft.source==store.displayPage(day),
+              draft.proposed==source,let recipe=proposed.studio else{return false}
+        do {
+            var package=draft.package
+            if var imported=package,imported.template != recipe {
+                imported.template=recipe
+                try imported.validate()
+                package=imported
+            }
+            studioDraft=StudioDraft(day:day,source:draft.source,proposed:proposed,recipe:recipe,
+                keeping:draft.keeping,package:package,importedBackgroundPreview:draft.importedBackgroundPreview,
+                preserveGrid:draft.preserveGrid)
+            layoutFailure=nil
+            return true
+        } catch {show(error.localizedDescription);return false}
+    }
+
+    private func finishTemplateTransform(_ day:String,source:PersonalPage,proposed:PersonalPage,ids:Set<UUID>,wholeStudio:Bool) {
+        if wholeStudio,studioDraft != nil {
+            do {
+                let next=try store.studioTransformedPreview(proposed,source:source,ids:ids)
+                _=replaceStudioDraft(day,source:source,proposed:next)
+            } catch {show(error.localizedDescription)}
+        } else {
+            commitDirectSave(day,source:source,preview:proposed,action:{
+                try store.applySelectionTransform(proposed,source:source,ids:ids,day:day,wholeStudio:wholeStudio)
+            })
+        }
+    }
     @State private var studioFillDay:String?
     @EditorHeapState private var studioFillSlot:Int? = nil
     private struct OffPaperDrag {
@@ -517,6 +554,7 @@ struct PersonalRoot: View {
         let unit:CGFloat
         let slotCropID:UUID?
         let wholeStudio:Bool
+        let draftGeometry:Bool
         var ids:Set<UUID> {
             switch owner {
             case .object(let id):return [id]
@@ -5134,7 +5172,8 @@ struct PersonalRoot: View {
         guard pendingDirectSave==nil,!typing,inlineText==nil,editorSession.inspectorProposal==nil,
               let viewport=capture.frames[.viewport],let paper=capture.frames[.paper(day)],
               paper.width>0,paper.height>0,board.unit>0 else{return}
-        let source=store.displayPage(day)
+        let draftGeometry=studioGroupBeforeTouch && activeTemplateGroup && studioDraft != nil
+        let source=draftGeometry ? studioWorkspacePage(day):store.displayPage(day)
         var visible=source
         if let pendingGroup,pendingGroup.items.map(\.id)==source.items.map(\.id) {visible=pendingGroup}
         if let pendingMove,pendingMove.day==day,pendingMove.revision==store.manifestRevision,
@@ -5164,8 +5203,9 @@ struct PersonalRoot: View {
             return occupied
         }
         let inside=bounds.map{$0.contains(first) && $0.contains(second)} ?? false
-        let canEdit=editing && !erasing && calendarDraft==nil && layoutDraft==nil && studioDraft==nil &&
-            stagedLayoutMedia==nil && pageStyleDraft?.hasChanges != true && pageStyleSaveTask==nil
+        let canEdit=editing && !erasing && calendarDraft==nil && layoutDraft==nil &&
+            (studioDraft==nil || draftGeometry) && (stagedLayoutMedia==nil || draftGeometry) &&
+            pageStyleDraft?.hasChanges != true && pageStyleSaveTask==nil
         let editable=Set(source.items.filter{$0.locked != true}.map(\.id))
         var slotCropID:UUID?
         let owner:PaperPairGeometry.Owner
@@ -5226,7 +5266,7 @@ struct PersonalRoot: View {
         if case .group(let ids)=owner {wholeStudio=studioGroupBeforeTouch && source.studio != nil && ids==source.editableTemplateMemberIDs}
         else {wholeStudio=false}
         if wholeStudio,continued.isEmpty {baseline.studioInstanceTransform=visible.studioInstanceTransform}
-        paperPairSession=PaperPairSession(day:day,revision:store.manifestRevision,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit,slotCropID:slotCropID,wholeStudio:wholeStudio)
+        paperPairSession=PaperPairSession(day:day,revision:store.manifestRevision,source:source,baseline:baseline,owner:owner,anchor:center,unit:board.unit,slotCropID:slotCropID,wholeStudio:wholeStudio,draftGeometry:draftGeometry)
         if baseline != source {paperPairPreview=baseline}
         if owner == .viewport {
             let local=CGPoint(x:(a.x+b.x)/2+viewport.minX-paper.minX,y:(a.y+b.y)/2+viewport.minY-paper.minY)
@@ -5238,7 +5278,7 @@ struct PersonalRoot: View {
 
     private func updatePaperPair(_ day:String,scale:CGFloat,translation:CGSize,rotation:Double) {
         guard let session=paperPairSession,session.day==day,paperPinching,capture.route == .paper(day) else{return}
-        guard session.revision==store.manifestRevision,session.source==store.displayPage(day) else{cancelPaperPair();return}
+        guard session.revision==store.manifestRevision,session.source==(session.draftGeometry ? studioWorkspacePage(day):store.displayPage(day)) else{cancelPaperPair();return}
         if let id=session.slotCropID {
             if let page=try? JournalDirectLayout.slotCrop(session.source,id:id,anchor:session.anchor,zoom:Double(scale),translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit)) {
                 var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
@@ -5272,7 +5312,8 @@ struct PersonalRoot: View {
         var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
         withTransaction(transaction) {
             defer {paperPairSession=nil;paperPairPreview=nil;paperFeedback.reset();paperPinching=false}
-            guard !cancelled,capture.route == .paper(day),session.revision==store.manifestRevision,session.source==store.displayPage(day) else{return}
+            guard !cancelled,capture.route == .paper(day),session.revision==store.manifestRevision,
+                  session.source==(session.draftGeometry ? studioWorkspacePage(day):store.displayPage(day)) else{return}
             if session.owner == .viewport {
                 paperZoom=session.source.paperRatio != nil ? min(3,max(1,paperZoom*scale)):min(4,max(0.00001,paperZoom*scale))
                 boardScroll.preserveOrigin(delta:CGPoint(x:-translation.width,y:-translation.height))
@@ -5280,7 +5321,7 @@ struct PersonalRoot: View {
                 if let id=session.slotCropID {
                     commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applyDirectSlotCrop(proposed,source:session.source,id:id,day:day)})
                 } else {
-                    commitDirectSave(day,source:session.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:session.source,ids:session.ids,day:day,wholeStudio:session.wholeStudio)})
+                    finishTemplateTransform(day,source:session.source,proposed:proposed,ids:session.ids,wholeStudio:session.wholeStudio)
                 }
             }
         }
@@ -6709,7 +6750,7 @@ struct PersonalRoot: View {
             // The source selector supplies additional preview media without
             // applying the theme or writing resources to the notebook.
             let assigned=try store.assigningStudioPreviewFill(staged,preview:draft.proposed,slot:studioFillSlot)
-            let proposed=try store.studioStagedProposal(draft.recipe,staged:assigned)
+            let proposed=try store.studioFilledPreview(assigned,preview:draft.proposed,slot:studioFillSlot)
             stagedLayoutMedia=assigned
             studioDraft=StudioDraft(day:day,source:expected,proposed:proposed,recipe:draft.recipe,keeping:nil,
                 package:draft.package,importedBackgroundPreview:draft.importedBackgroundPreview,preserveGrid:false)
@@ -6813,12 +6854,13 @@ struct PersonalRoot: View {
 
     private func adjustStudioStructure(_ recipe:MomentTemplate,day:String,finished:Bool)->Bool {
         guard pendingDirectSave==nil,editing,capture.route == .paper(day),
-              editorSession.editorInspector == .studio,studioDraft==nil else{return false}
-        let source=store.displayPage(day)
+              editorSession.editorInspector == .studio else{return false}
+        let source=studioWorkspacePage(day)
         do {
             let next=try store.studioAdjustedProposal(recipe,source:source)
             if finished {
                 directParameterPreview=nil
+                if studioDraft != nil {return replaceStudioDraft(day,source:source,proposed:next)}
                 return commitDirectSave(day,source:source,preview:next,action:{
                     try store.applyStudio(recipe,day:day,metadata:true,expected:source)
                 })
@@ -7209,6 +7251,7 @@ struct PersonalRoot: View {
                 guard studioWorkspaceTab != tab,pendingDirectSave==nil else{return}
                 clearDirectGroupInteraction();templateGroupSelected=false;studioSlotEditing=false;clearStudioSlotDrag();studioDrawing=false
                 studioWorkspaceTab=tab
+                if tab == .group,!studioWorkspacePage(day).studioHasLockedMembers {selectTemplateGroup(day,keepingStudio:true)}
             }).foregroundStyle(theme.ink).padding(.horizontal,4))
         }
         if activeTemplateGroup {
@@ -7311,8 +7354,13 @@ struct PersonalRoot: View {
     }
 
     private func selectTemplateGroup(_ day:String,keepingStudio:Bool=false) {
-        guard commitEditorProposal(day),finishInline(day) else{return}
-        let page=store.displayPage(day)
+        if keepingStudio,let draft=studioDraft {
+            guard draft.day==day,draft.source==store.displayPage(day),pendingDirectSave==nil,
+                  inlineText==nil,!typing else{return}
+        } else {
+            guard commitEditorProposal(day),finishInline(day) else{return}
+        }
+        let page=studioWorkspacePage(day)
         guard page.studio != nil || page.editableTemplateMemberIDs.count>=2 else{return}
         if page.studioHasLockedMembers {show(studioText("请先解锁模板内的元素","Unlock template elements first"));return}
         clearDirectGroupInteraction();resetTransform()
@@ -7343,7 +7391,7 @@ struct PersonalRoot: View {
 
     private enum StudioGroupAlignment {case center,left,right,top,bottom}
     private func adjustTemplateGroup(_ day:String,factor:Double,alignment:StudioGroupAlignment?=nil) {
-        let source=store.displayPage(day),ids=activeTemplateIDs
+        let source=studioWorkspacePage(day),ids=activeTemplateIDs
         let occupied=PaperBoardGeometry.occupied(source.items.filter{ids.contains($0.id)})
         let box=source.studio != nil ? occupied.union(source.studioStructureBounds()):occupied
         guard !box.isNull else{return}
@@ -7366,7 +7414,7 @@ struct PersonalRoot: View {
                 next=try PaperPairGeometry.transformed(source,ids:ids,anchor:pivot,factor:factor,rotation:0,translation:delta,allowIndependentClipping:false)
             }
             if source.studio != nil {_ = try source.studioTransform(after:next,ids:ids)}
-            commitDirectSave(day,source:source,preview:next,action:{try store.applySelectionTransform(next,source:source,ids:ids,day:day,wholeStudio:source.studio != nil)})
+            finishTemplateTransform(day,source:source,proposed:next,ids:ids,wholeStudio:source.studio != nil)
         } catch {show(error.localizedDescription)}
     }
 
@@ -8610,7 +8658,7 @@ struct PersonalRoot: View {
             let ids=Set(JournalDirectLayout.members(source,group:group).map(\.id))
             if !ids.isEmpty {directGroupCanvas(day,source:source,ids:ids,board:board)}
         } else if editing,!paperPinching,activeTemplateGroup {
-            directGroupCanvas(day,source:store.displayPage(day),ids:activeTemplateIDs,board:board)
+            directGroupCanvas(day,source:studioWorkspacePage(day),ids:activeTemplateIDs,board:board)
         } else if editing,paperPinching,let session=paperPairSession,case .group(let ids)=session.owner {
             let preview=paperPairPreview ?? session.baseline
             let occupied=PaperBoardGeometry.occupied(preview.items.filter{ids.contains($0.id)})
@@ -8761,7 +8809,7 @@ struct PersonalRoot: View {
             if let draft=studioDraft {
                 let staged=try store.stagingStudioPreviewMove(id,to:target,day:day,preview:page,
                     expected:draft.source,staged:stagedLayoutMedia)
-                let proposed=try store.studioStagedProposal(draft.recipe,staged:staged)
+                let proposed=try store.studioMovedMediaProposal(page,id:id,to:target)
                 invalidateArrangementImports()
                 stagedLayoutMedia=staged
                 studioDraft=StudioDraft(day:day,source:draft.source,proposed:proposed,
@@ -9028,7 +9076,7 @@ struct PersonalRoot: View {
         }
         if holdRecognized {recognizeDirectSlotSwap(day)}
         guard var seed=directGroupGesture,seed.day==day,seed.corner==corner,
-              seed.revision==store.manifestRevision,store.displayPage(day)==seed.source else{return}
+              seed.revision==store.manifestRevision,(seed.wholeStudio ? studioWorkspacePage(day):store.displayPage(day))==seed.source else{return}
         let dx=value.translation.width/seed.unit,dy=value.translation.height/seed.unit
         if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=(seed.slotBrowsing ? 8:3) {
             seed.moving=true
@@ -9092,7 +9140,7 @@ struct PersonalRoot: View {
     private func endDirectGroupDrag(_ value:DragGesture.Value,day:String,corner:Int?,body:Bool) {
         guard let initial=directGroupGesture,initial.day==day,initial.corner==corner else{return}
         guard !paperTouches.blocked,!paperPinching,capture.route == .paper(day),
-              initial.revision==store.manifestRevision,store.displayPage(day)==initial.source else{
+              initial.revision==store.manifestRevision,(initial.wholeStudio ? studioWorkspacePage(day):store.displayPage(day))==initial.source else{
             clearDirectGroupInteraction();return
         }
         // SwiftUI may deliver the final translation only to onEnded. Recompute
@@ -9116,7 +9164,7 @@ struct PersonalRoot: View {
             if seed.slotBrowsing,let hit=seed.hit {
                 withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applyDirectSlotCrop(proposed,source:seed.source,id:hit,day:day)})}
             } else if !seed.slotBrowsing {
-                withTransaction(transaction){commitDirectSave(day,source:seed.source,preview:proposed,action:{try store.applySelectionTransform(proposed,source:seed.source,ids:seed.ids,day:day,wholeStudio:seed.wholeStudio)})}
+                withTransaction(transaction){finishTemplateTransform(day,source:seed.source,proposed:proposed,ids:seed.ids,wholeStudio:seed.wholeStudio)}
             }
         } else if body && seed.slotBrowsing && !seed.moving {
             let point=CGPoint(x:seed.box.minX+value.location.x/seed.unit,y:seed.box.minY+value.location.y/seed.unit)
@@ -9127,6 +9175,7 @@ struct PersonalRoot: View {
                 clearPaperTapSelection()
             }
         } else if body && !seed.slotBrowsing {
+            if seed.wholeStudio,studioDraft != nil {return}
             if let hit=seed.hit {selectDirectObject(hit,day:day)}
             else {templateGroupSelected=false;editorSession.editorInspector=nil;selection=nil}
         }
@@ -9568,6 +9617,13 @@ struct PersonalRoot: View {
         let existing=Set((stagedLayoutMedia?.source ?? source).studioMediaCandidates.map(\.id))
         let keeping=keeping?.intersection(existing)
         do {
+            if let draft=studioDraft,keeping==nil,package==nil,draft.day==day,draft.source==source,
+               draft.recipe.periodDriven,draft.recipe != recipe,
+               draft.recipe.settingPeriod(recipe.calendarDefinition?.date ?? recipe.first)==recipe {
+                let next=try store.studioAdjustedProposal(recipe,source:draft.proposed)
+                guard replaceStudioDraft(day,source:draft.proposed,proposed:next) else{return nil}
+                return next.offPaperMedia.count
+            }
             var retainedPackage=package
             if retainedPackage == nil,let draft=studioDraft,let prior=draft.package,
                draft.recipe.catalogID==recipe.catalogID,prior.template.background==recipe.background {
@@ -9781,7 +9837,7 @@ struct PersonalRoot: View {
                 if draft.proposed != draft.source || draft.package != nil {
                     // Encode before committing; update the saved-template preference only on success.
                     let importedRecipe=try draft.package.map {try JSONEncoder().encode($0.template)}
-                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source,importedPackage:draft.package,preserveLamplightGrid:stagedLayoutMedia == nil && draft.preserveGrid,staged:stagedLayoutMedia)
+                    try store.applyStudio(draft.recipe,day:day,keeping:draft.keeping,expected:draft.source,importedPackage:draft.package,preserveLamplightGrid:stagedLayoutMedia == nil && draft.preserveGrid,staged:stagedLayoutMedia,preparedPreview:draft.proposed)
                     if let importedRecipe {UserDefaults.standard.set(importedRecipe,forKey:MomentTemplate.savedKey)}
                     if draft.proposed != draft.source {revealReplay=reduceMotion ? nil:UUID()}
                 }

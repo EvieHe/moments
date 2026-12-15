@@ -135,6 +135,7 @@ struct JournalPaperMedia<Content: View>: View {
     @ViewBuilder let content: (UIImage?) -> Content
     @State private var loaded: UIImage?
     @State private var loadedKey: String?
+    @State private var loadedAsset: String?
 
     private var requestID: String { key + ":" + String(tier.rawValue) }
     private var cachedImage: UIImage? {
@@ -145,19 +146,20 @@ struct JournalPaperMedia<Content: View>: View {
     }
 
     var body: some View {
-        content(cachedImage ?? (loadedKey == requestID ? loaded : nil))
+        let visible=cachedImage ?? (loadedAsset == key ? loaded:nil)
+        // A still-loading resource is transparent; an actual failed decode
+        // may show the existing missing-media affordance. A tier change
+        // keeps only the previous image of this exact asset, never another
+        // photo that happened to occupy the same template slot.
+        content(visible)
+            .opacity(visible != nil || loadedKey == requestID ? 1:0)
             .task(id: requestID) {
-                let requested = key
-                let image = await store.paperImage(requested, tier: tier)
-                guard !Task.isCancelled else { return }
-                loadedKey = requestID
-                loaded = image
-            }
-            .onChange(of: requestID) { _, _ in
-                // Release the previous resolution held by this view as soon
-                // as the requested tier changes; NSCache remains the bounded fallback.
-                loaded = nil
-                loadedKey = nil
+                let requested=key,requestedID=requestID,requestedTier=tier
+                if loadedAsset != requested {loaded=nil;loadedAsset=nil;loadedKey=nil}
+                let image=await store.paperImage(requested,tier:requestedTier)
+                guard !Task.isCancelled else{return}
+                if let image {loaded=image;loadedAsset=requested}
+                loadedKey=requestedID
             }
     }
 }

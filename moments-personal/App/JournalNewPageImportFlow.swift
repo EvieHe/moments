@@ -780,7 +780,7 @@ struct JournalNewPageImportFlow:View {
         VStack(alignment:.leading,spacing:3) {
             Text(MomentL10n.format("%lld selected",Int64(count))).font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("import-selected-count")
-            if let remaining=templateFillRemaining {
+            if let remaining=templateFillRemaining ?? (templateFillAlbum ? recipe.map{max(0,$0.capacity-stickerIDs.count)}:nil) {
                 Text(studioText("还需","Remaining")+" "+String(max(0,remaining-count))+" / "+String(remaining))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             } else {

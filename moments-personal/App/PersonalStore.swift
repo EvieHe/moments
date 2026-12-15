@@ -4339,9 +4339,69 @@ final class PersonalStore: ObservableObject {
         return try studioProposal(recipe,source:staged.source,keeping:selected,participating:scope,slotAssignments:assigned)
     }
 
+    /// Fill an in-memory proposal at its actual transformed slots. The stage
+    /// is still the sole owner of imported bytes until the explicit Use action.
+    func studioFilledPreview(_ staged:StagedLayoutMedia,preview:PersonalPage,slot:Int?)throws->PersonalPage {
+        try validateLayoutMedia(staged,source:staged.source,day:staged.day,in:notebook)
+        guard let recipe=preview.studio,let paper=preview.fixedBounds else{throw PersonalStorageError.invalid}
+        let known=Set(preview.retainedItems.map(\.id))
+        let incoming=staged.layers.filter{!known.contains($0.id)}
+        let vacant=studioVacantSlots(in:preview)
+        let targets=slot.map{vacant.contains($0) ? [$0]:[]} ?? vacant
+        guard !incoming.isEmpty,incoming.count<=targets.count else{throw PersonalStorageError.paperOverflow}
+        let transform=preview.studioInstanceTransform ?? StudioInstanceTransform()
+        let placed=try zip(targets,incoming).map {index,item in
+            try transform.applying(to:studioArranged(recipe,item:item,index:index,bounds:paper,defaults:preview.elementStyleDefaults ?? [:]))
+        }
+        var next=preview
+        next.insertStudioBoundMedia(placed)
+        if let order=next.studioMediaOrder {next.studioMediaOrder=order+placed.map(\.id)}
+        next.refreshStudioDateOpacity()
+        guard next.fitsPaper,next.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
+
+    func studioTransformedPreview(_ proposed:PersonalPage,source:PersonalPage,ids:Set<UUID>)throws->PersonalPage {
+        guard source.items.map(\.id)==proposed.items.map(\.id),
+              source.offPaperMedia==proposed.offPaperMedia,
+              zip(source.items,proposed.items).allSatisfy({ids.contains($0.0.id) || $0.0==$0.1})
+        else{throw PersonalStorageError.invalid}
+        var next=proposed
+        next.studioInstanceTransform=try source.studioTransform(after:proposed,ids:ids)
+        guard next.fitsPaper,next.paperGeometryValid else{throw PersonalStorageError.paperOverflow}
+        return next
+    }
+
+    /// Exact previews originate from the side-effect-free store operations.
+    /// Validate baseline, media identity, locks, unique bindings and geometry
+    /// before committing the same reviewed snapshot, including staged bytes.
+    private func validateStudioPreview(_ preview:PersonalPage,recipe:MomentTemplate,source:PersonalPage)throws {
+        guard preview.studio==recipe,preview.fitsPaper,preview.paperGeometryValid,
+              Set(preview.retainedItems.map(\.id)).count==preview.retainedItems.count
+        else{throw PersonalStorageError.invalid}
+        let before=source.retainedItems.filter(\.hasMedia),after=preview.retainedItems.filter(\.hasMedia)
+        guard Set(before.map(\.id))==Set(after.map(\.id)) else{throw PersonalStorageError.invalid}
+        let byID=Dictionary(uniqueKeysWithValues:preview.retainedItems.map{($0.id,$0)})
+        for prior in before {
+            guard let item=byID[prior.id],item.hasMedia,item.sticker==prior.sticker,
+                  item.photoMovie==prior.photoMovie,item.sourcePhoto==prior.sourcePhoto,
+                  item.artOriginal==prior.artOriginal,item.artColorBase==prior.artColorBase,
+                  item.dynamicSticker==prior.dynamicSticker else{throw PersonalStorageError.invalid}
+        }
+        for prior in source.retainedItems where prior.locked == true {
+            guard byID[prior.id]==prior else{throw PersonalStorageError.invalid}
+        }
+        let slots=preview.items.filter(\.hasMedia).compactMap(\.studioSlotIndex)
+        guard Set(slots).count==slots.count,slots.allSatisfy({(0..<recipe.capacity).contains($0)}) else{throw PersonalStorageError.invalid}
+    }
+
     func applyStudio(_ recipe: MomentTemplate?, day: String, keeping:Set<UUID>?=nil, metadata:Bool=false,
                      expected:PersonalPage?=nil,importedPackage:StudioPackage?=nil,preserveLamplightGrid:Bool=false,
-                     staged:StagedLayoutMedia?=nil) throws {
+                     staged:StagedLayoutMedia?=nil,preparedPreview:PersonalPage?=nil) throws {
+        if let preparedPreview {
+            guard let recipe,let expected,!metadata else{throw PersonalStorageError.invalid}
+            try validateStudioPreview(preparedPreview,recipe:recipe,source:staged?.source ?? expected)
+        }
         if let expected,expected != displayPage(day) {throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         if let importedPackage {
@@ -4383,7 +4443,10 @@ final class PersonalStore: ObservableObject {
                             guard (value.paperBackgrounds ?? []).contains(asset) || page.paperBackground==asset else {throw PersonalStorageError.unavailable}
                         }
                     }
-                    if let staged {page=try studioProposalIncludingStage(recipe,staged:staged,keeping:keeping)}
+                    if let preparedPreview {
+                        try validateStudioPreview(preparedPreview,recipe:recipe,source:staged?.source ?? page)
+                        page=preparedPreview
+                    } else if let staged {page=try studioProposalIncludingStage(recipe,staged:staged,keeping:keeping)}
                     else {page = try studioProposal(recipe,source:page,keeping:keeping,preserveLamplightGrid:preserveLamplightGrid)}
                 }
             } else {

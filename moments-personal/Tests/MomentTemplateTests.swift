@@ -11,6 +11,35 @@ final class MomentTemplateTests: XCTestCase {
             "Root view copies must not carry large editor snapshots inline")
     }
 
+    @MainActor
+    func testTemplateWorkspaceDraftTransformAndStructureCommitExactPreview() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day=PersonalDay.today
+        let source=store.displayPage(day)
+        let date=try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2026,month:12,day:1,hour:12)))
+        let recipe=MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))
+        let preview=try store.studioProposal(recipe,source:source)
+        let ids=preview.editableTemplateMemberIDs
+        let paper=try XCTUnwrap(preview.fixedBounds)
+        let pivot=CGPoint(x:paper.midX,y:paper.midY)
+        let raw=try PaperPairGeometry.transformed(preview,ids:ids,anchor:pivot,factor:0.8,rotation:0,translation:.zero,allowIndependentClipping:false)
+        let moved=try store.studioTransformedPreview(raw,source:preview,ids:ids)
+        var adjusted=recipe
+        adjusted.calendarDefinition?.gapX=8
+        let next=try store.studioAdjustedProposal(adjusted,source:moved)
+        XCTAssertEqual(next.studioInstanceTransform,moved.studioInstanceTransform)
+        XCTAssertEqual(store.displayPage(day),source,"Every workspace edit is zero-write until Use")
+        try store.applyStudio(adjusted,day:day,expected:source,preparedPreview:next)
+        let saved=store.displayPage(day)
+        XCTAssertEqual(saved.studioInstanceTransform,next.studioInstanceTransform)
+        XCTAssertEqual(saved.studio,adjusted)
+        XCTAssertEqual(saved.items.map(\.id),next.items.map(\.id))
+        for (actual,expected) in zip(saved.items,next.items) {
+            XCTAssertEqual(actual.at,expected.at)
+        }
+    }
+
     private func page(_ n:Int) -> PersonalPage {
         var page = PersonalPage()
         page.paperRatio = .portrait

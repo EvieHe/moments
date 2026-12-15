@@ -345,19 +345,15 @@ struct StudioPicker: View {
                 } else if workspaceTab == .group,let current {
                     groupPanel(current)
                 } else if workspaceTab == .adjust,let current,current.supportsStructureAdjustment {
-                    if previewPage == nil {
-                        StudioStructureControls(recipe:current,change:adjustStructure,cancel:cancelAdjustment)
-                    } else {
-                        Text(studioText("使用模板后可调整结构","Use the template to adjust its structure")).font(.caption).foregroundStyle(.secondary)
-                    }
+                    StudioStructureControls(recipe:current,change:adjustStructure,cancel:cancelAdjustment)
                 }
-                if let selectedTemplate,previewPage != nil {
+                if let current,previewPage != nil {
                     HStack {
                         Button(studioText("取消","Cancel"),role:.cancel) {discardPreview();resetChoice()}
                             .accessibilityIdentifier("studio-cancel-preview")
                         if target.offPaperMedia.count>0 {
                             Button(studioText("未上纸","Off paper")+" "+String(target.offPaperMedia.count)) {
-                                choice=StudioSelection(recipe:selectedTemplate,layers:mediaCandidates)
+                                choice=StudioSelection(recipe:current,layers:mediaCandidates)
                             }.accessibilityIdentifier("studio-unplaced-preview")
                         }
                         Spacer()
@@ -551,7 +547,6 @@ struct StudioPicker: View {
             } label:{Label(studioText("整体","Group"),systemImage:"viewfinder")}
                 .accessibilityIdentifier("template-group-select")
                 .accessibilityAddTraits(groupActive ? .isSelected:[])
-                .disabled(previewPage != nil)
             if recipe.capacity>1 {
                 Button {
                     endGroup();drawing=false;slotEditing.toggle()
@@ -683,40 +678,101 @@ private struct StudioStructureControls:View {
     let change:(MomentTemplate,Bool)->Bool
     let cancel:()->Void
     @State private var candidate:MomentTemplate?
-    var body:some View {
-        if let definition=(candidate ?? recipe).calendarDefinition {
-            VStack(alignment:.leading,spacing:6) {
-                slider(studioText("布局大小","Layout size"),value:definition.size,range:0.45...1,key:\.size)
-                slider(studioText("横向间距","Horizontal gap"),value:definition.gapX,range:0...30,key:\.gapX)
-                slider(studioText("纵向间距","Vertical gap"),value:definition.gapY,range:0...30,key:\.gapY)
-                slider(studioText("边缘距","Margin"),value:definition.margin,range:0...48,key:\.margin)
-                Menu {
-                    Button(studioText("模板默认","Template default")){setShape(nil)}
-                    ForEach(JournalRecipeGeometry.Shape.allCases.filter{$0 != .natural},id:\.self){shape in
-                        Button(shape.rawValue){setShape(shape)}
-                    }
-                } label:{Label(definition.shape?.rawValue ?? studioText("模板默认形状","Template default shape"),systemImage:"square.on.circle").frame(minHeight:44)}
-                if definition.shape == .rounded {
-                    slider(studioText("圆角","Corner"),value:definition.corner ?? 0.15,range:0...0.5,optionalKey:\.corner)
-                }
-            }.onDisappear {candidate=nil;cancel()}
-        } else if recipe.kind == .lamp {
-            let settings=(candidate ?? recipe).lampMediaSettings ?? .init()
-            VStack(alignment:.leading,spacing:6) {
-                Text(studioText("日期和格线保持原位，调整格内素材。","Adjust media within the cells; dates and grid stay fixed.")).font(.caption).foregroundStyle(.secondary)
-                lampSlider(studioText("横向格内留白","Horizontal cell inset"),value:settings.gapX,range:0...20){$0.gapX=$1}
-                lampSlider(studioText("纵向格内留白","Vertical cell inset"),value:settings.gapY,range:0...20){$0.gapY=$1}
-                Menu {
-                    Button(studioText("模板默认","Template default")){setLampShape(nil)}
-                    ForEach(JournalRecipeGeometry.Shape.allCases.filter{$0 != .natural},id:\.self){shape in
-                        Button(shape.rawValue){setLampShape(shape)}
-                    }
-                } label:{Label(settings.shape?.rawValue ?? studioText("模板默认形状","Template default shape"),systemImage:"square.on.circle").frame(minHeight:44)}
-                if settings.shape == .rounded {
-                    lampSlider(studioText("圆角","Corner"),value:settings.corner ?? 0.15,range:0...0.5){$0.corner=$1}
-                }
-            }.onDisappear {candidate=nil;cancel()}
+    @State private var parameter:Parameter = .size
+    @State private var linked=false
+    private enum Parameter:String,CaseIterable {
+        case size,gap,margin,shape
+    }
+    private var params:[Parameter] {recipe.calendarDefinition == nil ? [.gap,.shape]:Parameter.allCases}
+    private var active:Parameter {params.contains(parameter) ? parameter:params[0]}
+    private func name(_ value:Parameter)->String {
+        switch value {
+        case .size:return studioText("布局大小","Layout size")
+        case .gap:return recipe.calendarDefinition == nil ? studioText("格内留白","Cell inset"):studioText("间距","Spacing")
+        case .margin:return studioText("边缘距","Margin")
+        case .shape:return studioText("形状","Shape")
         }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:4) {
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:8) {
+                    ForEach(params,id:\.self) {value in
+                        Button {parameter=value} label:{
+                            Text(name(value)).font(.caption.weight(.medium)).padding(.horizontal,10).frame(minHeight:44)
+                                .background(active == value ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:8))
+                        }.accessibilityAddTraits(active == value ? .isSelected:[])
+                            .accessibilityIdentifier("studio-parameter-"+value.rawValue)
+                    }
+                    Button(studioText("恢复默认","Reset")) {resetStructure()}
+                        .font(.caption).frame(minHeight:44).accessibilityIdentifier("studio-reset-structure")
+                }
+            }
+            if let definition=(candidate ?? recipe).calendarDefinition {
+                switch active {
+                case .size:
+                    slider(studioText("布局大小","Layout size"),value:definition.size,range:0.45...1,key:\.size)
+                case .gap:
+                    gapLink
+                    parameterSlider(studioText("横向间距","Horizontal gap"),value:definition.gapX,range:0...30) {value,n in
+                        value.gapX=n;if linked {value.gapY=n}
+                    }
+                    if !linked {slider(studioText("纵向间距","Vertical gap"),value:definition.gapY,range:0...30,key:\.gapY)}
+                case .margin:
+                    slider(studioText("边缘距","Margin"),value:definition.margin,range:0...48,key:\.margin)
+                case .shape:
+                    Menu {
+                        Button(studioText("模板默认","Template default")){setShape(nil)}
+                        ForEach(JournalRecipeGeometry.Shape.allCases.filter{$0 != .natural},id:\.self){shape in
+                            Button(shape.rawValue){setShape(shape)}
+                        }
+                    } label:{Label(definition.shape?.rawValue ?? studioText("模板默认形状","Template default shape"),systemImage:"square.on.circle").frame(minHeight:44)}
+                    if definition.shape == .rounded {
+                        slider(studioText("圆角","Corner"),value:definition.corner ?? 0.15,range:0...0.5,optionalKey:\.corner)
+                    }
+                }
+            } else if recipe.kind == .lamp {
+                let settings=(candidate ?? recipe).lampMediaSettings ?? .init()
+                if active == .gap {
+                    gapLink
+                    lampSlider(studioText("横向格内留白","Horizontal cell inset"),value:settings.gapX,range:0...20) {
+                        $0.gapX=$1;if linked {$0.gapY=$1}
+                    }
+                    if !linked {lampSlider(studioText("纵向格内留白","Vertical cell inset"),value:settings.gapY,range:0...20){$0.gapY=$1}}
+                } else {
+                    Menu {
+                        Button(studioText("模板默认","Template default")){setLampShape(nil)}
+                        ForEach(JournalRecipeGeometry.Shape.allCases.filter{$0 != .natural},id:\.self){shape in
+                            Button(shape.rawValue){setLampShape(shape)}
+                        }
+                    } label:{Label(settings.shape?.rawValue ?? studioText("模板默认形状","Template default shape"),systemImage:"square.on.circle").frame(minHeight:44)}
+                    if settings.shape == .rounded {
+                        lampSlider(studioText("圆角","Corner"),value:settings.corner ?? 0.15,range:0...0.5){$0.corner=$1}
+                    }
+                }
+            }
+        }.onDisappear {candidate=nil;cancel()}
+    }
+    private var gapLink:some View {
+        HStack {
+            Spacer()
+            Button {linked.toggle()} label:{
+                Label(linked ? studioText("联动","Linked"):studioText("独立","Independent"),systemImage:linked ? "link":"link.badge.plus")
+                    .font(.caption).frame(minHeight:44)
+            }.accessibilityIdentifier("studio-gap-link")
+        }
+    }
+    private func resetStructure() {
+        candidate=nil;cancel()
+        var next=recipe
+        if var definition=next.calendarDefinition {
+            let defaults=JournalCalendarRecipe(kind:definition.kind,date:definition.date ?? recipe.first,timeZone:definition.calendar.timeZone)
+            definition.size=defaults.size;definition.margin=defaults.margin;definition.margins=nil
+            definition.gapX=defaults.gapX;definition.gapY=defaults.gapY
+            definition.shape=nil;definition.aspect=nil;definition.corner=nil
+            next.calendarDefinition=definition
+        } else {next.lampMediaSettings=nil}
+        _=change(next,true)
     }
     private func lampSlider(_ title:String,value:Double,range:ClosedRange<Double>,update:@escaping (inout MomentTemplate.LampMediaSettings,Double)->Void)->some View {
         HStack {
@@ -729,6 +785,7 @@ private struct StudioStructureControls:View {
             }),in:range,onEditingChanged:{active in
                 if !active,let next=candidate {_=change(next,true);candidate=nil}
             }).accessibilityLabel(title)
+            Text(String(format:"%.0f",value)).font(.caption.monospacedDigit()).frame(minWidth:24)
         }.frame(minHeight:44)
     }
     private func setLampShape(_ shape:JournalRecipeGeometry.Shape?) {
@@ -760,6 +817,8 @@ private struct StudioStructureControls:View {
                     _=change(next,true);candidate=nil
                 }
             }).accessibilityLabel(title)
+            Text(range.upperBound<=1 ? String(Int((value*100).rounded()))+"%":String(format:"%.0f",value))
+                .font(.caption.monospacedDigit()).frame(minWidth:32)
         }.frame(minHeight:44)
     }
     private func setShape(_ shape:JournalRecipeGeometry.Shape?) {

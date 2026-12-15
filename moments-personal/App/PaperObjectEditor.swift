@@ -110,7 +110,7 @@ struct PaperObjectArt: View {
                 Color.clear
             } else if layer.isEmptyPhotoFrame {
                 JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour)
-                    .fill(Color.secondary.opacity(0.06))
+                    .fill(Color.clear)
                     .overlay{JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour).stroke(Color.secondary.opacity(0.55),style:StrokeStyle(lineWidth:1,dash:[5,3]))}
                     .overlay{Image(systemName:"photo.badge.plus").font(.system(size:20*unit)).foregroundStyle(.secondary)}
             } else if let image {
