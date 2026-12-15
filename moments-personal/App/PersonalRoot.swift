@@ -1386,6 +1386,7 @@ struct PersonalRoot: View {
         }
         .momentsTypeBoundary()
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) {_ in
+            JournalPreparedRasterResources.memoryPressure()
             notebookPlaybackContinuity.releaseFrames()
             JournalSystemMotionFrames.shared.releaseDecodedFrames()
             StickerContourCache.shared.clear()

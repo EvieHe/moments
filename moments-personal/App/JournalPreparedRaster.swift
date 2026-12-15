@@ -71,11 +71,17 @@ private final class JournalRasterAdmission {
     private var nextRaster:TimeInterval=0
     private var suspendedUntil:TimeInterval=0
     func wait(raster:Bool,ready:@escaping()->Bool,priority:@escaping()->CGFloat) async -> Bool {
-        guard !Task.isCancelled,waiters.count<128,ProcessInfo.processInfo.systemUptime>=suspendedUntil else{return false}
+        guard !Task.isCancelled,ProcessInfo.processInfo.systemUptime>=suspendedUntil else{return false}
         let id=UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 guard !Task.isCancelled else{continuation.resume(returning:false);return}
+                if waiters.count>=128 {
+                    // A full queue must not exclude a newly focused page.
+                    guard let worst=waiters.indices.max(by:{waiters[$0].priority()<waiters[$1].priority()}),
+                          priority()<waiters[worst].priority() else{continuation.resume(returning:false);return}
+                    waiters.remove(at:worst).continuation.resume(returning:false)
+                }
                 waiters.append(.init(id:id,ready:ready,priority:priority,raster:raster,continuation:continuation))
                 start()
             }
@@ -167,6 +173,14 @@ private final class JournalPreparedRasterCache {
 }
 
 @MainActor
+enum JournalPreparedRasterResources {
+    static func memoryPressure(){
+        JournalPreparedRasterCache.shared.clear()
+        JournalRasterAdmission.shared.pressure()
+    }
+}
+
+@MainActor
 struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
     let store:PersonalStore
     let identity:String
@@ -235,7 +249,7 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
             resolvedRequest=request
         }
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)){_ in
-            JournalPreparedRasterCache.shared.clear();JournalRasterAdmission.shared.pressure();suspended=true;resolvedRequest=nil
+            suspended=true;resolvedRequest=nil
         }
     }
 }
