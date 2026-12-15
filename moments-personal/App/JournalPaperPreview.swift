@@ -47,6 +47,10 @@ enum JournalPlaybackBudget {
         layer.motionPaused != true && (layer.photoMovie != nil || layer.dynamicSticker?.frames.first == layer.sticker)
     }
 
+    static func playsAuthoredEffect(_ layer:PersonalLayer)->Bool {
+        layer.motionPaused != true && layer.decorationMotion?.valid == true && layer.decorationMotion?.paused == false
+    }
+
     static func foregroundIDs(_ page:PersonalPage,surface:Surface = .readingPage,
                               visibleIDs:Set<UUID>?=nil)->Set<UUID> {
         let eligible=page.items.filter { layer in
@@ -78,9 +82,13 @@ struct JournalStaticCanvas: View {
     var playBackground=false
     var rasterGrade=false
     var playForeground=false
+    var playAuthoredEffects:Bool?=nil
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     var sampleTime:Double?=nil
     @Environment(\.notebookStickerMotion) private var notebookStickerMotion
+    @Environment(\.notebookArrivalTime) private var notebookArrivalTime
+    @Environment(\.journalMotionLoad) private var inheritedMotionLoad
+    @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -122,7 +130,7 @@ struct JournalStaticCanvas: View {
             else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight).journalMaterial(page.paperMaterial,unit:board.unit)}
         }
         .overlay {if let recipe=page.studio {StudioMarks(recipe:recipe,replay:nil,seconds:sampleTime)}}
-        .environment(\.journalMotionLoad,activeIDs.count + (playBackground && page.paperBackground?.movie != nil ? 1:0))
+        .environment(\.journalMotionLoad,max(inheritedMotionLoad,activeIDs.count + (playBackground && page.paperBackground?.movie != nil ? 1:0)))
         .clipped()
     }
 
@@ -137,12 +145,14 @@ struct JournalStaticCanvas: View {
         let size = item.logicalSize(aspect: aspect)
         var rendered=item
         if alreadyTrimmed { rendered.templateStickerTrim=nil }
-        let movie=active ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
+        let retain=notebookPlaybackScope != nil && !rasterGrade && JournalPlaybackBudget.playsInReader(item)
+        let movie=(active || retain) ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
         return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
-                              dynamicStore:active ? store:nil,playDecoration:playForeground,decorationSampleTime:sampleTime)
+                              dynamicStore:(active || retain) ? store:nil,playDecoration:(playAuthoredEffects ?? playForeground) && item.motionPaused != true,
+                              decorationSampleTime:sampleTime,playMedia:active)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
-            .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:order))
+            .modifier(StudioSample(seconds:item.isDecoration ? nil:(sampleTime ?? notebookArrivalTime),recipe:page.revealRecipe,order:order))
             .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
             .rotationEffect(.degrees(notebookStickerMotion.rotation(item,order:order)))
             .offset(notebookStickerMotion.offset(item,order:order))
@@ -162,6 +172,13 @@ struct JournalCoverPreview: View {
     var playBackground=false
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.notebookPagePlayback) private var notebookPagePlayback
+    var playForeground:Bool?=nil
+    var playAuthoredEffects:Bool?=nil
+
+    private var foreground:Bool {notebookPagePlayback?.media ?? playForeground ?? playBackground}
+    private var effects:Bool {notebookPagePlayback?.effects ?? playAuthoredEffects ?? foreground}
+    private var backgroundMotion:Bool {notebookPagePlayback?.media ?? playBackground}
 
     var body: some View {
         GeometryReader { geometry in
@@ -169,7 +186,7 @@ struct JournalCoverPreview: View {
                 let extent=page.boardExtent()
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
-                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:playBackground,playForeground:playBackground,playbackSurface:playbackSurface)
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface)
                     .background {Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit)}
                     .journalGrade(page.pageGrade)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
@@ -180,7 +197,7 @@ struct JournalCoverPreview: View {
             let board = overview || fullPage ? JournalBrowseContent.coverBoard(page, available: available) : JournalBrowseContent.coverPreviewBoard(page, available: available)
             VStack(alignment: .leading, spacing: 12) {
                 JournalStaticCanvas(page: page, board: board, visibleHeight: board.size.height,
-                                    store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase,playBackground:playBackground,playForeground:playBackground,playbackSurface:playbackSurface)
+                                    store:store,previewPixelScale:overview ? scale * displayScale:nil,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface)
                     .frame(maxWidth: .infinity, alignment: .center)
                 Spacer(minLength: 8)
                 if !overview {
@@ -205,6 +222,7 @@ struct JournalCoverPreview: View {
             .clipped()
             }
         }
+        .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:effects && fullPage))
         .accessibilityHidden(true)
     }
 }
@@ -231,7 +249,7 @@ struct JournalCoverFlight: View, Animatable {
     var body: some View {
         let q=min(1,max(0,progress))
         let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: q)
-            .offsetBy(dx:0,dy:-20*sin(q * .pi))
+            .offsetBy(dx:0,dy:0)
         let radius: CGFloat = 5 * (1-q)
         JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true,playBackground:true,playbackSurface:.notebookPager)
             .frame(width: rect.width, height: rect.height)

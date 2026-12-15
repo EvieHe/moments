@@ -107,8 +107,12 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
         } else if let recipe,recipe.valid,!recipe.paused,let sampleTime,sampleTime.isFinite {
             animated(recipe,time:sampleTime)
         } else if let recipe,recipe.valid,playing,!recipe.paused,scenePhase == .active,!reducedMotion {
-            TimelineView(.animation(minimumInterval:1.0/24,paused:false)) {context in
-                animated(recipe,time:context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy:60))
+            let period=2.5/recipe.speed
+            let fps=JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24)
+            TimelineView(.animation(minimumInterval:1.0/Double(fps),paused:false)) { _ in
+                // Monotonic, period-aligned phase: no restart on remount and
+                // no discontinuity every 60 seconds at fractional speeds.
+                animated(recipe,time:ProcessInfo.processInfo.systemUptime.truncatingRemainder(dividingBy:period))
             }
         } else {masked(artwork())}
     }
