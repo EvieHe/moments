@@ -359,28 +359,28 @@
         [
           "(",
           31.5,
-          34.0,
+          34,
           4.2,
           "map-parens"
         ],
         [
           ")",
           57.5,
-          34.0,
+          34,
           4.2,
           "map-parens"
         ],
         [
           "(",
           61.5,
-          47.0,
+          47,
           4.2,
           "map-parens"
         ],
         [
           ")",
           87.5,
-          47.0,
+          47,
           4.2,
           "map-parens"
         ],
@@ -401,14 +401,14 @@
         [
           "(",
           47.5,
-          72.0,
+          72,
           4.2,
           "map-parens"
         ],
         [
           ")",
           73.5,
-          72.0,
+          72,
           4.2,
           "map-parens"
         ]
@@ -767,7 +767,7 @@
       "bytes": 78182,
       "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
       "purpose": "private offline review; sample never inserted in user page",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6666666666666666,
       "candidatePreview": "https://images.pexels.com/photos/15404793/pexels-photo-15404793.jpeg?auto=compress&cs=tinysrgb&w=1000",
       "candidatePage": "https://www.pexels.com/photo/15404793/",
@@ -796,7 +796,7 @@
       "bytes": 124964,
       "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
       "purpose": "private offline review; sample never inserted in user page",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6666666666666666,
       "candidatePreview": "https://images.pexels.com/photos/30837716/pexels-photo-30837716.jpeg?auto=compress&cs=tinysrgb&w=1000",
       "candidatePage": "https://www.pexels.com/photo/30837716/",
@@ -825,7 +825,7 @@
       "bytes": 70053,
       "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
       "purpose": "private offline review; sample never inserted in user page",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6667100637937768,
       "candidatePreview": "https://images.pexels.com/photos/37838322/pexels-photo-37838322.jpeg?auto=compress&cs=tinysrgb&w=1000",
       "candidatePage": "https://www.pexels.com/photo/37838322/",
@@ -1057,7 +1057,7 @@
       "bytes": 63973,
       "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
       "purpose": "private offline review; sample never inserted in user page",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6666666666666666,
       "candidatePreview": "https://images.pexels.com/photos/33179731/pexels-photo-33179731.jpeg?auto=compress&cs=tinysrgb&w=1000",
       "candidatePage": "https://www.pexels.com/photo/33179731/",
@@ -1086,7 +1086,7 @@
       "bytes": 57011,
       "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
       "purpose": "private offline review; sample never inserted in user page",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6665694282380397,
       "candidatePreview": "https://images.pexels.com/photos/36959911/pexels-photo-36959911.jpeg?auto=compress&cs=tinysrgb&w=1000",
       "candidatePage": "https://www.pexels.com/photo/36959911/",
@@ -1115,7 +1115,7 @@
       "bytes": 82217,
       "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
       "purpose": "private offline review; sample never inserted in user page",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6666071428571428,
       "candidatePreview": "https://images.pexels.com/photos/36959875/pexels-photo-36959875.jpeg?auto=compress&cs=tinysrgb&w=1000",
       "candidatePage": "https://www.pexels.com/photo/36959875/",
@@ -1144,7 +1144,7 @@
       "bytes": 87518,
       "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
       "purpose": "private offline review; sample never inserted in user page",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6743948175929083,
       "candidatePreview": "https://images.pexels.com/photos/37105713/pexels-photo-37105713.jpeg?auto=compress&cs=tinysrgb&w=1000",
       "candidatePage": "https://www.pexels.com/photo/37105713/",
@@ -1173,7 +1173,7 @@
       "bytes": 154455,
       "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
       "purpose": "private offline review; sample never inserted in user page",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.8,
       "candidatePreview": "https://images.pexels.com/photos/13855848/pexels-photo-13855848.jpeg?auto=compress&cs=tinysrgb&w=1000",
       "candidatePage": "https://www.pexels.com/photo/13855848/",
@@ -1202,7 +1202,7 @@
       "bytes": 100793,
       "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
       "purpose": "private offline review; sample never inserted in user page",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6667233752977203,
       "candidatePreview": "https://images.pexels.com/photos/5668181/pexels-photo-5668181.jpeg?auto=compress&cs=tinysrgb&w=1000",
       "candidatePage": "https://www.pexels.com/photo/5668181/",
@@ -1443,7 +1443,7 @@
         9528
       ],
       "originalSHA256": "b070d7e4c6780658df305f2b5dc7c526dbc82877ef8b753fe20e08c42d152bcd",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6641477749790092,
       "position": [
         50,
@@ -1472,7 +1472,7 @@
         5763
       ],
       "originalSHA256": "5efe3f0dead2e3394c78200aef729d9e57b3dcab6336dba72f61ddc5e44d824d",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6666666666666666,
       "position": [
         50,
@@ -1501,7 +1501,7 @@
         7728
       ],
       "originalSHA256": "545a1572652ff9ec6f825eeebe8843505f1f497ee68fef546300fac72b99591b",
-      "slotRatio": 1.0,
+      "slotRatio": 1,
       "cropRetention": 0.6666666666666666,
       "position": [
         50,
@@ -1627,7 +1627,7 @@
   ],
   "decorations": [
     {
-      "id": "ds3-cafe-chalk-clock",
+      "id": "ds2-ins-cafe-chalk-clock",
       "name": "Chalk clock",
       "category": "ins",
       "width": 320,
@@ -1636,7 +1636,7 @@
       "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
     },
     {
-      "id": "ds3-cafe-chalk-frame-a",
+      "id": "ds2-ins-cafe-chalk-frame-a",
       "name": "Chalk frame a",
       "category": "ins",
       "width": 347,
@@ -1645,7 +1645,7 @@
       "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
     },
     {
-      "id": "ds3-cafe-chalk-frame-b",
+      "id": "ds2-ins-cafe-chalk-frame-b",
       "name": "Chalk frame b",
       "category": "ins",
       "width": 372,
@@ -1654,7 +1654,7 @@
       "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
     },
     {
-      "id": "ds3-cafe-chalk-raindrops",
+      "id": "ds2-ins-cafe-chalk-raindrops",
       "name": "Chalk raindrops",
       "category": "ins",
       "width": 180,
@@ -1663,7 +1663,7 @@
       "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
     },
     {
-      "id": "ds3-cafe-chalk-route",
+      "id": "ds2-ins-cafe-chalk-route",
       "name": "Chalk route",
       "category": "ins",
       "width": 266,
@@ -1672,7 +1672,7 @@
       "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
     },
     {
-      "id": "ds3-cafe-chalk-star-a",
+      "id": "ds2-ins-cafe-chalk-star-a",
       "name": "Chalk star a",
       "category": "ins",
       "width": 86,
@@ -1681,7 +1681,7 @@
       "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
     },
     {
-      "id": "ds3-cafe-chalk-star-b",
+      "id": "ds2-ins-cafe-chalk-star-b",
       "name": "Chalk star b",
       "category": "ins",
       "width": 92,
@@ -1690,7 +1690,7 @@
       "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
     },
     {
-      "id": "ds3-cafe-chalk-star-blue",
+      "id": "ds2-ins-cafe-chalk-star-blue",
       "name": "Chalk star blue",
       "category": "ins",
       "width": 92,
@@ -1699,18 +1699,36 @@
       "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
     },
     {
-      "id": "ds3-cafe-chalk-star-c",
+      "id": "ds2-ins-cafe-chalk-star-c",
       "name": "Chalk star c",
       "category": "ins",
       "width": 72,
       "height": 76,
       "sha256": "bacbeecc35f9538e60c6a5d863022b6c62383edf84b5e11e9a83afb869681ad7",
       "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-brown-a",
+      "name": "Brown chalk star A",
+      "category": "ins",
+      "width": 86,
+      "height": 85,
+      "sha256": "3fa8eb1ef3d14a99d4f8e59b57df3f1ac2913d164cb7b9b1b5dea0639ec6ea8f",
+      "source": "Recolored Moments V4 original generated chalk alpha"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-brown-c",
+      "name": "Brown chalk star C",
+      "category": "ins",
+      "width": 72,
+      "height": 76,
+      "sha256": "dec5a7fd1156ee8a6eaddb2390168f345b5a4a775514eb8782de7d850182d390",
+      "source": "Recolored Moments V4 original generated chalk alpha"
     }
   ],
   "files": [
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-clock.imageset/ds3-cafe-chalk-clock.png",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-clock.imageset/ds3-cafe-chalk-clock.png",
       "bytes": 23535,
       "sha256": "94c3368922ca04b4d44fc9c0b09f6d05950ee93dea5bbc6c5713257a399b8d92",
       "gitBlob": "0376837a926dba0895d7226f6a6134abde54d7ef",
@@ -1722,13 +1740,13 @@
       "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-clock.imageset/Contents.json",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-clock.imageset/Contents.json",
       "bytes": 163,
       "sha256": "cdf7c511347881bc6d871cbd3c552d8da453c20126c7c471bb84069f4420907f",
       "gitBlob": "c6de37b13ac845d8536237b4666dc095baa75851"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-frame-a.imageset/ds3-cafe-chalk-frame-a.png",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-frame-a.imageset/ds3-cafe-chalk-frame-a.png",
       "bytes": 163983,
       "sha256": "3d40e07fde31b7d4895a5b59afccbd4218d8daf29ebc5fe1933e465fa0a28772",
       "gitBlob": "c1f4373c2eac130ba5a107038e7f34b962a40c1a",
@@ -1740,13 +1758,13 @@
       "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-frame-a.imageset/Contents.json",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-frame-a.imageset/Contents.json",
       "bytes": 165,
       "sha256": "513920a31bac48b540c4354c54fe832ddfec219441e2bf8505f2e039ad355ae6",
       "gitBlob": "919e60caea7f11bbad6d8ce1c3f396e48c93e079"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-frame-b.imageset/ds3-cafe-chalk-frame-b.png",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-frame-b.imageset/ds3-cafe-chalk-frame-b.png",
       "bytes": 165123,
       "sha256": "1448e118ddb979ea10d98c180311178f7fff89d1048808ab9f9fef3090146c86",
       "gitBlob": "b154b48bccba7fc63b42f4bfa79c39c72d526748",
@@ -1758,13 +1776,13 @@
       "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-frame-b.imageset/Contents.json",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-frame-b.imageset/Contents.json",
       "bytes": 165,
       "sha256": "733ae311d554b45db2caa0a37bffc533e4f314f8152491817a786004246dcda5",
       "gitBlob": "e6aded93490a65848c6700c911be5e9fc7aecff0"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-raindrops.imageset/ds3-cafe-chalk-raindrops.png",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-raindrops.imageset/ds3-cafe-chalk-raindrops.png",
       "bytes": 23667,
       "sha256": "b5db2881c162298c1350aaffc3c50110dfb9e7b65c18bfae803c7f1bfd8ec630",
       "gitBlob": "0ebcb275ed96d72bc6f3fa45e3291ea86da6de36",
@@ -1776,13 +1794,13 @@
       "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-raindrops.imageset/Contents.json",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-raindrops.imageset/Contents.json",
       "bytes": 167,
       "sha256": "a30ba35486d1d527897e0bad24807e4ebe40fbc7719276421e7f2b9119c7b7af",
       "gitBlob": "1ee5ee0e5d14a3ccde9d0c6bf3b860b8fde65a49"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-route.imageset/ds3-cafe-chalk-route.png",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-route.imageset/ds3-cafe-chalk-route.png",
       "bytes": 128485,
       "sha256": "fc113ba8714ba5c3a117adaad0fe50e117cf92a5bfd5b1226490432bfe226e32",
       "gitBlob": "122077cd3b548074d704dc70008ca1e1d5c4910e",
@@ -1794,13 +1812,13 @@
       "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-route.imageset/Contents.json",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-route.imageset/Contents.json",
       "bytes": 163,
       "sha256": "afbbe14f8d5b91198e972f58e84cb1c47bb94f06d130be87e0b9735e822c0c74",
       "gitBlob": "36841eaee3340ab4bfae90d8aabeea475648a647"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-a.imageset/ds3-cafe-chalk-star-a.png",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-a.imageset/ds3-cafe-chalk-star-a.png",
       "bytes": 14436,
       "sha256": "986d30ebca31c4b18909f1ca0bc1ec92daceed1032156761d2e66e38474c2adc",
       "gitBlob": "3ffb4487fc02aeaa8924a580921c97dfca10b435",
@@ -1812,13 +1830,13 @@
       "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-a.imageset/Contents.json",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-a.imageset/Contents.json",
       "bytes": 164,
       "sha256": "7a3abd9f8b40a08d8efb1c67c78a2f24dee2720998c8cd5d8bc6641ee00d53c7",
       "gitBlob": "b794c20bc010231f3f2454ccfb0fe4b6bcf2ddd2"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-b.imageset/ds3-cafe-chalk-star-b.png",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-b.imageset/ds3-cafe-chalk-star-b.png",
       "bytes": 18378,
       "sha256": "85f91a411bdf846d7a68cf4ef3c7afec5722eedc7e1fd84c8c7eb0fa905dd756",
       "gitBlob": "c410790f004bd468e8118ac9e85ca07813b56778",
@@ -1830,13 +1848,13 @@
       "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-b.imageset/Contents.json",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-b.imageset/Contents.json",
       "bytes": 164,
       "sha256": "250cf64befaed8c82dad244f3569513cd20f946c531f8a6af1454c225617e515",
       "gitBlob": "216a2daa8263d58c45040e55a641ccb4485ef579"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-blue.imageset/ds3-cafe-chalk-star-blue.png",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-blue.imageset/ds3-cafe-chalk-star-blue.png",
       "bytes": 5134,
       "sha256": "a372ed54e566c2bd935c3ca2bd2e7a541a632d524da3f47194cf23bf927077ec",
       "gitBlob": "00cd03975b38bf3becdd19777d509bcbd28ecc2a",
@@ -1848,13 +1866,13 @@
       "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-blue.imageset/Contents.json",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-blue.imageset/Contents.json",
       "bytes": 167,
       "sha256": "ab19f6e798bb709506a81814229fd50ddb25bb9a30bc2c86b59074204098d872",
       "gitBlob": "d50f94cb711a862110b6d3223b0bd9b6340e09af"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-c.imageset/ds3-cafe-chalk-star-c.png",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-c.imageset/ds3-cafe-chalk-star-c.png",
       "bytes": 11240,
       "sha256": "bacbeecc35f9538e60c6a5d863022b6c62383edf84b5e11e9a83afb869681ad7",
       "gitBlob": "667a8c4f3c3aa2b2525fbb0c972ce97dc0bb796e",
@@ -1866,7 +1884,7 @@
       "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
     },
     {
-      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-c.imageset/Contents.json",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-c.imageset/Contents.json",
       "bytes": 164,
       "sha256": "c7689102238db28b3ac6fa7368cee0f37caf81fc9af161e4f3368648f3b23a12",
       "gitBlob": "90b7c46ac82e806da792a35af4656d0b3239d334"
@@ -2110,13 +2128,50 @@
       "bytes": 174,
       "sha256": "6370d9ee636db9a4b9879aec3cf2d9f77bd774ef0b5fddab21b774956bb9c776",
       "gitBlob": "2fe55faf37113887aa1c79ebb4d76f39eb531db7"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-brown-a.imageset/ds2-ins-cafe-chalk-star-brown-a.png",
+      "bytes": 4383,
+      "sha256": "3fa8eb1ef3d14a99d4f8e59b57df3f1ac2913d164cb7b9b1b5dea0639ec6ea8f",
+      "gitBlob": "a314f70231ec47301525123670082d5c66877ab3",
+      "dimensions": [
+        86,
+        85
+      ],
+      "role": "independent-decoration",
+      "source": "Recolored Moments V4 original generated chalk alpha"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-brown-a.imageset/Contents.json",
+      "bytes": 175,
+      "gitBlob": "110d9d6f07812b257ac1b1059529615e00c1e4e1",
+      "role": "asset-catalog-metadata"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-brown-c.imageset/ds2-ins-cafe-chalk-star-brown-c.png",
+      "bytes": 3402,
+      "sha256": "dec5a7fd1156ee8a6eaddb2390168f345b5a4a775514eb8782de7d850182d390",
+      "gitBlob": "8c21d19fb8a9e862d0b5d68558a539931276f2e6",
+      "dimensions": [
+        72,
+        76
+      ],
+      "role": "independent-decoration",
+      "source": "Recolored Moments V4 original generated chalk alpha"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-ins-cafe-chalk-star-brown-c.imageset/Contents.json",
+      "bytes": 175,
+      "gitBlob": "c2674436c576110b3c278e0556ce571d1d8ec8f9",
+      "role": "asset-catalog-metadata"
     }
   ],
-  "status": "candidate; not native-tested",
+  "status": "asset verification passed; native build, XCTest, device visual/gesture and Live playback not yet verified",
   "notes": [
     "Pexels license: https://www.pexels.com/license/ and https://www.pexels.com/terms-of-service/; catalog composites only, no independent photographs. Individual third-party rights not guaranteed.",
     "Afterglow empty template uses base color palette; sea sample only in catalog.",
     "Rain pair requires one media identity with two complementary linked render regions; native feature pending verification.",
-    "Font HTML external webfont offline fallback; exact native font not verified."
+    "Font HTML external webfont offline fallback; exact native font not verified.",
+    "Two brown star PNG variants added using original chalk alpha. Runtime decoration IDs use the existing ds2-ins namespace. Native fonts are installed-font approximations; not exact browser fonts."
   ]
 }
