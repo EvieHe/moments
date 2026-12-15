@@ -1075,7 +1075,7 @@ struct JournalNewPageImportFlow:View {
         let previews=sorted.map(\.value)
         let order=templatePermutation(originalIndices:sorted.map(\.key),stickers:stickerIDs)
         let filled=withSelection ? Array(0..<min(recipe.capacity,order.count)):
-            Array(0..<min(recipe.capacity,31)).filter{recipe.winterLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
+            Array(0..<min(recipe.capacity,31)).filter{recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
         return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample) { index in
             if withSelection {
                 let mediaIndex=order[index]

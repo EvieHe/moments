@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Optional normalized contour; old JournalPhotoShape remains readable.
 struct JournalPhotoContour:Codable,Equatable {
-    enum Kind:String,Codable,CaseIterable {case flower,ellipse,rounded,custom}
+    enum Kind:String,Codable,CaseIterable {case flower,ellipse,rounded,custom,rainPair}
     struct Point:Codable,Equatable {
         var x:Double,y:Double
         var valid:Bool{x.isFinite && y.isFinite && (0...1).contains(x) && (0...1).contains(y)}
@@ -33,6 +33,33 @@ struct JournalPhotoContour:Codable,Equatable {
         return abs(area)>0.015
     }
 }
+/// One reusable functional cutout layout. Not decorative illustration.
+/// The exact same normalized seven drops define both complementary panels.
+struct JournalRainPairMask:Shape {
+    let positive:Bool
+    static let drops:[(Double,Double,Double,Double)]=[
+        (0.14,0.22,0.065,0.14),(0.40,0.13,0.105,0.20),(0.76,0.17,0.075,0.16),
+        (0.88,0.46,0.052,0.10),(0.58,0.50,0.085,0.17),(0.25,0.67,0.092,0.18),(0.74,0.80,0.060,0.13)]
+    func path(in rect:CGRect)->Path {
+        var p=Path()
+        if !positive {p.addRect(rect)}
+        for (cx,cy,w,h) in Self.drops {
+            let x=rect.minX+(cx-w/2)*rect.width,y=rect.minY+(cy-h/2)*rect.height
+            let width=w*rect.width,height=h*rect.height
+            let top=CGPoint(x:x+width/2,y:y)
+            let bottom=CGPoint(x:x+width/2,y:y+height)
+            p.move(to:top)
+            // Reverse holes relative to the rectangle so nonzero fills work
+            // for existing editor hit-test/outline paths too.
+            let sign:Double=positive ? 1:-1
+            let mid=x+width/2
+            p.addCurve(to:bottom,control1:CGPoint(x:mid+sign*width*0.20,y:y+height*0.33),control2:CGPoint(x:mid+sign*width*0.95,y:y+height))
+            p.addCurve(to:top,control1:CGPoint(x:mid-sign*width*0.95,y:y+height),control2:CGPoint(x:mid-sign*width*0.20,y:y+height*0.33))
+            p.closeSubpath()
+        }
+        return p
+    }
+}
 struct JournalEditorPhotoMask:Shape {
     var shape:JournalPhotoShape
     var fraction:Double?
@@ -41,6 +68,11 @@ struct JournalEditorPhotoMask:Shape {
     func path(in rect:CGRect)->Path {
         guard let contour,contour.valid else{return JournalPhotoMask(shape:shape,fraction:fraction,legacyRadius:legacyRadius).path(in:rect)}
         switch contour.kind {
+        case .rainPair:
+            let h=rect.height/2
+            var p=JournalRainPairMask(positive:true).path(in:CGRect(x:rect.minX,y:rect.minY,width:rect.width,height:h))
+            p.addPath(JournalRainPairMask(positive:false).path(in:CGRect(x:rect.minX,y:rect.minY+h,width:rect.width,height:h)))
+            return p
         case .ellipse:return Path(ellipseIn:rect)
         case .rounded:return RoundedRectangle(cornerRadius:min(rect.width,rect.height)*CGFloat(fraction ?? 0.16)).path(in:rect)
         case .flower:
@@ -155,7 +187,10 @@ struct JournalContourCropArtwork:View {
             photo.offset(x:-source.x*width,y:-source.y*height)
                 .frame(width:frame.width,height:frame.height,alignment:.topLeading)
                 .clipped()
-                .clipShape(JournalEditorPhotoMask(shape:shape,fraction:fraction,contour:contour))
+                .mask {
+                    if contour.kind == .rainPair {JournalRainPairMask(positive:false).fill(.white,style:FillStyle(eoFill:true))}
+                    else {JournalEditorPhotoMask(shape:shape,fraction:fraction,contour:contour).fill(.white)}
+                }
                 .position(x:frame.midX,y:frame.midY)
         }.frame(width:size.width,height:size.height).clipped()
     }

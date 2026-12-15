@@ -628,7 +628,7 @@ struct StudioPicker: View {
             VStack(spacing:5) {
                 let media=mediaCandidates
                 let count=min(recipe.capacity,31)
-                let shown=Array(0..<count).filter{i in media.isEmpty ? (recipe.winterLife == nil && (recipe.kind != .lamp || i%3 == 1)):i<media.count}
+                let shown=Array(0..<count).filter{i in media.isEmpty ? (recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || i%3 == 1)):i<media.count}
                 StudioTemplateArt(recipe:recipe,store:store,paper:page.fixedBounds ?? JournalPaperRatio.portrait.extent,filledSlots:shown,catalogPoster:catalogSample && media.isEmpty) {i in
                     if i<media.count {
                         if let image=stagedImage(media[i].sticker) {
@@ -662,7 +662,11 @@ struct StudioTemplateArt<Media:View>:View {
         self.recipe=recipe;self.store=store;self.paper=paper;self.filledSlots=filledSlots;self.catalogPoster=catalogPoster;self.media=media
     }
     @ViewBuilder var body:some View {
-        if catalogPoster,let winter=recipe.winterLife,WinterLifeTemplate.assetsReady {
+        if catalogPoster,let cafe=recipe.cafeLife,CafeLifeTemplate.assetsReady {
+            Image(cafe.posterName).resizable().scaledToFit()
+                .aspectRatio(paper.width/paper.height,contentMode:.fit)
+                .accessibilityHidden(true)
+        } else if catalogPoster,let winter=recipe.winterLife,WinterLifeTemplate.assetsReady {
             // Composed preview only. Never insert sample photography into user media.
             Image(winter.posterName).resizable().scaledToFit()
                 .aspectRatio(paper.width/paper.height,contentMode:.fit)
@@ -682,6 +686,21 @@ struct StudioTemplateArt<Media:View>:View {
                 }
             }
             .overlay {
+                if recipe.cafeLife == .betweenShowers {
+                    GeometryReader { proxy in
+                        let unit=proxy.size.width/paper.width
+                        let id=PersonalPage.stableID("studio-foreground-cafe-rain-map-art-0")
+                        if let raw=recipe.generatedForeground(in:paper).first(where:{$0.id == id}),let layer=try? (recipe.initialTransform ?? StudioInstanceTransform()).applying(to:raw),let value=layer.decoration {
+                            let size=layer.logicalSize()
+                            JournalDecorationArt(value:value,unit:unit*layer.displayScale)
+                                .frame(width:size.width*unit,height:size.height*unit)
+                                .opacity(layer.displayOpacity).rotationEffect(.degrees(layer.angle))
+                                .position(x:layer.at.x*340*unit,y:layer.at.y*340*unit)
+                        }
+                    }.allowsHitTesting(false)
+                }
+            }
+            .overlay {
                 GeometryReader { proxy in
                     let transform=recipe.initialTransform ?? StudioInstanceTransform()
                     let fits=recipe.calendarDefinition.map{$0.slots(in:paper)?.count==recipe.capacity} ?? true
@@ -692,11 +711,22 @@ struct StudioTemplateArt<Media:View>:View {
                         let center = transform.point(LayerPoint(x: Double(frame.midX), y: normalizedY))
                         let positionX = CGFloat(center.x) * proxy.size.width
                         let positionY = CGFloat(center.y * 340.0 / paperHeight) * proxy.size.height
-                        media(index)
-                            .frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor)
-                            .clipped().clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
-                            .rotationEffect(.degrees(spec.angle+transform.angle))
-                            .position(x: positionX, y: positionY)
+                        Group {
+                            if spec.contour?.kind == .rainPair {
+                                VStack(spacing:0) {
+                                    media(index).frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor/2)
+                                        .clipped().mask{JournalRainPairMask(positive:true).fill(.white,style:FillStyle(eoFill:true))}
+                                    media(index).frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor/2)
+                                        .clipped().mask{JournalRainPairMask(positive:false).fill(.white,style:FillStyle(eoFill:true))}
+                                }
+                            } else {
+                                media(index)
+                                    .frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor)
+                                    .clipped().clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
+                            }
+                        }
+                        .rotationEffect(.degrees(spec.angle+transform.angle))
+                        .position(x:positionX,y:positionY)
                     }
                 }
             }
@@ -708,10 +738,10 @@ struct StudioTemplateArt<Media:View>:View {
                 }
             }
             .overlay {
-                if recipe.winterLife != nil {
+                if recipe.winterLife != nil || recipe.cafeLife != nil {
                     GeometryReader { proxy in
                         let unit=proxy.size.width/paper.width
-                        let layers=recipe.generatedForeground(in:paper).filter(\.isDecoration).compactMap { layer in
+                        let layers=recipe.generatedForeground(in:paper).filter{$0.isDecoration && $0.id != PersonalPage.stableID("studio-foreground-cafe-rain-map-art-0")}.compactMap { layer in
                             guard let transform=recipe.initialTransform else{return layer}
                             return try? transform.applying(to:layer)
                         }

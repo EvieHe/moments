@@ -172,7 +172,35 @@ struct PaperPhotoArt: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.displayScale) private var displayScale
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if contour?.kind == .rainPair {
+            GeometryReader { geometry in
+                let width=geometry.size.width,height=geometry.size.height/2
+                VStack(spacing:0) {
+                    pairedTile(width:width,height:height,positive:true)
+                    pairedTile(width:width,height:height,positive:false)
+                }
+                .frame(width:geometry.size.width,height:geometry.size.height)
+            }
+        } else { ordinaryPhoto }
+    }
+    private func pairedTile(width:CGFloat,height:CGFloat,positive:Bool)->some View {
+        let fullWidth=width/max(0.00001,crop.width),fullHeight=height/max(0.00001,crop.height)
+        return ZStack {
+            Image(uiImage:rasterImage).resizable()
+            if let motionURL,scenePhase == .active,!reducedMotion,!rasterGrade {
+                PaperRasterMovie(url:motionURL,maxPixel:PaperRasterMovieGeometry.previewMaxPixel(width:fullWidth,height:fullHeight,displayScale:displayScale),playing:playMotion)
+                    .frame(width:fullWidth,height:fullHeight).clipped().id(motionURL)
+            }
+        }.journalGrade(rasterGrade ? nil:filter?.grade).journalGrade(rasterGrade ? nil:grade)
+            .brightness(brightness).saturation(saturation)
+            .frame(width:fullWidth,height:fullHeight)
+            .offset(x:-crop.minX*fullWidth,y:-crop.minY*fullHeight)
+            .frame(width:width,height:height,alignment:.topLeading).clipped()
+            .journalMaterial(material,unit:paddingScale)
+            .mask{JournalRainPairMask(positive:positive).fill(.white,style:FillStyle(eoFill:true))}
+    }
+    private var ordinaryPhoto:some View {
         GeometryReader { geometry in
             let inset = style.padding.side * paddingScale
             let foot = style.padding.bottom * paddingScale

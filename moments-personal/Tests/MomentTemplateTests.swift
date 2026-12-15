@@ -3,6 +3,34 @@ import UIKit
 @testable import MomentsPersonal
 
 final class MomentTemplateTests: XCTestCase {
+    func testCafeCatalogAndStablePortableLayers() throws {
+        XCTAssertTrue(CafeLifeTemplate.assetsReady)
+        let recipes=MomentTemplate.cafeCatalog()
+        XCTAssertEqual(recipes.map(\.capacity),[1,4,3,4,5,4,1,1,4,1,2])
+        XCTAssertEqual(Set(recipes.map(\.catalogID)).count,11)
+        XCTAssertEqual(MomentTemplate.catalog().filter{$0.cafeLife != nil}.count,11)
+        for recipe in recipes {
+            XCTAssertTrue(recipe.valid)
+            XCTAssertEqual(recipe,try JSONDecoder().decode(MomentTemplate.self,from:JSONEncoder().encode(recipe)))
+            let empty=try recipe.apply(to:page(0))
+            XCTAssertTrue(empty.items.allSatisfy{!$0.studioMedia})
+            let applied=try recipe.apply(to:page(recipe.capacity))
+            XCTAssertEqual(applied.items.filter(\.studioMedia).count,recipe.capacity)
+            XCTAssertEqual(Set(applied.items.compactMap(\.studioSlotIndex)),Set(0..<recipe.capacity))
+            XCTAssertEqual(recipe.generatedForeground(in:JournalPaperRatio.portrait.extent).map(\.id),recipe.generatedForeground(in:JournalPaperRatio.portrait.extent).map(\.id))
+        }
+        let moon=MomentTemplate(cafe:.moonNotes)
+        XCTAssertEqual(moon.slot(0).frame,CGRect(x:0,y:0,width:1,height:1))
+        let drops=MomentTemplate(cafe:.rainPieces)
+        XCTAssertEqual(drops.capacity,1)
+        XCTAssertEqual(drops.slot(0).contour?.kind,.rainPair)
+        let applied=try drops.apply(to:page(1))
+        let layer=try XCTUnwrap(applied.items.first(where:\.studioMedia))
+        XCTAssertEqual(layer.photoContour?.kind,.rainPair)
+        let crop=layer.effectivePhotoCrop
+        XCTAssertEqual((crop.width/crop.height)*(layer.photoAspect ?? 1),2*layer.logicalAspect,accuracy:0.001)
+    }
+
     func testWinterV4GeometryAndPortableDefinitions() throws {
         let recipes=MomentTemplate.winterCatalog()
         XCTAssertEqual(recipes.map(\.capacity),[2,1,2,3,1])
@@ -29,7 +57,7 @@ final class MomentTemplateTests: XCTestCase {
         let catalog=MomentTemplate.catalog()
         XCTAssertEqual(catalog.filter(\.periodDriven).count,5)
         XCTAssertTrue(WinterLifeTemplate.assetsReady,"Every shipped winter asset must be available offline")
-        XCTAssertEqual(catalog.filter{!$0.periodDriven}.map(\.catalogID),recipes.map(\.catalogID))
+        XCTAssertEqual(catalog.filter{$0.winterLife != nil}.map(\.catalogID),recipes.map(\.catalogID))
         XCTAssertTrue(catalog.allSatisfy{$0.catalogID != "summer" && $0.catalogID != "coast"})
         for definition in WinterLifeTemplate.allCases { XCTAssertNotNil(UIImage(named:definition.posterName)) }
         XCTAssertNotNil(UIImage(named:WinterLifeTemplate.quietBackground))
