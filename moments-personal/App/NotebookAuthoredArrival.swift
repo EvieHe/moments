@@ -10,9 +10,18 @@ extension EnvironmentValues {
     }
 }
 
-/// A saved page entrance runs once per notebook browsing session. The
+/// A saved or default page entrance runs once per notebook browsing session. The
 /// existing export sampler supplies its actual order, duration and effect.
 /// Do not restart on projection ticks, cover remounts or reader handoff.
+enum NotebookArrivalPolicy {
+    /// Fast, subtle and display-only. A saved .none is an explicit opt-out.
+    static let defaultRecipe=JournalPageRevealRecipe(effect:.together,speed:.fast)
+    static func resolved(_ authored:JournalPageRevealRecipe?)->JournalPageRevealRecipe {authored ?? defaultRecipe}
+    static func eligible(_ layer:PersonalLayer,authored:JournalPageRevealRecipe?)->Bool {
+        if authored != nil {return !layer.isDecoration}
+        return layer.locked != true && layer.compositionGenerated != true && !layer.isEmptyPhotoFrame && layer.calendarSlotDate == nil && layer.calendarLabelDate == nil
+    }
+}
 @MainActor
 struct NotebookAuthoredArrival:ViewModifier {
     let recipe:JournalPageRevealRecipe?
@@ -31,7 +40,8 @@ struct NotebookAuthoredArrival:ViewModifier {
     }
 
     @ViewBuilder func body(content:Content)->some View {
-        if let scope,let recipe,recipe.effect != .none,itemCount>0 {
+        let recipe=NotebookArrivalPolicy.resolved(recipe)
+        if let scope,recipe.effect != .none,itemCount>0 {
             let active=enabled && !reduced && scenePhase == .active
             let duration=recipe.delay(itemCount-1)+recipe.duration
             TimelineView(.animation(minimumInterval:1.0/24,paused:!sampling || !active)) { _ in
@@ -60,8 +70,13 @@ struct NotebookAuthoredLayerSample:ViewModifier {
     let recipe:JournalPageRevealRecipe?
     let order:Int
     let enabled:Bool
+    var sampleTime:Double?=nil
+    var defaultArrival:Bool=false
     @Environment(\.notebookArrivalTime) private var time
     func body(content:Content)->some View {
-        content.modifier(StudioSample(seconds:enabled ? time:nil,recipe:recipe,order:order))
+        // Export supplies its own time and authored recipe; do not add a
+        // presentation default to persisted or exported animation.
+        let effective = defaultArrival && sampleTime == nil ? NotebookArrivalPolicy.resolved(recipe):recipe
+        content.modifier(StudioSample(seconds:enabled ? (sampleTime ?? time):nil,recipe:effective,order:order))
     }
 }

@@ -6036,7 +6036,7 @@ struct PersonalRoot: View {
                 }
                 .buttonStyle(.plain)
                 .frame(width: logical.width * unit, height: logical.height * unit)
-                .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession))
+                .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession && NotebookArrivalPolicy.eligible(layer,authored:store.displayPage(day).revealRecipe),defaultArrival:true))
                 .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
                 .modifier(NotebookReaderLiveLayerInertia(motion:readerMotion,layer:layer,order:revealOrder,enabled:notebookReaderSession && homeMotionEnabled))
                 .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(day).layer(layer.id):nil)
@@ -6055,7 +6055,7 @@ struct PersonalRoot: View {
                 PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && capture.held==nil && layer.motionPaused != true)
                     .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
-                    .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession && !layer.isDecoration))
+                    .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession && NotebookArrivalPolicy.eligible(layer,authored:store.displayPage(day).revealRecipe),defaultArrival:true))
                     .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
                     .modifier(NotebookReaderLiveLayerInertia(motion:readerMotion,layer:layer,order:revealOrder,enabled:notebookReaderSession && homeMotionEnabled))
                     .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(day).layer(layer.id):nil)

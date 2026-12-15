@@ -85,7 +85,6 @@ struct JournalStaticCanvas: View {
     var playAuthoredEffects:Bool?=nil
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     var sampleTime:Double?=nil
-    @Environment(\.notebookArrivalTime) private var notebookArrivalTime
     @Environment(\.journalMotionLoad) private var inheritedMotionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
 
@@ -151,7 +150,7 @@ struct JournalStaticCanvas: View {
                               decorationSampleTime:sampleTime,playMedia:active)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
-            .modifier(StudioSample(seconds:item.isDecoration ? nil:(sampleTime ?? notebookArrivalTime),recipe:page.revealRecipe,order:order))
+            .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:order,enabled:sampleTime != nil ? !item.isDecoration:NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe),sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil))
             .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
             .modifier(NotebookReaderLayerInertia(layer:item,order:order))
             .environment(\.notebookPlaybackScope,notebookPlaybackScope?.layer(item.id))
