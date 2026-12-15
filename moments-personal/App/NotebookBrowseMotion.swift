@@ -123,10 +123,15 @@ struct NotebookReaderLayerInertia:ViewModifier {
     let order:Int
     var displacement:CGFloat?=nil
     @Environment(\.notebookStickerMotion) private var inherited
-    func body(content:Content)->some View {
-        let motion=NotebookStickerMotion(displacement:displacement ?? inherited.displacement)
-        content.rotationEffect(.degrees(motion.rotation(layer,order:order)))
-            .offset(motion.offset(layer,order:order))
+    @Environment(\.notebookPagerLayerContext) private var pager
+    @ViewBuilder func body(content:Content)->some View {
+        if let pager,displacement==nil {
+            content.modifier(NotebookPagerLayerProjection(motion:pager.motion,index:pager.index,layer:layer,order:order,reduced:pager.reduced))
+        } else {
+            let motion=NotebookStickerMotion(displacement:displacement ?? inherited.displacement)
+            content.rotationEffect(.degrees(motion.rotation(layer,order:order)))
+                .offset(motion.offset(layer,order:order))
+        }
     }
 }
 /// Only leaf presentation modifiers observe interactive reader samples.
@@ -216,6 +221,48 @@ extension EnvironmentValues {
     }
 }
 
+/// Coarse mount/playback window. Frame-rate samples never invalidate the
+/// collection builder; only quarter-page boundary changes do.
+@MainActor
+final class NotebookPagerWindow:ObservableObject {
+    @Published private(set) var position:CGFloat=0
+    static func bucket(_ position:CGFloat)->CGFloat {
+        guard position.isFinite else{return 0}
+        return (position*4).rounded(.down)/4
+    }
+    func update(_ value:CGFloat) {
+        let next=Self.bucket(value)
+        if position != next {position=next}
+    }
+}
+struct NotebookPagerLayerContext {
+    let motion:NotebookPagerMotion
+    let index:Int
+    let reduced:Bool
+}
+private struct NotebookPagerLayerContextKey:EnvironmentKey {
+    static let defaultValue:NotebookPagerLayerContext?=nil
+}
+extension EnvironmentValues {
+    var notebookPagerLayerContext:NotebookPagerLayerContext? {
+        get {self[NotebookPagerLayerContextKey.self]}
+        set {self[NotebookPagerLayerContextKey.self]=newValue}
+    }
+}
+struct NotebookPagerLayerProjection:ViewModifier {
+    @ObservedObject var motion:NotebookPagerMotion
+    let index:Int
+    let layer:PersonalLayer
+    let order:Int
+    let reduced:Bool
+    func body(content:Content)->some View {
+        let distance=abs(CGFloat(index)-motion.sample.position)
+        let spring=NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-distance*0.23))
+        content.rotationEffect(.degrees(spring.rotation(layer,order:order)))
+            .offset(spring.offset(layer,order:order))
+    }
+}
+
 /// Immutable per-page preparation, independent of every display-link sample.
 struct NotebookPagerPagePlan {
     let page:PersonalPage
@@ -233,6 +280,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         var moving = false
     }
     @Published private(set) var sample = Sample()
+    let window=NotebookPagerWindow()
     private weak var scroll: UIScrollView?
     private var link: CADisplayLink?
     private var offsetObservation: NSKeyValueObservation?
@@ -262,6 +310,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         scroll = view
         previousOffset = view.contentOffset.x + view.adjustedContentInset.left
         sample = Sample(position: previousOffset / self.stride)
+        window.update(sample.position)
         let display = CADisplayLink(target: self, selector: #selector(tick(_:)))
         display.add(to: .main, forMode: .common)
         link = display
@@ -289,6 +338,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         else { spring.step(scrollVelocity: speed, dt: CGFloat(dt)) }
         let next = Sample(position: offset / stride, displacement: spring.displacement, moving: moving)
         if next != sample { sample = next }
+        window.update(next.position)
         if !moving && spring.displacement == 0 && spring.velocity == 0 { display.isPaused = true }
     }
 }
@@ -298,7 +348,8 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
 /// Hit testing stays on the transformed real buttons, not fake page slots.
 @MainActor
 struct NotebookPagerArtwork<Content:View>: View, Animatable {
-    @ObservedObject var motion:NotebookPagerMotion
+    let motion:NotebookPagerMotion
+    @ObservedObject private var window:NotebookPagerWindow
     let keys:[String]
     let viewport:CGSize
     let reduced:Bool
@@ -313,49 +364,66 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
     let content:(String,Int,NotebookPagerPagePlan)->Content
     init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
          revision:UInt64,prepare:@escaping(String)->NotebookPagerPagePlan,@ViewBuilder content:@escaping(String,Int,NotebookPagerPagePlan)->Content) {
-        self.motion=motion;self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
+        self.motion=motion;self._window=ObservedObject(wrappedValue:motion.window);self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
         self.revision=revision;self.prepare=prepare;self.content=content
     }
     private func plan(_ key:String)->NotebookPagerPagePlan {
         motion.preparedPage(key,revision:revision,viewport:viewport){prepare(key)}
     }
-    private var focusWidth:CGFloat {
-        guard !keys.isEmpty else{return viewport.width*0.76}
-        let p=min(CGFloat(keys.count-1),max(0,motion.sample.position))
-        let lo=Int(floor(p)),hi=min(keys.count-1,lo+1)
-        let q=p-CGFloat(lo)
-        return plan(keys[lo]).size.width*(1-q)+plan(keys[hi]).size.width*q
-    }
     var body:some View {
         let stride=NotebookBrowseGeometry.stride(viewport.width)
-        let indices=NotebookBrowseGeometry.visibleIndices(position:motion.sample.position,count:keys.count).filter {
-            NotebookBrowseGeometry.shouldMount(distance:CGFloat($0)-motion.sample.position)
+        let indices=NotebookBrowseGeometry.visibleIndices(position:window.position,count:keys.count).filter {
+            abs(CGFloat($0)-window.position)<3.4
         }
-        let focus=focusWidth
+        let prepared=Dictionary(uniqueKeysWithValues:indices.map{($0,plan(keys[$0]))})
+        let widths=prepared.mapValues{ $0.size.width }
         let load=playbackEnabled ? indices.reduce(0) { total,index in
-            let d=CGFloat(index)-motion.sample.position
-            return total+(abs(d)<1.5 ? plan(keys[index]).motionCount:0)
+            total+(abs(CGFloat(index)-window.position)<1.5 ? (prepared[index]?.motionCount ?? 0):0)
         }:0
         ZStack(alignment:.topLeading) {
             ForEach(Array(indices.map { (index:$0,key:keys[$0]) }),id:\.key) { item in
-                let prepared=plan(item.key)
-                let size=prepared.size
-                let d=CGFloat(item.index)-motion.sample.position
-                let reveal=HomeVisualGeometry.readerChrome(openingProgress)
-                let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width,reveal:reveal)
-                content(item.key,item.index,prepared)
-                    .environment(\.notebookPagePlayback,NotebookPagePlayback.visible(distance:d,opacity:p.opacity,enabled:playbackEnabled))
-                    .environment(\.notebookDefaultArrivalEnabled,!reduced)
-                    .environment(\.journalMotionLoad,max(1,load))
-                    .environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-abs(d)*0.23)))
-                    .modifier(NotebookPageLighting(projection:p))
-                    .opacity(p.opacity)
-                    .position(x:(CGFloat(item.index)+0.5)*stride+p.offset,y:viewport.height/2)
-                    .zIndex(p.depth)
-                    .allowsHitTesting(p.opacity>0.03)
-                    .accessibilityHidden(p.opacity<=0.03)
+                if let page=prepared[item.index] {
+                    let distance=CGFloat(item.index)-window.position
+                    let playback=NotebookPagePlayback.visible(distance:distance,opacity:1,enabled:playbackEnabled)
+                    content(item.key,item.index,page)
+                        .environment(\.notebookPagePlayback,playback)
+                        .environment(\.notebookDefaultArrivalEnabled,!reduced)
+                        .environment(\.journalMotionLoad,max(1,load))
+                        .environment(\.notebookPagerLayerContext,NotebookPagerLayerContext(motion:motion,index:item.index,reduced:reduced))
+                        .modifier(NotebookProjectedCard(motion:motion,index:item.index,count:keys.count,viewport:viewport,
+                            pageWidth:page.size.width,widths:widths,reduced:reduced,opening:openingProgress))
+                }
             }
         }.frame(width:max(stride,CGFloat(keys.count)*stride),height:viewport.height,alignment:.topLeading)
+    }
+}
+
+/// Projection is the sole per-frame card subscriber; artwork, asset
+/// selection and page preparation remain outside the moving modifier.
+struct NotebookProjectedCard:ViewModifier {
+    @ObservedObject var motion:NotebookPagerMotion
+    let index:Int
+    let count:Int
+    let viewport:CGSize
+    let pageWidth:CGFloat
+    let widths:[Int:CGFloat]
+    let reduced:Bool
+    let opening:CGFloat
+    func body(content:Content)->some View {
+        let position=motion.sample.position
+        let focusPosition=min(CGFloat(max(0,count-1)),max(0,position))
+        let lo=Int(floor(focusPosition)),hi=min(max(0,count-1),lo+1)
+        let fraction=focusPosition-CGFloat(lo)
+        let focus=(widths[lo] ?? pageWidth)*(1-fraction)+(widths[hi] ?? pageWidth)*fraction
+        let distance=CGFloat(index)-position
+        let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:reduced,
+            focusWidth:focus,pageWidth:pageWidth,reveal:HomeVisualGeometry.readerChrome(opening))
+        content.modifier(NotebookPageLighting(projection:p))
+            .opacity(p.opacity)
+            .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width)+p.offset,y:viewport.height/2)
+            .zIndex(p.depth)
+            .allowsHitTesting(p.opacity>0.03)
+            .accessibilityHidden(p.opacity<=0.03)
     }
 }
 
