@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Only the full-bleed scenery is blurred, not the live calendar, sticker
-/// strip, scrolling shelf and dock. This keeps expensive compositing out of
-/// the flight and avoids safe-area seams. The same reversible clock owns tint.
+/// A single tint crossfade over the already-rendered scenery. No animated
+/// blur, scaling or additional full-screen clipping during cover flight.
 struct NotebookEnvironmentTransition: AnimatableModifier {
     var progress: CGFloat
     let reduceTransparency: Bool
@@ -14,13 +13,12 @@ struct NotebookEnvironmentTransition: AnimatableModifier {
 
     func body(content: Content) -> some View {
         let strength = HomeVisualGeometry.readerBackdrop(progress)
+        // Do not resample a changing blur kernel while the cover moves.
+        // The full-bleed surface already owns the configured soft focus.
         content
-            .scaleEffect(reduceTransparency ? 1 : 1 + 0.04 * strength)
-            .blur(radius: reduceTransparency ? 0 : 18 * strength)
-            .clipped()
             .overlay {
                 Color(red: 14/255, green: 29/255, blue: 42/255)
-                    .opacity(Double(strength) * (reduceTransparency ? 1 : 0.62))
+                    .opacity(Double(strength) * (reduceTransparency ? 1 : 0.56))
                     .allowsHitTesting(false)
             }
     }
