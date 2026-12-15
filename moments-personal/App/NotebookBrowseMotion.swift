@@ -7,7 +7,7 @@ enum NotebookBrowseGeometry {
     static func stride(_ width: CGFloat) -> CGFloat { max(1, width * 0.53) }
     static func paperSize(in viewport: CGSize, extent: CGSize) -> CGSize {
         let ratio = max(0.01, extent.width / max(1, extent.height))
-        let w = min(max(1, viewport.width * 0.90), max(1, viewport.height - 16) * ratio)
+        let w = min(max(1, viewport.width * 0.698), max(1, viewport.height - 16) * ratio)
         return CGSize(width: w, height: w / ratio)
     }
     struct Projection {
@@ -16,20 +16,30 @@ enum NotebookBrowseGeometry {
         let scale: CGFloat
         let opacity: Double
         let depth: Double
+        let light: CGFloat
+        var perspectiveScale: CGFloat { 1000 / (1000 + 94 * light) }
     }
     static func projection(distance d: CGFloat, width: CGFloat, reduced: Bool,
-                           focusWidth:CGFloat?=nil,pageWidth:CGFloat?=nil) -> Projection {
+                           focusWidth:CGFloat?=nil,pageWidth:CGFloat?=nil,
+                           reading:CGFloat=0,reveal:CGFloat=1) -> Projection {
         let a = abs(d), sign: CGFloat = d < 0 ? -1 : 1
-        let e = sin(min(a, 1) * .pi / 2)
-        let targetStride=max(width*0.405,((focusWidth ?? width*0.9)+(pageWidth ?? width*0.9)*0.64)/2+6)
-        let target = sign * (targetStride * e + max(0, a - 1) * width * 0.126)
-        let edge=min(1,max(0,(4.7-a)/0.65))
-        let fade=max(0,1-0.10*e-0.11*max(0,a-1))*edge
+        let u = min(a, 1)
+        let read = min(1,max(0,reading))
+        let appear = min(1,max(0,reveal))
+        let e = sin(u * .pi / 2)*(1-read)
+        // The HTML reference uses a 49.3%-width side spacing with a
+        // continuous sine shoulder. Preserve a separation floor for mixed
+        // legacy page widths so that the central page remains unobstructed.
+        let targetStride = max(width * (0.493 + (0.999-0.493)*read), ((focusWidth ?? width * 0.698) + (pageWidth ?? width * 0.698) * 0.64) / 2 + 6)
+        let target = sign * (targetStride * (u + 0.17 * sin(.pi * u)) + max(0, a - 1) * width * 0.185) * appear
+        let edge = min(1, max(0, 3.05 - a))
+        // Retain the established subtle separation from the focused page.
+        let fade = (1-0.10*e) * edge * (a < 0.001 ? 1 : appear)
         return Projection(offset: reduced ? 0 : target - d * stride(width),
-                          degrees: reduced ? 0 : Double(-sign * 36 * e),
-                          scale: reduced ? 1 : 1 - 0.09 * e,
+                          degrees: reduced ? 0 : Double(-sign * 51 * e),
+                          scale: reduced ? 1 : 1 - 0.085 * e,
                           opacity: reduced ? Double(edge) : Double(fade),
-                          depth: -Double(a))
+                          depth: -Double(a), light: reduced ? 0 : e)
     }
     static func visibleIndices(position:CGFloat,count:Int)->Range<Int> {
         guard count>0,position.isFinite else{return 0..<0}
@@ -64,6 +74,29 @@ struct NotebookStickerSpring {
     }
 }
 
+/// Resource eligibility follows the actual projected position, never the
+/// selected page ID or whether the finger is moving. Media work is bounded
+/// to the nearest two/three sheets; cheap authored effects also play on
+/// visible outer sheets.
+struct NotebookPagePlayback: Equatable {
+    var media = false
+    var effects = false
+    static let inactive = Self()
+    static func visible(distance: CGFloat, opacity: Double, enabled: Bool) -> Self {
+        guard enabled, distance.isFinite, opacity > 0.03 else { return .inactive }
+        return Self(media: abs(distance) < 1.5, effects: abs(distance) < 2.25)
+    }
+}
+private struct NotebookPagePlaybackKey: EnvironmentKey {
+    static let defaultValue: NotebookPagePlayback? = nil
+}
+extension EnvironmentValues {
+    var notebookPagePlayback: NotebookPagePlayback? {
+        get { self[NotebookPagePlaybackKey.self] }
+        set { self[NotebookPagePlaybackKey.self] = newValue }
+    }
+}
+
 struct NotebookStickerMotion: Equatable {
     var displacement: CGFloat = 0
     static let zero = Self()
@@ -74,11 +107,11 @@ struct NotebookStickerMotion: Equatable {
     }
     func offset(_ layer: PersonalLayer, order: Int) -> CGSize {
         let w = weight(layer, order: order)
-        let direction: CGFloat = order % 2 == 0 ? 1 : -1
-        return CGSize(width: displacement * w, height: displacement * w * direction * 0.13)
+        let direction: CGFloat = order % 2 == 0 ? -0.78 : 1
+        return CGSize(width: displacement * w * direction * 0.7, height: -abs(displacement) * w * 0.3)
     }
     func rotation(_ layer: PersonalLayer, order: Int) -> Double {
-        Double(displacement * weight(layer, order: order) * (order % 2 == 0 ? 0.38 : -0.29))
+        Double(displacement * weight(layer, order: order) * (order % 2 == 0 ? -0.39 : 0.5))
     }
 }
 private struct NotebookStickerMotionKey: EnvironmentKey {
@@ -141,20 +174,27 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
 /// stack discarding outer pages whose projected rectangles are still visible.
 /// Hit testing stays on the transformed real buttons, not fake page slots.
 @MainActor
-struct NotebookPagerArtwork<Content:View>: View {
+struct NotebookPagerArtwork<Content:View>: View, Animatable {
     @ObservedObject var motion:NotebookPagerMotion
     let keys:[String]
     let viewport:CGSize
     let reduced:Bool
+    var playbackEnabled:Bool
+    nonisolated var openingProgress:CGFloat
+    nonisolated var animatableData:CGFloat {
+        get {openingProgress}
+        set {openingProgress=newValue}
+    }
     let paperSize:(String)->CGSize
+    let motionCount:(String)->Int
     let content:(String,Int,CGSize)->Content
-    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,
-         paperSize:@escaping(String)->CGSize,@ViewBuilder content:@escaping(String,Int,CGSize)->Content) {
-        self.motion=motion;self.keys=keys;self.viewport=viewport;self.reduced=reduced
-        self.paperSize=paperSize;self.content=content
+    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
+         paperSize:@escaping(String)->CGSize,motionCount:@escaping(String)->Int={_ in 0},@ViewBuilder content:@escaping(String,Int,CGSize)->Content) {
+        self.motion=motion;self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
+        self.paperSize=paperSize;self.motionCount=motionCount;self.content=content
     }
     private var focusWidth:CGFloat {
-        guard !keys.isEmpty else{return viewport.width*0.9}
+        guard !keys.isEmpty else{return viewport.width*0.698}
         let p=min(CGFloat(keys.count-1),max(0,motion.sample.position))
         let lo=Int(floor(p)),hi=min(keys.count-1,lo+1)
         let q=p-CGFloat(lo)
@@ -164,15 +204,21 @@ struct NotebookPagerArtwork<Content:View>: View {
         let stride=NotebookBrowseGeometry.stride(viewport.width)
         let indices=NotebookBrowseGeometry.visibleIndices(position:motion.sample.position,count:keys.count)
         let focus=focusWidth
+        let load=playbackEnabled ? indices.reduce(0) { total,index in
+            let d=CGFloat(index)-motion.sample.position
+            return total+(abs(d)<1.5 ? motionCount(keys[index]):0)
+        }:0
         ZStack(alignment:.topLeading) {
             ForEach(Array(indices.map { (index:$0,key:keys[$0]) }),id:\.key) { item in
                 let size=paperSize(item.key)
                 let d=CGFloat(item.index)-motion.sample.position
-                let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width)
+                let reveal=HomeVisualGeometry.readerChrome(openingProgress)
+                let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width,reveal:reveal)
                 content(item.key,item.index,size)
+                    .environment(\.notebookPagePlayback,NotebookPagePlayback.visible(distance:d,opacity:p.opacity,enabled:playbackEnabled))
+                    .environment(\.journalMotionLoad,max(1,load))
                     .environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-abs(d)*0.23)))
-                    .scaleEffect(p.scale)
-                    .rotation3DEffect(.degrees(p.degrees),axis:(x:0,y:1,z:0),perspective:0.55)
+                    .modifier(NotebookPageLighting(projection:p))
                     .opacity(p.opacity)
                     .position(x:(CGFloat(item.index)+0.5)*stride+p.offset,y:viewport.height/2)
                     .zIndex(p.depth)
@@ -180,6 +226,61 @@ struct NotebookPagerArtwork<Content:View>: View {
                     .accessibilityHidden(p.opacity<=0.03)
             }
         }.frame(width:max(stride,CGFloat(keys.count)*stride),height:viewport.height,alignment:.topLeading)
+    }
+}
+
+/// Identical light treatment in the live pager and the shared-element
+/// zoom; no gradient or perspective discontinuity on route handoff.
+struct NotebookPageLighting:ViewModifier {
+    let projection:NotebookBrowseGeometry.Projection
+    func body(content:Content)->some View {
+        content
+            .overlay {
+                LinearGradient(colors:[.black.opacity(0.27),.clear,.black.opacity(0.13)],startPoint:.leading,endPoint:.trailing)
+                    .opacity(Double(projection.light)*0.79)
+                    .clipShape(RoundedRectangle(cornerRadius:5))
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(projection.scale*projection.perspectiveScale)
+            .rotation3DEffect(.degrees(projection.degrees),axis:(x:0,y:1,z:0),perspective:0.55)
+    }
+}
+
+/// Side pages expand outward and flatten as the center sheet zooms.
+/// The interpolation is evaluated per animation frame, not just at endpoints.
+@MainActor
+struct NotebookNeighborZoom<Content:View>:View,Animatable {
+    let distance:CGFloat
+    let viewport:CGRect
+    let browseSize:CGSize
+    let centerBrowseWidth:CGFloat
+    let readerRect:CGRect
+    let content:Content
+    nonisolated var progress:CGFloat
+    nonisolated var animatableData:CGFloat {
+        get {progress}
+        set {progress=newValue}
+    }
+    init(distance:CGFloat,viewport:CGRect,browseSize:CGSize,centerBrowseWidth:CGFloat,readerRect:CGRect,progress:CGFloat,@ViewBuilder content:()->Content) {
+        self.distance=distance;self.viewport=viewport;self.browseSize=browseSize
+        self.centerBrowseWidth=centerBrowseWidth;self.readerRect=readerRect;self.progress=progress;self.content=content()
+    }
+    var body:some View {
+        let q=min(1,max(0,progress))
+        let ratio=max(0.01,browseSize.width/max(1,browseSize.height))
+        let finalWidth=min(readerRect.width, max(1,viewport.height)*ratio)
+        let width=browseSize.width+(finalWidth-browseSize.width)*q
+        let centerWidth=centerBrowseWidth+(readerRect.width-centerBrowseWidth)*q
+        let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:false,
+                                                 focusWidth:centerWidth,pageWidth:width,reading:q)
+        let centerY=viewport.midY+(readerRect.midY-viewport.midY)*q
+        content.frame(width:width,height:width/ratio)
+            .clipShape(RoundedRectangle(cornerRadius:5))
+            .modifier(NotebookPageLighting(projection:p))
+            .position(x:viewport.midX+distance*NotebookBrowseGeometry.stride(viewport.width)+p.offset,y:centerY)
+            .opacity(p.opacity*Double(1-q*q))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -207,26 +308,36 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
         get {progress}
         set {progress=newValue}
     }
-    private func phase(_ low:CGFloat,_ high:CGFloat)->CGFloat {
-        min(1,max(0,(progress-low)/(high-low)))
-    }
     var body: some View {
         let ratio=max(0.01,source.width/max(1,source.height))
         let w=min(max(inner.width,source.width),max(inner.height,source.height)*ratio)
         let h=w/ratio
         let target=CGRect(x:inner.midX-w/2,y:inner.midY-h/2,width:w,height:h)
-        let rect=JournalMotion.coverFrame(source:source,destination:target,progress:phase(0,0.58))
+        let pose = HomeVisualGeometry.coverFlight(progress, referenceWidth: max(inner.width / 0.698, source.width))
+        let rect = JournalMotion.coverFrame(source: source, destination: target, progress: pose.travel)
+            .offsetBy(dx: 0, dy: pose.lift)
         let innerScale=min(1,min(source.width/max(1,inner.width),source.height/max(1,inner.height)))
         let startInner=CGRect(x:source.midX-inner.width*innerScale/2,y:source.midY-inner.height*innerScale/2,
                               width:inner.width*innerScale,height:inner.height*innerScale)
-        let paperRect=JournalMotion.coverFrame(source:startInner,destination:inner,progress:phase(0.15,0.82))
+        let paperRect = JournalMotion.coverFrame(source: startInner, destination: inner, progress: pose.travel)
+            .offsetBy(dx: 0, dy: pose.lift)
         ZStack {
-            paper.frame(width:paperRect.width,height:paperRect.height)
+            paper.environment(\.notebookPagePlayback,NotebookPagePlayback(media:pose.paperOpacity>0.02,effects:pose.paperOpacity>0.02))
+                // A fixed layout and decode size throughout the flight.
+                // The compositor scales the existing surface instead of
+                // relaying out every sticker and image every frame.
+                .frame(width:max(1,inner.width),height:max(1,inner.height))
+                .scaleEffect(x:paperRect.width/max(1,inner.width),y:paperRect.height/max(1,inner.height))
+                .frame(width:paperRect.width,height:paperRect.height)
                 .position(x:paperRect.midX,y:paperRect.midY)
-                .opacity(Double(phase(0.28,0.65)))
-            cover.frame(width:rect.width,height:rect.height)
-                .rotation3DEffect(.degrees(-104*Double(phase(0.27,0.91))),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.5)
-                .opacity(Double(1-phase(0.70,0.90)))
+                .opacity(pose.paperOpacity)
+            cover.frame(width:max(1,source.width),height:max(1,source.height))
+                .scaleEffect(x:rect.width/max(1,source.width),y:rect.height/max(1,source.height))
+                .frame(width:rect.width,height:rect.height)
+                .rotation3DEffect(.degrees(pose.angle),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.5)
+                .rotationEffect(.degrees(pose.tilt))
+                .colorMultiply(Color(white:1-0.35*abs(pose.angle)/148))
+                .opacity(pose.coverOpacity)
                 .position(x:rect.midX,y:rect.midY)
         }
     }
@@ -239,6 +350,9 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
 @MainActor
 final class NotebookPlaybackContinuity {
     private var epochs:[String:TimeInterval]=[:]
+    // Unlike a decoder cache, an authored arrival must not replay just
+    // because many images were decoded. One timestamp per page/session.
+    private var arrivalEpochs:[String:TimeInterval]=[:]
     private var recent:[String]=[]
     private var frameKeys:[String:String]=[:]
     private let images=NSCache<NSString,UIImage>()
@@ -252,6 +366,14 @@ final class NotebookPlaybackContinuity {
         if let start=epochs[key] {return max(0,now-start)}
         epochs[key]=now
         return 0
+    }
+    func beginArrival(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval {
+        if let start=arrivalEpochs[page] {return start}
+        arrivalEpochs[page]=now
+        return now
+    }
+    func arrivalElapsed(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval? {
+        arrivalEpochs[page].map {max(0,now-$0)}
     }
     func lastFrame(_ key:String)->(image:UIImage,key:String)? {
         guard let image=images.object(forKey:key as NSString),let frame=frameKeys[key] else{return nil}
@@ -273,7 +395,7 @@ final class NotebookPlaybackContinuity {
         }
     }
     func reset() {
-        epochs.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
+        epochs.removeAll();arrivalEpochs.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
     }
 }
 

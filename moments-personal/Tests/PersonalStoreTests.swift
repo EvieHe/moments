@@ -4,6 +4,52 @@ import UIKit
 
 @MainActor
 final class PersonalStoreTests: XCTestCase {
+    func testSpatialAppearanceBackgroundsRemainIndependentAndReusableAfterRestore() throws {
+        let root=directory(),restoredRoot=directory()
+        defer { for url in [root,restoredRoot] {try? FileManager.default.removeItem(at:url)} }
+        let store=PersonalStore(root:root)
+        let red=try png(.red),blue=try png(.blue)
+        var home=try store.importHomeAppearancePhoto(red,draft:HomeAppearance())
+        home.calendarPanelOpacity=0.37;home.calendarDayOpacity=0.21;home.calendarDayShape = .circle
+        try store.setHomeAppearance(home)
+        let library=try store.importHomeAppearancePhoto(blue,draft:HomeAppearance(),library:true)
+        XCTAssertEqual(store.notebook.homeAppearance,home)
+        XCTAssertEqual(store.notebook.libraryAppearance,library)
+        let redAsset=try XCTUnwrap(home.photo),blueAsset=try XCTUnwrap(library.photo)
+        _=try store.importHomeAppearancePhoto(red,draft:home,library:true)
+        XCTAssertEqual(Set(store.reusableAppearancePhotos),Set([redAsset,blueAsset]))
+        var plain=home;plain.source = .solid;plain.photo=nil
+        try store.setHomeAppearance(plain)
+        _=try store.cleanUnusedMedia()
+        XCTAssertEqual(store.bytes(blueAsset.still),blue)
+        XCTAssertEqual(store.bytes(redAsset.still),red)
+        let cold=PersonalStore(root:root)
+        XCTAssertNil(cold.openingError)
+        XCTAssertEqual(cold.notebook.homeAppearance,plain)
+        XCTAssertEqual(cold.notebook.libraryAppearance?.photo,redAsset)
+        XCTAssertEqual(Set(cold.reusableAppearancePhotos),Set([redAsset,blueAsset]))
+        let restored=PersonalStore(root:restoredRoot)
+        try restored.restore(store.backup())
+        XCTAssertEqual(restored.notebook.homeAppearance,plain)
+        XCTAssertEqual(restored.notebook.libraryAppearance,cold.notebook.libraryAppearance)
+        XCTAssertEqual(restored.bytes(blueAsset.still),blue)
+        XCTAssertEqual(Set(restored.reusableAppearancePhotos),Set([redAsset,blueAsset]))
+    }
+
+    func testSpatialAppearanceDecodesLegacyFieldsAndValidatesNewParameters() throws {
+        var legacy=HomeAppearance();legacy.calendar = .soft
+        let encoded=try JSONEncoder().encode(legacy)
+        let decoded=try JSONDecoder().decode(HomeAppearance.self,from:encoded)
+        XCTAssertEqual(decoded.panelOpacity,0)
+        XCTAssertEqual(decoded.dayOpacity,0.21)
+        XCTAssertEqual(decoded.dayShape,.rounded)
+        XCTAssertTrue(decoded.valid)
+        var next=decoded;next.calendarDayOpacity=1.2
+        XCTAssertFalse(next.valid)
+        next.calendarDayOpacity=0.3;next.calendarPanelOpacity = .nan
+        XCTAssertFalse(next.valid)
+    }
+
     func testPhotoDecorationMasksRoundTripCancelCopyReplaceAndArchive() throws {
         let root=directory(),restoredRoot=directory(),archiveRoot=directory()
         let file=directory().appendingPathExtension("momentsarchive")
@@ -1935,6 +1981,10 @@ final class PersonalStoreTests: XCTestCase {
         try FileManager.default.removeItem(at: workspace.appendingPathComponent("hashed"))
         let earlier = try await store.collectExtractedBatch([source], day: previous, workspace: workspace, collection: nil, recordDaily: true)
         XCTAssertEqual(earlier.dailyAdded,1)
+        XCTAssertEqual(store.nearestDailyDate(previous,direction:1),day)
+        XCTAssertEqual(store.nearestDailyDate(day,direction:-1),previous)
+        XCTAssertNil(store.nearestDailyDate(day,direction:1))
+        XCTAssertNil(store.nearestDailyDate(previous,direction:-1))
         XCTAssertEqual(store.notebook.stickers.count,1)
         XCTAssertEqual(store.dailyRecords(day).first?.metadata.capturedAt, source.metadata?.capturedAt)
         XCTAssertTrue(store.notebook.pages.isEmpty)

@@ -83,6 +83,7 @@ struct PaperObjectArt: View {
     var decorationSampleTime:Double?=nil
     var showCalendarSlots=false
     var cacheTextMaskHistory=false
+    var playMedia=true
 
     var body: some View {
         switch layer.objectKind {
@@ -90,7 +91,7 @@ struct PaperObjectArt: View {
             Group {
             if let image {
                 if let motion=layer.dynamicSticker,let dynamicStore,layer.sticker==motion.frames.first,!rasterGrade,layer.motionPaused != true {
-                    JournalDynamicStickerFrame(motion:motion,store:dynamicStore,still:image,layer:layer,unit:unit)
+                    JournalDynamicStickerFrame(motion:motion,store:dynamicStore,still:image,layer:layer,unit:unit,playing:playMedia)
                         .scaleEffect(x:layer.flippedX == true ? -1:1,y:layer.flippedY == true ? -1:1).opacity(layer.displayOpacity)
                 } else if let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
                 let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:layer.sticker+String(describing:layer.templateStickerTrim))
@@ -121,7 +122,7 @@ struct PaperObjectArt: View {
                               borderColor: layer.photoBorderColor?.color ?? .white,
                               brightness: layer.photoBrightness ?? 0,
                               saturation: layer.photoSaturation ?? 1,
-                              grade:layer.photoGrade,filter:layer.photoFilter,rasterGrade:rasterGrade,motionURL:motionURL,material:layer.material)
+                              grade:layer.photoGrade,filter:layer.photoFilter,rasterGrade:rasterGrade,motionURL:motionURL,material:layer.material,playMotion:playMedia)
                     .opacity(layer.displayOpacity)
                     .shadow(color: layer.shadow == true ? .black.opacity(0.17) : .clear, radius: 3, y: 3)
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
@@ -167,6 +168,7 @@ struct PaperPhotoArt: View {
     var rasterGrade=false
     var motionURL:URL?=nil
     var material:JournalMaterial?=nil
+    var playMotion=true
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.displayScale) private var displayScale
@@ -183,7 +185,7 @@ struct PaperPhotoArt: View {
                 ZStack {
                     Image(uiImage:rasterImage).resizable()
                     if let motionURL,scenePhase == .active,!reducedMotion,!rasterGrade {
-                        PaperRasterMovie(url:motionURL,maxPixel:PaperRasterMovieGeometry.previewMaxPixel(width:fullWidth,height:fullHeight,displayScale:displayScale))
+                        PaperRasterMovie(url:motionURL,maxPixel:PaperRasterMovieGeometry.previewMaxPixel(width:fullWidth,height:fullHeight,displayScale:displayScale),playing:playMotion)
                             .frame(width:fullWidth,height:fullHeight).clipped().id(motionURL)
                     }
                 }

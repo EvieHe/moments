@@ -592,6 +592,7 @@ struct PaperBackgroundSurface:View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.notebookPlaybackScope) private var notebookPlayback
     var body:some View {
         GeometryReader { geo in
             let size=geo.size
@@ -605,12 +606,12 @@ struct PaperBackgroundSurface:View {
                         still(image,in:size)
                     }
                 }
-                if play,scenePhase == .active,!reduced,let movie=asset.movie,
+                if (play || notebookPlayback != nil),scenePhase == .active,!reduced,let movie=asset.movie,
                    let url=store?.paperMovieURL(movie) {
                     // A UIKit player layer produces the system's yellow
                     // placeholder when a parent canvas is composited. Every
                     // surface uses real SwiftUI pixels, graded or ungraded.
-                    PaperRasterMovie(url:url,maxPixel:maxPixel)
+                    PaperRasterMovie(url:url,maxPixel:maxPixel,playing:play)
                         .frame(width:size.width,height:size.height).clipped().id(movie)
                 }
             }
@@ -632,6 +633,7 @@ struct PaperBackgroundSurface:View {
 struct PaperRasterMovie:View {
     let url:URL
     var maxPixel:Int = 720
+    var playing=true
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var frame:UIImage?
@@ -647,10 +649,13 @@ struct PaperRasterMovie:View {
         let fps:Int
     }
     var body:some View {
-        let playback=Playback(url:url,active:scenePhase == .active && !reduced,maxPixel:maxPixel,fps:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24))
+        // A zoom changes the display geometry on every frame, not the clip
+        // identity. Keep a stable decoder resolution throughout a notebook
+        // session to avoid reopening the video on every animation sample.
+        let playback=Playback(url:url,active:playing && scenePhase == .active && !reduced,maxPixel:notebookPlayback == nil ? maxPixel:960,fps:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24))
         let retained=continuityKey(url).flatMap { notebookPlayback?.continuity.lastFrame($0)?.image }
         Group {
-            if playback.active,let current=(frameURL==url ? frame:nil) ?? retained {Image(uiImage:current).resizable().scaledToFill()}
+            if (playback.active || (notebookPlayback != nil && scenePhase == .active && !reduced)),let current=(frameURL==url ? frame:nil) ?? retained {Image(uiImage:current).resizable().scaledToFill()}
             else {Color.clear}
         }
         .task(id:playback) { await display(playback) }
