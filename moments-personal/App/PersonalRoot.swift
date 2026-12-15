@@ -645,6 +645,8 @@ struct PersonalRoot: View {
     @State private var homeDailyFlight: HomeDailySelectionFlight?
     @State private var homeDailyFlightProgress: CGFloat = 0
     @State private var homeDailyFlightToken = UUID()
+    @State private var homeDailyEntranceToken: UUID?
+    @State private var homeDailyEntranceRepresentative: UUID?
     @State private var coverAppearanceRef: NotebookRef?
     private struct HomeNotebookOrigin {
         let ref: NotebookRef
@@ -2594,7 +2596,8 @@ struct PersonalRoot: View {
             rememberedPosition: $dailyRibbonAnchor, openJournal: { open(dailyDay) },touchGate:dailyRibbonTouches,
             playbackAllowed:!settings && !dailyExpanded && capture.route == .home && tab == .time && activeBook == nil && detail == nil && newPageImport == nil && dailyDraft == nil && !workReceive,
             hostViewport:dailyRibbonHostViewport,
-            flightRecord: homeDailyFlight?.record.id, environmentMotionEnabled: homeMotionEnabled)
+            flightRecord: homeDailyFlight?.record.id, environmentMotionEnabled: homeMotionEnabled,
+            selectionEntrance:homeDailyEntranceToken,entranceRepresentative:homeDailyEntranceRepresentative)
             .transition(.identity)
             .padding(.horizontal,4)
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:!dailyExpanded)
@@ -3007,6 +3010,20 @@ struct PersonalRoot: View {
         homeDailyFlightToken = UUID()
         homeDailyFlight = nil
         homeDailyFlightProgress = 0
+        homeDailyEntranceToken = nil
+        homeDailyEntranceRepresentative = nil
+    }
+
+    private func beginHomeDailyEntrance(representative:UUID?) {
+        let token=UUID()
+        homeDailyEntranceRepresentative=representative
+        homeDailyEntranceToken=token
+        Task { @MainActor in
+            try? await Task.sleep(for:.milliseconds(480))
+            guard homeDailyEntranceToken==token else{return}
+            homeDailyEntranceToken=nil
+            homeDailyEntranceRepresentative=nil
+        }
     }
 
     private func beginHomeDailyFlight(day: String, record: DailyStickerRecord, source: CGRect) {
@@ -3030,7 +3047,10 @@ struct PersonalRoot: View {
                     withAnimation(.timingCurve(0.2, 0.76, 0.22, 1, duration: 0.43), completionCriteria: .logicallyComplete) {
                         homeDailyFlightProgress = 1
                     } completion: {
-                        if homeDailyFlightToken == token { cancelHomeDailyFlight() }
+                        if homeDailyFlightToken == token {
+                            homeDailyFlight=nil
+                            homeDailyFlightProgress=0
+                        }
                     }
                     return
                 }
@@ -3071,8 +3091,12 @@ struct PersonalRoot: View {
                     dailyDay = day
                     dailySelection.removeAll()
                 }
-                if changed, homeMotionEnabled, let dailyMark, let source {
-                    beginHomeDailyFlight(day: day, record: dailyMark, source: source)
+                if changed, homeMotionEnabled, !store.dailyRecords(day).isEmpty {
+                    let representative = source == nil ? nil : dailyMark?.id
+                    beginHomeDailyEntrance(representative:representative)
+                    if let dailyMark, let source {
+                        beginHomeDailyFlight(day: day, record: dailyMark, source: source)
+                    }
                 }
             }
         } label: {
@@ -3357,6 +3381,7 @@ struct PersonalRoot: View {
                             }.scrollTargetLayout()
                                 .overlay(alignment:.topLeading) {
                                     NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:!homeMotionEnabled,
+                                        playbackEnabled:!reduceMotion && scenePhase == .active && !bookMorphing && capture.route == .home && capture.held == nil && !settings && coverAppearanceRef == nil && coverFlight == nil,
                                         paperSize:{ key in
                                             let extent=store.displayPage(key).compositionExtent()
                                             return NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height))
@@ -3610,7 +3635,7 @@ struct PersonalRoot: View {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                fullPage:true,revealPhase:.immediate,playBackground:currentCover==day && !bookMorphing && !reduceMotion && capture.route == .home && coverFlight==nil && homeNotebookFlight==nil,
+                fullPage:true,revealPhase:.immediate,playBackground:false,
                 playbackSurface:.notebookPager)
                 .environment(\.notebookPlaybackScope,notebookPlaybackScope(day))
                 .id(day)
@@ -4385,7 +4410,7 @@ struct PersonalRoot: View {
         let page = store.displayPage(key)
         let extent = page.compositionExtent()
         let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:fitViewport)/max(1,extent.width))
-        return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate,playBackground:notebookReaderSession,playForeground:notebookReaderSession,playbackSurface:.readingPage)
+        return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate,playBackground:notebookReaderSession && !reduceMotion,playForeground:notebookReaderSession && !reduceMotion,playAuthoredEffects:notebookReaderSession && !reduceMotion,playbackSurface:.readingPage)
             .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(key):nil)
             .background { Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit) }
             .journalGrade(page.pageGrade)
@@ -5517,7 +5542,7 @@ struct PersonalRoot: View {
             ZStack {
               ZStack {
                 if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && readerTurn==nil && coverFlight==nil && !paperPinching && capture.held==nil,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
+                    PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && !paperPinching && capture.held==nil,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
                         .journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)
                 } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
                 else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
@@ -5947,7 +5972,7 @@ struct PersonalRoot: View {
                     readingPhoto=JournalReadingPhoto(id:layer.sticker,image:image)
                 }
             } else {
-                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && coverFlight==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && readerTurn==nil && coverFlight==nil)
+                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && capture.held==nil && layer.motionPaused != true)
                     .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
@@ -8599,7 +8624,7 @@ struct PersonalRoot: View {
         }
     }
     private func motionURL(_ layer:PersonalLayer,day:String)->URL? {
-        guard capture.route == .paper(day),!reduceMotion,!paperPinching,readerTurn==nil,coverFlight==nil,capture.held==nil,
+        guard capture.route == .paper(day),!reduceMotion,!paperPinching,(readerTurn==nil || notebookReaderSession),coverFlight==nil,capture.held==nil,
               !editing || (editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && editorSession.cropOriginal?.id != layer.id),
               layer.motionPaused != true,let key=layer.photoMovie else{return nil}
         return store.paperMovieURL(key)
