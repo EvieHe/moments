@@ -6790,6 +6790,9 @@ struct PersonalRoot: View {
             StartupDeferredView {AnyView(paperMultiToolbar(day,page:page,selected:selected))}
         } else if let draft = editorSession.cropDraft {
             StartupDeferredView {AnyView(editorCropToolbar(day, layer: draft, finish: page.finish))}
+        } else if editorSession.editorInspector == .studio,calendarLayoutDay != day,
+                  selection == nil,inlineText == nil,!typing {
+            StartupDeferredView {studioWorkspaceToolbar(day,page:page)}
         } else {
             let selected = inlineText.flatMap { draft in page.items.first(where: { $0.id == draft.id }) ?? draft }
                 ?? (typing ? page.items.first(where: \.isPrimary) ?? emptyNote() : nil)
@@ -6877,6 +6880,23 @@ struct PersonalRoot: View {
             .padding(.bottom, 7)
             .animation(JournalMotion.panel(reduced: reduceMotion), value: editorSession.editorInspector != nil)
         }
+    }
+
+    // Template tabs are a fixed bottom dock, like the existing object/text
+    // tools. Only the upper drawer changes height; the paper's fit reference
+    // is still owned by the stable workspace.
+    @inline(never)
+    private func studioWorkspaceToolbar(_ day:String,page:PersonalPage)->AnyView {
+        let surface=EditorV3Surface(theme:theme,finish:paperPreview ?? page.finish)
+        return AnyView(VStack(spacing:4) {
+            StartupDeferredView {AnyView(studioPanel(day,surface:surface))}
+            StartupDeferredView {paperDockContent(day,page:page,selected:nil,isTyping:false)}
+                .frame(maxWidth:.infinity)
+                .frame(height:58)
+                .disabled(editorSession.inspectorFailed || editorSession.inspectorProposal != nil)
+        }
+        .padding(.horizontal,12).padding(.bottom,7)
+        .foregroundStyle(theme.ink))
     }
 
     // Separate the inspector and dock at their construction boundaries, rather
@@ -6996,7 +7016,8 @@ struct PersonalRoot: View {
                 layoutDraftActions(day);layoutRecovery(day)
             }
         } else {
-            EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true) {
+            EditorV3Panel(title:"Presets",surface:surface,close:{closeEditorInspector(day)},compactContent:true,
+                          compactContentLimit:min(300,max(132,paperWorkspaceSize.height>240 ? paperWorkspaceSize.height*0.38:240))) {
                 // Older pages keep their saved calendar data until an explicit
                 // template replacement. The same library is available here;
                 // no independent calendar rebuild is entered by a new edit.
@@ -7064,7 +7085,6 @@ struct PersonalRoot: View {
                     adjustStudioStructure(recipe,day:day,finished:finished)
                 },cancelAdjustment:{directParameterPreview=nil},
                 removeTheme:{templateThemeRemovalDay=day},slot:{beginStudioFill(day,slot:$0)},error:{show($0)})
-                .frame(maxHeight:.infinity)
                 layoutRecovery(day)
             }
         }
@@ -7462,7 +7482,7 @@ struct PersonalRoot: View {
         // 54.1 exhausted the stack at directGroupDock entry, with the
         // parent GeometryReader/VStack/HStack/ScrollView still on stack.
         if editorSession.editorInspector == .studio,calendarLayoutDay != day,selected == nil {
-            return AnyView(StudioWorkspaceDock(active:studioWorkspaceTab,recipe:studioDraft?.proposed.studio ?? page.studio,close:{
+            return AnyView(StudioWorkspaceDock(active:studioWorkspaceTab,recipe:studioDraft?.proposed.studio ?? page.studio,ink:theme.ink,close:{
                 guard !promptBeforeDraftExit(day,{closeEditorInspector(day)}) else{return}
                 closeEditorInspector(day)
             },choose:{tab in

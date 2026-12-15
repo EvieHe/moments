@@ -1941,6 +1941,37 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testStudioWorkspaceDockStaysBelowActiveDrawerAndArrangeExplainsGesture() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap()
+        openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        r4FitLegacyPaperIfNeeded(app)
+        app.buttons["editor-template-menu"].tap()
+        let summer=app.buttons["Summer"]
+        XCTAssertTrue(summer.waitForExistence(timeout:5));summer.tap()
+        let apply=app.buttons["studio-apply-preview"]
+        XCTAssertTrue(apply.waitForExistence(timeout:5));apply.tap()
+        let presets=app.buttons["editor-template-menu"]
+        XCTAssertTrue(presets.waitForExistence(timeout:5));presets.tap()
+        let tab=app.buttons["studio-workspace-group"]
+        XCTAssertTrue(tab.waitForExistence(timeout:5));tab.tap()
+        let hint=app.descendants(matching:.any)["studio-arrange-hint"].firstMatch
+        XCTAssertTrue(hint.waitForExistence(timeout:5))
+        XCTAssertLessThan(hint.frame.maxY,tab.frame.minY)
+        let initial=tab.frame
+        let swap=app.buttons["studio-slot-edit"]
+        XCTAssertTrue(swap.waitForExistence(timeout:5));swap.tap()
+        XCTAssertTrue(hint.waitForExistence(timeout:5))
+        XCTAssertLessThan(hint.frame.maxY,tab.frame.minY)
+        XCTAssertEqual(tab.frame.midY,initial.midY,accuracy:3)
+        app.buttons["studio-workspace-back"].tap()
+        XCTAssertTrue(presets.waitForExistence(timeout:5))
+    }
+
+    @MainActor
     func testAppliedStudioTemplateFirstTapRestoresIndependentEditing() throws {
         continueAfterFailure=false
         let fixture=try mixedJournalBackup(twoPhotos:true)

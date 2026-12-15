@@ -226,25 +226,31 @@ enum StudioWorkspaceTab: String, CaseIterable {
 struct StudioWorkspaceDock:View {
     let active:StudioWorkspaceTab
     let recipe:MomentTemplate?
+    let ink:Color
     let close:()->Void
     let choose:(StudioWorkspaceTab)->Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body:some View {
         HStack(spacing:2) {
             Button(action:close) {
-                Image(systemName:"chevron.left").frame(minWidth:44,minHeight:54)
+                Image(systemName:"chevron.left").font(.system(size:17,weight:.medium))
+                    .frame(width:44,height:49).contentShape(Rectangle())
             }.accessibilityLabel(studioText("返回编辑工具","Back to editing tools"))
                 .accessibilityIdentifier("studio-workspace-back")
             ForEach(StudioWorkspaceTab.available(recipe),id:\.self) { tab in
-                Button {choose(tab)} label:{
-                    VStack(spacing:3) {
-                        Image(systemName:tab.icon).font(.system(size:17)).frame(height:21)
-                        Text(tab.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
-                    }.frame(maxWidth:.infinity,minHeight:54)
-                        .background(active == tab ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:10))
+                Button {
+                    if active != tab {UISelectionFeedbackGenerator().selectionChanged()}
+                    choose(tab)
+                } label:{
+                    EditorV3DockGlyph(icon:tab.icon,title:tab.title,active:active == tab,ink:ink)
+                        .frame(maxWidth:.infinity)
+                        .contentShape(Rectangle())
                 }.accessibilityAddTraits(active == tab ? .isSelected:[])
                     .accessibilityIdentifier("studio-workspace-"+tab.rawValue)
             }
         }.buttonStyle(.plain)
+            .foregroundStyle(ink)
+            .animation(JournalMotion.panel(reduced:reduceMotion),value:active)
     }
 }
 
@@ -336,7 +342,8 @@ struct StudioPicker: View {
         } catch {self.error(error.localizedDescription);return false}
     }
     var body: some View {
-        ScrollView {
+            // The shared inspector owns vertical scrolling and its height.
+            // Nested horizontal strips keep their own native scrolling.
             VStack(alignment:.leading,spacing:6) {
                 if workspaceTab == .templates || current == nil {
                     templateLibrary
@@ -362,7 +369,6 @@ struct StudioPicker: View {
                     }.frame(minHeight:44)
                 }
             }.font(.subheadline).buttonStyle(.plain)
-        }
         .onChange(of:previewPage == nil) {_,empty in
             if empty {selectedTemplate=nil;unplacedCount=0}
         }
@@ -540,36 +546,61 @@ struct StudioPicker: View {
     }
 
     @ViewBuilder private func groupPanel(_ recipe:MomentTemplate)->some View {
-        HStack(spacing:12) {
-            Button {
+        let locked=target.studioHasLockedMembers
+        HStack(spacing:8) {
+            arrangeMode(studioText("整体","Group"),icon:"viewfinder",selected:groupActive,id:"template-group-select",disabled:locked) {
                 slotEditing=false;drawing=false
                 selectGroup()
-            } label:{Label(studioText("整体","Group"),systemImage:"viewfinder")}
-                .accessibilityIdentifier("template-group-select")
-                .accessibilityAddTraits(groupActive ? .isSelected:[])
-            if recipe.capacity>1 {
-                Button {
-                    endGroup();drawing=false;slotEditing.toggle()
-                } label:{Label(studioText("换位","Swap"),systemImage:"arrow.left.arrow.right")}
-                    .accessibilityIdentifier(previewPage == nil ? "studio-slot-edit":"studio-preview-slot-edit")
-                    .accessibilityAddTraits(slotEditing ? .isSelected:[])
-                    .disabled(!target.items.contains{$0.studioMedia && $0.studioSlotIndex != nil})
             }
-        }.frame(minHeight:44)
-        if groupActive {
-            HStack(spacing:12) {
-                Button {scaleGroup(0.9)} label:{Image(systemName:"minus.magnifyingglass").frame(minWidth:44,minHeight:44)}
-                    .accessibilityLabel(studioText("缩小整体","Scale down"))
-                Button {scaleGroup(1.1)} label:{Image(systemName:"plus.magnifyingglass").frame(minWidth:44,minHeight:44)}
-                    .accessibilityLabel(studioText("放大整体","Scale up"))
-                ForEach(["center","left","right","top","bottom"],id:\.self) {direction in
-                    Button {alignGroup(direction)} label:{
-                        Image(systemName:direction=="center" ? "viewfinder":direction=="left" ? "align.horizontal.left":direction=="right" ? "align.horizontal.right":direction=="top" ? "align.vertical.top":"align.vertical.bottom")
-                            .frame(minWidth:32,minHeight:44)
-                    }.accessibilityLabel(direction)
+            if recipe.capacity>1 {
+                arrangeMode(studioText("换位","Swap"),icon:"arrow.left.arrow.right",selected:slotEditing,
+                    id:previewPage == nil ? "studio-slot-edit":"studio-preview-slot-edit",
+                    disabled:!target.items.contains{$0.studioMedia && $0.studioSlotIndex != nil}) {
+                    endGroup();drawing=false;slotEditing=true
                 }
-            }.frame(maxWidth:.infinity)
+            }
+            Spacer(minLength:0)
         }
+        if slotEditing {
+            Label(studioText("长按纸面素材，拖到目标位置","Hold and drag a photo to another slot"),systemImage:"hand.tap")
+                .font(.caption).foregroundStyle(.secondary)
+                .accessibilityIdentifier("studio-arrange-hint")
+        } else if groupActive {
+            Label(studioText("拖动选框移动，拖动角点缩放","Drag the frame to move, drag corners to resize"),systemImage:"hand.draw")
+                .font(.caption).foregroundStyle(.secondary)
+                .accessibilityIdentifier("studio-arrange-hint")
+            ScrollView(.horizontal,showsIndicators:false) {
+                HStack(spacing:4) {
+                    arrangeAction("minus.magnifyingglass",title:studioText("缩小","Scale down")) {scaleGroup(0.9)}
+                    arrangeAction("plus.magnifyingglass",title:studioText("放大","Scale up")) {scaleGroup(1.1)}
+                    arrangeAction("viewfinder",title:studioText("居中","Center")) {alignGroup("center")}
+                    arrangeAction("align.horizontal.left",title:studioText("左对齐","Align left")) {alignGroup("left")}
+                    arrangeAction("align.horizontal.right",title:studioText("右对齐","Align right")) {alignGroup("right")}
+                    arrangeAction("align.vertical.top",title:studioText("上对齐","Align top")) {alignGroup("top")}
+                    arrangeAction("align.vertical.bottom",title:studioText("下对齐","Align bottom")) {alignGroup("bottom")}
+                }
+            }.scrollBounceBehavior(.basedOnSize)
+        } else if locked {
+            Text(studioText("解锁模板成员后可整体移动","Unlock template members to move the group"))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func arrangeMode(_ title:String,icon:String,selected:Bool,id:String,disabled:Bool,action:@escaping()->Void)->some View {
+        Button(action:action) {
+            Label(title,systemImage:icon).font(.caption.weight(.medium))
+                .padding(.horizontal,12).frame(minHeight:44)
+                .background(selected ? Color.primary.opacity(0.10):Color.clear,in:RoundedRectangle(cornerRadius:8))
+                .contentShape(Rectangle())
+        }.accessibilityIdentifier(id)
+            .accessibilityAddTraits(selected ? .isSelected:[])
+            .disabled(disabled)
+    }
+
+    private func arrangeAction(_ icon:String,title:String,action:@escaping()->Void)->some View {
+        Button(action:action) {
+            Image(systemName:icon).font(.system(size:17)).frame(width:44,height:44).contentShape(Rectangle())
+        }.accessibilityLabel(title)
     }
 
     private func month(_ delta:Int,_ current:MomentTemplate) {

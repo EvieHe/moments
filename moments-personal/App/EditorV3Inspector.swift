@@ -125,6 +125,9 @@ struct EditorV3Panel<Content: View>: View {
     let surface: EditorV3Surface
     let close: () -> Void
     var compactContent:Bool=false
+    // Only drawers with intrinsically sized content opt in. Legacy fixed
+    // text/style workspaces keep their existing heights and touch targets.
+    var compactContentLimit:CGFloat?=nil
     var advance: (() -> Void)? = nil
     var textInspector:Bool=false
     var fixedTextTabs:Bool=false
@@ -134,7 +137,9 @@ struct EditorV3Panel<Content: View>: View {
     var cancelImmediately=false
     @ViewBuilder let content: () -> Content
     @State private var confirmDiscard=false
+    @State private var compactMeasuredHeight:CGFloat=0
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var panelHeight:CGFloat {
         if textInspector {
             let preferred:CGFloat=typeSize.isAccessibilitySize ? 340:300
@@ -150,7 +155,25 @@ struct EditorV3Panel<Content: View>: View {
                 // propagates it to descendant controls, shadowing Apply/Cancel.
                 // The 44pt category and footer rows leave enough room for a full
                 // channel row and slider; keep one fixed height across categories.
-                content().frame(height:panelHeight)
+                if let limit=compactContentLimit {
+                    ScrollView {
+                        VStack(alignment:.leading,spacing:3) {content()}
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .fixedSize(horizontal:false,vertical:true)
+                            .onGeometryChange(for:CGFloat.self) {proxy in
+                                ceil(proxy.size.height)
+                            } action:{height in
+                                guard height.isFinite,height>0,abs(height-compactMeasuredHeight)>=1 else{return}
+                                compactMeasuredHeight=height
+                            }
+                    }
+                    .scrollIndicators(.hidden)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height:min(limit,max(44,compactMeasuredHeight>0 ? compactMeasuredHeight:120)))
+                    .animation(JournalMotion.panel(reduced:reduceMotion),value:compactMeasuredHeight)
+                } else {
+                    content().frame(height:panelHeight)
+                }
             } else {
             HStack {
                 if cancel != nil {
