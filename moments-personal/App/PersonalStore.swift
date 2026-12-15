@@ -1294,6 +1294,9 @@ final class PersonalStore: ObservableObject {
 
     @Published private(set) var notebook = PersonalNotebook()
     private(set) var manifestRevision:UInt64=0
+    private var pageIndexRevision:UInt64?
+    private var pageKeyCache:[NotebookRef:[String]]=[:]
+    private var visibleDayCache:[String]?
     private var dailyIndexRevision: UInt64?
     private var dailyIndex: [String: [DailyStickerRecord]] = [:]
     private var dailyDateIndex: [String] = []
@@ -1716,14 +1719,28 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    private func refreshPageIndex() {
+        guard pageIndexRevision != manifestRevision else{return}
+        pageIndexRevision=manifestRevision
+        pageKeyCache.removeAll();visibleDayCache=nil
+    }
+
     func pageKeys(_ ref: NotebookRef) -> [String] {
+        refreshPageIndex()
+        if let cached=pageKeyCache[ref] {return cached}
+        let value=uncachedPageKeys(ref)
+        pageKeyCache[ref]=value
+        return value
+    }
+
+    private func uncachedPageKeys(_ ref: NotebookRef) -> [String] {
         switch ref {
         case .diary:
             let dated = (notebook.books ?? []).first { $0.id == JournalBook.diaryID }?.pageOrder ?? []
             let live = dated.reversed().map { PageRef.notebook(bookID: JournalBook.diaryID, pageID: $0).key }.filter { notebook.pages[$0] != nil }
             return live + visibleDays
         case .custom(let id):
-            guard let book = books.first(where: { $0.id == id }) else { return [] }
+            guard let book = notebook.books?.first(where: { $0.id == id && !$0.archived && $0.id != JournalBook.diaryID }) else { return [] }
             return book.pageOrder.map { PageRef.notebook(bookID: id, pageID: $0).key }.filter { notebook.pages[$0] != nil }
         }
     }
@@ -1976,15 +1993,26 @@ final class PersonalStore: ObservableObject {
     }
 
     var visibleDays: [String] {
-        Set(notebook.pages.keys).union(notebook.drafts.keys)
+        refreshPageIndex()
+        if let cached=visibleDayCache {return cached}
+        let value=Set(notebook.pages.keys).union(notebook.drafts.keys)
             .filter { PersonalDay.date($0) != nil && hasVisibleContent($0) }.sorted(by: >)
+        visibleDayCache=value
+        return value
     }
 
     private func persist(_ value: PersonalNotebook) throws {
         let span = JournalTrace.begin("ManifestPersist")
         defer { JournalTrace.end(span) }
         guard openingError == nil else { throw PersonalStorageError.unavailable }
-        try JSONEncoder().encode(value).write(to: manifest, options: .atomic)
+        let data:Data = try {
+            let encode=JournalTrace.begin("ManifestEncode")
+            defer {JournalTrace.end(encode)}
+            return try JSONEncoder().encode(value)
+        }()
+        let atomicWrite=JournalTrace.begin("ManifestAtomicWrite")
+        defer {JournalTrace.end(atomicWrite)}
+        try data.write(to:manifest,options:.atomic)
     }
 
     private func write(record: Bool = true, draftDay: String? = nil, _ operation: (inout PersonalNotebook) throws -> Void) throws {

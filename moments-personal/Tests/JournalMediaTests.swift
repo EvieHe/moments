@@ -439,6 +439,23 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertNil(loader.cached(url, tier: .small))
     }
 
+    func testPageIndexRefreshesAfterAppendAndArchive() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let first=try store.createBook(name:"Index",finish:.fine)
+        let ref=store.bookRef(first)
+        XCTAssertEqual(store.pageKeys(ref),[first])
+        XCTAssertEqual(store.pageKeys(ref),[first])
+        let second=try store.appendBookPage(ref)
+        XCTAssertEqual(store.pageKeys(ref),[first,second])
+        guard case .custom(let id)=ref else {XCTFail("Expected a custom book");return}
+        try store.archiveBook(id,archived:true)
+        XCTAssertTrue(store.pageKeys(ref).isEmpty)
+        try store.archiveBook(id,archived:false)
+        XCTAssertEqual(store.pageKeys(ref),[first,second])
+    }
+
     func testCancelledThumbnailRequestDoesNotScheduleDecode() async {
         let loader=JournalThumbnailLoader()
         let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

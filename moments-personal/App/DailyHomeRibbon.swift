@@ -594,6 +594,7 @@ struct DailyHomeRibbon: View {
             .personalRegion(.dailyRibbonViewport)
             .onChange(of:geometry.frame(in:.global),initial:true) {_,frame in motionGeometry.viewport=frame;updateMotion(motionGeometry.frames,viewport:frame)}
             .onChange(of:hostViewport) {_,_ in updateMotion(motionGeometry.frames,viewport:motionGeometry.viewport)}
+            .onChange(of:store.manifestRevision) {_,_ in updateMotion(motionGeometry.frames,viewport:motionGeometry.viewport)}
             .environment(\.journalMotionLoad,max(1,activeMotion.count))
         let loaded=ribbonMediaTasks(prepared,width:width,cellWidth:cellWidth)
         return ribbonStateLifecycle(loaded,width:width,cellWidth:cellWidth)

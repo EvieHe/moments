@@ -331,6 +331,10 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     @Published private(set) var sample = Sample()
     let window=NotebookPagerWindow()
     private weak var scroll: UIScrollView?
+    var isScrolling:Bool {
+        guard let scroll else{return false}
+        return scroll.isTracking || scroll.isDragging || scroll.isDecelerating || sample.moving
+    }
     private var link: CADisplayLink?
     private var offsetObservation: NSKeyValueObservation?
     private var previousOffset: CGFloat = 0

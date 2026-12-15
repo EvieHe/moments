@@ -1352,6 +1352,11 @@ struct PersonalRoot: View {
             if phase == .background {
                 // A provider can return after the editor has been suspended.
                 photoReadTask?.cancel();livePhotoImportTask?.cancel()
+                // Preserve the last anchor even if the idle-write task was
+                // waiting for a native scroll to settle when suspended.
+                if capture.route == .home,activeBook != nil,let key=currentCover {
+                    perform {try store.rememberPage(key)}
+                }
             }
             if phase != .active {
                 batchTask?.cancel()
@@ -2930,7 +2935,25 @@ struct PersonalRoot: View {
             .modifier(ConditionalRegion(region:region))
     }
 
+    private final class NotebookArtPlanCache {
+        var revision:UInt64?
+        var values:[[String]:[PersonalLayer]]=[:]
+    }
+    @State private var notebookArtPlans=NotebookArtPlanCache()
+
     private func notebookArt(_ keys: [String]) -> [PersonalLayer] {
+        let revision=store.manifestRevision
+        if notebookArtPlans.revision != revision {
+            notebookArtPlans.values.removeAll();notebookArtPlans.revision=revision
+        }
+        if let cached=notebookArtPlans.values[keys] {return cached}
+        let result=prepareNotebookArt(keys)
+        if notebookArtPlans.values.count>=24 {notebookArtPlans.values.removeAll()}
+        notebookArtPlans.values[keys]=result
+        return result
+    }
+
+    private func prepareNotebookArt(_ keys: [String]) -> [PersonalLayer] {
         var result: [PersonalLayer] = [], seen = Set<String>()
         // Traverse until enough distinct actual sticker instances are found.
         for key in keys {
@@ -3421,7 +3444,13 @@ struct PersonalRoot: View {
         .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
             guard homeNotebookFlight==nil,coverFlight==nil,let key=currentCover,bookKeys.contains(key) else{return}
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-            guard currentCover == key else { return }
+            // A slow drag/deceleration can retain the same center ID for
+            // >250ms. Do not encode the manifest on that animation frame.
+            while bookDensity==1 && notebookPagerMotion.isScrolling {
+                do {try await Task.sleep(for:.milliseconds(100))} catch {return}
+                guard !Task.isCancelled,currentCover==key,homeNotebookFlight==nil,coverFlight==nil else{return}
+            }
+            guard !Task.isCancelled,currentCover == key,capture.route == .home,activeBook != nil,scenePhase == .active else { return }
             perform { try store.rememberPage(key) }
         }
         .onChange(of: bookKeys) { previous, keys in
@@ -3454,7 +3483,7 @@ struct PersonalRoot: View {
             // Do not let that overwrite the explicit destination.
             guard bookDensity == density, bookFocusRequest == nil,
                   let key, bookKeys.contains(key) else { return }
-            currentCover = key
+            if currentCover != key {currentCover = key}
         })
     }
 
