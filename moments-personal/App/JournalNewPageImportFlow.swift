@@ -972,9 +972,12 @@ struct JournalNewPageImportFlow:View {
             }
             if creationActions.count == 1,let action=creationActions.first {
                 creationAction(action)
+            } else if dynamicTypeSize.isAccessibilitySize {
+                ScrollView {
+                    VStack(spacing:8) {ForEach(creationActions) {creationAction($0)}}
+                }.scrollBounceBehavior(.basedOnSize).frame(maxHeight:280)
             } else {
-                LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:0),spacing:8),
-                    count:dynamicTypeSize.isAccessibilitySize ? 1:2),spacing:8) {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:0),spacing:8),count:2),spacing:8) {
                     ForEach(creationActions) { choice in creationAction(choice) }
                 }.fixedSize(horizontal:false,vertical:true)
             }

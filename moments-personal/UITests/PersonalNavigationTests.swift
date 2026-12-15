@@ -568,6 +568,8 @@ final class PersonalNavigationTests: XCTestCase {
         root["notebook"]=notebook;root["media"]=media;root["version"]=4
         let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
         app.buttons["day-"+fixture.day].tap()
+        XCTAssertTrue(app.buttons["daily-back"].waitForExistence(timeout:5))
+        app.buttons["daily-back"].tap()
         let strip=app.scrollViews["daily-ribbon-"+fixture.day].firstMatch
         let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout:5))
@@ -598,6 +600,8 @@ final class PersonalNavigationTests: XCTestCase {
         // actual visible IDs rather than trusting the stored count.
         for _ in 0..<5 where !app.buttons["day-"+fixture.day].isHittable {browse.swipeDown()}
         app.buttons["day-"+fixture.day].tap()
+        XCTAssertTrue(app.buttons["daily-back"].waitForExistence(timeout:5))
+        app.buttons["daily-back"].tap()
         for _ in 0..<5 where !visible(){browse.swipeUp()}
         XCTAssertTrue(visible())
         let cards=strip.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-"))
@@ -4549,6 +4553,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(browse.waitForExistence(timeout:20))
         let rail=app.scrollViews["daily-ribbon-"+day].firstMatch
         app.buttons["day-"+day].tap()
+        XCTAssertTrue(app.buttons["daily-back"].waitForExistence(timeout:5))
+        app.buttons["daily-back"].tap()
         for _ in 0..<5 where !rail.isHittable {browse.swipeUp()}
         XCTAssertTrue(rail.exists && rail.isHittable)
         let railStart=ProcessInfo.processInfo.systemUptime
