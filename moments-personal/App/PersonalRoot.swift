@@ -2334,7 +2334,7 @@ struct PersonalRoot: View {
                 }
             }
             .contentMargins(.bottom,target ? 0:82,for:.scrollContent)
-            .modifier(HomeScrollEdgeFade(enabled: !target && !reduceTransparency && capture.held == nil))
+            .modifier(HomeScrollEdgeFade(enabled: !target && !reduceTransparency))
             .accessibilityIdentifier(target ? "capture-target-scroll" : "calendar-browse-scroll")
             .background {
                 if target { Color.clear.personalRegion(.targetsViewport) }
@@ -10754,8 +10754,8 @@ struct PersonalRoot: View {
             beginCreation(.collection,day:PersonalDay.today,scope:scope)
         } label: {
             Color.clear.aspectRatio(1,contentMode:.fit).overlay {
-                MomentIcon("plus",size:24).foregroundStyle(browseInk.opacity(0.72))
-                    .frame(width:46,height:46).background(browseTile.opacity(0.55),in:Circle())
+                MomentIcon("plus",size:24).foregroundStyle(libraryAppearance.ink.opacity(0.8))
+                    .frame(width:46,height:46).background(libraryAppearance.ink.opacity(0.10),in:Circle())
             }
         }.buttonStyle(.plain)
             .disabled(!interactive || !libraryImportEnabled)
@@ -11288,13 +11288,14 @@ struct PersonalRoot: View {
     }
 
     private func libraryAppearancePreview(_ appearance: HomeAppearance) -> some View {
-        let keys = store.notebook.stickers.values.sorted { $0.created > $1.created }.prefix(8).map(\.id)
+        let columns = StickerCollectionDensity.clamp(libraryColumns)
+        let keys = store.notebook.stickers.values.sorted { $0.created > $1.created }.prefix(columns * 2).map(\.id)
+        let tier: JournalPreviewTier = columns <= 3 ? .medium : .small
         return VStack(alignment: .leading, spacing: 12) {
             Text(studioText("贴纸", "Stickers")).font(.title2.weight(.semibold)).foregroundStyle(appearance.ink)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 12) {
+            LazyVGrid(columns: StickerGridMetrics.columns(columns), spacing: StickerGridMetrics.rowGap) {
                 ForEach(keys, id: \.self) { key in
-                    CollectionStickerArtwork(store: store, id: key, tier: .small)
-                        .frame(height: 58)
+                    StickerGridArtwork(store:store,asset:key,tier:tier,selected:false,reveal:.immediate,revealOrder:0)
                 }
             }
             if keys.isEmpty { Text(studioText("暂无贴纸", "No stickers yet")).font(.caption).foregroundStyle(appearance.ink) }
