@@ -43,11 +43,8 @@ enum WinterLifeTemplate:String,Codable,CaseIterable {
         case .forest:return [31180711]
         }
     }
-    func sampleName(_ index:Int)->String? {
-        guard sampleIDs.indices.contains(index) else{return nil}
-        return "moments-winter-photo-\(sampleIDs[index])"
-    }
-    static let quietBackground="moments-winter-photo-34110996"
+    var posterName:String {"moments-winter-poster-"+rawValue}
+    static let quietBackground="moments-winter-quiet-art"
     static let moonAsset="ds2-ins-winter-full-moon"
     static let crescentAsset="ds2-ins-winter-crescent"
     static let heartAsset="ds2-ins-winter-silver-heart"
@@ -55,8 +52,8 @@ enum WinterLifeTemplate:String,Codable,CaseIterable {
     // Resolve once, never repeatedly decode the asset pack during scrolling.
     static let assetsReady:Bool = {
         guard Bundle.main.url(forResource:"winter-v4-approved",withExtension:"json") != nil else{return false}
-        let samples=allCases.flatMap{recipe in recipe.sampleIDs.indices.compactMap{recipe.sampleName($0)}}
-        guard (samples+[quietBackground]).allSatisfy({UIImage(named:$0) != nil}) else{return false}
+        let posters=allCases.map(\.posterName)
+        guard (posters+[quietBackground]).allSatisfy({UIImage(named:$0) != nil}) else{return false}
         return [moonAsset,crescentAsset,heartAsset].allSatisfy{ id in
             guard let asset=VectorKitBundle.asset(id) else{return false}
             return UIImage(named:asset.xcodeAssetName) != nil
@@ -129,12 +126,13 @@ struct StudioInstanceTransform: Codable, Equatable {
 /// Portable description. No asset keys, filenames, source photos or page identifiers.
 struct MomentTemplate: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable {
-        case lamp, summer, coast
+        case lamp, summer, coast, winter
         var title: String {
             switch self {
             case .lamp: return studioText("灯下月历","Lamplight")
             case .summer: return studioText("留在夏天","Summer")
             case .coast: return studioText("海边来信","By the sea")
+            case .winter: return studioText("冬日","Winter")
             }
         }
     }
@@ -256,13 +254,13 @@ struct MomentTemplate: Codable, Equatable {
         motion = .initial
         motion.order = .layers
         switch kind {
-        case .lamp: caption = ""; motion.effect = .cascade; motion.stagger = 0.043
+        case .lamp,.winter: caption = ""; motion.effect = .cascade; motion.stagger = 0.043
         case .summer: caption = "Stay in summer."; motion.effect = .pop; motion.stagger = 0.105
         case .coast: caption = "A better\nview, just\none ladder\naway."; motion.effect = .drift; motion.coastalWipe = true
         }
     }
     init(winter definition:WinterLifeTemplate,date:Date=Date()) {
-        self.init(.summer,date:date)
+        self.init(.winter,date:date)
         winterLife=definition
         editableForeground=true
         caption=definition.defaultCaption
@@ -350,7 +348,8 @@ struct MomentTemplate: Codable, Equatable {
     }
     var valid: Bool {
         guard extrasValid,
-              winterLife.map({kind == .summer && calendarDefinition == nil && !slots.isEmpty && editableForeground == true && slots.count == $0.frames.count}) ?? true,
+              (kind == .winter) == (winterLife != nil),
+              winterLife.map({calendarDefinition == nil && !slots.isEmpty && editableForeground == true && slots.count == $0.frames.count}) ?? true,
               hiddenForegroundRoles?.isSubset(of:Self.portableForegroundRoleIDs) ?? true,
               initialTransform.map({$0.valid && periodDriven}) ?? true,
               lampMediaSettings.map({$0.valid && kind == .lamp && calendarDefinition == nil}) ?? true,
@@ -391,6 +390,9 @@ struct MomentTemplate: Codable, Equatable {
         case .lamp:
             let j = offset+i
             box = CGRect(x:85 + Double(j%7)*152.5,y:762 + Double(j/7)*cellHeight,width:152.5,height:cellHeight)
+        case .winter:
+            // Only reached for a malformed recipe; valid winter slots are explicit.
+            box = CGRect(x:0,y:0,width:1290,height:1720)
         case .summer:
             let boxes = [CGRect(x:316,y:217,width:381,height:509),CGRect(x:194,y:699,width:444,height:320),
                          CGRect(x:676,y:792,width:443,height:354),CGRect(x:452,y:1066,width:278,height:370)]
@@ -470,6 +472,7 @@ struct MomentTemplate: Codable, Equatable {
     }
     func apply(to source: PersonalPage, preserveLamplightGrid: Bool = false) throws -> PersonalPage {
         guard valid, source.calendarSheet == nil, source.compositionPaper == nil else {throw PersonalStorageError.invalid}
+        if winterLife != nil, !WinterLifeTemplate.assetsReady {throw PersonalStorageError.unavailable}
         if let definition=calendarDefinition {
             let paper=(source.paperRatio ?? .portrait).extent
             guard definition.slots(in:paper)?.count==capacity,capacity>0 else{throw PersonalStorageError.paperOverflow}
@@ -733,6 +736,7 @@ extension MomentTemplate {
                 let j=offset+i
                 text("date-\(i)",String(i+1),design(112+Double(j%7)*152.5,781+Double(j/7)*cellHeight),50*u,22*u,white,opacity:0.9,date:String(format:"%04d-%02d-%02d",year,month,i+1))
             }
+        case .winter: break // Authored by the winter definition above.
         case .summer:
             text("caption",caption,design(903,641),294*u,18*u,dark)
             text("heading","The wild places",design(884,278),340*u,36*u,white,font:"SnellRoundhand")
@@ -927,6 +931,7 @@ struct StudioArtwork: View, Animatable {
                 }
                 let colors: [Color]
                 switch recipe.kind {
+                case .winter: colors = [.white]
                 case .summer: colors = [Color(red:0.75,green:0.80,blue:0.77),Color(red:0.66,green:0.78,blue:0.68),Color(red:0.39,green:0.58,blue:0.35)]
                 case .coast: colors = [Color(red:0.97,green:0.94,blue:0.87),Color(red:0.95,green:0.92,blue:0.85)]
                 case .lamp: colors = [Color(red:0.13,green:0.07,blue:0.03),Color(red:0.52,green:0.33,blue:0.16),Color(red:0.35,green:0.26,blue:0.19)]
@@ -983,6 +988,7 @@ struct StudioArtwork: View, Animatable {
                 let j = offset+i
                 c.draw(label(String(i+1),22,.white.opacity(0.78)),at:CGPoint(x:96+Double(j%7)*152.5,y:781+Double(j/7)*h),anchor:.leading)
             }
+        case .winter: return // All ornaments are real editable objects.
         case .summer:
             c.opacity=progress
             var tape = c

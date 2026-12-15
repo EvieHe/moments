@@ -468,7 +468,7 @@ struct StudioPicker: View {
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:12) {
                         ForEach(catalog.filter{category.includes($0)},id:\.catalogID) { recipe in
-                            card(recipe,recipe.displayTitle)
+                            card(recipe,recipe.displayTitle,catalogSample:true)
                         }
                         if category == .mine || category == .all {
                             ForEach(savedPresets) {preset in
@@ -612,7 +612,7 @@ struct StudioPicker: View {
         // Keep custom slots and authored geometry (including a deleted grid).
         apply(next,nil,true)
     }
-    private func card(_ recipe:MomentTemplate,_ name:String)->some View {
+    private func card(_ recipe:MomentTemplate,_ name:String,catalogSample:Bool=false)->some View {
         Button {
             var target=recipe
             if selectedTemplate == nil, let active=page.studio, active.kind == .lamp,
@@ -628,8 +628,8 @@ struct StudioPicker: View {
             VStack(spacing:5) {
                 let media=mediaCandidates
                 let count=min(recipe.capacity,31)
-                let shown=Array(0..<count).filter{i in media.isEmpty ? recipe.kind != .lamp || i%3 == 1:i<media.count}
-                StudioTemplateArt(recipe:recipe,store:store,paper:page.fixedBounds ?? JournalPaperRatio.portrait.extent,filledSlots:shown) {i in
+                let shown=Array(0..<count).filter{i in media.isEmpty ? (recipe.winterLife == nil && (recipe.kind != .lamp || i%3 == 1)):i<media.count}
+                StudioTemplateArt(recipe:recipe,store:store,paper:page.fixedBounds ?? JournalPaperRatio.portrait.extent,filledSlots:shown,catalogPoster:catalogSample && media.isEmpty) {i in
                     if i<media.count {
                         if let image=stagedImage(media[i].sticker) {
                             Image(uiImage:image).resizable().aspectRatio(contentMode:media[i].isSticker ? .fit:.fill)
@@ -639,7 +639,7 @@ struct StudioPicker: View {
                             }
                         }
                     } else {
-                        Image(recipe.winterLife?.sampleName(i) ?? (i%2==0 ? "moments-voyage-ocean":"moments-voyage-forest")).resizable().scaledToFill()
+                        Image(i%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
                     }
                 }.frame(width:66,height:88).clipShape(RoundedRectangle(cornerRadius:7))
                  .overlay {if recipe == (selectedTemplate ?? page.studio) {RoundedRectangle(cornerRadius:7).strokeBorder(lineWidth:2)}}
@@ -656,11 +656,20 @@ struct StudioTemplateArt<Media:View>:View {
     let store:PersonalStore
     let paper:CGRect
     let filledSlots:[Int]
+    let catalogPoster:Bool
     let media:(Int)->Media
-    init(recipe:MomentTemplate,store:PersonalStore,paper:CGRect,filledSlots:[Int],@ViewBuilder media:@escaping(Int)->Media) {
-        self.recipe=recipe;self.store=store;self.paper=paper;self.filledSlots=filledSlots;self.media=media
+    init(recipe:MomentTemplate,store:PersonalStore,paper:CGRect,filledSlots:[Int],catalogPoster:Bool=false,@ViewBuilder media:@escaping(Int)->Media) {
+        self.recipe=recipe;self.store=store;self.paper=paper;self.filledSlots=filledSlots;self.catalogPoster=catalogPoster;self.media=media
     }
-    var body:some View {
+    @ViewBuilder var body:some View {
+        if catalogPoster,let winter=recipe.winterLife,WinterLifeTemplate.assetsReady {
+            // Composed preview only. Never insert sample photography into user media.
+            Image(winter.posterName).resizable().scaledToFit()
+                .aspectRatio(paper.width/paper.height,contentMode:.fit)
+                .accessibilityHidden(true)
+        } else { liveArt }
+    }
+    private var liveArt:some View {
         Rectangle().fill(.clear).aspectRatio(paper.width/paper.height,contentMode:.fit)
             .overlay {
                 GeometryReader { proxy in
@@ -702,7 +711,10 @@ struct StudioTemplateArt<Media:View>:View {
                 if recipe.winterLife != nil {
                     GeometryReader { proxy in
                         let unit=proxy.size.width/paper.width
-                        let layers=recipe.generatedForeground(in:paper).filter(\.isDecoration)
+                        let layers=recipe.generatedForeground(in:paper).filter(\.isDecoration).compactMap { layer in
+                            guard let transform=recipe.initialTransform else{return layer}
+                            return try? transform.applying(to:layer)
+                        }
                         ForEach(layers) { layer in
                             if let value=layer.decoration {
                                 let size=layer.logicalSize()

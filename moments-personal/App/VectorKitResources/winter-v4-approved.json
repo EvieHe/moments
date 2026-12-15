@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "status": "approved",
+  "approvalBasis": "User confirmed V4, supplied all source photographs and NASA replacements, explicitly authorized completion and size optimization. V7 local actual-pixel composite check. Not native CI approval.",
+  "assets": [
+    {
+      "name": "ds2-ins-winter-crescent",
+      "file": "ds2-ins-winter-crescent.png",
+      "size": [
+        160,
+        160
+      ],
+      "sha256": "54e3fc74de40c46e598e1a4c5269a911f4d5a4908a477c5ef2cda49356ad9f7e",
+      "source": "NASA/JSC iss071e407666 https://commons.wikimedia.org/wiki/File:A_waning_crescent_moon_hangs_against_the_black_of_space_(iss071e407666).jpg",
+      "pexels": [],
+      "bytes": 4378,
+      "blob": "055f62c4ed830999596cb0a708ef356de8a7e93c",
+      "purpose": "reusable-sticker",
+      "sourceURLs": []
+    },
+    {
+      "name": "ds2-ins-winter-full-moon",
+      "file": "ds2-ins-winter-full-moon.png",
+      "size": [
+        288,
+        288
+      ],
+      "sha256": "5a639d591405ad8dc8bc5252fb6e3891456302579663b6d7807be9c076a5b961",
+      "source": "NASA/JPL PIA00405 https://commons.wikimedia.org/wiki/File:Full_moon.png",
+      "pexels": [],
+      "bytes": 28957,
+      "blob": "3ea5b5dea539f0e3ee2c1ca4f4207158db525d92",
+      "purpose": "reusable-sticker",
+      "sourceURLs": []
+    },
+    {
+      "name": "ds2-ins-winter-silver-heart",
+      "file": "ds2-ins-winter-silver-heart.png",
+      "size": [
+        280,
+        232
+      ],
+      "sha256": "5cb2965f7339993862b3d44de919398d4036c423b7efdd57e8044e5a4b99efb3",
+      "source": "Moments original silver-thread SVG",
+      "pexels": [],
+      "bytes": 18309,
+      "blob": "283fe269b05455c3e94c918bbd425b9e6d53b5e3",
+      "purpose": "reusable-sticker",
+      "sourceURLs": []
+    },
+    {
+      "name": "moments-winter-poster-forest",
+      "file": "moments-winter-poster-forest.jpg",
+      "size": [
+        360,
+        480
+      ],
+      "sha256": "a5307eb5d9c47eefc54e6cd85ba79f01cb1961300a66c2ab64a5c2bc40878398",
+      "source": "Pexels + original layout / graphic composition",
+      "pexels": [
+        31180711
+      ],
+      "bytes": 20759,
+      "blob": "54ae6ba9bde463774b074a879ea5727f474d4734",
+      "purpose": "catalog-only-composed-preview",
+      "sourceURLs": [
+        "https://www.pexels.com/photo/31180711/"
+      ]
+    },
+    {
+      "name": "moments-winter-poster-goodnight",
+      "file": "moments-winter-poster-goodnight.jpg",
+      "size": [
+        360,
+        480
+      ],
+      "sha256": "bbbe3903026d4eca50fd3d40d165071ed73f94bf8dc93ae4aa8ff88aa615cd85",
+      "source": "Pexels + original layout / graphic composition",
+      "pexels": [
+        4544732,
+        4544733
+      ],
+      "bytes": 13097,
+      "blob": "c18db788e692bfb82be169b1c0a9c07c48278dc6",
+      "purpose": "catalog-only-composed-preview",
+      "sourceURLs": [
+        "https://www.pexels.com/photo/4544732/",
+        "https://www.pexels.com/photo/4544733/"
+      ]
+    },
+    {
+      "name": "moments-winter-poster-moon",
+      "file": "moments-winter-poster-moon.jpg",
+      "size": [
+        360,
+        480
+      ],
+      "sha256": "355cb49ee11dd0465ab8831d1824c00782d522c7e248144076bf8be0ab2e8564",
+      "source": "Pexels + original layout / graphic composition",
+      "pexels": [
+        34918973,
+        37311125
+      ],
+      "bytes": 17966,
+      "blob": "f9c0d2580133ca45710646c93a3295eb547d192d",
+      "purpose": "catalog-only-composed-preview",
+      "sourceURLs": [
+        "https://www.pexels.com/photo/34918973/",
+        "https://www.pexels.com/photo/37311125/"
+      ]
+    },
+    {
+      "name": "moments-winter-poster-quiet",
+      "file": "moments-winter-poster-quiet.jpg",
+      "size": [
+        360,
+        480
+      ],
+      "sha256": "b186a715046c653dee6958a24bff5ad133357908b062ed72c3f604e9e7bf3736",
+      "source": "Pexels + original layout / graphic composition",
+      "pexels": [
+        34110996,
+        37311125,
+        32850353,
+        30925512,
+        30536462
+      ],
+      "bytes": 31311,
+      "blob": "afeb5fb1b8313aea846cb664145ffdfb49d517fd",
+      "purpose": "catalog-only-composed-preview",
+      "sourceURLs": [
+        "https://www.pexels.com/photo/34110996/",
+        "https://www.pexels.com/photo/37311125/",
+        "https://www.pexels.com/photo/32850353/",
+        "https://www.pexels.com/photo/30925512/",
+        "https://www.pexels.com/photo/30536462/"
+      ]
+    },
+    {
+      "name": "moments-winter-poster-winterwish",
+      "file": "moments-winter-poster-winterwish.jpg",
+      "size": [
+        360,
+        480
+      ],
+      "sha256": "dac142b36206e03d15b69534da05098e03a569e3268af159d61139f412a21382",
+      "source": "Pexels + original layout / graphic composition",
+      "pexels": [
+        35412876
+      ],
+      "bytes": 13612,
+      "blob": "d86c9a31a048c0a4786b83c8aab688a8dc743bc8",
+      "purpose": "catalog-only-composed-preview",
+      "sourceURLs": [
+        "https://www.pexels.com/photo/35412876/"
+      ]
+    },
+    {
+      "name": "moments-winter-quiet-art",
+      "file": "moments-winter-quiet-art.jpg",
+      "size": [
+        600,
+        800
+      ],
+      "sha256": "0460c06c3c15dc62340cfb77739a3827cdfabee91edc75ef036adc43a858cd68",
+      "source": "Pexels + original layout / graphic composition",
+      "pexels": [
+        34110996,
+        37311125
+      ],
+      "bytes": 58478,
+      "blob": "21dc36de7ec11e99f01e808f7d2f16df85a8437f",
+      "purpose": "template-only-composed-background",
+      "sourceURLs": [
+        "https://www.pexels.com/photo/34110996/",
+        "https://www.pexels.com/photo/37311125/"
+      ]
+    }
+  ],
+  "license": "https://www.pexels.com/terms-of-service/ section 5: composed new creative works only; no standalone example photographs. NASA public domain US file pages recorded. No endorsement implied.",
+  "nativeVerification": "pending",
+  "font": "Editable existing OfficeTypeWritter lookup with mono fallback; no new font file distributed."
+}

@@ -4154,7 +4154,7 @@ final class PersonalStore: ObservableObject {
            old.editableForeground == true,recipe.periodDriven {
             return try studioPeriodProposal(recipe,old:old,source:source)
         }
-        if preserveLamplightGrid,keeping==nil,let old=source.studio,old.kind==recipe.kind {
+        if preserveLamplightGrid,keeping==nil,recipe.periodDriven,let old=source.studio,old.kind==recipe.kind {
             // The month arrows are period navigation, not template application.
             // Preserve all authored objects, background, deleted grid and shelf.
             var next=source

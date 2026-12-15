@@ -1023,7 +1023,7 @@ struct JournalNewPageImportFlow:View {
             if count>0 {loadCreation(.template,previewOnly:true)}
         } label:{
             VStack(spacing:8) {
-                creationTemplateArt(candidate)
+                creationTemplateArt(candidate,catalogSample:id==candidate.catalogID)
                 Text(title).font(.subheadline.weight(.medium))
             }.frame(minHeight:44)
         }.buttonStyle(.plain).accessibilityIdentifier("creation-template-"+id)
@@ -1069,14 +1069,14 @@ struct JournalNewPageImportFlow:View {
         }.frame(maxWidth:.infinity).background(Color(uiColor:.systemBackground))
     }
 
-    private func creationTemplateArt(_ recipe:MomentTemplate,withSelection:Bool=false)->some View {
+    private func creationTemplateArt(_ recipe:MomentTemplate,withSelection:Bool=false,catalogSample:Bool=false)->some View {
         let paper=store.bookPaperRatio(creationRef).extent
         let sorted=templateThumbnails.sorted{$0.key<$1.key}
         let previews=sorted.map(\.value)
         let order=templatePermutation(originalIndices:sorted.map(\.key),stickers:stickerIDs)
         let filled=withSelection ? Array(0..<min(recipe.capacity,order.count)):
-            Array(0..<min(recipe.capacity,31)).filter{recipe.kind != .lamp || $0%3 == 1}
-        return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled) { index in
+            Array(0..<min(recipe.capacity,31)).filter{recipe.winterLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
+        return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample) { index in
             if withSelection {
                 let mediaIndex=order[index]
                 if previews.indices.contains(mediaIndex) {
@@ -1085,7 +1085,7 @@ struct JournalNewPageImportFlow:View {
                     CollectionStickerArtwork(store:store,id:stickerIDs[mediaIndex-previews.count],tier:.small)
                 }
             } else {
-                Image(recipe.winterLife?.sampleName(index) ?? (index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest")).resizable().scaledToFill()
+                Image(index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
             }
         }.clipShape(RoundedRectangle(cornerRadius:10))
     }

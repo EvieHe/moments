@@ -28,7 +28,28 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(MomentTemplate.self,from:JSONEncoder().encode(legacy)).winterLife)
         let catalog=MomentTemplate.catalog()
         XCTAssertEqual(catalog.filter(\.periodDriven).count,5)
-        XCTAssertEqual(catalog.filter{!$0.periodDriven}.count,WinterLifeTemplate.assetsReady ? 5:2)
+        XCTAssertTrue(WinterLifeTemplate.assetsReady,"Every shipped winter asset must be available offline")
+        XCTAssertEqual(catalog.filter{!$0.periodDriven}.map(\.catalogID),recipes.map(\.catalogID))
+        XCTAssertTrue(catalog.allSatisfy{$0.catalogID != "summer" && $0.catalogID != "coast"})
+        for definition in WinterLifeTemplate.allCases { XCTAssertNotNil(UIImage(named:definition.posterName)) }
+        XCTAssertNotNil(UIImage(named:WinterLifeTemplate.quietBackground))
+        for id in [WinterLifeTemplate.moonAsset,WinterLifeTemplate.crescentAsset,WinterLifeTemplate.heartAsset] {
+            let asset=try XCTUnwrap(VectorKitBundle.asset(id))
+            XCTAssertNotNil(UIImage(named:asset.xcodeAssetName))
+        }
+        enum OldKind:String,Codable {case lamp,summer,coast}
+        struct OldReader:Decodable {let kind:OldKind}
+        XCTAssertThrowsError(try JSONDecoder().decode(OldReader.self,from:JSONEncoder().encode(recipes[0])))
+    }
+
+    func testWinterTemplateExchangeRetainsDefinition() throws {
+        for recipe in MomentTemplate.winterCatalog() {
+            let data=try JSONEncoder().encode(recipe)
+            let reopened=try JSONDecoder().decode(MomentTemplate.self,from:data)
+            XCTAssertEqual(reopened,recipe)
+            XCTAssertEqual(reopened.kind,.winter)
+            XCTAssertEqual(reopened.generatedForeground(in:JournalPaperRatio.portrait.extent),recipe.generatedForeground(in:JournalPaperRatio.portrait.extent))
+        }
     }
 
     func testWinterSilverHeartMotionPreservesQuietSheen() throws {
@@ -70,6 +91,10 @@ final class MomentTemplateTests: XCTestCase {
         for recipe in MomentTemplate.winterCatalog() {
             let empty=try recipe.apply(to:page(0))
             XCTAssertTrue(empty.items.allSatisfy{!$0.studioMedia})
+            XCTAssertEqual(empty.items.count,recipe.generatedForeground(in:JournalPaperRatio.portrait.extent).count)
+            let captured=try MomentTemplate.capture(empty,includeBackground:true,includeAuthored:false)
+            XCTAssertEqual(captured.winterLife,recipe.winterLife)
+            XCTAssertEqual(captured.capacity,recipe.capacity)
             let source=page(recipe.capacity)
             let applied=try recipe.apply(to:source)
             XCTAssertEqual(Set(source.items.map(\.id)),Set(applied.items.filter(\.studioMedia).map(\.id)))

@@ -1943,15 +1943,17 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     func testStudioWorkspaceDockStaysBelowActiveDrawerAndArrangeExplainsGesture() throws {
         continueAfterFailure=false
-        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let fixture=try mixedJournalBackup()
         let app=app(run:UUID().uuidString,backup:fixture.data)
         app.buttons["day-"+fixture.day].tap()
         openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
         r4FitLegacyPaperIfNeeded(app)
         app.buttons["editor-template-menu"].tap()
-        let summer=app.buttons["Summer"]
-        XCTAssertTrue(summer.waitForExistence(timeout:5));summer.tap()
+        let life=app.buttons["Life"]
+        XCTAssertTrue(life.waitForExistence(timeout:5));life.tap()
+        let winter=app.buttons["quiet days"]
+        XCTAssertTrue(winter.waitForExistence(timeout:5));winter.tap()
         let apply=app.buttons["studio-apply-preview"]
         XCTAssertTrue(apply.waitForExistence(timeout:5));apply.tap()
         let presets=app.buttons["editor-template-menu"]
@@ -1974,18 +1976,20 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     func testAppliedStudioTemplateFirstTapRestoresIndependentEditing() throws {
         continueAfterFailure=false
-        let fixture=try mixedJournalBackup(twoPhotos:true)
+        let fixture=try mixedJournalBackup()
         let app=app(run:UUID().uuidString,backup:fixture.data)
         app.buttons["day-"+fixture.day].tap()
         openSelectedDailyJournal(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
         r4FitLegacyPaperIfNeeded(app)
         let photos=r4MediaIDs(app,label:"Placed photo"),stickers=r4MediaIDs(app)
-        XCTAssertEqual(photos.count,2);XCTAssertEqual(stickers.count,2)
+        XCTAssertEqual(photos.count,1);XCTAssertEqual(stickers.count,2)
         let presets=app.buttons["editor-template-menu"]
         XCTAssertTrue(presets.waitForExistence(timeout:5));presets.tap()
-        let summer=app.buttons["Summer"]
-        XCTAssertTrue(summer.waitForExistence(timeout:5));summer.tap()
+        let life=app.buttons["Life"]
+        XCTAssertTrue(life.waitForExistence(timeout:5));life.tap()
+        let winter=app.buttons["quiet days"]
+        XCTAssertTrue(winter.waitForExistence(timeout:5));winter.tap()
         let apply=app.buttons["studio-apply-preview"]
         XCTAssertTrue(apply.waitForExistence(timeout:5));apply.tap()
         XCTAssertFalse(app.buttons["studio-choose-media"].exists,
