@@ -380,7 +380,7 @@ struct DailyHomeRibbon: View {
         return ZStack {
             ForEach(Array(visible.enumerated()),id:\.element.id) {index,record in
                 let center=leading+CGFloat(index)*(cellWidth+gap)+cellWidth/2+translation
-                let pose=DailyRibbonGeometry.depth(center:center,viewport:width,cellWidth:cellWidth)
+                let pose=environmentMotionEnabled && !reduceMotion ? DailyRibbonGeometry.depth(center:center,viewport:width,cellWidth:cellWidth):DailyRibbonGeometry.Depth(scale:1,opacity:1,y:0)
                 StickerGridArtwork(store:store,asset:record.asset,tier:cellWidth>=115 ? .medium:.small,surfaceBackdrop:false)
                     .frame(width:cellWidth,height:rowHeight-8)
                     .scaleEffect(pose.scale).opacity(pose.opacity)
@@ -478,7 +478,7 @@ struct DailyHomeRibbon: View {
             }
             // Move content, not the viewport. The native pan remains reachable
             // even when the outgoing day has almost left the screen.
-            .offset(x:edgeDirection != nil && !reduceMotion ? edgeShift-nativeBounce:0)
+            .offset(x:edgeDirection != nil && !reduceMotion && environmentMotionEnabled ? edgeShift-nativeBounce:0)
         }
         .accessibilityIdentifier("daily-ribbon-" + day)
         .scrollIndicators(.hidden)
@@ -607,7 +607,11 @@ struct DailyHomeRibbon: View {
                     dragging=false;pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false
                     let count=CGFloat(records.count)
                     contentLeading=enterAtEnd ? min(0,width-(count*cellWidth+max(0,count-1)*gap+2*inset)):0
-                    scrollAnchor.wrappedValue=enterAtEnd ? records.last?.id:records.first?.id
+                    if let current=scrollAnchor.wrappedValue, records.contains(where: {$0.id==current}) {
+                        scrollAnchor.wrappedValue=current
+                    } else {
+                        scrollAnchor.wrappedValue=enterAtEnd ? records.last?.id:records.first?.id
+                    }
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) {_ in
