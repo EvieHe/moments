@@ -520,3 +520,32 @@ struct NotebookCoverAppearanceEditor: View {
         catch { self.error = studioText("封面未保存，请重试。", "Cover could not be saved.") }
     }
 }
+
+
+// Shared space typography and control vocabulary. The paper artwork and
+// editor font choices remain independent of the app's chrome.
+enum MomentSpaceTypography {
+    static let title=Font.largeTitle.weight(.semibold)
+    static let section=Font.title3.weight(.semibold)
+    static let item=Font.subheadline.weight(.medium)
+    static let metadata=Font.caption2
+}
+
+struct MomentGlassCapsule:View {
+    let active:Bool
+    let tint:Color
+    let control:Color
+    let reducedTransparency:Bool
+    var body:some View {
+        Capsule()
+            .fill(reducedTransparency ? control:Color.clear)
+            .background {
+                if !reducedTransparency {Capsule().fill(.ultraThinMaterial)}
+            }
+            .overlay {
+                Capsule().fill(active ? tint.opacity(reducedTransparency ? 0.8:0.40):control.opacity(0.10))
+            }
+            .overlay {Capsule().strokeBorder(.white.opacity(reducedTransparency ? 0:0.55),lineWidth:0.75)}
+            .allowsHitTesting(false)
+    }
+}

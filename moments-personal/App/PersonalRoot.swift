@@ -1167,7 +1167,7 @@ struct PersonalRoot: View {
                             if let key=flight.page,let artwork=flight.artwork {
                                 JournalCoverPreview(day:key,page:artwork,theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
                                     .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
-                                    .clipShape(RoundedRectangle(cornerRadius:8))
+                                    .modifier(NotebookPaperEdge(radius:8))
                             } else {Color.clear}
                         }
                     }
@@ -2158,7 +2158,7 @@ struct PersonalRoot: View {
         let ink = stickerTab ? libraryInk : homeInk
         return AnyView(HStack(spacing: 6) {
             Text(MomentL10n.text(tab.rawValue))
-                .font(.system(size: 29, weight: .semibold)).foregroundStyle(ink)
+                .font(MomentSpaceTypography.title).foregroundStyle(ink)
             Spacer(minLength: 0)
             StartupDeferredView { stickerTab ? libraryBrowseActions : journalBrowseActions }
         }.foregroundStyle(ink).padding(.horizontal, 18).padding(.top, 4))
@@ -2850,7 +2850,7 @@ struct PersonalRoot: View {
     private func notebookBanners(target:Bool=false) -> some View {
         LazyVStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("Notebooks").font(.system(size: 19, weight: .semibold))
+                Text("Notebooks").font(MomentSpaceTypography.section)
                     .foregroundStyle(target ? browseInk : homeShelfInk)
                 Spacer()
                 if !target {
@@ -2907,10 +2907,10 @@ struct PersonalRoot: View {
                     }
                     .opacity(homeNotebookFlight?.origin.ref == ref ? 0 : 1)
                 VStack(alignment:.leading,spacing:2) {
-                    Text(store.bookName(ref)).font(.subheadline.weight(.medium))
+                    Text(store.bookName(ref)).font(MomentSpaceTypography.item)
                         .lineLimit(1).foregroundStyle(homeShelfInk)
                     Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
-                        .font(.caption2).foregroundStyle(homeShelfInk.opacity(0.70))
+                        .font(MomentSpaceTypography.metadata).foregroundStyle(homeShelfInk.opacity(0.70))
                 }.padding(.leading,5)
             }.foregroundStyle(browseInk).contentShape(Rectangle())
         }.buttonStyle(.plain)
@@ -3288,7 +3288,10 @@ struct PersonalRoot: View {
     }
 
     private func closeNotebook() {
-        if let flight=homeNotebookFlight {settleShelfFlight(flight.id,to:0);return}
+        if let flight=homeNotebookFlight {
+            shelfMotion.interrupt()
+            settleShelfFlight(flight.id,to:0);return
+        }
         let key=currentCover
         let inner=key.flatMap { capture.frames[.cover($0)] }
         let origin=homeNotebookOrigin
@@ -3338,8 +3341,8 @@ struct PersonalRoot: View {
         Task { @MainActor in
             await Task.yield()
             guard homeNotebookFlight?.id==flight.id,shelfDragBase==nil else{return}
-            if opening,let page,let rect=capture.frames[.cover(page)],let viewport=capture.frames[.coverViewport],
-               JournalMotion.usableCover(rect,viewport:viewport) {
+            if opening,let page,currentCover==page,let rect=capture.frames[.cover(page)],let viewport=capture.frames[.coverViewport],
+               JournalMotion.usableCover(rect,viewport:viewport),abs(rect.midX-viewport.midX)<6 {
                 homeNotebookFlight?.innerRect=rect
             }
             settleShelfFlight(flight.id,to:opening ? 1:0)
@@ -3410,7 +3413,7 @@ struct PersonalRoot: View {
                 }
                 Spacer(minLength: 0)
                 Text(activeBook.map { store.bookName($0) } ?? MomentL10n.text("Notebook"))
-                    .font(.system(size: 20, weight: .semibold)).foregroundStyle(Color.white).lineLimit(1)
+                    .font(MomentSpaceTypography.section).foregroundStyle(Color.white).lineLimit(1)
                 Spacer(minLength: 0)
                 Menu {
                     Button(studioText("手帐封面", "Notebook cover")) { coverAppearanceRef = activeBook }
@@ -4058,14 +4061,19 @@ struct PersonalRoot: View {
             .foregroundStyle(palette?.ink.color ?? browseInk)
             .padding(.horizontal, 14)
             .frame(height: 46)
-            .background(target && capture.hoveredAction == .collection(id) ? theme.tint.opacity(0.65) : active == id ? (palette?.tint.color ?? browseTile) : (palette?.control.color ?? Color.white),in:Capsule())
+            .background {
+                MomentGlassCapsule(active:active==id,tint:palette?.tint.color ?? theme.tint,
+                    control:palette?.control.color ?? ivory,reducedTransparency:reduceTransparency || target || inTray)
+                if target && capture.hoveredAction == .collection(id) {Capsule().fill(theme.tint.opacity(0.65))}
+            }
             .overlay(alignment:.bottom) {
                 if target && capture.hoveredAction == .collection(id) {
                     HoverProgress(tint:theme.ink,duration:PersonalCapture.hoverDuration,reduceMotion:reduceMotion).id(id)
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassDockPressStyle(reduced:reduceMotion || target))
+        .animation(reduceMotion || target ? nil:.easeOut(duration:0.20),value:active)
         .accessibilityAddTraits(active == id ? .isSelected : [])
         .accessibilityIdentifier((target ? "capture-category-" : inTray ? "tray-category-" : "library-category-") + (id == StickerLibraryScope.defaultID ? "default" : id?.uuidString ?? "all"))
         .modifier(ConditionalRegion(region:target ? .targetAction(.collection(id)):nil))
@@ -4371,7 +4379,7 @@ struct PersonalRoot: View {
                     Text("No matching journals").font(.callout).foregroundStyle(.secondary).padding(24)
                 }
             }
-            .background(ivory)
+            .background(ivory.ignoresSafeArea())
             .scrollPosition(id: $searchAnchor)
             .searchable(text: $searchText, prompt: "Text or date")
             .onChange(of: searchText) { _, _ in searchAnchor = nil }
@@ -4720,7 +4728,7 @@ struct PersonalRoot: View {
         HStack(spacing:4) {
             tool("chevron.left","Back") {leavePaper(day)}.accessibilityIdentifier("journal-back")
             Text(store.pageLabel(day)).font(.callout.weight(.semibold)).lineLimit(1)
-                .truncationMode(.tail)
+                .minimumScaleFactor(0.75).truncationMode(.tail)
                 .frame(minWidth:minimumTitleWidth,idealWidth:minimumTitleWidth,maxWidth:.infinity)
             paperEditingActions(day,page:page,showSelect:showSelect,showShare:showShare,menuSelect:menuSelect)
         }
@@ -11839,7 +11847,7 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("transfer-destination-preview")
                 }.padding(18)
             }
-                .background(ivory)
+                .background(ivory.ignoresSafeArea())
                 .navigationTitle(transferMoving ? "Move item" : "Copy item")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { transferOpen = false } }
@@ -11879,7 +11887,7 @@ struct PersonalRoot: View {
         let tier:JournalPreviewTier=columns<=3 ? .medium:.small
         let ink=palette?.foreground(for:appearance) ?? appearance.ink
         return VStack(alignment:.leading,spacing:12) {
-            Text(studioText("贴纸","Stickers")).font(.system(size:29,weight:.semibold)).foregroundStyle(ink)
+            Text(studioText("贴纸","Stickers")).font(MomentSpaceTypography.title).foregroundStyle(ink)
             LazyVGrid(columns:StickerGridMetrics.columns(columns),spacing:StickerGridMetrics.rowGap) {
                 ForEach(keys,id:\.self){key in
                     StickerGridArtwork(store:store,asset:key,tier:tier,selected:false,reveal:.immediate,revealOrder:0)
@@ -12076,7 +12084,7 @@ struct PersonalRoot: View {
                     }
                 }.padding(20)
             }
-            .background(ivory)
+            .background(ivory.ignoresSafeArea())
             .navigationTitle("Restore journal")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
