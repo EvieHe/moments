@@ -1174,43 +1174,40 @@ struct EditorInkTabs<Value: Hashable>: View {
     let title: (Value) -> String
     let choose: (Value) -> Void
 
-    @Namespace private var underline
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(values, id: \.self) { value in
-                        let active = selection == value
-                        Button {
-                            choose(value)
-                        } label: {
-                            Text(title(value))
-                                .font(.subheadline)
-                                .fontWeight(active ? .semibold : .regular)
-                                .fixedSize()
-                                .padding(.horizontal, 10)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                                .overlay(alignment: .bottom) {
-                                    if active {
-                                        RoundedRectangle(cornerRadius: 1)
-                                            .fill(ink)
-                                            .frame(height: 2)
-                                            .padding(.horizontal, 10)
-                                            .matchedGeometryEffect(id: "active", in: underline)
-                                            .allowsHitTesting(false)
+                MomentGlassSelectionGroup(nativeGlass:!reduceTransparency) { namespace in
+                    HStack(spacing: 4) {
+                        ForEach(values, id: \.self) { value in
+                            let active = selection == value
+                            Button {
+                                choose(value)
+                            } label: {
+                                Text(title(value))
+                                    .font(.subheadline)
+                                    .fontWeight(active ? .semibold : .regular)
+                                    .fixedSize()
+                                    .padding(.horizontal, 10)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(Rectangle())
+                                    .background {
+                                        if active {
+                                            MomentGlassSelectionIndicator(tint:ink,namespace:namespace,nativeGlass:!reduceTransparency)
+                                        }
                                     }
-                                }
+                            }
+                            .id(value)
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(active ? .isSelected : [])
                         }
-                        .id(value)
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(active ? .isSelected : [])
                     }
+                    .foregroundStyle(ink)
+                    .animation(JournalMotion.local(reduced: reduceMotion), value: selection)
                 }
-                .foregroundStyle(ink)
-                .animation(JournalMotion.local(reduced: reduceMotion), value: selection)
             }
             .onAppear { reader.scrollTo(selection, anchor: .center) }
             .onChange(of: selection) { _, next in

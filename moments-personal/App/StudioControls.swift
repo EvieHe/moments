@@ -95,15 +95,12 @@ enum StudioCatalogCategory:String,CaseIterable {
 struct StudioCatalogTabs:View {
     @Binding var category:StudioCatalogCategory
     var body:some View {
-        HStack(spacing:8) {
-            ForEach(StudioCatalogCategory.allCases,id:\.self) {value in
-                Button {category=value} label:{
-                    Text(value.title).font(.subheadline.weight(category==value ? .semibold:.regular))
-                        .frame(maxWidth:.infinity,minHeight:44)
-                        .studioIndicator(category==value,ink:.primary)
-                }.buttonStyle(.plain).accessibilityAddTraits(category==value ? .isSelected:[])
+        Picker(studioText("分类","Category"),selection:$category) {
+            ForEach(StudioCatalogCategory.allCases,id:\.self) { value in
+                Text(verbatim:value.title).tag(value)
             }
-        }
+        }.pickerStyle(.segmented).labelsHidden()
+            .frame(minHeight:44)
     }
 }
 
