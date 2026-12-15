@@ -162,4 +162,23 @@ final class HomeVisualGeometryTests: XCTestCase {
         XCTAssertEqual(NotebookStickerMotion.zero.offset(decoration,order:0),.zero)
     }
 
+
+    func testDailyStickerEntranceSharesAbsoluteTimeAndFinishesAt450ms() {
+        XCTAssertEqual(HomeVisualGeometry.dailyEntranceProgress(elapsed:-0.01),0)
+        XCTAssertEqual(HomeVisualGeometry.dailyEntranceProgress(elapsed:0),0)
+        XCTAssertEqual(HomeVisualGeometry.dailyEntranceProgress(elapsed:0.45),1)
+        XCTAssertEqual(HomeVisualGeometry.dailyEntranceProgress(elapsed:1),1)
+        XCTAssertEqual(HomeVisualGeometry.dailyEntranceProgress(elapsed:.nan),1)
+        var last:CGFloat=0
+        for ms in 0...450 {
+            let p=HomeVisualGeometry.dailyEntranceProgress(elapsed:Double(ms)/1000)
+            XCTAssertGreaterThanOrEqual(p,last)
+            XCTAssertLessThanOrEqual(p,1)
+            // A cell mounted late uses the same absolute phase.
+            XCTAssertEqual(p,HomeVisualGeometry.dailyEntranceProgress(elapsed:Double(ms)/1000))
+            last=p
+        }
+        XCTAssertGreaterThan(HomeVisualGeometry.dailyEntranceProgress(elapsed:0.225),0.5)
+    }
+
 }
