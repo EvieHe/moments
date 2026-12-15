@@ -639,6 +639,7 @@ struct PersonalRoot: View {
     @State private var homeNotebookOrigin: HomeNotebookOrigin?
     @State private var homeNotebookFlight: HomeNotebookFlight?
     @State private var homeNotebookProgress: CGFloat = 0
+    @State private var homeScrollMotion = HomeScrollMotion()
     private struct HomeNotebookOrigin {
         let ref: NotebookRef
         let rect: CGRect
@@ -968,6 +969,7 @@ struct PersonalRoot: View {
         AnyView(VStack(spacing: 0) {
             StartupDeferredView { home }.frame(maxWidth: .infinity, maxHeight: .infinity)
             StartupDeferredView { navigation }
+                .modifier(HomeDirectionalDock(motion: homeScrollMotion, enabled: tab == .time && !reduceMotion && capture.held == nil))
                 .modifier(NotebookFlightDock(progress: notebookEnvironmentProgress))
         }.frame(maxWidth: .infinity, maxHeight: .infinity))
     }
@@ -2255,7 +2257,10 @@ struct PersonalRoot: View {
                     if target {
                         StartupDeferredView { AnyView(browseMonthHeader(displayedMonth,target:true)) }
                         StartupDeferredView { calendarGrid(displayedMonth,target:true) }
-                    } else { StartupDeferredView { calendarMonthPager } }
+                    } else {
+                        StartupDeferredView { calendarMonthPager }
+                            .modifier(HomeCalendarParallax(motion: homeScrollMotion, enabled: !reduceMotion && capture.held == nil))
+                    }
                     if target {
                         Button("Today") {
                             targetMonth = .now
@@ -2265,7 +2270,10 @@ struct PersonalRoot: View {
                             .frame(minHeight:44)
                             .frame(maxWidth:.infinity,alignment:.trailing)
                     }
-                    if !target { StartupDeferredView { AnyView(dailyBanner) } }
+                    if !target {
+                        StartupDeferredView { AnyView(dailyBanner) }
+                            .modifier(HomeRibbonParallax(motion: homeScrollMotion, enabled: !reduceMotion && capture.held == nil))
+                    }
                     StartupDeferredView { AnyView(notebookBanners(target:target)) }
                 }
                 .padding(.horizontal,14).padding(.vertical,10)
@@ -2276,6 +2284,7 @@ struct PersonalRoot: View {
                         CaptureScrollProbe(tracksLayout: true) { scroll in
                             guard capture.route == .home, activeBook == nil, tab == .time else { return }
                             calendarScrollMemory.connect(scroll)
+                            homeScrollMotion.connect(scroll)
                         }
                     }
                 }
@@ -2296,7 +2305,10 @@ struct PersonalRoot: View {
             }
             .onDisappear {
                 if target { targetListScroll.stopHeldPan() }
-                else { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil;monthDrag=CalendarSwipeState() }
+                else {
+                    homeScrollMotion.stop()
+                    monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil;monthDrag=CalendarSwipeState()
+                }
             }
             .onAppear { if !target { calendarScrollMemory.resume() } }
             .onChange(of: month) { _, _ in
