@@ -3407,17 +3407,19 @@ struct PersonalRoot: View {
                                 .overlay(alignment:.topLeading) {
                                     NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:!homeMotionEnabled,
                                         playbackEnabled:!reduceMotion && scenePhase == .active && !bookMorphing && capture.route == .home && capture.held == nil && !settings && coverAppearanceRef == nil && coverFlight == nil && homeNotebookFlight == nil,
-                                        openingProgress:notebookEnvironmentProgress,
-                                        paperSize:{ key in
-                                            let extent=store.displayPage(key).compositionExtent()
-                                            return NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height))
-                                        },motionCount:{ key in
+                                        openingProgress:notebookEnvironmentProgress,revision:store.manifestRevision,
+                                        prepare:{ key in
                                             let page=store.displayPage(key)
-                                            return page.items.filter {
+                                            let extent=page.compositionExtent()
+                                            let size=NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height))
+                                            let count=page.items.filter {
                                                 JournalPlaybackBudget.playsInReader($0) || JournalPlaybackBudget.playsAuthoredEffect($0)
                                             }.count+(page.paperBackground?.movie != nil ? 1:0)
-                                        }) { key,index,size in
-                                            journalCover(key,size:size) {
+                                            let label=labels[key] ?? store.pageLabel(key)
+                                            let line=page.allText.split(separator:"\n").first.map(String.init) ?? ""
+                                            return NotebookPagerPagePlan(page:page,size:size,motionCount:count,accessibilityTitle:label+", "+(line.isEmpty ? label:String(line.prefix(55))))
+                                        }) { key,index,plan in
+                                            journalCover(key,plan:plan) {
                                                 guard !bookTouches.blocked, !bookMorphing, !notebookPagerMotion.sample.moving,
                                                       coverFlight == nil, homeNotebookFlight == nil else { return }
                                                 if currentCover != key || abs(notebookPagerMotion.sample.position-CGFloat(index))>0.12 {
@@ -3661,7 +3663,7 @@ struct PersonalRoot: View {
         }.presentationDetents([.medium, .large])
     }
 
-    private func journalCover(_ day: String, size: CGSize, activate: @escaping () -> Void) -> some View {
+    private func journalCover(_ day: String, plan: NotebookPagerPagePlan, activate: @escaping () -> Void) -> some View {
         Button(action:activate) {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
@@ -3671,20 +3673,20 @@ struct PersonalRoot: View {
                     // keep only its real destination geometry in the pager.
                     Color.clear
                 } else {
-                    JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
+                    JournalCoverPreview(day:day,page:plan.page,theme:theme,store:store,
                         fullPage:true,revealPhase:.immediate,playBackground:false,
                         playbackSurface:.notebookPager)
                         .environment(\.notebookPlaybackScope,notebookPlaybackScope(day))
                         .id(day)
                 }
             }
-            .frame(width:size.width,height:size.height)
+            .frame(width:plan.size.width,height:plan.size.height)
             .clipShape(RoundedRectangle(cornerRadius:8))
             .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(.white.opacity(0.13),lineWidth:0.5).allowsHitTesting(false) }
             .shadow(color:.black.opacity(0.16),radius:9,y:5)
         }
         .buttonStyle(CalendarTapOnlyStyle())
-        .accessibilityLabel(store.pageLabel(day) + ", " + pageTitle(day))
+        .accessibilityLabel(plan.accessibilityTitle)
         .accessibilityIdentifier("cover-\(day)")
         .personalRegion(.cover(day))
         .opacity(homeNotebookFlight?.page == day ? 0 : 1)

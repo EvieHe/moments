@@ -173,6 +173,13 @@ extension EnvironmentValues {
     }
 }
 
+/// Immutable per-page preparation, independent of every display-link sample.
+struct NotebookPagerPagePlan {
+    let page:PersonalPage
+    let size:CGSize
+    let motionCount:Int
+    let accessibilityTitle:String
+}
 /// Read UIKit's existing scroll offset without taking its delegate or
 /// installing a competing recognizer. Only mounted card views observe samples.
 @MainActor
@@ -191,6 +198,20 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     private var spring = NotebookStickerSpring()
     private var stride: CGFloat = 1
     private var reduced = false
+    private var planRevision:UInt64?
+    private var planViewport=CGSize.zero
+    private var plans:[String:NotebookPagerPagePlan]=[:]
+    private var planOrder:[String]=[]
+    func preparedPage(_ key:String,revision:UInt64,viewport:CGSize,build:()->NotebookPagerPagePlan)->NotebookPagerPagePlan {
+        if planRevision != revision || planViewport != viewport {
+            plans.removeAll();planOrder.removeAll();planRevision=revision;planViewport=viewport
+        }
+        if let cached=plans[key] {return cached}
+        let value=build()
+        if planOrder.count>=24 {plans.removeValue(forKey:planOrder.removeFirst())}
+        plans[key]=value;planOrder.append(key)
+        return value
+    }
     func connect(_ view: UIScrollView, stride: CGFloat, reduced: Bool) {
         self.stride = max(1, stride); self.reduced = reduced
         guard scroll !== view || link == nil else { return }
@@ -244,20 +265,23 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
         get {openingProgress}
         set {openingProgress=newValue}
     }
-    let paperSize:(String)->CGSize
-    let motionCount:(String)->Int
-    let content:(String,Int,CGSize)->Content
+    let revision:UInt64
+    let prepare:(String)->NotebookPagerPagePlan
+    let content:(String,Int,NotebookPagerPagePlan)->Content
     init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
-         paperSize:@escaping(String)->CGSize,motionCount:@escaping(String)->Int={_ in 0},@ViewBuilder content:@escaping(String,Int,CGSize)->Content) {
+         revision:UInt64,prepare:@escaping(String)->NotebookPagerPagePlan,@ViewBuilder content:@escaping(String,Int,NotebookPagerPagePlan)->Content) {
         self.motion=motion;self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
-        self.paperSize=paperSize;self.motionCount=motionCount;self.content=content
+        self.revision=revision;self.prepare=prepare;self.content=content
+    }
+    private func plan(_ key:String)->NotebookPagerPagePlan {
+        motion.preparedPage(key,revision:revision,viewport:viewport){prepare(key)}
     }
     private var focusWidth:CGFloat {
         guard !keys.isEmpty else{return viewport.width*0.76}
         let p=min(CGFloat(keys.count-1),max(0,motion.sample.position))
         let lo=Int(floor(p)),hi=min(keys.count-1,lo+1)
         let q=p-CGFloat(lo)
-        return paperSize(keys[lo]).width*(1-q)+paperSize(keys[hi]).width*q
+        return plan(keys[lo]).size.width*(1-q)+plan(keys[hi]).size.width*q
     }
     var body:some View {
         let stride=NotebookBrowseGeometry.stride(viewport.width)
@@ -267,15 +291,16 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
         let focus=focusWidth
         let load=playbackEnabled ? indices.reduce(0) { total,index in
             let d=CGFloat(index)-motion.sample.position
-            return total+(abs(d)<1.5 ? motionCount(keys[index]):0)
+            return total+(abs(d)<1.5 ? plan(keys[index]).motionCount:0)
         }:0
         ZStack(alignment:.topLeading) {
             ForEach(Array(indices.map { (index:$0,key:keys[$0]) }),id:\.key) { item in
-                let size=paperSize(item.key)
+                let prepared=plan(item.key)
+                let size=prepared.size
                 let d=CGFloat(item.index)-motion.sample.position
                 let reveal=HomeVisualGeometry.readerChrome(openingProgress)
                 let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width,reveal:reveal)
-                content(item.key,item.index,size)
+                content(item.key,item.index,prepared)
                     .environment(\.notebookPagePlayback,NotebookPagePlayback.visible(distance:d,opacity:p.opacity,enabled:playbackEnabled))
                     .environment(\.journalMotionLoad,max(1,load))
                     .environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-abs(d)*0.23)))
