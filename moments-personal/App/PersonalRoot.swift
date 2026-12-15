@@ -2479,7 +2479,9 @@ struct PersonalRoot: View {
         let gap = min(34,max(16,viewportHeight * 0.04))
         return AnyView(VStack(spacing: gap) {
             StartupDeferredView { calendarMonthPager }
+                .modifier(HomeForegroundDepth(enabled:homeMotionEnabled && capture.held == nil,viewport:dailyRibbonHostViewport,isCalendar:true))
             StartupDeferredView { AnyView(dailyBanner) }
+                .modifier(HomeForegroundDepth(enabled:homeMotionEnabled && capture.held == nil,viewport:dailyRibbonHostViewport,isCalendar:false))
         }.frame(minHeight: max(0, viewportHeight - 105), alignment: .center)
             .padding(.bottom,12))
     }

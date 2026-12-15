@@ -80,12 +80,12 @@ enum DailyRibbonGeometry {
         // viewport edge fade instead of modulo-wrapping the user's records.
         let a=d/0.464
         let edge=smooth(min(1,max(0,(d-0.82)/0.18)))
-        let scale=max(0.35,1-0.275*a)
+        let scale=max(0.35,1-0.30*a)
         let alpha=max(0,1-0.37*a-0.038*a*a)
         return Depth(scale:scale+(0.35-scale)*edge,
                      opacity:Double(alpha*(1-edge)),y:6*a+(18-6*a)*edge)
     }
-    static let edgeInset:CGFloat=36
+    static let edgeInset:CGFloat=24
     static func contentWidth(count:Int,cellWidth:CGFloat,spacing:CGFloat)->CGFloat {
         CGFloat(count)*cellWidth+CGFloat(max(0,count-1))*spacing
     }
@@ -100,7 +100,7 @@ enum DailyRibbonGeometry {
     }
     static func rowHeight(viewport:CGFloat,density:Double,spacing:CGFloat,inset:CGFloat)->CGFloat {
         let cell=cellWidth(viewport:max(1,viewport-2*inset),density:density,spacing:spacing)
-        return max(max(108,viewport*0.35),min(204,cell+28))
+        return max(max(116,viewport*0.42),min(216,cell+32))
     }
     static func snap(proposed: CGFloat, viewport: CGFloat, content: CGFloat,
                      cellWidth: CGFloat, spacing: CGFloat, inset: CGFloat) -> CGFloat {

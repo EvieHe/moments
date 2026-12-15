@@ -77,6 +77,25 @@ struct HomeShelfPerspective: ViewModifier {
 }
 
 
+/// Native visualEffect: scroll position affects only render attributes,
+/// never the calendar layout, touch target or persisted theme.
+struct HomeForegroundDepth:ViewModifier {
+    let enabled:Bool
+    let viewport:CGRect
+    let isCalendar:Bool
+    func body(content:Content)->some View {
+        content.visualEffect { surface,proxy in
+            let height=max(1,viewport.height)
+            let top=proxy.frame(in:.global).minY-viewport.minY
+            let progress=enabled && !viewport.isEmpty ? min(1,max(0,-top/(height*0.30))):0
+            let f=progress*progress*(3-2*progress)
+            return surface.scaleEffect(1-f*(isCalendar ? 0.025:0.045),anchor:.center)
+                .offset(y:f*(isCalendar ? 5:9))
+                .opacity(Double(1-f*(isCalendar ? 0.14:0.10)))
+        }
+    }
+}
+
 /// System material provides live backdrop sampling on iOS 17+.
 /// Only the pressed control changes shape; touch bounds and scroll layout
 /// stay fixed, and Reduce Motion keeps the feedback immediate.
