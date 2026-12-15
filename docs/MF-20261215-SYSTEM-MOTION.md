@@ -59,3 +59,12 @@ V01 8 款稳定 ID/名称/3秒透明渲染及 poster；V02 普通个人选择路
 - 恢复：原 optional systemPreset JSON key 不变，未来未知 ID 原值保留、已知旧 effect 正常解码；新增 backup v11、archive v12、Work v6、Studio package v3 的 reader gate，仅含系统预设时提升；旧文件版本规则实测不变。可编辑 Work 既有静态交换策略不变，系统预设保留 ID 并暂停以显示正确 poster，不导出虚构矩形、不引入私人源。冷启、备份真实恢复及原生 renderer 测试已补充但未在 iOS 运行。用户正常路径和菜单无新增。
 - 并发：另一专项提交 `0223097` 已包含本次产品代码并启动 [CI 49447473465](https://github.com/EvieHe/moments/actions/runs/49447473465)；回读时状态 [{"name":"Fast feedback (Linux; not iOS acceptance)","status":"completed","conclusion":"success"},{"name":"Supersede obsolete CI and coalesce ordinary pushes","status":"completed","conclusion":"success"},{"name":"Draft integration — push diagnostics only (not merge acceptance)","status":"completed","conclusion":"skipped"},{"name":"Plan native scope (Linux)","status":"completed","conclusion":"success"},{"name":"Device SDK build (unsigned arm64)","status":"queued","conclusion":null},{"name":"Find paired exact archive audit (Linux)","status":"completed","conclusion":"skipped"},{"name":"Native build (once)","status":"in_progress","conclusion":null},{"name":"Stop beta with failed exact Release safety","status":"completed","conclusion":"skipped"},{"name":"Release cold-start smoke","status":"completed","conclusion":"skipped"}]。原计划独立 Mac 解码测试因已有同源产品 CI 进入在途而不重复占用 Mac。当前 HEAD `b3b7b1d4ed78165b040ed00883b6cfe5304fc6ab`，一次性工作流清理不改变产品源码。无 TestFlight 请求。
 - 验收口径：r2 原型资产一致性实证完成；播放性能的资源解码/预算与恢复版本/recipe 核心逻辑有上述实际证据。iOS ImageIO/原生编译、完整存储恢复/Work/模板交换、实际编辑阅读/导出画面、iPhone帧率与端到端 V01–V10 仍未完整通过，不能将 portable 检查冒充 native 验收。保持既有全量 CI、真机及产品核对门禁。
+
+
+## 八、r3 · Coffee Motion（用户确认替换，2026-12-15）
+- 依据：用户批准的 Moments-Coffee-Motion-r2.html 六个动效及本轮指令；覆盖 r1/r2 的新建素材目录，不覆盖个人库隔离、原入口、独立层、原有保存恢复与播放预算。旧八款从新建目录/搜索下架，旧稳定 ID/帧包只读兼容既有作品；原 Sparkle/Pulse/Float 不再作为系统动态素材快捷入口，保留普通装饰动效和既有实例。
+- R301 新建目录仅六款，使用新版本 ID（surface-orbit-v2、typography-ring-v2、letter-rain-v2、gold-orbit-v2、quiet-steam-v2、christmas-trace-v2）；不重用旧 ID。效果参照 HTML 的细光芯/光晕/粒子尾迹、前后文字、细字符雨、香槟金、丝状热气和螺旋树。
+- R302 透视仅光轨、文字环、金色星轨、冰晶树；控制轨道椭圆深度而非对象高度，默认 0.36，0.12–0.85。字符雨与热气不展示。亮度（0.5–1.5，默认1）、透明度、速度/暂停均独立；文字环支持自定义文案，默认 HAVE A NICE DAY。无下载/确认。
+- R303 使用现有装饰 Style 抽屉、knob transient preview/commit/undo；不改变画布大小、手势、静态装饰和个人贴纸路径。稳定 ID+可选参数 Codable，旧 recipe 缺字段默认值，未知 ID 不丢失；导出/读/编共用效果采样。非破坏性下架，不删除用户作品。
+- R304 原生参数化几何（不能把透视做成整张 PNG 拉伸），局部 Canvas 按既有可见播放预算驱动，不逐帧修改 store 或布局，不影响旧帧包缓存；静态/后台/减弱动效使用 poster。HTML 是视觉参考，不宣称原生逐像素一致；实测验证透明、参数差异、保存恢复、旧 ID、搜索隔离、实际真机画面和帧率。
+- 三维：功能新增仅系统动态对象的有效参数；路径不新增一级入口，点击仍直接插入；调性沿用原滑杆/短标签，无不可用控件、无额外确认。新目录变化是用户授权；旧对象保留是数据安全决定。
