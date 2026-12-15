@@ -1035,6 +1035,11 @@ struct DailyPlacementEvent: Codable, Equatable {
 enum DailyJournalGenerationError: Error { case overflow }
 
 struct PersonalNotebook: Codable, Equatable {
+    var homeAppearance: HomeAppearance?
+    var notebookCoverAppearances: [String: NotebookCoverAppearance]?
+    var appearanceAssets: [PaperBackgroundAsset] {
+        [homeAppearance?.photo].compactMap { $0 } + (notebookCoverAppearances ?? [:]).values.compactMap(\.photo)
+    }
     var dailyStickers: [DailyStickerRecord]? = nil
     var dailyRepresentatives:[String:UUID]? = nil
     // A removed library item can still be referenced by an independent day.
@@ -1050,7 +1055,7 @@ struct PersonalNotebook: Codable, Equatable {
         !(savedLayouts ?? []).isEmpty || !(savedCalendars ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(where: \.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil}
     }
     var requiresPaperBackgroundReader:Bool {
-        !(paperBackgrounds ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains{$0.paperBackground != nil}
+        !appearanceAssets.isEmpty || !(paperBackgrounds ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains{$0.paperBackground != nil}
     }
     var requiresCaptureReader: Bool {
         requiresPaperBackgroundReader || !(dailyStickers ?? []).isEmpty || !(dailyRepresentatives ?? [:]).isEmpty ||
@@ -1386,6 +1391,10 @@ final class PersonalStore: ObservableObject {
         if let assets=notebook.paperBackgrounds {previous.paperBackgrounds=assets}
         previous.savedLayouts=notebook.savedLayouts
         previous.savedCalendars=notebook.savedCalendars
+        previous.homeAppearance=notebook.homeAppearance
+        previous.notebookCoverAppearances=notebook.notebookCoverAppearances?.filter { key, _ in
+            key == NotebookRef.diary.id || previous.books?.contains(where: { NotebookRef.custom($0.id).id == key }) == true
+        }
         let current = notebook
         try persist(previous)
         undoHistory.removeLast()
@@ -1401,6 +1410,10 @@ final class PersonalStore: ObservableObject {
         if let assets=notebook.paperBackgrounds {next.paperBackgrounds=assets}
         next.savedLayouts=notebook.savedLayouts
         next.savedCalendars=notebook.savedCalendars
+        next.homeAppearance=notebook.homeAppearance
+        next.notebookCoverAppearances=notebook.notebookCoverAppearances?.filter { key, _ in
+            key == NotebookRef.diary.id || next.books?.contains(where: { NotebookRef.custom($0.id).id == key }) == true
+        }
         let current = notebook
         try persist(next)
         redoHistory.removeLast()
@@ -1467,6 +1480,7 @@ final class PersonalStore: ObservableObject {
             if value.requiresEditorReader || value.requiresArtReader || value.requiresCompositionReader ||
                 value.requiresCaptureReader || value.dailyStickers != nil || value.dailyRepresentatives != nil ||
                 value.retainedDailyStickers != nil || value.books != nil ||
+                value.homeAppearance != nil || value.notebookCoverAppearances != nil ||
                 (Array(value.pages.values) + Array((value.deletedPages ?? [:]).values))
                     .contains(where: { $0.items.contains { $0.decoration?.isKitArtwork == true } }) {
                 try Self.validateNotebook(value)
@@ -2091,6 +2105,60 @@ final class PersonalStore: ObservableObject {
 
     func theme(_ theme: PaperTheme) throws { try write { $0.theme = theme } }
 
+    func setHomeAppearance(_ appearance: HomeAppearance) throws {
+        guard appearance.valid, appearance.photo.map({ notebook.appearanceAssets.contains($0) || paperBackgroundAssets.contains($0) }) ?? true,
+              pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
+        try write(record: false) { $0.homeAppearance = appearance }
+    }
+
+    func setNotebookCoverAppearance(_ appearance: NotebookCoverAppearance, for ref: NotebookRef) throws {
+        guard appearance.valid, appearance.photo.map({ notebook.appearanceAssets.contains($0) || paperBackgroundAssets.contains($0) }) ?? true,
+              ref == .diary || notebook.books?.contains(where: { NotebookRef.custom($0.id) == ref }) == true,
+              pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
+        try write(record: false) { value in
+            var covers = value.notebookCoverAppearances ?? [:]
+            covers[ref.id] = appearance
+            value.notebookCoverAppearances = covers
+        }
+    }
+
+    /// Appearance photos share the same immutable media directory and atomic
+    /// manifest transaction. They do not become journal pages or library stickers.
+    func importHomeAppearancePhoto(_ data: Data, draft: HomeAppearance) throws -> HomeAppearance {
+        guard PaperBackgroundAsset.validImage(data), pendingPlacement == nil, !stagingPlacement else {
+            throw PersonalStorageError.invalid
+        }
+        let asset = PaperBackgroundAsset(still: Self.digest(data), movie: nil)
+        var next = draft
+        next.photo = asset
+        next.source = .photo
+        guard next.valid else { throw PersonalStorageError.invalid }
+        try withDurableMediaFiles(stills: [asset.still: data], movies: [:]) {
+            try write(record: false) { $0.homeAppearance = next }
+        }
+        return next
+    }
+
+    func importNotebookCoverPhoto(_ data: Data, draft: NotebookCoverAppearance, for ref: NotebookRef) throws -> NotebookCoverAppearance {
+        guard PaperBackgroundAsset.validImage(data), pendingPlacement == nil, !stagingPlacement,
+              ref == .diary || notebook.books?.contains(where: { NotebookRef.custom($0.id) == ref }) == true else {
+            throw PersonalStorageError.invalid
+        }
+        let asset = PaperBackgroundAsset(still: Self.digest(data), movie: nil)
+        var next = draft
+        next.photo = asset
+        next.source = draft.source == .framed ? .framed : .photo
+        guard next.valid else { throw PersonalStorageError.invalid }
+        try withDurableMediaFiles(stills: [asset.still: data], movies: [:]) {
+            try write(record: false) { value in
+                var covers = value.notebookCoverAppearances ?? [:]
+                covers[ref.id] = next
+                value.notebookCoverAppearances = covers
+            }
+        }
+        return next
+    }
+
     func paper(_ finish: PaperFinish, day: String) throws {
         try write {
             var page = Self.openPage(day, in: $0)
@@ -2127,7 +2195,7 @@ final class PersonalStore: ObservableObject {
                recipe.background == asset { return false }
         }
         return !([notebook]+undoHistory+redoHistory).contains { snapshot in
-            snapshot.pages.values.contains{$0.paperBackground==asset} ||
+            snapshot.appearanceAssets.contains(asset) || snapshot.pages.values.contains{$0.paperBackground==asset} ||
             (snapshot.deletedPages ?? [:]).values.contains{$0.paperBackground==asset}
         }
     }
@@ -6087,7 +6155,7 @@ final class PersonalStore: ObservableObject {
     }
 
     nonisolated static func paperMovieKeys(_ notebook:PersonalNotebook)->Set<String> {
-        let assets=(notebook.paperBackgrounds ?? [])+(Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)).compactMap(\.paperBackground)
+        let assets=notebook.appearanceAssets+(notebook.paperBackgrounds ?? [])+(Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)).compactMap(\.paperBackground)
         let pages=Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)
         let records=Array(notebook.stickers.values)+Array((notebook.retainedDailyStickers ?? [:]).values)
         return Set(assets.compactMap(\.movie)+pages.flatMap{$0.retainedItems.compactMap(\.photoMovie)}+pages.flatMap{$0.retainedItems.compactMap{$0.dynamicSticker?.sourceMovie}}+records.compactMap{$0.dynamicSticker?.sourceMovie})
@@ -6112,7 +6180,7 @@ final class PersonalStore: ObservableObject {
             if let key=record.collectionArt?.input {result.insert(key)}
             if let key=record.collectionArt?.asset {result.insert(key)}
         }
-        for asset in notebook.paperBackgrounds ?? [] {result.formUnion(asset.keys)}
+        for asset in (notebook.paperBackgrounds ?? []) + notebook.appearanceAssets {result.formUnion(asset.keys)}
         for page in Array(notebook.pages.values) + Array((notebook.deletedPages ?? [:]).values) {
             if let asset=page.paperBackground {result.formUnion(asset.keys)}
             result.formUnion(page.retainedItems.filter(\.hasMedia).map(\.sticker))
@@ -6146,7 +6214,11 @@ final class PersonalStore: ObservableObject {
         guard definitionIDs.count<=200,layouts.allSatisfy(\.valid),calendars.allSatisfy(\.valid),
               Set(definitionIDs).count==definitionIDs.count else{throw PersonalStorageError.invalid}
         let records = value.dailyStickers ?? []
-        let backgroundAssets=(value.paperBackgrounds ?? [])+pages.compactMap(\.paperBackground)
+        let backgroundAssets=value.appearanceAssets+(value.paperBackgrounds ?? [])+pages.compactMap(\.paperBackground)
+        guard value.homeAppearance?.valid ?? true,
+              (value.notebookCoverAppearances ?? [:]).allSatisfy({ key, style in
+                  style.valid && (key == NotebookRef.diary.id || books.contains { NotebookRef.custom($0.id).id == key })
+              }) else { throw PersonalStorageError.invalid }
         let movies=Self.paperMovieKeys(value)
         guard (Array(value.stickers.values)+Array((value.retainedDailyStickers ?? [:]).values)).allSatisfy({ ($0.dynamicSticker?.valid ?? true) && ($0.freeImportBaseEdge.map { $0.isFinite && (0.5...108.8).contains($0) } ?? true) }) else{throw PersonalStorageError.invalid}
         var imageKeys=Set(backgroundAssets.map(\.still));imageKeys.formUnion(value.stickers.keys)
