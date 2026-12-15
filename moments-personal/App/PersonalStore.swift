@@ -1494,6 +1494,15 @@ final class PersonalStore: ObservableObject {
         return mediaDirectory.appendingPathComponent(key)
     }
 
+    // Picker pixels are for the same content-addressed original and may
+    // appear only after successful durable publication. Do not hash again.
+    func primeCommittedImportPreview(_ image:CGImage,key:String) {
+        guard max(image.width,image.height)<=JournalPreviewTier.small.rawValue,
+              let url=thumbnailURL(key),FileManager.default.fileExists(atPath:url.path),
+              thumbnailLoader.cached(url,tier:.small)==nil else{return}
+        thumbnailLoader.prime(UIImage(cgImage:image),at:url,tier:.small)
+    }
+
     func cachedThumbnail(_ key: String, tier: JournalPreviewTier) -> UIImage? {
         guard let url = thumbnailURL(key) else { return nil }
         return thumbnailLoader.cached(url, tier: tier)

@@ -1251,6 +1251,14 @@ struct JournalNewPageImportFlow:View {
             guard epoch==token,scenePhase == .active,!finished else{return}
             do {
                 let ids=try onCreation(submission)
+                // The selected originals already have validated content keys.
+                // Never populate the cache from a failed/cancelled transaction.
+                let committed=Set(submission.originals.compactMap{$0.importGeometry?.stillKey})
+                for (index,image) in templateThumbnails {
+                    if let key=ordered.entries[index]?.importGeometry?.stillKey,committed.contains(key) {
+                        store.primeCommittedImportPreview(image,key:key)
+                    }
+                }
                 draftRetry=nil
                 if submission.purpose == .collect || submission.purpose == .readySticker {
                     collectedIDs=ids;pushCreation(.collected)
@@ -1795,9 +1803,22 @@ struct JournalNewPageImportFlow:View {
         if reviewingExistingSubjects {showSubjects();return}
         if inCreation {
             if loadingTemplatePreview {
-                loadingTemplatePreview=false
-                templateThumbnails=ordered.entries.reduce(into:[:]) { previews,entry in
-                    previews[entry.key]=JournalImportPreview.thumbnail(entry.value.still)
+                let entries=ordered.entries.sorted{$0.key<$1.key}
+                task=Task { @MainActor in
+                    defer {
+                        if token==epoch {task=nil;loadingTemplatePreview=false}
+                    }
+                    var previews:[Int:CGImage]=[:]
+                    for (index,entry) in entries {
+                        guard !Task.isCancelled,token==epoch else{return}
+                        let bytes=entry.still
+                        let image=await Task.detached(priority:.userInitiated) {
+                            JournalImportPreview.thumbnail(bytes)
+                        }.value
+                        guard !Task.isCancelled,token==epoch else{return}
+                        previews[index]=image
+                    }
+                    templateThumbnails=previews
                 }
             } else if purpose.extracts {
                 showSubjects()

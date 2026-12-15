@@ -39,7 +39,9 @@ final class EditorRealtimePreview:ObservableObject {
         let grouped:PersonalLayer?
     }
     final class LayerSignal {
+        let id:UUID
         let changes=PassthroughSubject<Void,Never>()
+        init(id:UUID){self.id=id}
     }
     private final class WeakSignal {
         weak var value:LayerSignal?
@@ -49,7 +51,7 @@ final class EditorRealtimePreview:ObservableObject {
     func signal(for id:UUID)->LayerSignal {
         if let existing=signals[id]?.value {return existing}
         signals=signals.filter{$0.value.value != nil}
-        let signal=LayerSignal();signals[id]=WeakSignal(signal);return signal
+        let signal=LayerSignal(id:id);signals[id]=WeakSignal(signal);return signal
     }
     private func projection(_ sample:PageSample,id:UUID)->LayerProjection {
         let width=sample.width.flatMap{$0.id==id ? $0:nil}
@@ -64,10 +66,9 @@ final class EditorRealtimePreview:ObservableObject {
         // Copy the live recipients before synchronous delivery. A subscriber
         // cannot invalidate this iteration by changing its own lifetime.
         let changed=signals.compactMap { id,entry -> LayerSignal? in
-            guard projection(old,id:id) != projection(next,id:id) else{return nil}
-            return entry.value
+            guard let signal=entry.value,projection(old,id:id) != projection(next,id:id) else{return nil}
+            return signal
         }
-        signals=signals.filter{$0.value.value != nil}
         for signal in changed {signal.changes.send(())}
     }
     @Published private(set) var page=PageSample()
@@ -150,7 +151,9 @@ struct EditorRealtimeLayerSurface<Content:View>:View {
     let board:PaperBoardGeometry
     let allowRigid:Bool
     private let baseContent:Content
-    private let signal:EditorRealtimePreview.LayerSignal
+    // Retain the channel for the mounted lifetime, not just the ephemeral
+    // View value that constructs the subscription.
+    @State private var signal:EditorRealtimePreview.LayerSignal
     let content:(PersonalLayer)->Content
     @State private var proposal:PersonalLayer?
     init(presentation:EditorRealtimePreview,day:String,base:PersonalLayer,allowGroup:Bool,enabled:Bool,
@@ -158,7 +161,7 @@ struct EditorRealtimeLayerSurface<Content:View>:View {
         self.presentation=presentation;self.day=day;self.base=base;self.allowGroup=allowGroup
         self.enabled=enabled;self.board=board;self.allowRigid=allowRigid
         self.content=content;self.baseContent=content(base)
-        self.signal=presentation.signal(for:base.id)
+        _signal=State(initialValue:presentation.signal(for:base.id))
     }
     private func refresh(_ sample:EditorRealtimePreview.PageSample) {
         let candidate=enabled ? sample.layer(for:base,day:day,allowGroup:allowGroup):base
@@ -177,7 +180,13 @@ struct EditorRealtimeLayerSurface<Content:View>:View {
             .modifier(EditorPresentationTransform(scale:pose?.scale ?? 1,
                 degrees:CGFloat(pose?.angle ?? 0),offset:pose?.offset ?? .zero,anchor:pose?.anchor ?? .center))
             .onReceive(signal.changes){_ in refresh(presentation.page)}
-            .onChange(of:base,initial:true){_,_ in refresh(presentation.page)}
+            .onChange(of:base,initial:true){_,_ in
+                if signal.id != base.id {signal=presentation.signal(for:base.id)}
+                refresh(presentation.page)
+            }
+            .onChange(of:ObjectIdentifier(presentation)){_,_ in
+                signal=presentation.signal(for:base.id);refresh(presentation.page)
+            }
             .onChange(of:allowGroup){_,_ in refresh(presentation.page)}
             .onChange(of:enabled){_,_ in refresh(presentation.page)}
             .onChange(of:day){_,_ in refresh(presentation.page)}
