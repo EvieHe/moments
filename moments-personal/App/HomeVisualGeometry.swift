@@ -28,6 +28,25 @@ enum HomeVisualGeometry {
         1 - phase(progress, from: 0, to: 0.77)
     }
 
+    /// Shared time coordinate for every non-representative daily sticker.
+    /// Invert the reference CSS cubic-bezier(.2,.76,.22,1), rather than
+    /// starting an independent animation when a lazy tile is mounted.
+    static func dailyEntranceProgress(elapsed: TimeInterval) -> CGFloat {
+        guard elapsed.isFinite else { return 1 }
+        let x = max(0,min(1,elapsed/0.45))
+        guard x > 0, x < 1 else { return CGFloat(x) }
+        func cubic(_ t: Double, _ p1: Double, _ p2: Double) -> Double {
+            let u = 1-t
+            return 3*u*u*t*p1 + 3*u*t*t*p2 + t*t*t
+        }
+        var lo=0.0,hi=1.0
+        for _ in 0..<20 {
+            let mid=(lo+hi)/2
+            if cubic(mid,0.2,0.22)<x {lo=mid} else {hi=mid}
+        }
+        return CGFloat(cubic((lo+hi)/2,0.76,1))
+    }
+
     struct CoverFlight {
         let travel: CGFloat
         let angle: Double
