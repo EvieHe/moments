@@ -14,3 +14,8 @@
 | S08 | 设置实时预览与真实页面同渲染参数 | 改一项即时生效，退出自动保存、重启一致；不新增 Apply |
 
 设计依据：Apple WWDC23 Beyond scroll views、WWDC24 Create custom visual effects with SwiftUI、HIG Motion。用原生 scrollTransition/visualEffect 表达可逆景深，不做每帧根状态发布；只借鉴设计原则，未声称运行竞品实证。实现细节：先低风险展示层，再独立资产事务与全局背景，原有 target/编辑器/拖放/日历模板保持。滚动位置不进入 Store；Reduce Motion/Transparency 优先。原生实际编译、体验、自测、合规发布分别记录；中间 checkpoint [skip ci]，协调者冻结精确候选后全量 CI，不抢发。三维：所有原入口和返回保留；仅现有 Settings 内增加必要参数；无新增首页按钮/确认/提示，视觉强调素材而非容器。当前文档为设计，不是完成回执。
+
+## 实施检查点（未交付）
+主开发分支 41cb02a：首屏按 viewport 最小高度留白、原生 scrollTransition 以 smoothstep 驱动书架轻缩放/渐显/12pt位移，日历底板/单元透明度与三种形状 AppStorage，设置预览复用实际 calendarGrid；50afeea：方格无间距分隔、目标网格不变。93f0a6e：跨日期邻居在手势中缓存（含无邻居），最近日期单次扫描不分配中间数组，释放时重新核对；保留原跨日提交/取消语义。Linux Swift 等价算法与曲线实际运行 5,516 个采样通过，不是 iOS 编译或真机验证。
+
+重要集成差异：录屏中的背景、材质、玻璃 dock 等实现实际位于尚未合入的 feat/home-materials-motion @ 956f7b55（与当时 integration 相比 ahead 75/behind 12，含 PersonalRoot/PersonalStore/DailyHomeRibbon 同文件并行修改）。该分支已有 HomeAppearance、HomeScrollMotion、HomeShelfPerspective、背景资产与设置编辑器。合入时必须保留其业务、安全、材质及背景资产持久化，在现有 HomeAppearance 增加 S03 参数（迁移/兼容本检查点 AppStorage，避免双配置），用统一滚动景深替换重复入场，不同时挂载两种 shelf modifier；S04 缓存需在合并后的轨道保留并回归。S02/S05/S07 及每日贴纸放大、全路径真实性能、设置预览最终统一尚未闭环。不得盲合覆盖其他 Agent 或将检查点当成已交付。当前未触发独立 CI/TestFlight，由协调者统一冻结与验证；Xcode SDK 不可用，原生编译及产品符合度无实证。
