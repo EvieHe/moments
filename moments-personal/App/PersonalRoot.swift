@@ -778,6 +778,7 @@ struct PersonalRoot: View {
     @State private var palette = false
     @State private var showsEditorSources=false
     @State private var showsTrayStickers=false
+    @State private var traySystemStickers=false
     @State private var paletteExpanded = false
     @State private var subjectMenu = false
     @State private var confirmRestore: URL?
@@ -1349,7 +1350,7 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("tray-import-dynamic-stickers")
                 editorDockButton("square.grid.2x2","Stickers","Stickers") {
                     librarySelection.removeAll()
-                    selectingLibrary=true
+                    selectingLibrary=true;traySystemStickers=false
                     withAnimation(panelMotion) { showsTrayStickers=true }
                 }.accessibilityAddTraits(showsTrayStickers ? .isSelected:[])
                     .accessibilityIdentifier("tray-stickers-tab")
@@ -7106,31 +7107,12 @@ struct PersonalRoot: View {
                 }
             } else if section == .decorLibrary {
                 EditorV3Panel(title:"Decor",surface:surface,close:{editorSession.editorInspector=nil}) {
-                    VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink) { value,keepOpen in
-                        guard commitEditorProposal(day) else{return false}
-                        do {
-                            let object=try store.addDecoration(value,day:day,stagger:keepOpen)
-                            decorInsertedSelection=keepOpen ? object.id:nil
-                            selection=object.id
-                            if !keepOpen {editorSession.editorInspector=nil}
-                            if !keepOpen || store.displayPage(day).fixedBounds == nil {revealPaperEnd=UUID()}
-                            return true
-                        } catch {show(error.localizedDescription);return false}
-                    }
-                    ScrollView(.horizontal) {
-                        HStack(spacing:12) {
-                            Text(MomentL10n.text("Animated decor")).font(.caption)
-                            ForEach(JournalDecorationMotion.Effect.allCases,id:\.self) { effect in
-                                Button(effect.rawValue) {
-                                    guard commitEditorProposal(day) else{return}
-                                    perform {
-                                        let layer=try store.addDecoration(.preset(.star,date:day),day:day,motion:.init(effect:effect))
-                                        selection=layer.id;editorSession.editorInspector=nil
-                                    }
-                                }.font(.caption).frame(minHeight:44)
-                            }
+                    VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink,
+                        addAnimated:{value,motion,keepOpen in
+                            insertSystemDecor(value,motion:motion,day:day,keepOpen:keepOpen,fromTray:false)
+                        }) { value,keepOpen in
+                            insertSystemDecor(value,motion:nil,day:day,keepOpen:keepOpen,fromTray:false)
                         }
-                    }.scrollIndicators(.hidden)
                 }
             } else if section == .paper {
                 EditorV3Panel(title: "Paper", surface: surface, close: { editorSession.editorInspector = nil }) {
@@ -7242,10 +7224,10 @@ struct PersonalRoot: View {
                 } else if layer.isDecoration {
                     editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
                     if layer.supportsEraser {editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)}
-                    if layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {
+                    if layer.decorationMotion?.systemPreset == nil && layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {
                         editorSectionButton(.color,icon:"paintpalette",label:"Color",day:day)
                     }
-                    if layer.decoration?.isKitArtwork != true {
+                    if layer.decorationMotion?.systemPreset == nil && layer.decoration?.isKitArtwork != true {
                         editorSectionButton(.decorStroke,icon:"lineweight",label:"Stroke",day:day)
                     }
                     editorSectionButton(.decorSize,icon:"arrow.up.left.and.arrow.down.right",label:"Size",day:day)
@@ -7796,7 +7778,9 @@ struct PersonalRoot: View {
                                         Text(layer.content ?? "").font(.system(size:10)).lineLimit(2)
                                             .frame(width:44,height:36)
                                     } else if layer.isDecoration, let decor=layer.decoration {
-                                        JournalDecorationArt(value:decor,unit:0.35).frame(width:44,height:36)
+                                        if let preset=layer.decorationMotion?.systemPreset {
+                                            JournalSystemMotionPreview(preset:preset,animate:false).frame(width:44,height:36)
+                                        } else {JournalDecorationArt(value:decor,unit:0.35).frame(width:44,height:36)}
                                     } else {
                                         JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) { image in
                                             let size=layer.logicalSize(aspect:image.size.width/max(1,image.size.height))
@@ -7904,7 +7888,9 @@ struct PersonalRoot: View {
                                 } else if layer.isText {
                                     Text(layer.content ?? "").font(.caption2).lineLimit(2)
                                 } else if let decoration=layer.decoration,layer.isDecoration {
-                                    JournalDecorationArt(value:decoration,unit:0.3)
+                                    if let preset=layer.decorationMotion?.systemPreset {
+                                        JournalSystemMotionPreview(preset:preset,animate:false)
+                                    } else {JournalDecorationArt(value:decoration,unit:0.3)}
                                 } else {Image(systemName:"square.on.circle")}
                             }.frame(width:42,height:42).padding(3)
                                 .overlay(alignment:.topTrailing) {
@@ -10894,16 +10880,67 @@ struct PersonalRoot: View {
         offPaperDrag=nil;offPaperTrayBounds = .null
         clearStudioFill()
         layoutAfterPicker=false
-        showsEditorSources=false;showsTrayStickers=false
+        showsEditorSources=false;showsTrayStickers=false;traySystemStickers=false
         withAnimation(panelMotion) { palette = false }
+    }
+
+    // System artwork is only valid for ordinary page placement, never for
+    // template slots, layout groups, the personal library or date recording.
+    private var canBrowseSystemStickers:Bool {
+        guard case .paper=capture.route else{return false}
+        return editing && showsEditorSources && showsTrayStickers && templateSelectionID==nil && !layoutAfterPicker
+    }
+
+    private func insertSystemDecor(_ value:JournalDecoration,motion:JournalDecorationMotion?,day:String,keepOpen:Bool,fromTray:Bool)->Bool {
+        guard editing,capture.route == .paper(day),(!fromTray || canBrowseSystemStickers),
+              commitEditorProposal(day) else{return false}
+        do {
+            let retainTray=fromTray && !librarySelection.isEmpty
+            let stay=keepOpen || retainTray
+            let object=try store.addDecoration(value,day:day,motion:motion,stagger:stay)
+            selection=object.id
+            if fromTray {
+                // Never implicitly apply or discard a pending personal selection.
+                if !stay {closePalette()}
+            } else {
+                decorInsertedSelection=stay ? object.id:nil
+                if !stay {editorSession.editorInspector=nil}
+                if motion?.systemPreset==nil && (!stay || store.displayPage(day).fixedBounds==nil) {revealPaperEnd=UUID()}
+            }
+            return true
+        } catch {show(error.localizedDescription);return false}
     }
 
     private var stickerPalette: some View {
         NavigationStack {
-            collection(inTray: true) { sticker in
-                guard case .paper(let day) = capture.route, let image = store.collectionImage(sticker.id) else { return }
-                palette = false
-                saveDrop(image, nil, sticker.id, day, freeStickerPoint(day), selectAfter: true)
+            let system=canBrowseSystemStickers && traySystemStickers
+            VStack(spacing:0) {
+                if canBrowseSystemStickers {
+                    Picker(studioText("贴纸来源","Sticker source"),selection:$traySystemStickers) {
+                        Text(studioText("我的贴纸","My stickers")).tag(false)
+                        Text(studioText("系统贴纸","System stickers")).tag(true)
+                    }.pickerStyle(.segmented).padding(.horizontal,16).padding(.vertical,6)
+                        .accessibilityIdentifier("tray-sticker-source")
+                }
+                ZStack(alignment:.top) {
+                    // Keep the personal picker mounted so its search, scroll
+                    // position and ordered multi-selection survive tab changes.
+                    collection(inTray: true) { sticker in
+                        guard case .paper(let day) = capture.route, let image = store.collectionImage(sticker.id) else { return }
+                        palette = false
+                        saveDrop(image, nil, sticker.id, day, freeStickerPoint(day), selectAfter: true)
+                    }.opacity(system ? 0:1).allowsHitTesting(!system).accessibilityHidden(system)
+                    if system,case .paper(let day)=capture.route {
+                        ScrollView {
+                            VectorKitLibrary(day:PageRef.isCustom(day) ? PersonalDay.today : day,ink:theme.ink,
+                                addAnimated:{value,motion,keepOpen in
+                                    insertSystemDecor(value,motion:motion,day:day,keepOpen:keepOpen,fromTray:true)
+                                }) {value,keepOpen in
+                                    insertSystemDecor(value,motion:nil,day:day,keepOpen:keepOpen,fromTray:true)
+                                }.padding(.horizontal,12)
+                        }.scrollIndicators(.hidden)
+                    }
+                }
             }
             .navigationTitle(MomentL10n.text("Select stickers"))
             .onAppear {selectingLibrary=true}
@@ -10912,14 +10949,16 @@ struct PersonalRoot: View {
                     Button("Cancel") {
                         if showsEditorSources && showsTrayStickers && templateSelectionID==nil && !layoutAfterPicker {
                             librarySelection.removeAll()
-                            selectingLibrary=false
+                            selectingLibrary=false;traySystemStickers=false
                             withAnimation(panelMotion) { showsTrayStickers=false }
                         } else { closePalette() }
                     }
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {beginTrayCapture(camera:false,intent:.extract)} label:{MomentIcon("plus",size:21)}
-                        .accessibilityLabel("Create sticker")
+                if !system {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {beginTrayCapture(camera:false,intent:.extract)} label:{MomentIcon("plus",size:21)}
+                            .accessibilityLabel("Create sticker")
+                    }
                 }
             }
         }

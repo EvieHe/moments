@@ -5,6 +5,7 @@ import SwiftUI
 struct VectorKitLibrary: View {
     let day: String
     let ink: Color
+    var addAnimated:((JournalDecoration,JournalDecorationMotion,Bool)->Bool)?=nil
     let add: (JournalDecoration, Bool) -> Bool
     @State private var keepAdding = false
     @AppStorage("moments.decor.category.v2") private var category = "ins"
@@ -15,7 +16,7 @@ struct VectorKitLibrary: View {
     private var categories: [(String,String)] {
         let series = [("ins","INS"),("jelly","Glass"),("ink","Ink doodles"),("paper","Paper"),("tape","Washi"),("watercolor","Watercolor"),("lettering","Lettering"),("color-doodle","Color doodles")]
         let available = Set(VectorKitBundle.supplementalAssets.map(\.category))
-        return series.filter{available.contains($0.0)} + [("native","Shapes"),("components","Components"),("recent","Recent"),("favorites","Favorites")]
+        return (addAnimated == nil ? []:[("motion","Dynamic")]) + series.filter{available.contains($0.0)} + [("native","Shapes"),("components","Components"),("recent","Recent"),("favorites","Favorites")]
     }
     private var activeCategory:String {categories.contains(where:{$0.0==category}) ? category:(categories.first?.0 ?? "native")}
     private var recent: [String] { recentIDs.split(separator:"|").map(String.init) }
@@ -90,6 +91,33 @@ struct VectorKitLibrary: View {
             return (shape.rawValue+" "+words).localizedCaseInsensitiveContains(searchTerm)
         }
     }
+    private var motionPresets:[JournalSystemMotionPreset] {
+        guard addAnimated != nil else{return []}
+        if searchTerm.isEmpty {return activeCategory=="motion" ? JournalSystemMotionPreset.allCases:[]}
+        return JournalSystemMotionPreset.allCases.filter{$0.matches(searchTerm)}
+    }
+    private func categoryName(_ value:String)->String {
+        value=="Dynamic" && MomentL10n.locale.identifier.lowercased().hasPrefix("zh") ? "动态":MomentL10n.text(value)
+    }
+    private var motionGrid:some View {
+        ScrollView(.horizontal) {
+            LazyHGrid(rows:[GridItem(.fixed(78)),GridItem(.fixed(78))],spacing:10) {
+                ForEach(motionPresets) { preset in
+                    Button {
+                        _ = addAnimated?(preset.placement(day:day),.init(systemPreset:preset),keepAdding)
+                    } label:{
+                        VStack(spacing:3) {
+                            JournalSystemMotionPreview(preset:preset)
+                                .frame(width:76,height:54)
+                                .background(Color(red:0.15,green:0.19,blue:0.18),in:RoundedRectangle(cornerRadius:8))
+                            Text(preset.name).font(.system(size:10)).lineLimit(1)
+                        }.frame(width:88,minHeight:70).contentShape(Rectangle())
+                    }.buttonStyle(.plain).accessibilityLabel(preset.name)
+                        .accessibilityIdentifier("system-motion-"+preset.rawValue)
+                }
+            }.frame(height:164)
+        }.scrollIndicators(.hidden)
+    }
     var body: some View {
         VStack(alignment:.leading,spacing:5) {
             HStack(spacing:7) {
@@ -135,7 +163,7 @@ struct VectorKitLibrary: View {
                         Button {
                             category=item.0;query=""
                         } label: {
-                            Text(MomentL10n.text(item.1)).font(.caption).padding(.horizontal,9)
+                            Text(categoryName(item.1)).font(.caption).padding(.horizontal,9)
                                 .frame(minHeight:44)
                                 .background(activeCategory == item.0 ? ink.opacity(0.10) : .clear,in:Capsule())
                         }.buttonStyle(.plain)
@@ -160,13 +188,25 @@ struct VectorKitLibrary: View {
                     }
                 }.scrollIndicators(.hidden)
             }
-            if activeCategory != "native" || !searchTerm.isEmpty {
+            if !motionPresets.isEmpty {motionGrid}
+            if activeCategory == "motion" && searchTerm.isEmpty,let addAnimated {
+                ScrollView(.horizontal) {
+                    HStack(spacing:12) {
+                        ForEach(JournalDecorationMotion.Effect.allCases,id:\.self) {effect in
+                            Button(MomentL10n.text(effect.rawValue)) {
+                                _ = addAnimated(.preset(.star,date:day),.init(effect:effect),keepAdding)
+                            }.font(.caption).frame(minHeight:44)
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+            }
+            if activeCategory != "motion" && activeCategory != "native" || !searchTerm.isEmpty {
                 if VectorKitBundle.availableAssets.isEmpty {
                     Text("Decoration resources unavailable").font(.caption)
-                } else if assets.isEmpty {
+                } else if assets.isEmpty && motionPresets.isEmpty {
                     Text(MomentL10n.text("No decorations found")).font(.caption)
                         .frame(maxWidth:.infinity,minHeight:44)
-                } else {
+                } else if !assets.isEmpty {
                     ScrollView(.horizontal) {
                         LazyHGrid(rows:searchTerm.isEmpty ? [GridItem(.fixed(72)),GridItem(.fixed(72))] : [GridItem(.fixed(72))],spacing:10) {
                             ForEach(assets,id:\.id) { asset in

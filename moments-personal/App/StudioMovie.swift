@@ -80,7 +80,7 @@ enum StudioMovie {
         var keys=Set<String>()
         if let key=page.paperBackground?.movie {keys.insert(key)}
         for layer in page.items where layer.motionPaused != true {
-            if let decoration=layer.decorationMotion,decoration.valid,!decoration.paused {duration=max(duration,2.5/decoration.speed)}
+            if let decoration=layer.decorationMotion,decoration.valid,!decoration.paused {duration=max(duration,decoration.cycleDuration/decoration.speed)}
             if let movie=layer.photoMovie {keys.insert(movie)}
             else if let sequence=layer.dynamicSticker,sequence.valid {
                 duration=max(duration,Double(sequence.frames.count)/Double(sequence.fps))

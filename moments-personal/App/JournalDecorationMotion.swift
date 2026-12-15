@@ -5,6 +5,8 @@ struct JournalDecorationMotion:Codable,Equatable {
     var effect:Effect = .sparkle
     var speed:Double=1
     var paused=false
+    var systemPreset:JournalSystemMotionPreset?=nil
+    var cycleDuration:Double {systemPreset == nil ? 2.5:JournalSystemMotionPreset.duration}
     var valid:Bool{speed.isFinite && (0.5...2).contains(speed)}
 }
 struct JournalAnimatedDecoration<Artwork:View>:View {
@@ -40,8 +42,20 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
             .scaleEffect(recipe.effect == .pulse ? 0.92+0.08*wave:1)
             .offset(y:recipe.effect == .float ? -2*wave:0)
     }
+    private func presetArtwork(_ preset:JournalSystemMotionPreset,phase:Double)->some View {
+        masked(JournalSystemMotionArtwork(preset:preset,phase:phase)
+            .opacity(layer?.displayOpacity ?? 1))
+    }
     var body:some View {
-        if let recipe,recipe.valid,!recipe.paused,let sampleTime,sampleTime.isFinite {
+        if let recipe,recipe.valid,let preset=recipe.systemPreset {
+            if !recipe.paused,let sampleTime,sampleTime.isFinite {
+                presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:sampleTime,speed:recipe.speed))
+            } else if playing,!recipe.paused,scenePhase == .active,!reducedMotion {
+                TimelineView(.animation(minimumInterval:1.0/20)) { context in
+                    presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:context.date.timeIntervalSinceReferenceDate,speed:recipe.speed))
+                }
+            } else {presetArtwork(preset,phase:preset.posterPhase)}
+        } else if let recipe,recipe.valid,!recipe.paused,let sampleTime,sampleTime.isFinite {
             animated(recipe,time:sampleTime)
         } else if let recipe,recipe.valid,playing,!recipe.paused,scenePhase == .active,!reducedMotion {
             TimelineView(.animation(minimumInterval:1.0/24,paused:false)) {context in

@@ -735,7 +735,11 @@ struct EditorV3Inspector: View {
                         .accessibilityIdentifier("editor-photo-compare")
                 }
             case .decorStyle:
-                if let decor=layer.decoration {
+                if let motion=layer.decorationMotion,motion.systemPreset != nil {
+                    knob("Opacity",value:layer.displayOpacity,range:0.15...1) {$0.objectOpacity=$1}
+                    knob("Speed",value:motion.speed,range:0.5...2,step:0.1){$0.decorationMotion?.speed=$1}
+                    chip(motion.paused ? "Play":"Pause",selected:motion.paused){set{$0.decorationMotion?.paused.toggle()}}
+                } else if let decor=layer.decoration {
                     if let spec=decor.kitComponentSpec {
                         if let data=decor.kitData, spec.multiFields != nil {
                             KitMultiFieldEditor(spec:spec,data:data) { next in
