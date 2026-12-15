@@ -12519,7 +12519,7 @@ private struct HomeShelfDepthReveal: ViewModifier {
         content.scrollTransition(.interactive, axis: .vertical) { view, phase in
             let progress = reduced ? 0.0 : max(0.0, min(1.0, phase.value))
             let depth = progress * progress * (3 - 2 * progress)
-            view.scaleEffect(CGFloat(1 - 0.045 * depth), anchor: .top)
+            return view.scaleEffect(CGFloat(1 - 0.045 * depth), anchor: .top)
                 .opacity(1 - 0.30 * depth)
                 .offset(y: CGFloat(12 * depth))
         }
