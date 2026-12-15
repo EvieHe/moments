@@ -14,6 +14,20 @@ enum HomeVisualGeometry {
         return t * t * (3 - 2 * t)
     }
 
+    /// HTML flight(): the reader backdrop reaches full strength at 45% of
+    /// the flight, while navigation follows travel and chrome follows paper.
+    static func readerBackdrop(_ progress: CGFloat) -> CGFloat {
+        phase(progress, from: 0, to: 0.45)
+    }
+
+    static func readerChrome(_ progress: CGFloat) -> CGFloat {
+        phase(progress, from: 0.37, to: 1)
+    }
+
+    static func dockOpacity(_ progress: CGFloat) -> CGFloat {
+        1 - phase(progress, from: 0, to: 0.77)
+    }
+
     struct CoverFlight {
         let travel: CGFloat
         let angle: Double
