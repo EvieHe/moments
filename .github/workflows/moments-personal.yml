@@ -803,7 +803,7 @@ jobs:
   ui-admission:
     name: Reserve Mac capacity for TestFlight before UI shards
     needs: build
-    if: needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair')
+    if: ${{ !cancelled() && (success() || needs.build.outputs.mode == 'parallel-checkpoint') && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair') }}
     runs-on: ubuntu-latest
     timeout-minutes: 100
     steps:
@@ -837,7 +837,7 @@ jobs:
   tests:
     name: Test (${{ matrix.suite }})
     needs: [build, ui-admission]
-    if: needs.ui-admission.result == 'success' && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair')
+    if: ${{ !cancelled() && (success() || needs.build.outputs.mode == 'parallel-checkpoint') && needs.ui-admission.result == 'success' && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair') }}
     runs-on: macos-latest
     # Keep time for simulator teardown and uploading result evidence after a slow shard.
     timeout-minutes: 35
@@ -922,18 +922,34 @@ jobs:
 
   checkpoint-gate:
     name: Parallel checkpoint gate (not full release)
-    needs: [fast, build, device-build, tests]
-    if: needs.build.outputs.mode == 'parallel-checkpoint'
+    # The plan owns this gate even if build or a required shard never ran.
+    needs: [scope, fast, build, device-build, ui-admission, tests]
+    if: ${{ !cancelled() && needs.scope.outputs.mode == 'parallel-checkpoint' }}
     runs-on: ubuntu-latest
     steps:
       - name: Require all assigned checks
         env:
+          PLAN: ${{ needs.scope.result }}
+          PLANNED_SUITES: ${{ needs.scope.outputs.suites }}
+          BUILT_SUITES: ${{ needs.build.outputs.suites }}
+          MODE: ${{ needs.build.outputs.mode }}
+          ADMISSION: ${{ needs.ui-admission.result }}
           FAST: ${{ needs.fast.result }}
           BUILD: ${{ needs.build.result }}
           DEVICE: ${{ needs.device-build.result }}
           TESTS: ${{ needs.tests.result }}
         run: |
-          test "$FAST" = success && test "$BUILD" = success && test "$DEVICE" = success && test "$TESTS" = success
+          set -eu
+          test "$PLAN" = success
+          test "$MODE" = parallel-checkpoint
+          test -n "$PLANNED_SUITES"
+          test "$PLANNED_SUITES" != '[]'
+          test "$PLANNED_SUITES" = "$BUILT_SUITES"
+          test "$FAST" = success
+          test "$BUILD" = success
+          test "$DEVICE" = success
+          test "$ADMISSION" = success
+          test "$TESTS" = success
           echo "All native units and selected UI passed. Not a verified release or strict baseline." >> "$GITHUB_STEP_SUMMARY"
 
   release-startup:

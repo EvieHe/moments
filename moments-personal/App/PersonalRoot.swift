@@ -674,7 +674,9 @@ struct PersonalRoot: View {
     @State private var notebookReaderSession = false
     @State private var notebookReaderViewport: CGRect?
     @State private var notebookReaderCollapsing = false
-    @State private var homeNotebookFrames: [String:CGRect] = [:]
+    // Only gesture actions and the return flight read these coordinates.
+    // Scrolling the shelf must not invalidate the root for each preference.
+    @State private var homeNotebookFrames = JournalGridFrames()
     @State private var homeNotebookOrigin: HomeNotebookOrigin?
     @State private var homeNotebookFlight: HomeNotebookFlight?
     @State private var homeNotebookProgress: CGFloat = 0
@@ -1120,7 +1122,7 @@ struct PersonalRoot: View {
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
         .onPreferenceChange(HomeNotebookCoverFrames.self) { frames in
-            if capture.route == .home && !frames.isEmpty { homeNotebookFrames = frames }
+            if capture.route == .home && !frames.isEmpty { homeNotebookFrames.values = frames }
         }
         .momentsTypeBoundary()
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -2806,10 +2808,10 @@ struct PersonalRoot: View {
         let keys=store.pageKeys(ref)
         return Button {
             guard coverAppearanceRef == nil else { return }
-            enterBook(ref,source:homeNotebookFrames[ref.id])
+            enterBook(ref,source:homeNotebookFrames.values[ref.id])
         } label:{
             VStack(alignment:.leading,spacing:5) {
-                notebookCoverArt(ref)
+                notebookCoverArt(ref,orderedKeys:keys)
                     .modifier(HomeShelfPerspective(enabled:homeMotionEnabled && capture.held == nil,viewport:dailyRibbonHostViewport))
                     .background {
                         GeometryReader { g in
@@ -2838,11 +2840,11 @@ struct PersonalRoot: View {
             .accessibilityLabel(MomentL10n.format("%@, %lld pages",store.bookName(ref),Int64(keys.count)))
     }
 
-    private func notebookCoverArt(_ ref:NotebookRef)->some View {
+    private func notebookCoverArt(_ ref:NotebookRef,orderedKeys:[String]?=nil)->some View {
         if let appearance = store.notebook.notebookCoverAppearances?[ref.id], appearance.source != .automatic {
             return AnyView(NotebookMaterialCover(appearance: appearance, name: store.bookName(ref), store: store))
         }
-        let keys=store.pageKeys(ref)
+        let keys=orderedKeys ?? store.pageKeys(ref)
         let art=notebookArt(ref == .diary ? keys:Array(keys.reversed()))
         let note=art.isEmpty ? keys.lazy.map{store.displayPage($0).allText}.first{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}:nil
         return AnyView(NotebookBindingSurface { size in
@@ -3238,7 +3240,7 @@ struct PersonalRoot: View {
                 // existing scroll-memory restoration has remounted its tile.
                 var actual:CGRect?
                 for _ in 0..<2 {
-                    if let rect=homeNotebookFrames[origin.ref.id],
+                    if let rect=homeNotebookFrames.values[origin.ref.id],
                        abs(rect.midX-origin.rect.midX)<8,abs(rect.midY-origin.rect.midY)<8 {
                         actual=rect;break
                     }
@@ -3266,7 +3268,10 @@ struct PersonalRoot: View {
     private var bookKeys: [String] { activeBook.map { store.pageKeys($0) } ?? [] }
 
     private var bookBrowser: AnyView {
-        AnyView(VStack(spacing: 10) {
+        // Build the order once per render. Event handlers still read live
+        // keys so a deletion or import cannot leave a stale navigation target.
+        let renderedKeys=bookKeys
+        return AnyView(VStack(spacing: 10) {
             HStack {
                 tool("chevron.left", "Back to journal") {
                     closeNotebook()
@@ -3284,14 +3289,14 @@ struct PersonalRoot: View {
                         }
                         Button("Delete notebook", role: .destructive) { archiveBookID = id }
                     }
-                    if let key = currentCover, bookKeys.contains(key) { pageActions(key) }
+                    if let key = currentCover, renderedKeys.contains(key) { pageActions(key) }
                     Button("Settings") { settings = true }
                 } label: { MomentIcon("ellipsis", size: 22).frame(width: 44, height: 44) }
                 .accessibilityLabel("Notebook options")
             }.padding(.horizontal, 12)
                 .modifier(NotebookFlightChrome(progress:notebookEnvironmentProgress))
                 .opacity(coverFlight == nil ? 1 : Double(1-coverProgress))
-            if bookKeys.isEmpty {
+            if renderedKeys.isEmpty {
                 VStack(spacing: 12) {
                     Spacer()
                     Text("No pages yet").font(.callout).foregroundStyle(Color.white.opacity(0.55))
@@ -3337,9 +3342,9 @@ struct PersonalRoot: View {
                     .accessibilityLabel("Page layout")
                 Spacer()
                 Button { bookJump = true } label: {
-                    Text(bookKeys.isEmpty ? MomentL10n.text("0 pages") : "\((currentCover.flatMap { bookKeys.firstIndex(of: $0) } ?? 0)+1) / \(bookKeys.count)")
+                    Text(renderedKeys.isEmpty ? MomentL10n.text("0 pages") : "\((currentCover.flatMap { renderedKeys.firstIndex(of: $0) } ?? 0)+1) / \(renderedKeys.count)")
                         .font(.system(size: 14, weight: .medium)).monospacedDigit().frame(minHeight: 44)
-                }.buttonStyle(.plain).disabled(bookKeys.isEmpty).accessibilityIdentifier("notebook-page-jump")
+                }.buttonStyle(.plain).disabled(renderedKeys.isEmpty).accessibilityIdentifier("notebook-page-jump")
                 Spacer()
                 Button {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)} label: {
                     MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(Color.white.opacity(0.18), in: Circle())
@@ -3358,7 +3363,7 @@ struct PersonalRoot: View {
             guard currentCover == key else { return }
             perform { try store.rememberPage(key) }
         }
-        .onChange(of: bookKeys) { previous, keys in
+        .onChange(of: renderedKeys) { previous, keys in
             if let currentCover, keys.contains(currentCover) { return }
             let index = currentCover.flatMap { previous.firstIndex(of: $0) } ?? 0
             currentCover = keys.isEmpty ? nil : keys[min(index, keys.count - 1)]
