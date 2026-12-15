@@ -57,7 +57,6 @@ struct PersonalRoot: View {
     @State private var outgoingMonth:Date?
     @State private var outgoingDirection=0
     @State private var enteredHome=false
-    @State private var enteredTimeHome=false
     @StateObject private var calendarScrollMemory = CalendarBrowseScrollMemory()
     @State private var libraryAnchor: String?
     @State private var libraryScopeAnchors:[String:String]=[:]
@@ -642,13 +641,6 @@ struct PersonalRoot: View {
     @State private var homeNotebookProgress: CGFloat = 0
     @State private var homeScrollMotion = HomeScrollMotion()
     @Namespace private var dockGlassSelection
-    @State private var homeDailySelectionGeometry = HomeDailySelectionGeometry()
-    @State private var homeDailyFlight: HomeDailySelectionFlight?
-    @State private var homeDailyFlightProgress: CGFloat = 0
-    @State private var homeDailyFlightToken = UUID()
-    @State private var homeDailyEntranceToken: UUID?
-    @State private var homeDailyEntranceStarted: TimeInterval?
-    @State private var homeDailyEntranceRepresentative: UUID?
     @State private var coverAppearanceRef: NotebookRef?
     private struct HomeNotebookOrigin {
         let ref: NotebookRef
@@ -1070,12 +1062,6 @@ struct PersonalRoot: View {
                     }
                 }.allowsHitTesting(false).accessibilityHidden(true).transition(.opacity).zIndex(7)
             }
-            if let flight = homeDailyFlight, capture.route == .home, activeBook == nil, !dailyExpanded, homeMotionEnabled {
-                GeometryReader { geometry in
-                    HomeDailySelectionArtwork(flight: flight, store: store,
-                        globalOrigin: geometry.frame(in: .global).origin, progress: homeDailyFlightProgress)
-                }.allowsHitTesting(false).accessibilityHidden(true).zIndex(4)
-            }
             if let held = capture.held, !capture.selectingPlacement {
                 HeldStickerOverlay(image: held.image, presentation: capture.presentation)
                     .allowsHitTesting(false)
@@ -1096,10 +1082,6 @@ struct PersonalRoot: View {
         .onPreferenceChange(HomeNotebookCoverFrames.self) { frames in
             if capture.route == .home && !frames.isEmpty { homeNotebookFrames = frames }
         }
-        .onPreferenceChange(HomeDailyMarkFrames.self) { homeDailySelectionGeometry.marks = $0 }
-        .onPreferenceChange(DailyRibbonMotionFrames.self) { homeDailySelectionGeometry.records = $0 }
-        .onChange(of: capture.route) { _, route in if route != .home { cancelHomeDailyFlight() } }
-        .onChange(of: homeMotionEnabled) { _, enabled in if !enabled { cancelHomeDailyFlight() } }
         .momentsTypeBoundary()
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if capture.route == .targets {targetNavigation}
@@ -2045,12 +2027,13 @@ struct PersonalRoot: View {
 
     private var browseHeader: AnyView {
         let stickerTab = tab == .library
+        let ink = stickerTab ? libraryAppearance.ink : homeInk
         return AnyView(HStack(spacing: 6) {
             Text(MomentL10n.text(tab.rawValue))
-                .font(.system(size: 29, weight: .semibold)).foregroundStyle(browseInk)
+                .font(.system(size: 29, weight: .semibold)).foregroundStyle(ink)
             Spacer(minLength: 0)
             StartupDeferredView { stickerTab ? libraryBrowseActions : journalBrowseActions }
-        }.foregroundStyle(browseInk).padding(.horizontal, 18).padding(.top, 4))
+        }.foregroundStyle(ink).padding(.horizontal, 18).padding(.top, 4))
     }
 
     private var libraryBrowseActions: AnyView {
@@ -2375,12 +2358,7 @@ struct PersonalRoot: View {
             .onAppear {
                 if !target {
                     calendarScrollMemory.resume()
-                    if !enteredTimeHome {
-                        Task { @MainActor in
-                            await Task.yield()
-                            enteredTimeHome=true
-                        }
-                    }
+
                 }
             }
             .onChange(of: month) { _, _ in
@@ -2599,7 +2577,6 @@ struct PersonalRoot: View {
     }
 
     private func stepHomeRibbon(_ amount: Int) {
-        cancelHomeDailyFlight()
         guard amount == -1 || amount == 1,
               !dailyExpanded, capture.route == .home, tab == .time, activeBook == nil,
               let key=DailyRibbonGeometry.nearestDay(dailyDay,direction:amount,
@@ -2640,7 +2617,6 @@ struct PersonalRoot: View {
     }
 
     private func openDailyCollection() {
-        cancelHomeDailyFlight()
         calendarScrollMemory.remember()
         dailySelection.removeAll()
         withAnimation(JournalMotion.route(reduced: reduceMotion)) { dailyExpanded = true }
@@ -3036,62 +3012,6 @@ struct PersonalRoot: View {
         return cells + Array(repeating: nil, count: max(0, rows * 7 - cells.count))
     }
 
-    private func cancelHomeDailyFlight() {
-        homeDailyFlightToken = UUID()
-        homeDailyFlight = nil
-        homeDailyFlightProgress = 0
-        homeDailyEntranceToken = nil
-        homeDailyEntranceStarted = nil
-        homeDailyEntranceRepresentative = nil
-    }
-
-    private func beginHomeDailyEntrance(representative:UUID?) {
-        let token=UUID()
-        homeDailyEntranceRepresentative=representative
-        homeDailyEntranceToken=token
-        homeDailyEntranceStarted=ProcessInfo.processInfo.systemUptime
-        Task { @MainActor in
-            try? await Task.sleep(for:.milliseconds(480))
-            guard homeDailyEntranceToken==token else{return}
-            homeDailyEntranceToken=nil
-            homeDailyEntranceStarted=nil
-            homeDailyEntranceRepresentative=nil
-        }
-    }
-
-    private func beginHomeDailyFlight(day: String, record: DailyStickerRecord, source: CGRect) {
-        guard source.width > 1, source.height > 1 else { return }
-        let token = UUID()
-        homeDailyFlightToken = token
-        Task { @MainActor in
-            // The native scroll view owns the destination. Wait only for
-            // its actual layout, never manufacture a target for a missing tile.
-            for _ in 0..<12 {
-                await Task.yield()
-                guard homeDailyFlightToken == token, dailyDay == day, capture.route == .home,
-                      activeBook == nil, !dailyExpanded, !settings, homeMotionEnabled else { return }
-                if let target = homeDailySelectionGeometry.records[record.id], target.width > 1, target.height > 1,
-                   dailyRibbonHostViewport.intersects(target) {
-                    let flight = HomeDailySelectionFlight(day: day, record: record, source: source, destination: target)
-                    homeDailyFlightProgress = 0
-                    homeDailyFlight = flight
-                    await Task.yield()
-                    guard homeDailyFlightToken == token else { return }
-                    withAnimation(.timingCurve(0.2, 0.76, 0.22, 1, duration: 0.43), completionCriteria: .logicallyComplete) {
-                        homeDailyFlightProgress = 1
-                    } completion: {
-                        if homeDailyFlightToken == token {
-                            homeDailyFlight=nil
-                            homeDailyFlightProgress=0
-                        }
-                    }
-                    return
-                }
-                try? await Task.sleep(for: .milliseconds(16))
-            }
-        }
-    }
-
     private func homeDateCellFill(_ day: String, target: Bool, hovering: Bool, appearance: HomeAppearance) -> Color {
         if target { return hovering ? theme.tint.opacity(0.65) : calendarTile }
         if dailyDay == day { return theme.tint.opacity(0.75) }
@@ -3113,7 +3033,6 @@ struct PersonalRoot: View {
                 guard !monthDrag.isDragging,
                       capture.route == .home, tab == .time, activeBook == nil,
                       PersonalDay.date(day).map({ PersonalDay.calendar.isDate($0, equalTo: month, toGranularity: .month) }) == true else { return }
-                cancelHomeDailyFlight()
                 var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
                 withTransaction(transaction) {
                     dailyRibbonTailDay = nil
@@ -3202,7 +3121,6 @@ struct PersonalRoot: View {
 
     private func enterBook(_ ref: NotebookRef, source: CGRect? = nil) {
         guard homeNotebookFlight == nil else { return }
-        cancelHomeDailyFlight()
         notebookPlaybackContinuity.reset()
         calendarScrollMemory.remember()
         tab = .time
@@ -3848,11 +3766,16 @@ struct PersonalRoot: View {
             }
             .accessibilityLabel("Close sticker search")
         }
-        .padding(.horizontal, 22)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(theme.ink.opacity(0.16)).frame(height: 0.5)
-                .padding(.horizontal, 22)
+        .padding(.horizontal, 14)
+        .background {
+            if !inTray {
+                if reduceTransparency { RoundedRectangle(cornerRadius: 18).fill(ivory) }
+                else { RoundedRectangle(cornerRadius: 18).fill(.regularMaterial) }
+            }
         }
+        .environment(\.colorScheme, .light)
+        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
     }
 
     private func collectionTabs(inTray: Bool,target:Bool=false) -> some View {
