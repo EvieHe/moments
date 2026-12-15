@@ -1212,6 +1212,9 @@ struct PersonalRoot: View {
             }
             recoverPendingDrop()
         }
+        .onChange(of:coverFlight?.id) {_,next in
+            if next==nil && coverFlight==nil {coverMotion.reset();coverDragBase=1}
+        }
         .onChange(of: reduceMotion) { _, value in
             capture.reduceMotion = value
             if value { coverFlight = nil; coverOrigin = nil; notebookReaderCollapsing=false; cancelHomeNotebookFlight() }
@@ -4426,7 +4429,7 @@ struct PersonalRoot: View {
                           value.startLocation.x>28 else{return}
                     readerTurnToken=UUID()
                     readerMotion.interrupt()
-                    readerDragBase=readerMotion.sample.offset
+                    readerDragBase=NotebookBrowseGeometry.regrabBase(presentation:readerMotion.sample.offset,translation:value.translation.width)
                     readerTurnSettling=false;readerPageIntent=true
                 }
                 if readerDragBase==0 && updateNotebookReaderCollapse(day,value:value) { return }
@@ -4436,7 +4439,7 @@ struct PersonalRoot: View {
                 guard !readerTurnSettling else {return}
                 guard canTurnReaderPage(day) else { if notebookReaderCollapsing { cancelNotebookReaderCollapse() }; resetReaderTurn(); return }
                 if notebookReaderCollapsing {
-                    if NotebookBrowseGeometry.readerReturn(translation:value.translation,projected:value.predictedEndTranslation) {
+                    if NotebookBrowseGeometry.shouldFinishReturn(progress:coverMotion.sample.offset,translation:value.translation,projected:value.predictedEndTranslation) {
                         leaveNotebookReader(day)
                     } else { cancelNotebookReaderCollapse() }
                     return
@@ -11879,7 +11882,7 @@ struct PersonalRoot: View {
                 // Retain actual destination and source; changing geometry
                 // here would jump on the first touch after interruption.
                 coverMotion.interrupt()
-                coverDragBase=coverMotion.sample.offset
+                coverDragBase=NotebookBrowseGeometry.regrabBase(presentation:coverMotion.sample.offset,translation:value.translation.height,travel:270)
             } else {
                 guard let origin=notebookReaderOrigin(day),let rect=capture.frames[.paper(day)],rect.width>1,rect.height>1 else{return false}
                 coverMotion.reset();coverMotion.update(offset:1,inertia:0)
@@ -11888,7 +11891,7 @@ struct PersonalRoot: View {
             }
             readerPageIntent=false;notebookReaderCollapsing=true
         }
-        coverMotion.update(offset:min(1,max(0,coverDragBase+value.translation.height/270)),inertia:0)
+        coverMotion.update(offset:NotebookBrowseGeometry.returnProgress(base:coverDragBase,translation:value.translation.height),inertia:0)
         return true
     }
 

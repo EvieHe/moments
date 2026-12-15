@@ -49,6 +49,20 @@ enum NotebookBrowseGeometry {
     }
     static func shouldMount(distance:CGFloat)->Bool { distance.isFinite && abs(distance)<3.05 }
 
+    // Re-grabbing must not jump by the recognition threshold. The base
+    // compensates for translation accumulated before gesture recognition.
+    static func regrabBase(presentation:CGFloat,translation:CGFloat,travel:CGFloat=1)->CGFloat {
+        presentation-translation/max(0.001,travel)
+    }
+    static func returnProgress(base:CGFloat,translation:CGFloat,travel:CGFloat=270)->CGFloat {
+        min(1,max(0,base+translation/max(1,travel)))
+    }
+    static func shouldFinishReturn(progress:CGFloat,translation:CGSize,projected:CGSize)->Bool {
+        let predicted=returnProgress(base:progress,translation:projected.height-translation.height)
+        if translation.height>12 && predicted>0.55 {return false}
+        return progress<=0.58 || (translation.height < -20 && predicted<0.56) || readerReturn(translation:translation,projected:projected)
+    }
+
     static func readerReturn(translation: CGSize, projected: CGSize) -> Bool {
         let up = -translation.height
         return up > abs(translation.width) * 1.4 &&

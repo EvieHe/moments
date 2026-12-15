@@ -126,6 +126,34 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertEqual(reader.sample.inertia,0)
     }
 
+    func testCoverRegrabDoesNotJumpAndSupportsReversal() {
+        for progress:CGFloat in [0,0.2,0.5,0.8,1] {
+            for translation:CGFloat in [-100,-20,0,20,100] {
+                let base=NotebookBrowseGeometry.regrabBase(presentation:progress,translation:translation,travel:270)
+                XCTAssertEqual(NotebookBrowseGeometry.returnProgress(base:base,translation:translation),progress,accuracy:0.00001)
+            }
+        }
+        XCTAssertTrue(NotebookBrowseGeometry.shouldFinishReturn(progress:0.4,translation:CGSize(width:0,height:-30),projected:CGSize(width:0,height:-40)))
+        XCTAssertFalse(NotebookBrowseGeometry.shouldFinishReturn(progress:0.8,translation:CGSize(width:0,height:-20),projected:CGSize(width:0,height:-22)))
+        XCTAssertFalse(NotebookBrowseGeometry.shouldFinishReturn(progress:0.7,translation:CGSize(width:0,height:35),projected:CGSize(width:0,height:70)))
+    }
+
+    @MainActor func testMotionSamplesAreIsolatedAndBounded() {
+        let continuity=NotebookPlaybackContinuity()
+        let first=NotebookPlaybackScope(continuity:continuity,page:"first").layer(UUID())
+        let second=NotebookPlaybackScope(continuity:continuity,page:"second").layer(UUID())
+        let a=first.key("system"),b=second.key("system")
+        continuity.rememberSample(0.45,for:a)
+        XCTAssertEqual(continuity.lastSample(a),0.45)
+        XCTAssertNil(continuity.lastSample(b))
+        continuity.rememberSample(.nan,for:a)
+        XCTAssertEqual(continuity.lastSample(a),0.45)
+        for i in 0..<100 {continuity.rememberSample(0.5,for:"asset-\(i)")}
+        XCTAssertNil(continuity.lastSample(a))
+        continuity.reset()
+        XCTAssertNil(continuity.lastSample("asset-99"))
+    }
+
     func testDefaultReaderArrivalDoesNotOverrideAuthoredNone() {
         XCTAssertEqual(NotebookArrivalPolicy.resolved(nil).effect,.together)
         var authored=JournalPageRevealRecipe.initial;authored.effect = .none
