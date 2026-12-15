@@ -1298,6 +1298,8 @@ final class PersonalStore: ObservableObject {
 
     @Published private(set) var notebook = PersonalNotebook()
     private(set) var manifestRevision:UInt64=0
+    // Navigation anchor persistence is not a visual document revision.
+    private(set) var contentRevision:UInt64=0
     private(set) var previewCacheEpoch:UInt64=0
     private var diskCheckpointID:UUID?
     private var pageJournal:JournalPageEditLog?
@@ -1404,7 +1406,7 @@ final class PersonalStore: ObservableObject {
                 undoHistory=checkpoint.undo
                 redoHistory=checkpoint.redo
             }
-            lastDraftDay=nil;manifestRevision &+= 1;publishHistory()
+            lastDraftDay=nil;manifestRevision &+= 1;contentRevision &+= 1;publishHistory()
         } else {
             try write {value in
                 var page=Self.openPage(day,in:value)
@@ -1442,7 +1444,7 @@ final class PersonalStore: ObservableObject {
         redoHistory.append(current)
         lastDraftDay = nil
         notebook = previous
-        manifestRevision &+= 1
+        manifestRevision &+= 1;contentRevision &+= 1
         publishHistory()
     }
 
@@ -1469,7 +1471,7 @@ final class PersonalStore: ObservableObject {
         undoHistory.append(current)
         lastDraftDay = nil
         notebook = next
-        manifestRevision &+= 1
+        manifestRevision &+= 1;contentRevision &+= 1
         publishHistory()
     }
     let root: URL
@@ -1525,7 +1527,7 @@ final class PersonalStore: ObservableObject {
                 // Never silently open an empty notebook over recovered edits.
                 throw PersonalStorageError.invalid
             }
-            manifestRevision &+= 1
+            manifestRevision &+= 1;contentRevision &+= 1
             openingError = nil
             loadPending()
             // Never sweep the whole library. Only files named by a prior
@@ -1704,7 +1706,7 @@ final class PersonalStore: ObservableObject {
         try persist(next)
         newPageDraft=nil
         notebook=next
-        manifestRevision &+= 1
+        manifestRevision &+= 1;contentRevision &+= 1
         publishHistory()
     }
 
@@ -1746,8 +1748,8 @@ final class PersonalStore: ObservableObject {
     }
 
     private func refreshPageIndex() {
-        guard pageIndexRevision != manifestRevision else{return}
-        pageIndexRevision=manifestRevision
+        guard pageIndexRevision != contentRevision else{return}
+        pageIndexRevision=contentRevision
         pageKeyCache.removeAll();visibleDayCache=nil
     }
 
@@ -1811,7 +1813,7 @@ final class PersonalStore: ObservableObject {
         if PageRef.isCustom(key) {
             if bookRef(key) == .diary {
                 guard notebook.diaryLastPage != key else { return }
-                try write(record: false) { $0.diaryLastPage = key }
+                try write(record: false,navigationOnly:true) { $0.diaryLastPage = key }
                 return
             }
             if case .notebook(let id, let page)? = PageRef(key: key),
@@ -1819,7 +1821,7 @@ final class PersonalStore: ObservableObject {
         } else {
             guard hasVisibleContent(key), notebook.diaryLastPage != key else { return }
         }
-        try write(record: false) {
+        try write(record: false,navigationOnly:true) {
             if case .notebook(let id, let page)? = PageRef(key: key),
                let index = $0.books?.firstIndex(where: { $0.id == id }) {
                 $0.books?[index].lastPage = page
@@ -2080,9 +2082,31 @@ final class PersonalStore: ObservableObject {
         next.pages[day]=patch
         if let book=patch.book {next.books[book.id]=book}
         next.hasDraftFinishes=value.draftFinishes != nil
+        try writePageJournal(next,checkpointValue:value)
+    }
+
+    private func persistNavigation(_ value:PersonalNotebook)throws {
+        var projected=notebook
+        projected.books=value.books;projected.diaryLastPage=value.diaryLastPage
+        guard projected==value,let id=diskCheckpointID else{try persist(value);return}
+        guard (try? manifest.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true else{throw PersonalStorageError.unavailable}
+        if let bytes=pageJournalBytes {
+            guard (try? Data(contentsOf:pageJournalURL))==bytes else{throw PersonalStorageError.unavailable}
+        }
+        var next=pageJournal ?? JournalPageEditLog(checkpoint:id)
+        guard next.checkpoint==id else{throw PersonalStorageError.invalid}
+        if value.diaryLastPage != notebook.diaryLastPage {next.diaryAnchor = .init(key:value.diaryLastPage)}
+        for book in value.books ?? [] where notebook.books?.first(where:{$0.id==book.id}) != book {
+            next.books[book.id]=book
+        }
+        next.hasDraftFinishes=value.draftFinishes != nil
+        try writePageJournal(next,checkpointValue:value)
+    }
+
+    private func writePageJournal(_ next:JournalPageEditLog,checkpointValue value:PersonalNotebook)throws {
         // Bound recovery time and journal size; large structural edits retain
         // the original fully validated snapshot transaction.
-        if next.pages.count>8 {try persist(value);return}
+        if next.pages.count>8 || next.books.count>16 {try persist(value);return}
         let span=JournalTrace.begin("PageEditJournal")
         defer{JournalTrace.end(span)}
         let data=try JSONEncoder().encode(next)
@@ -2136,7 +2160,7 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    private func write(record: Bool = true, draftDay: String? = nil, pageEditDay:String?=nil, _ operation: (inout PersonalNotebook) throws -> Void) throws {
+    private func write(record: Bool = true, draftDay: String? = nil, pageEditDay:String?=nil,navigationOnly:Bool=false, _ operation: (inout PersonalNotebook) throws -> Void) throws {
         guard openingError == nil else { throw PersonalStorageError.unavailable }
         let draft=record ? newPageDraft:nil
         let baseline=try draft.map{try seededNotebook(for:$0)} ?? notebook
@@ -2165,7 +2189,8 @@ final class PersonalStore: ObservableObject {
             }
         }
         guard next != notebook else{return}
-        if let day=pageEditDay,draft==nil {try persistPageEdit(next,day:day)}
+        if navigationOnly {try persistNavigation(next)}
+        else if let day=pageEditDay,draft==nil {try persistPageEdit(next,day:day)}
         else {try persist(next)}
         if materialized {newPageDraft=nil}
         if historyActive && record {
@@ -2178,6 +2203,7 @@ final class PersonalStore: ObservableObject {
         }
         notebook = next
         manifestRevision &+= 1
+        if !navigationOnly {contentRevision &+= 1}
         publishHistory()
         if pageJournal != nil {scheduleCheckpoint()}
     }
@@ -2539,9 +2565,9 @@ final class PersonalStore: ObservableObject {
 
     func paperMovieURL(_ key:String)->URL? {
         guard WorkPackageCodec.validDigest(key) else{return nil}
-        if movieIndexRevision != manifestRevision {
+        if movieIndexRevision != contentRevision {
             movieIndex=Self.paperMovieKeys(notebook)
-            movieIndexRevision=manifestRevision
+            movieIndexRevision=contentRevision
         }
         guard movieIndex.contains(key) else{return nil}
         let url=mediaDirectory.appendingPathComponent(key)
@@ -6391,12 +6417,12 @@ final class PersonalStore: ObservableObject {
     }
 
     private func refreshDailyIndex() {
-        guard dailyIndexRevision != manifestRevision else { return }
+        guard dailyIndexRevision != contentRevision else { return }
         let records=notebook.dailyStickers ?? []
         dailyIndex = Dictionary(grouping: records, by: \.day)
         dailyFirstByAsset = Dictionary(records.map { ($0.asset,$0) }, uniquingKeysWith: { first,_ in first })
         dailyDateIndex = dailyIndex.keys.sorted()
-        dailyIndexRevision = manifestRevision
+        dailyIndexRevision = contentRevision
     }
 
     func dailyRecords(_ day: String) -> [DailyStickerRecord] {
@@ -6990,7 +7016,7 @@ final class PersonalStore: ObservableObject {
         try installFullCheckpoint(hydrated)
         endHistory()
         notebook = hydrated
-        manifestRevision &+= 1
+        manifestRevision &+= 1;contentRevision &+= 1
         openingError = nil
         cache.removeAllObjects()
         previewCacheEpoch &+= 1

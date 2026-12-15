@@ -2752,6 +2752,24 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day),proposed)
     }
 
+    func testNavigationAnchorUsesCompactJournalWithoutContentInvalidation() throws {
+        let root=directory()
+        defer{try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let first=try store.createBook(name:"Travel",finish:.fine)
+        let ref=store.bookRef(first)
+        _=try store.appendBookPage(ref)
+        let revision=store.contentRevision
+        let manifest=root.appendingPathComponent("Notebook.json")
+        let bytes=try Data(contentsOf:manifest)
+        try store.rememberPage(first)
+        XCTAssertEqual(store.contentRevision,revision)
+        XCTAssertEqual(try Data(contentsOf:manifest),bytes)
+        let journal=try JSONDecoder().decode(JournalPageEditLog.self,from:Data(contentsOf:root.appendingPathComponent("NotebookPageEdits.json")))
+        XCTAssertTrue(journal.pages.isEmpty)
+        XCTAssertEqual(PersonalStore(root:root).lastPage(ref),first)
+    }
+
     func testPageEditJournalReplaysAndOldCheckpointCannotResurrectUndo() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

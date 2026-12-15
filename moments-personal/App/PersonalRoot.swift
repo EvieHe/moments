@@ -1385,6 +1385,12 @@ struct PersonalRoot: View {
             }
         }
         .momentsTypeBoundary()
+        .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) {_ in
+            notebookPlaybackContinuity.releaseFrames()
+            JournalSystemMotionFrames.shared.releaseDecodedFrames()
+            StickerContourCache.shared.clear()
+            Task {await PaperRasterMovie.releaseRenderCaches()}
+        }
         .onChange(of: typing) { _, focused in
             if !focused { store.closeDraftGroup() }
             else if editorSession.editorInspector == .layers { editorSession.editorInspector = nil }
@@ -2983,7 +2989,7 @@ struct PersonalRoot: View {
     @State private var notebookArtPlans=NotebookArtPlanCache()
 
     private func notebookArt(_ keys: [String]) -> [PersonalLayer] {
-        let revision=store.manifestRevision
+        let revision=store.contentRevision
         if notebookArtPlans.revision != revision {
             notebookArtPlans.values.removeAll();notebookArtPlans.revision=revision
         }
@@ -3547,7 +3553,7 @@ struct PersonalRoot: View {
                                 .overlay(alignment:.topLeading) {
                                     NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:!homeMotionEnabled,
                                         playbackEnabled:!reduceMotion && scenePhase == .active && !bookMorphing && capture.route == .home && capture.held == nil && !settings && coverAppearanceRef == nil && coverFlight == nil && homeNotebookFlight == nil,
-                                        openingProgress:notebookEnvironmentProgress,revision:store.manifestRevision,shelfMotion:shelfMotion,shelfFlightActive:homeNotebookFlight != nil,
+                                        openingProgress:notebookEnvironmentProgress,revision:store.contentRevision,shelfMotion:shelfMotion,shelfFlightActive:homeNotebookFlight != nil,
                                         prepare:{ key in
                                             let page=store.displayPage(key)
                                             let extent=page.compositionExtent()

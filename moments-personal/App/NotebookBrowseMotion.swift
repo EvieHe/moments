@@ -703,6 +703,10 @@ final class NotebookPlaybackContinuity {
             images.removeObject(forKey:old as NSString)
         }
     }
+    func releaseFrames() {
+        // Memory pressure must not replay authored entrance or reset clocks.
+        frameKeys.removeAll();images.removeAllObjects()
+    }
     func reset() {
         epochs.removeAll();arrivalEpochs.removeAll();recent.removeAll();frameKeys.removeAll();sampledTimes.removeAll();images.removeAllObjects()
     }

@@ -648,7 +648,7 @@ struct PaperRasterMovie:View {
     @State private var session:UUID?
     // The sample rate is not a decoder identity. Changing the number of
     // visible clips must not reopen the asset or seek the player.
-    private final class Cadence { var fps=24 }
+    private final class Cadence { var fps=24;var maxPixel=720 }
     @State private var cadence=Cadence()
     @Environment(\.journalMotionLoad) private var motionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlayback
@@ -656,13 +656,13 @@ struct PaperRasterMovie:View {
     private struct Playback:Equatable {
         let url:URL
         let active:Bool
-        let maxPixel:Int
     }
     var body:some View {
         // A zoom changes the display geometry on every frame, not the clip
         // identity. Keep a stable decoder resolution throughout a notebook
         // session to avoid reopening the video on every animation sample.
-        let playback=Playback(url:url,active:playing && scenePhase == .active && !reduced,maxPixel:notebookPlayback == nil ? maxPixel:960)
+        let playback=Playback(url:url,active:playing && scenePhase == .active && !reduced)
+        let renderPixels=notebookPlayback == nil ? maxPixel:960
         let fps=JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24)
         let retained=continuityKey(url).flatMap { notebookPlayback?.continuity.lastFrame($0)?.image }
         Group {
@@ -670,9 +670,12 @@ struct PaperRasterMovie:View {
             else {Color.clear}
         }
         .onChange(of:fps,initial:true) {_,value in cadence.fps=value}
-        .task(id:playback) { cadence.fps=fps; await display(playback) }
+        .onChange(of:renderPixels,initial:true){_,value in cadence.maxPixel=value}
+        .task(id:playback) { cadence.fps=fps;cadence.maxPixel=renderPixels;await display(playback) }
         .allowsHitTesting(false)
     }
+
+    static func releaseRenderCaches() async {await PaperRasterFrameRenderer.shared.releaseCaches()}
 
     private func display(_ playback:Playback) async {
         let token=UUID()
@@ -731,7 +734,8 @@ struct PaperRasterMovie:View {
                 let time=output.itemTime(forHostTime:ProcessInfo.processInfo.systemUptime)
                 if time.isValid, output.hasNewPixelBuffer(forItemTime:time),
                    let pixels=output.copyPixelBuffer(forItemTime:time,itemTimeForDisplay:nil),
-                   let image=await PaperRasterFrameRenderer.shared.render(.init(buffer:pixels),transform:transform,maxPixel:playback.maxPixel) {
+                   let image=await PaperRasterFrameRenderer.shared.render(.init(buffer:pixels),transform:transform,maxPixel:cadence.maxPixel,
+                        expires:clock.now+max(.milliseconds(120),tick*2)) {
                     try Task.checkCancellation()
                     if session==token {
                         if frame==nil {JournalTrace.event("LivePaperFirstFrame")}
@@ -784,8 +788,11 @@ private actor PaperRasterFrameRenderer {
     static let shared=PaperRasterFrameRenderer()
     private let context=CIContext(options:[.cacheIntermediates:false])
 
-    func render(_ pixels:PaperVideoBuffer,transform:CGAffineTransform,maxPixel:Int)->CGImage? {
-        guard !Task.isCancelled else{return nil}
+    func releaseCaches(){context.clearCaches()}
+    func render(_ pixels:PaperVideoBuffer,transform:CGAffineTransform,maxPixel:Int,expires:ContinuousClock.Instant)->CGImage? {
+        // At most one outstanding request per player. Skip an expired
+        // queued frame instead of spending GPU/CPU on obsolete pixels.
+        guard !Task.isCancelled,ContinuousClock().now<=expires else{return nil}
         let oriented=CIImage(cvPixelBuffer:pixels.buffer)
             .transformed(by:PaperRasterMovieGeometry.coreImageTrackTransform(transform))
         guard let factor=PaperRasterMovieGeometry.scale(for:oriented.extent,maxPixel:maxPixel) else{return nil}

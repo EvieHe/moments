@@ -233,14 +233,12 @@ struct JournalMaterialTexture:View {
             // Use paper/object logical units, not screen pixels, and bound
             // draws on tiny thumbnails and unusually large legacy paper.
             let tile=max(12,96*max(0.001,unit),max(size.width,size.height)/32)
-            let resolved=context.resolve(Image(uiImage:image))
             var ctx=context
             ctx.opacity=material.strength
-            for y in stride(from:CGFloat.zero,to:size.height,by:tile) {
-                for x in stride(from:CGFloat.zero,to:size.width,by:tile) {
-                    ctx.draw(resolved,in:CGRect(x:x,y:y,width:tile,height:tile))
-                }
-            }
+            // Native repeating-image shading replaces up to 32×32
+            // individual draw submissions. Same texture, period and opacity.
+            ctx.fill(Path(CGRect(origin:.zero,size:size)),with:.tiledImage(Image(uiImage:image),
+                origin:.zero,sourceRect:CGRect(x:0,y:0,width:1,height:1),scale:tile/max(1,image.size.width)))
             if material.preset == .gloss {
                 let gradient=Gradient(stops:[.init(color:.clear,location:0),
                     .init(color:.clear,location:0.29),.init(color:.white.opacity(0.11),location:0.45),

@@ -409,12 +409,12 @@ struct DailyHomeRibbon: View {
                 withTransaction(tx) {handoff=nil}
             }
         }
-        if motionGeometry.eligibilityRevision != store.manifestRevision || motionGeometry.eligibilityDay != day {
+        if motionGeometry.eligibilityRevision != store.contentRevision || motionGeometry.eligibilityDay != day {
             motionGeometry.eligible=Set(records.compactMap { record -> UUID? in
                 guard let sticker=store.dailySticker(record.asset),sticker.displayAsset==sticker.id,sticker.dynamicSticker?.valid==true else{return nil}
                 return record.id
             })
-            motionGeometry.eligibilityRevision=store.manifestRevision
+            motionGeometry.eligibilityRevision=store.contentRevision
             motionGeometry.eligibilityDay=day
         }
         let visible=viewport.intersection(hostViewport)
@@ -594,7 +594,7 @@ struct DailyHomeRibbon: View {
             .personalRegion(.dailyRibbonViewport)
             .onChange(of:geometry.frame(in:.global),initial:true) {_,frame in motionGeometry.viewport=frame;updateMotion(motionGeometry.frames,viewport:frame)}
             .onChange(of:hostViewport) {_,_ in updateMotion(motionGeometry.frames,viewport:motionGeometry.viewport)}
-            .onChange(of:store.manifestRevision) {_,_ in updateMotion(motionGeometry.frames,viewport:motionGeometry.viewport)}
+            .onChange(of:store.contentRevision) {_,_ in updateMotion(motionGeometry.frames,viewport:motionGeometry.viewport)}
             .environment(\.journalMotionLoad,max(1,activeMotion.count))
         let loaded=ribbonMediaTasks(prepared,width:width,cellWidth:cellWidth)
         return ribbonStateLifecycle(loaded,width:width,cellWidth:cellWidth)

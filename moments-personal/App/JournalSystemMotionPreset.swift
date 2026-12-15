@@ -188,6 +188,7 @@ final class JournalSystemMotionFrames:@unchecked Sendable {
         return value
     }
     func available(_ preset:JournalSystemMotionPreset)->Bool {preset.usesProceduralMotion || pack(preset) != nil}
+    func releaseDecodedFrames(){images.removeAllObjects();packs.removeAllObjects()}
     func cachedFrame(_ preset:JournalSystemMotionPreset,index:Int,maximum:Int=320)->CGImage? {
         let size=maximum<=128 ? 128:320
         return images.object(forKey:"\(preset.rawValue)|\(index)|\(size)" as NSString)

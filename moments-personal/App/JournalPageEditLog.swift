@@ -9,6 +9,8 @@ struct JournalPageEditLog:Codable {
     var pages:[String:Patch]=[:]
     var books:[UUID:JournalBook]=[:]
     var hasDraftFinishes=false
+    struct DiaryAnchor:Codable {let key:String?}
+    var diaryAnchor:DiaryAnchor?
 
     struct Patch:Codable {
         let page:PersonalPage?
@@ -45,11 +47,12 @@ struct JournalPageEditLog:Codable {
         let value=try JSONDecoder().decode(Self.self,from:Data(contentsOf:url))
         guard let checkpoint else{throw PersonalStorageError.invalid}
         guard value.checkpoint==checkpoint else{return nil}
-        guard value.pages.count<=8 else{throw PersonalStorageError.invalid}
+        guard value.pages.count<=8,value.books.count<=16 else{throw PersonalStorageError.invalid}
         return value
     }
 
     func apply(to notebook:inout PersonalNotebook)throws {
+        if let diaryAnchor {notebook.diaryLastPage=diaryAnchor.key}
         for (day,patch) in pages {
             patch.apply(day:day,to:&notebook,hasDraftFinishes:hasDraftFinishes)
         }
