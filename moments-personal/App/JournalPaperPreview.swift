@@ -115,6 +115,7 @@ struct JournalStaticCanvas: View {
         let visible=Self.visibleItems(page.items,board:board,height:visibleHeight)
         let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
         let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:playbackSurface,visibleIDs:Set(visible.map(\.id))) : []
+        let activeEffects=visible.filter{(playAuthoredEffects ?? playForeground) && JournalPlaybackBudget.playsAuthoredEffect($0)}
         ZStack(alignment: .topLeading) {
             if let actions=readActions {
                 Color.clear.contentShape(Rectangle()).onTapGesture(perform:actions.blank)
@@ -151,7 +152,7 @@ struct JournalStaticCanvas: View {
             else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight).journalMaterial(page.paperMaterial,unit:board.unit)}
         }
         .overlay {if let recipe=page.studio {StudioMarks(recipe:recipe,replay:nil,seconds:sampleTime)}}
-        .environment(\.journalMotionLoad,max(inheritedMotionLoad,activeIDs.count + (playBackground && page.paperBackground?.movie != nil ? 1:0)))
+        .environment(\.journalMotionLoad,max(inheritedMotionLoad,activeIDs.count + activeEffects.count + (playBackground && page.paperBackground?.movie != nil ? 1:0)))
         .clipped()
     }
 

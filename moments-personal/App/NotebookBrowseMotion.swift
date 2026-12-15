@@ -124,8 +124,12 @@ struct NotebookReaderLayerInertia:ViewModifier {
     var displacement:CGFloat?=nil
     @Environment(\.notebookStickerMotion) private var inherited
     @Environment(\.notebookPagerLayerContext) private var pager
+    @Environment(\.notebookReaderLayerContext) private var reader
     @ViewBuilder func body(content:Content)->some View {
-        if let pager,displacement==nil {
+        if NotebookStickerMotion.zero.weight(layer,order:order)==0 {content}
+        else if let reader,displacement==nil {
+            content.modifier(NotebookReaderLiveLayerInertia(motion:reader,layer:layer,order:order,enabled:true))
+        } else if let pager,displacement==nil {
             content.modifier(NotebookPagerLayerProjection(motion:pager.motion,index:pager.index,layer:layer,order:order,reduced:pager.reduced))
         } else {
             let motion=NotebookStickerMotion(displacement:displacement ?? inherited.displacement)
@@ -205,10 +209,21 @@ struct NotebookReaderLiveLayerInertia:ViewModifier {
         content.modifier(NotebookReaderLayerInertia(layer:layer,order:order,displacement:enabled ? motion.sample.inertia:0))
     }
 }
+/// The page receives a stable reference, not a frame-rate environment value.
+/// Only loose layer modifiers subscribe; fixed structures never observe motion.
+private struct NotebookReaderLayerContextKey:EnvironmentKey {
+    static let defaultValue:NotebookReaderMotion?=nil
+}
+extension EnvironmentValues {
+    var notebookReaderLayerContext:NotebookReaderMotion? {
+        get {self[NotebookReaderLayerContextKey.self]}
+        set {self[NotebookReaderLayerContextKey.self]=newValue}
+    }
+}
 struct NotebookReaderAdjacentMotion:ViewModifier {
-    @ObservedObject var motion:NotebookReaderMotion
+    let motion:NotebookReaderMotion
     func body(content:Content)->some View {
-        content.environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:motion.sample.inertia))
+        content.environment(\.notebookReaderLayerContext,motion)
     }
 }
 private struct NotebookStickerMotionKey: EnvironmentKey {

@@ -43,8 +43,9 @@ final class JournalThumbnailLoader {
         if let image = cached(url, tier: tier) { return image }
         let key = cacheKey(url, tier)
         if let request = requests[key] {
+            let version=generation
             let image = await request.task.value
-            return Task.isCancelled ? nil : image
+            return Task.isCancelled || version != generation ? nil : image
         }
         let version = generation, id = UUID(), queue = self.queue
         decodeCount += 1
@@ -158,7 +159,7 @@ struct JournalPaperMedia<Content: View>: View {
                 let requested=key,requestedID=requestID,requestedTier=tier
                 if loadedAsset != requested {loaded=nil;loadedAsset=nil;loadedKey=nil}
                 let image=await store.paperImage(requested,tier:requestedTier)
-                guard !Task.isCancelled else{return}
+                guard !Task.isCancelled,requestedID==requestID else{return}
                 if let image {loaded=image;loadedAsset=requested}
                 loadedKey=requestedID
             }
