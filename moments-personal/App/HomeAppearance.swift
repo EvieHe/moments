@@ -323,7 +323,7 @@ struct HomeAppearanceEditor: View {
             if !store.reusableAppearancePhotos.isEmpty {
                 Section(studioText("我的背景", "My backgrounds")) {
                     ScrollView(.horizontal) {
-                        HStack(spacing: 10) {
+                        LazyHStack(spacing: 10) {
                             ForEach(store.reusableAppearancePhotos) { asset in
                                 Button {
                                     draft.photo = asset; draft.source = .photo
@@ -332,7 +332,10 @@ struct HomeAppearanceEditor: View {
                                         .frame(width: 64, height: 82).clipped()
                                         .clipShape(RoundedRectangle(cornerRadius: 8))
                                         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(draft.photo == asset && draft.source == .photo ? Color.accentColor : .clear, lineWidth: 2) }
-                                }.buttonStyle(.plain).accessibilityLabel(studioText("已保存背景", "Saved background"))
+                                }.buttonStyle(.plain)
+                                    .disabled(importing || pendingScene != nil)
+                                    .accessibilityLabel(studioText("已保存背景", "Saved background"))
+                                    .accessibilityAddTraits(draft.photo == asset && draft.source == .photo ? .isSelected : [])
                             }
                         }
                     }
