@@ -154,8 +154,8 @@ struct JournalStaticCanvas: View {
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .modifier(StudioSample(seconds:item.isDecoration ? nil:(sampleTime ?? notebookArrivalTime),recipe:page.revealRecipe,order:order))
             .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
-            .rotationEffect(.degrees(notebookStickerMotion.rotation(item,order:order)))
-            .offset(notebookStickerMotion.offset(item,order:order))
+            .modifier(NotebookReaderLayerInertia(layer:item,order:order,displacement:notebookStickerMotion.displacement))
+            .environment(\.notebookPlaybackScope,notebookPlaybackScope?.layer(item.id))
             .position(board.local(item.at))
     }
 }
@@ -250,7 +250,7 @@ struct JournalCoverFlight: View, Animatable {
         let q=min(1,max(0,progress))
         let rect = JournalMotion.coverFrame(source: source, destination: destination, progress: q)
             .offsetBy(dx:0,dy:0)
-        let radius: CGFloat = 5 * (1-q)
+        let radius: CGFloat = 8 * (1-q)
         JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true,playBackground:true,playbackSurface:.notebookPager)
             .frame(width: rect.width, height: rect.height)
             .clipShape(RoundedRectangle(cornerRadius: radius))

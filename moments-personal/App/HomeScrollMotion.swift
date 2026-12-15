@@ -65,12 +65,13 @@ struct HomeShelfPerspective: ViewModifier {
         content.visualEffect { surface, proxy in
             let height = max(1, viewport.height)
             let top = proxy.frame(in: .global).minY - viewport.minY
-            let raw = enabled && !viewport.isEmpty ? min(1,max(0,(top-height*0.58)/(height*0.42))) : 0
+            let raw = enabled && !viewport.isEmpty ? min(1,max(0,(top-height*0.48)/(height*0.52))) : 0
             let f = raw * raw * (3 - 2 * raw)
             return surface
-                .scaleEffect(1-f*0.045,anchor:.top)
-                .offset(y:12*f)
-                .opacity(Double(1-0.30*f))
+                .scaleEffect(1-f*0.075,anchor:.top)
+                .rotation3DEffect(.degrees(Double(f*8)),axis:(x:1,y:0,z:0),anchor:.top,perspective:0.25)
+                .offset(y:22*f)
+                .opacity(Double(1-0.32*f))
         }
     }
 }
