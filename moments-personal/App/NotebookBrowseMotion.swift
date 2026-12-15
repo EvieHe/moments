@@ -186,11 +186,12 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
         set {openingProgress=newValue}
     }
     let paperSize:(String)->CGSize
+    let motionCount:(String)->Int
     let content:(String,Int,CGSize)->Content
     init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
-         paperSize:@escaping(String)->CGSize,@ViewBuilder content:@escaping(String,Int,CGSize)->Content) {
+         paperSize:@escaping(String)->CGSize,motionCount:@escaping(String)->Int={_ in 0},@ViewBuilder content:@escaping(String,Int,CGSize)->Content) {
         self.motion=motion;self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
-        self.paperSize=paperSize;self.content=content
+        self.paperSize=paperSize;self.motionCount=motionCount;self.content=content
     }
     private var focusWidth:CGFloat {
         guard !keys.isEmpty else{return viewport.width*0.698}
@@ -203,6 +204,10 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
         let stride=NotebookBrowseGeometry.stride(viewport.width)
         let indices=NotebookBrowseGeometry.visibleIndices(position:motion.sample.position,count:keys.count)
         let focus=focusWidth
+        let load=playbackEnabled ? indices.reduce(0) { total,index in
+            let d=CGFloat(index)-motion.sample.position
+            return total+(abs(d)<1.5 ? motionCount(keys[index]):0)
+        }:0
         ZStack(alignment:.topLeading) {
             ForEach(Array(indices.map { (index:$0,key:keys[$0]) }),id:\.key) { item in
                 let size=paperSize(item.key)
@@ -211,6 +216,7 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
                 let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width,reveal:reveal)
                 content(item.key,item.index,size)
                     .environment(\.notebookPagePlayback,NotebookPagePlayback.visible(distance:d,opacity:p.opacity,enabled:playbackEnabled))
+                    .environment(\.journalMotionLoad,max(1,load))
                     .environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-abs(d)*0.23)))
                     .modifier(NotebookPageLighting(projection:p))
                     .opacity(p.opacity)
