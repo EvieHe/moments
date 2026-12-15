@@ -33,7 +33,7 @@ enum JournalTrace {
     static func frameWindow(count:Int,p95:Double,excess:Double,seconds:Double) {
         os_signpost(.event,log:log,name:"PerfDisplayLinkWindow",
                     "callbacks=%{public}d p95_ms=%{public}.2f callback_excess_ms=%{public}.2f seconds=%{public}.2f",
-                    count,p95,excess,seconds)
+                    Int32(count),p95,excess,seconds)
     }
 
     static func percentile(_ values: [Double], _ p: Double) -> Double? {

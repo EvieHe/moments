@@ -63,7 +63,8 @@ enum JournalPerformanceFixture {
             v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader,
             editor:notebook.requiresEditorReader,offPaper:notebook.requiresOffPaperReader,elementMask:notebook.requiresElementMaskReader,
             systemMotion:notebook.requiresSystemMotionReader,coffeeMotion:notebook.requiresCoffeeMotionReader)
-        media=media.filter{PersonalStore.referencedKeys(notebook).contains($0.key)}
+        let referenced=PersonalStore.referencedKeys(notebook)
+        media=media.filter{referenced.contains($0.key)}
         try store.restore(JSONEncoder().encode(PersonalBackup(version:version,notebook:notebook,media:media)))
         guard store.pageKeys(.diary).count==50,store.page(today).items.count==20,store.dailyRecords(today).count==30 else{
             throw PersonalStorageError.invalid

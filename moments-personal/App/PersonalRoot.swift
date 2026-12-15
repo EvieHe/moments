@@ -5489,10 +5489,18 @@ struct PersonalRoot: View {
                 }
                 if editing || page.hasContent || PageRef.isCustom(day) || capture.held != nil {
                     if editing,page.fixedBounds != nil {
-                        EditorRealtimePageSurface(presentation:realtimePreview,day:day,base:page,
-                            allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil) { preview in
-                            canvas(day,page:preview,board:board)
-                        }.id("sticker-canvas")
+                        if page.studio==nil,studioDraft==nil,calendarDraft==nil,layoutDraft==nil {
+                            // Normal fixed paper: only affected object leaves
+                            // and the selection/arrangement overlay observe poses.
+                            canvas(day,page:page,board:board,localizedTransforms:true).id("sticker-canvas")
+                        } else {
+                            // Structure-bearing drafts still use their exact
+                            // page-local proposal, never a stale layer-only guess.
+                            EditorRealtimePageSurface(presentation:realtimePreview,day:day,base:page,
+                                allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil) { preview in
+                                canvas(day,page:preview,board:board)
+                            }.id("sticker-canvas")
+                        }
                     } else {canvas(day,page:page,board:board).id("sticker-canvas")}
                     Color.clear.frame(height: 1).padding(.top, -12)
                         .id("paper-content-end")
@@ -5768,7 +5776,7 @@ struct PersonalRoot: View {
         }
     }
 
-    private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> AnyView {
+    private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry,localizedTransforms:Bool=false) -> AnyView {
         // Fixed notebook pages share the read-only renderer with adjacent
         // pages. Keep the legacy/unbounded and held-capture paths unchanged.
         if notebookReaderSession && !editing && page.paperRatio != nil && capture.held == nil {
@@ -5828,8 +5836,15 @@ struct PersonalRoot: View {
                             // Native text controls must never be inside a colorEffect subtree.
                             EmptyView()
                         } else {
-                            canvasArtworkLayer(layer,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
-                                .zIndex(Double(index))
+                            if localizedTransforms {
+                                EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:layer,
+                                    allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil) { current in
+                                    canvasArtworkLayer(current,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
+                                }.zIndex(Double(index))
+                            } else {
+                                canvasArtworkLayer(layer,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
+                                    .zIndex(Double(index))
+                            }
                         }
                     }
                 }
@@ -5838,8 +5853,15 @@ struct PersonalRoot: View {
                     // the first character materializes the primary note.
                     let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
                     if !typing && inlineText?.id != primary.id && page.items.contains(where: \.isPrimary) {
-                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded || page.fixedBounds != nil)
-                            .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
+                        if localizedTransforms {
+                            EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:primary,
+                                allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil) { current in
+                                paperLayer(current,image:nil,day:day,size:size,board:board,detachedChrome:graded || page.fixedBounds != nil)
+                            }.zIndex(Double(page.items.firstIndex(where:\.isPrimary) ?? 0))
+                        } else {
+                            paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded || page.fixedBounds != nil)
+                                .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
+                        }
                     }
                 }
               }
@@ -5876,14 +5898,26 @@ struct PersonalRoot: View {
                 }
               }
               if editing && pageStyleDraft?.hasChanges != true && pageStyleSaveTask == nil && editorSession.cropOriginal == nil {
-                  detachedSelectionChrome(page:page,day:day,size:size,board:board,mediaOnly:!graded && page.fixedBounds == nil).zIndex(9_993)
+                  if localizedTransforms {
+                      EditorRealtimePageSurface(presentation:realtimePreview,day:day,base:page,
+                          allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil) { current in
+                          detachedSelectionChrome(page:current,day:day,size:size,board:board,mediaOnly:false)
+                      }.zIndex(9_993)
+                  } else {
+                      detachedSelectionChrome(page:page,day:day,size:size,board:board,mediaOnly:!graded && page.fixedBounds == nil).zIndex(9_993)
+                  }
               }
                 if editing && editorSession.editorInspector?.isErase == true,
                    let target=store.displayPage(day).items.first(where:{$0.id==selection && $0.locked != true &&
                        ($0.isText && editorSession.editorInspector == .textErase || !$0.isText && $0.supportsEraser && editorSession.editorInspector == .stickerErase)}) {
                     textEraseOverlay(target,day:day,board:board).zIndex(10_008)
                 }
-                arrangementCanvasControls(day,board:board).zIndex(10_009)
+                if localizedTransforms && (activeDirectGroup != nil || activeTemplateGroup || paperPinching) {
+                    EditorRealtimePageSurface(presentation:realtimePreview,day:day,base:page,
+                        allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil) { _ in
+                        arrangementCanvasControls(day,board:board)
+                    }.zIndex(10_009)
+                } else {arrangementCanvasControls(day,board:board).zIndex(10_009)}
                 if framingPaper,let asset=page.paperBackground {
                     paperFramingOverlay(day,size:size,asset:asset,base:page.backgroundFraming ?? .initial)
                         .id(asset.id).zIndex(10_010)

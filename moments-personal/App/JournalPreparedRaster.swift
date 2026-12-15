@@ -95,7 +95,7 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
     @Environment(\.dynamicTypeSize) private var dynamicType
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
-    @State private var resolved:UIImage?
+    // Keep one cache authority; the state holds only its publication token.
     @State private var resolvedRequest:JournalRasterRequest?
     @State private var suspended=false
     private var request:JournalRasterRequest {
@@ -111,14 +111,17 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
     var body:some View {
         let request=self.request
         Group {
-            if !suspended,let image=(resolvedRequest==request ? resolved:nil) ?? JournalPreparedRasterCache.shared.image(request) {
+            if !suspended,let image=JournalPreparedRasterCache.shared.image(request) {
+                // Reading the state token makes the completed raster visible
+                // without retaining an extra unbounded bitmap per mounted view.
+                let _=resolvedRequest
                 Image(uiImage:image).resizable().interpolation(.high).frame(width:size.width,height:size.height)
                     .allowsHitTesting(false).accessibilityHidden(true)
             } else {fallback()}
         }
         .task(id:JournalRasterTaskID(request:request,enabled:!suspended && scenePhase == .active)) {
             guard !suspended,scenePhase == .active,Self.fitsBudget(size:size,scale:displayScale) else{return}
-            if let image=JournalPreparedRasterCache.shared.image(request) {resolved=image;resolvedRequest=request;return}
+            if let image=JournalPreparedRasterCache.shared.image(request) {resolvedRequest=request;return}
             let epoch=store.previewCacheEpoch
             do {
                 try await Task.sleep(for:.milliseconds(250))
@@ -148,10 +151,10 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
             renderer.proposedSize=ProposedViewSize(size)
             guard let image=renderer.uiImage,!Task.isCancelled,epoch==store.previewCacheEpoch else{return}
             JournalPreparedRasterCache.shared.put(image,request:request)
-            resolved=image;resolvedRequest=request
+            resolvedRequest=request
         }
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)){_ in
-            JournalPreparedRasterCache.shared.clear();suspended=true;resolved=nil;resolvedRequest=nil
+            JournalPreparedRasterCache.shared.clear();suspended=true;resolvedRequest=nil
         }
     }
 }
