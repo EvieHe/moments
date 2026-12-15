@@ -49,7 +49,7 @@ struct AppearanceScene: Identifiable, Equatable {
     /// entering the existing atomic import transaction. No account or key.
     nonisolated func download() async throws -> Data {
         guard let url=url(width:2400) else {throw URLError(.badURL)}
-        let (data,response)=try await URLSession.shared.data(from:URLRequest(url:url,timeoutInterval:30))
+        let (data,response)=try await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 30))
         try Task.checkCancellation()
         guard let http=response as? HTTPURLResponse,(200..<300).contains(http.statusCode),
               data.count <= 24*1024*1024,

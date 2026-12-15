@@ -66,7 +66,7 @@ enum HomeVisualGeometry {
                            // SwiftUI rotation3DEffect does not hide the back face.
                            // Remove it as it passes edge-on, not at an arbitrary end frame.
                            coverOpacity: Double(1 - phase(turn, from: 89.0 / 148, to: 91.0 / 148)),
-                           lift: -18 * max(0, referenceWidth) / 403 * arc,
+                           lift: -CGFloat(18) * max(CGFloat(0), referenceWidth) / CGFloat(403) * arc,
                            tilt: -2 * Double(arc))
     }
 }
