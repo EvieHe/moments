@@ -3300,8 +3300,8 @@ struct PersonalRoot: View {
 
     private var bookKeys: [String] { activeBook.map { store.pageKeys($0) } ?? [] }
 
-    private var bookBrowser: some View {
-        VStack(spacing: 10) {
+    private var bookBrowser: AnyView {
+        AnyView(VStack(spacing: 10) {
             HStack {
                 tool("chevron.left", "Back to journal") {
                     closeNotebook()
@@ -3398,7 +3398,7 @@ struct PersonalRoot: View {
             let index = currentCover.flatMap { previous.firstIndex(of: $0) } ?? 0
             currentCover = keys.isEmpty ? nil : keys[min(index, keys.count - 1)]
             bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: bookDensity) }
-        }
+        })
     }
 
     private var canDismissNotebookBrowser:Bool {
