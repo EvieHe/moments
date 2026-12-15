@@ -640,7 +640,7 @@ enum JournalDirectLayout {
         if items.count==1,var item=items.first {
             // The original-ratio choice must not drift to the last selected
             // collage frame. Use the pre-layout source frame when available.
-            item.naturalSourceFrame?.apply(to:&item)
+            if let source=item.naturalSourceFrame {source.apply(to:&item)}
             let size=item.logicalSize()
             let ratio=(min(10,max(0.1,Double(size.width/max(0.01,size.height))))*10000).rounded()/10000
             return Choice(pattern:.balanced,ratio:ratio,recipeID:"L01-01")
@@ -962,6 +962,9 @@ struct JournalDirectLayoutLibrary:View {
         ratios.first{abs($0.1-choice.ratio)<0.0001}?.0
     }
     private func ordered(_ choices:[JournalDirectLayout.Choice],keys:[String])->[JournalDirectLayout.Choice] {
+        // Single-media choices already have a deliberate order. With no
+        // filter chips, the general ratio bucketing would drop known ratios.
+        if members.count==1 {return choices}
         if ratioFilter != "all",keys.contains(ratioFilter) {
             return choices.filter{ratioKey($0)==ratioFilter}
         }
@@ -997,6 +1000,11 @@ struct JournalDirectLayoutLibrary:View {
             let frames=choice.frames(count:count,in:bounds,gap:JournalDirectLayout.gap(for:bounds,count:count))
             let b=JournalDirectLayout.fit(choice.ratio,in:CGRect(origin:.zero,size:size).insetBy(dx:5,dy:5))
             let scale=b.width/bounds.width
+            if count==1 {
+                // The outer paper guide makes whitespace and vertical
+                // placement legible, without becoming part of the artwork.
+                context.stroke(Path(roundedRect:b,cornerRadius:2),with:.color(ink.opacity(0.20)),lineWidth:0.65)
+            }
             for frame in frames {
                 let slot=CGRect(x:b.minX+(frame.minX-bounds.minX)*scale,y:b.minY+(frame.minY-bounds.minY)*scale,width:frame.width*scale,height:frame.height*scale)
                 let radius=min(slot.width,slot.height)*0.09
