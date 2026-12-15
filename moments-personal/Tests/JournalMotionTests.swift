@@ -126,6 +126,14 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertEqual(reader.sample.inertia,0)
     }
 
+    func testNeighborPrefetchInterleavesDensePagesWithoutDuplicateAssets() {
+        let dense=(0..<100).map{"dense-\($0)"}
+        let result=PersonalStore.interleavedPreviewKeys([dense,["other-bg","dense-0","other-photo"]],limit:5)
+        XCTAssertEqual(result,["dense-0","other-bg","dense-1","dense-2","other-photo"])
+        XCTAssertEqual(PersonalStore.interleavedPreviewKeys([["","a","a"],["a","b"]],limit:8),["a","b"])
+        XCTAssertTrue(PersonalStore.interleavedPreviewKeys([dense],limit:0).isEmpty)
+    }
+
     func testCoverRegrabDoesNotJumpAndSupportsReversal() {
         for progress:CGFloat in [0,0.2,0.5,0.8,1] {
             for translation:CGFloat in [-100,-20,0,20,100] {
