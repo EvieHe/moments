@@ -20,7 +20,7 @@ struct NotebookEnvironmentTransition: AnimatableModifier {
             .clipped()
             .overlay {
                 Color(red: 14/255, green: 29/255, blue: 42/255)
-                    .opacity(Double(strength) * (reduceTransparency ? 1 : 105/255))
+                    .opacity(Double(strength) * (reduceTransparency ? 1 : 0.62))
                     .allowsHitTesting(false)
             }
     }
@@ -71,6 +71,6 @@ struct NotebookReaderReturnLift: AnimatableModifier {
         set { progress = newValue }
     }
     func body(content: Content) -> some View {
-        content.offset(y:enabled ? -32*sin(min(1,max(0,progress))*CGFloat.pi):0)
+        content.offset(y:enabled ? HomeVisualGeometry.readerReturnLift(progress):0)
     }
 }
