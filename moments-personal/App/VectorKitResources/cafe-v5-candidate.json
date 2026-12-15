@@ -1,0 +1,2122 @@
+{
+  "version": "cafe-v5",
+  "recipes": [
+    {
+      "id": "special-blend",
+      "name": "a warm pause.",
+      "desc": "奶油色留白 × 深色咖啡桌 · 新手写标题与独立粉笔星点",
+      "bg": "#eee4d2",
+      "ink": "#493528",
+      "refs": [
+        2,
+        4,
+        5,
+        12
+      ],
+      "slots": [
+        [
+          "hero",
+          0,
+          50,
+          100,
+          50
+        ]
+      ],
+      "texts": [
+        [
+          "A warm pause",
+          50,
+          34,
+          5.3,
+          "hand"
+        ],
+        [
+          "a little sip of today.",
+          50,
+          41,
+          3.8,
+          "hand"
+        ]
+      ],
+      "kind": "blend",
+      "decorations": [
+        [
+          "chalk-star-a",
+          45,
+          16,
+          7,
+          5.25,
+          "",
+          "brown"
+        ],
+        [
+          "chalk-star-c",
+          55,
+          19,
+          3.8,
+          2.85,
+          "",
+          "brown"
+        ]
+      ]
+    },
+    {
+      "id": "freeze",
+      "name": "KEEP THIS FRAME.",
+      "desc": "暖棕电影分镜 · 4 槽",
+      "bg": "#573b2e",
+      "ink": "#eee0c6",
+      "refs": [
+        7,
+        3
+      ],
+      "slots": [
+        [
+          "table",
+          10,
+          20,
+          25,
+          18.75
+        ],
+        [
+          "detail",
+          37.5,
+          20,
+          25,
+          18.75
+        ],
+        [
+          "espresso",
+          65,
+          20,
+          25,
+          18.75
+        ],
+        [
+          "wide",
+          0,
+          50,
+          100,
+          50
+        ]
+      ],
+      "texts": [
+        [
+          "KEEP THIS FRAME.",
+          50,
+          11.5,
+          3.7,
+          "condensed"
+        ]
+      ],
+      "kind": "freeze",
+      "decorations": []
+    },
+    {
+      "id": "quiet",
+      "name": "a table for one.",
+      "desc": "灰褐色建筑光影 · 3 槽",
+      "bg": "#89867b",
+      "ink": "#f7f1e6",
+      "refs": [
+        17
+      ],
+      "slots": [
+        [
+          "window",
+          0,
+          0,
+          50,
+          50
+        ],
+        [
+          "wall",
+          0,
+          50,
+          50,
+          50
+        ],
+        [
+          "alone",
+          50,
+          50,
+          50,
+          50
+        ]
+      ],
+      "texts": [
+        [
+          "A table for one",
+          75,
+          25.5,
+          2.5,
+          "clean"
+        ]
+      ],
+      "kind": "quiet",
+      "decorations": []
+    },
+    {
+      "id": "green-walk",
+      "name": "little green things.",
+      "desc": "松绿不规则收藏 · 4 槽",
+      "bg": "#252e28",
+      "ink": "#e6e5cb",
+      "refs": [
+        9,
+        27,
+        28,
+        41
+      ],
+      "slots": [
+        [
+          "green2",
+          41,
+          12,
+          39,
+          22
+        ],
+        [
+          "green1",
+          8,
+          30,
+          27,
+          18
+        ],
+        [
+          "green3",
+          35,
+          38,
+          38,
+          35
+        ],
+        [
+          "green4",
+          72,
+          69,
+          22,
+          16.5
+        ]
+      ],
+      "texts": [
+        [
+          "(first sip)",
+          58,
+          8,
+          2.9,
+          "type"
+        ],
+        [
+          "(at noon)",
+          22,
+          50,
+          2.5,
+          "type"
+        ],
+        [
+          "(in bloom)",
+          55,
+          75,
+          2.5,
+          "type"
+        ],
+        [
+          "(last bite)",
+          84,
+          87,
+          2.3,
+          "type"
+        ]
+      ],
+      "kind": "green",
+      "decorations": []
+    },
+    {
+      "id": "afterglow",
+      "name": "the last warm light.",
+      "desc": "橘色暮光 × 五格片段 · 5 槽",
+      "bg": "linear-gradient(180deg,#e9ae93,#d98759 55%,#9d5138 74%,#503b34)",
+      "ink": "#fff1d1",
+      "refs": [
+        39,
+        40,
+        38
+      ],
+      "slots": [
+        [
+          "sun1",
+          19,
+          20,
+          20,
+          15
+        ],
+        [
+          "sun2",
+          61,
+          20,
+          20,
+          15
+        ],
+        [
+          "sun3",
+          19,
+          36.5,
+          20,
+          15
+        ],
+        [
+          "sun4",
+          40,
+          36.5,
+          20,
+          15
+        ],
+        [
+          "sun5",
+          61,
+          36.5,
+          20,
+          15
+        ]
+      ],
+      "texts": [
+        [
+          "A pocket\nof sunlight",
+          50,
+          27.5,
+          2.7,
+          "book"
+        ],
+        [
+          "The light lingers.",
+          50,
+          56.2,
+          2.4,
+          "book"
+        ],
+        [
+          "Some colors stay with us.",
+          50,
+          59.1,
+          1.9,
+          "book"
+        ]
+      ],
+      "kind": "sun",
+      "decorations": []
+    },
+    {
+      "id": "rain-map",
+      "name": "between showers.",
+      "desc": "雨天地图 · 4 个横向片段 · 新蜡笔路线与星点",
+      "bg": "#425f83",
+      "ink": "#f9f6ec",
+      "slots": [
+        [
+          "rain-drink",
+          35,
+          30,
+          19,
+          8
+        ],
+        [
+          "rain-building",
+          65,
+          43,
+          19,
+          8
+        ],
+        [
+          "rain-umbrella",
+          17,
+          55,
+          20,
+          8.5
+        ],
+        [
+          "rain-interior",
+          51,
+          68,
+          19,
+          8
+        ]
+      ],
+      "texts": [
+        [
+          "* Between showers",
+          43,
+          20,
+          3.8,
+          "type"
+        ],
+        [
+          "somewhere / 04",
+          68,
+          83,
+          3.1,
+          "type"
+        ],
+        [
+          "(",
+          31.5,
+          34.0,
+          4.2,
+          "map-parens"
+        ],
+        [
+          ")",
+          57.5,
+          34.0,
+          4.2,
+          "map-parens"
+        ],
+        [
+          "(",
+          61.5,
+          47.0,
+          4.2,
+          "map-parens"
+        ],
+        [
+          ")",
+          87.5,
+          47.0,
+          4.2,
+          "map-parens"
+        ],
+        [
+          "(",
+          13.5,
+          59.25,
+          4.2,
+          "map-parens"
+        ],
+        [
+          ")",
+          40.5,
+          59.25,
+          4.2,
+          "map-parens"
+        ],
+        [
+          "(",
+          47.5,
+          72.0,
+          4.2,
+          "map-parens"
+        ],
+        [
+          ")",
+          73.5,
+          72.0,
+          4.2,
+          "map-parens"
+        ]
+      ],
+      "kind": "rain-map",
+      "decorations": [
+        [
+          "chalk-route",
+          10,
+          0,
+          61,
+          100,
+          "route-under",
+          ""
+        ],
+        [
+          "chalk-raindrops",
+          8,
+          49,
+          10,
+          8,
+          "",
+          ""
+        ],
+        [
+          "chalk-star-blue",
+          61,
+          27,
+          3.2,
+          2.4,
+          "spark",
+          ""
+        ],
+        [
+          "chalk-star-blue",
+          85,
+          56,
+          3.5,
+          2.625,
+          "spark",
+          ""
+        ],
+        [
+          "chalk-star-a",
+          39,
+          63,
+          3,
+          2.25,
+          "spark",
+          ""
+        ],
+        [
+          "chalk-star-blue",
+          69,
+          78,
+          2.8,
+          2.1,
+          "spark",
+          ""
+        ]
+      ]
+    },
+    {
+      "id": "moon-clock",
+      "name": "moon notes.",
+      "desc": "全纸面用户照片 · 双层独立蜡笔框与时刻装饰",
+      "bg": "#456789",
+      "ink": "#faf8e7",
+      "slots": [
+        [
+          "moon-sky",
+          0,
+          0,
+          100,
+          100
+        ]
+      ],
+      "texts": [
+        [
+          "moon notes.",
+          50,
+          23,
+          4.5,
+          "hand"
+        ]
+      ],
+      "kind": "moon-clock",
+      "decorations": [
+        [
+          "chalk-frame-a",
+          8,
+          7,
+          84,
+          86,
+          "frame-a",
+          ""
+        ],
+        [
+          "chalk-frame-b",
+          14,
+          12,
+          74,
+          76,
+          "frame-b",
+          ""
+        ],
+        [
+          "chalk-clock",
+          31,
+          32,
+          39,
+          30,
+          "",
+          ""
+        ],
+        [
+          "chalk-star-a",
+          15,
+          9,
+          5,
+          3.75,
+          "spark",
+          ""
+        ],
+        [
+          "chalk-star-b",
+          75,
+          13,
+          5.2,
+          3.9,
+          "spark",
+          ""
+        ],
+        [
+          "chalk-star-c",
+          88,
+          42,
+          4.2,
+          3.15,
+          "spark",
+          ""
+        ],
+        [
+          "chalk-star-b",
+          11,
+          65,
+          4.5,
+          3.375,
+          "spark",
+          ""
+        ],
+        [
+          "chalk-star-a",
+          32,
+          87,
+          5,
+          3.75,
+          "spark",
+          ""
+        ],
+        [
+          "chalk-star-c",
+          74,
+          84,
+          4.5,
+          3.375,
+          "spark",
+          ""
+        ]
+      ]
+    },
+    {
+      "id": "rain-drop",
+      "name": "rain in pieces.",
+      "desc": "同一照片上下互补雨滴遮罩 · 七滴新排布",
+      "bg": "#fff",
+      "ink": "#64b3c8",
+      "slots": [
+        [
+          "drop-coffee",
+          6,
+          50,
+          88,
+          46
+        ]
+      ],
+      "texts": [
+        [
+          "(drizzle)",
+          40,
+          31,
+          3.8,
+          "drop-type"
+        ],
+        [
+          "(a pause)",
+          78,
+          32,
+          3.6,
+          "drop-type"
+        ]
+      ],
+      "kind": "rain-drop",
+      "decorations": []
+    },
+    {
+      "id": "freeze-poster",
+      "name": "AFTERNOON STILL.",
+      "desc": "暖棕色三格分镜 · 另一版全宽底图",
+      "bg": "#73513d",
+      "ink": "#f2e5d9",
+      "slots": [
+        [
+          "freeze-ref-phone",
+          8,
+          22,
+          24,
+          18
+        ],
+        [
+          "freeze-ref-detail",
+          38,
+          22,
+          24,
+          18
+        ],
+        [
+          "freeze-ref-cup",
+          68,
+          22,
+          24,
+          18
+        ],
+        [
+          "freeze-ref-wide",
+          0,
+          51,
+          100,
+          49
+        ]
+      ],
+      "texts": [
+        [
+          "AFTERNOON STILL.",
+          50,
+          10.8,
+          3.4,
+          "condensed"
+        ]
+      ],
+      "kind": "freeze-poster",
+      "decorations": []
+    },
+    {
+      "id": "blend-poster",
+      "name": "a daily pour.",
+      "desc": "奶黄色留白 · 全宽咖啡摄影",
+      "bg": "#e9d9b6",
+      "ink": "#211d17",
+      "slots": [
+        [
+          "blend-ref-wide",
+          0,
+          43.55,
+          100,
+          56.45
+        ]
+      ],
+      "texts": [
+        [
+          "a daily pour.",
+          50,
+          22,
+          3.05,
+          "type"
+        ]
+      ],
+      "kind": "blend-poster",
+      "decorations": []
+    },
+    {
+      "id": "coffee-time",
+      "name": "take it slow.",
+      "desc": "双图叙事 · 上部留白、下部满幅",
+      "bg": "#fff",
+      "ink": "#e6df99",
+      "slots": [
+        [
+          "time-top",
+          13.8,
+          8.3,
+          72.4,
+          33.4
+        ],
+        [
+          "time-bottom",
+          0,
+          50,
+          100,
+          50
+        ]
+      ],
+      "texts": [
+        [
+          "take it slow.",
+          50,
+          77,
+          5.8,
+          "coffee-type"
+        ]
+      ],
+      "kind": "coffee-time",
+      "decorations": []
+    }
+  ],
+  "photography": [
+    {
+      "id": "hero",
+      "reference": 4,
+      "dimensions": [
+        750,
+        1000
+      ],
+      "description": "两杯咖啡与黑色圆桌",
+      "candidatePexels": "19764457",
+      "sha256": "d3ab4adbabbda7e7ea488c43e041f219e32e7469e284f0c8ea1bbbf35cffce63",
+      "bytes": 87699,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.5,
+      "cropRetention": 0.5,
+      "candidatePreview": "https://images.pexels.com/photos/19764457/pexels-photo-19764457.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/19764457/",
+      "sourceFile": "τ┤áµ¥É2/pexels-asude-yildirm-43383482-19764457 (1).jpg",
+      "authorSlug": "asude-yildirm-43383482",
+      "originalDimensions": [
+        3024,
+        4032
+      ],
+      "originalSHA256": "9f5638a87c9c6e6d69f4ab0b15ec43986c7ae0f595d18911e71ad2c995475104",
+      "position": [
+        50,
+        73
+      ]
+    },
+    {
+      "id": "espresso",
+      "reference": 7,
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "深棕桌面手持咖啡",
+      "candidatePexels": "15404793",
+      "sha256": "6210672b9520f38a46728ed91677eb3821438b08d616556df7c2a677b537d307",
+      "bytes": 78182,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6666666666666666,
+      "candidatePreview": "https://images.pexels.com/photos/15404793/pexels-photo-15404793.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/15404793/",
+      "sourceFile": "τ┤áµ¥É2/pexels-connorscottmcmanus-15404793.jpg",
+      "authorSlug": "connorscottmcmanus",
+      "originalDimensions": [
+        5152,
+        7728
+      ],
+      "originalSHA256": "545a1572652ff9ec6f825eeebe8843505f1f497ee68fef546300fac72b99591b",
+      "position": [
+        50,
+        54
+      ]
+    },
+    {
+      "id": "detail",
+      "reference": 7,
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "桌面咖啡包装",
+      "candidatePexels": "30837716",
+      "sha256": "238723be54278eab825d7be4a8a1b321a211f897a79cfd3b76fba5f53d50ac3c",
+      "bytes": 124964,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6666666666666666,
+      "candidatePreview": "https://images.pexels.com/photos/30837716/pexels-photo-30837716.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/30837716/",
+      "sourceFile": "τ┤áµ¥É2/pexels-introspectivedsgn-30837716 (1).jpg",
+      "authorSlug": "introspectivedsgn",
+      "originalDimensions": [
+        3842,
+        5763
+      ],
+      "originalSHA256": "5efe3f0dead2e3394c78200aef729d9e57b3dcab6336dba72f61ddc5e44d824d",
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "table",
+      "reference": 7,
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "咖啡馆随拍",
+      "candidatePexels": "37838322",
+      "sha256": "b3bc141938ca09d3bf869b8873443fd0076aa556301961af81958d8fea61b2f6",
+      "bytes": 70053,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6667100637937768,
+      "candidatePreview": "https://images.pexels.com/photos/37838322/pexels-photo-37838322.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/37838322/",
+      "sourceFile": "τ┤áµ¥É2/pexels-zkadoshi-37838322.jpg",
+      "authorSlug": "zkadoshi",
+      "originalDimensions": [
+        5121,
+        7681
+      ],
+      "originalSHA256": "74c75416eaf3e822645ac2d3de9d019bfadedeb44a54b395aec365ccf3451c62",
+      "position": [
+        50,
+        48
+      ]
+    },
+    {
+      "id": "wide",
+      "reference": 7,
+      "dimensions": [
+        1000,
+        667
+      ],
+      "description": "俯视木桌与拿铁",
+      "candidatePexels": "8444443",
+      "sha256": "a6dce5ef96880dd8d49b6b2c6f3e3d57ccd1bc49b005315fe51c17bddf8c6e84",
+      "bytes": 166945,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.5,
+      "cropRetention": 0.9998952769923553,
+      "candidatePreview": "https://images.pexels.com/photos/8444443/pexels-photo-8444443.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/8444443/",
+      "sourceFile": "τ┤áµ¥É2/pexels-guto-macedo-72150916-8444443 (1).jpg",
+      "authorSlug": "guto-macedo-72150916",
+      "originalDimensions": [
+        4774,
+        3183
+      ],
+      "originalSHA256": "a08b84947bf73cf1970036d4e74330fba2143b2e39b219568fdd38c42f4e2028",
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "window",
+      "reference": 17,
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "窗边座位",
+      "candidatePexels": "9409793",
+      "sha256": "0b33d9099575b4761d943bf8db20f40bc2af9ff3724746cb9b77feda708404d5",
+      "bytes": 83412,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 0.75,
+      "cropRetention": 0.8888888888888888,
+      "candidatePreview": "https://images.pexels.com/photos/9409793/pexels-photo-9409793.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/9409793/",
+      "sourceFile": "τ┤áµ¥É2/pexels-elizabeth-zernetska-86424040-9409793.jpg",
+      "authorSlug": "elizabeth-zernetska-86424040",
+      "originalDimensions": [
+        1792,
+        2688
+      ],
+      "originalSHA256": "19d6070f7da60815a3834c4fe548922176f0d171f17d860b0db1dc9661b99449",
+      "position": [
+        52,
+        50
+      ]
+    },
+    {
+      "id": "wall",
+      "reference": 17,
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "墙面小装饰",
+      "candidatePexels": "37421580",
+      "sha256": "746ef1be0ff39636379dcd8f27f3e6b9888cf9e4f09454855b9ea4156dc9f051",
+      "bytes": 80629,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 0.75,
+      "cropRetention": 0.8888888888888888,
+      "candidatePreview": "https://images.pexels.com/photos/37421580/pexels-photo-37421580.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/37421580/",
+      "sourceFile": "τ┤áµ¥É2/pexels-melek-37421580.jpg",
+      "authorSlug": "melek",
+      "originalDimensions": [
+        4000,
+        6000
+      ],
+      "originalSHA256": "98090aab96af705938c5a5e469ae96ff32668c5602ea317cae2c756597421254",
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "alone",
+      "reference": 17,
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "手持咖啡",
+      "candidatePexels": "35135152",
+      "sha256": "fe9d8a65409fa0ef1acdccc292acf6080aacdedf7474c32dbff8ca3955fe6f12",
+      "bytes": 95293,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 0.75,
+      "cropRetention": 0.8888888888888888,
+      "candidatePreview": "https://images.pexels.com/photos/35135152/pexels-photo-35135152.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/35135152/",
+      "sourceFile": "τ┤áµ¥É2/pexels-svitlana-shakalova-1789851085-35135152.jpg",
+      "authorSlug": "svitlana-shakalova-1789851085",
+      "originalDimensions": [
+        4000,
+        6000
+      ],
+      "originalSHA256": "4d4de667e1d088b2224951816848f3bcac74b6fb3905f14b8ea15fb14c5e91be",
+      "position": [
+        50,
+        53
+      ]
+    },
+    {
+      "id": "green1",
+      "reference": 9,
+      "dimensions": [
+        1000,
+        750
+      ],
+      "description": "早午餐",
+      "candidatePexels": "33618578",
+      "sha256": "85157862d1ff34347fbd1ac2380a59627d8ce8488450bd58706a5039cea2cae8",
+      "bytes": 124519,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.125,
+      "cropRetention": 0.84375,
+      "candidatePreview": "https://images.pexels.com/photos/33618578/pexels-photo-33618578.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/33618578/",
+      "sourceFile": "τ┤áµ¥É2/pexels-nhi-tran-863971602-33618578.jpg",
+      "authorSlug": "nhi-tran-863971602",
+      "originalDimensions": [
+        4032,
+        3024
+      ],
+      "originalSHA256": "d1b4cfebb1530142434176e4a78d40ae44bf6eef7800ccb0d2dabd51c6186f1c",
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "green2",
+      "reference": 9,
+      "dimensions": [
+        750,
+        1000
+      ],
+      "description": "双杯咖啡",
+      "candidatePexels": "17671660",
+      "sha256": "5473cd92e9b88c529a864ac3c77d7abe3405accfee8b10197df6b8a311921c7b",
+      "bytes": 120851,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.3295454545454546,
+      "cropRetention": 0.5641025641025641,
+      "candidatePreview": "https://images.pexels.com/photos/17671660/pexels-photo-17671660.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/17671660/",
+      "sourceFile": "τ┤áµ¥É2/pexels-esranurkalay-17671660.jpg",
+      "authorSlug": "esranurkalay",
+      "originalDimensions": [
+        3216,
+        4288
+      ],
+      "originalSHA256": "cb138197c8bc3901389e8c266e9beb7ad5b0e31adee0392b3f6133473d2026ca",
+      "position": [
+        50,
+        62
+      ]
+    },
+    {
+      "id": "green3",
+      "reference": 9,
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "植物与绿色饮品",
+      "candidatePexels": "32695045",
+      "sha256": "099925e1959702e4d6d5b2541b286058f4c2ce6c9a7906be8175b3985ad57b59",
+      "bytes": 70206,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 0.8142857142857143,
+      "cropRetention": 0.8187134502923976,
+      "candidatePreview": "https://images.pexels.com/photos/32695045/pexels-photo-32695045.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/32695045/",
+      "sourceFile": "τ┤áµ¥É2/pexels-gulsum-coban-844585548-32695045.jpg",
+      "authorSlug": "gulsum-coban-844585548",
+      "originalDimensions": [
+        4000,
+        6000
+      ],
+      "originalSHA256": "33afc2b94242b66fba49d50ad15c53a79dcf8da6f9476a142f9bf2cd8a534b31",
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "green4",
+      "reference": 9,
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "橙色餐点",
+      "candidatePexels": "33179731",
+      "sha256": "97819f1f6e57426db64e051381b51785a409270302a75ec49c78637ec534557c",
+      "bytes": 63973,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6666666666666666,
+      "candidatePreview": "https://images.pexels.com/photos/33179731/pexels-photo-33179731.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/33179731/",
+      "sourceFile": "τ┤áµ¥É2/pexels-peterdanthy-33179731.jpg",
+      "authorSlug": "peterdanthy",
+      "originalDimensions": [
+        4032,
+        6048
+      ],
+      "originalSHA256": "8091f6b372f4738267563166b9d002a5d286c6dddcfc9b09727ad33e7887b3d0",
+      "position": [
+        50,
+        70
+      ]
+    },
+    {
+      "id": "sun1",
+      "reference": 39,
+      "dimensions": [
+        1000,
+        667
+      ],
+      "description": "落日天际",
+      "candidatePexels": "36959911",
+      "sha256": "30ca415c345f626d3cf485360e418dca4a49160ffb15d7871cb96e3d42e7b75b",
+      "bytes": 57011,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6665694282380397,
+      "candidatePreview": "https://images.pexels.com/photos/36959911/pexels-photo-36959911.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/36959911/",
+      "sourceFile": "τ┤áµ¥É2/pexels-eduraw-36959911.jpg",
+      "authorSlug": "eduraw",
+      "originalDimensions": [
+        3428,
+        2285
+      ],
+      "originalSHA256": "9254c43b41cace9bdd52c5937935aab0f806e8cc97fb7fc4feaaf0229bdc5a81",
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "sun2",
+      "reference": 39,
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "橙色天空",
+      "candidatePexels": "36959875",
+      "sha256": "7d4fe9356742916b2878727c7439173f0c235e32120a861df5a6a909c5f63a89",
+      "bytes": 82217,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6666071428571428,
+      "candidatePreview": "https://images.pexels.com/photos/36959875/pexels-photo-36959875.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/36959875/",
+      "sourceFile": "τ┤áµ¥É2/pexels-eduraw-36959875.jpg",
+      "authorSlug": "eduraw",
+      "originalDimensions": [
+        3733,
+        5600
+      ],
+      "originalSHA256": "02af511f14b70facdd1d33237c295fe6a341b32d76159af9dbbea3228b98baf5",
+      "position": [
+        50,
+        55
+      ]
+    },
+    {
+      "id": "sun3",
+      "reference": 39,
+      "dimensions": [
+        674,
+        1000
+      ],
+      "description": "柑橘甜品",
+      "candidatePexels": "37105713",
+      "sha256": "7cc5c0af7844ad09385075fc3224602e863451ddb89eb4eb0257584eca07e892",
+      "bytes": 87518,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6743948175929083,
+      "candidatePreview": "https://images.pexels.com/photos/37105713/pexels-photo-37105713.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/37105713/",
+      "sourceFile": "τ┤áµ¥É2/pexels-amar-37105713.jpg",
+      "authorSlug": "amar",
+      "originalDimensions": [
+        3956,
+        5866
+      ],
+      "originalSHA256": "85c63a3a024878ee8b88ce385d88d892b5d75690a65e7eff537e6e797b0c58f6",
+      "position": [
+        50,
+        61
+      ]
+    },
+    {
+      "id": "sun4",
+      "reference": 39,
+      "dimensions": [
+        800,
+        1000
+      ],
+      "description": "橙色饮品",
+      "candidatePexels": "13855848",
+      "sha256": "b82788c91e9f1d6e25c5ed3158af9029e49bd3028aba4dbde5e21cebb8613e6b",
+      "bytes": 154455,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.0,
+      "cropRetention": 0.8,
+      "candidatePreview": "https://images.pexels.com/photos/13855848/pexels-photo-13855848.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/13855848/",
+      "sourceFile": "τ┤áµ¥É2/pexels-jala-pishyari-1741972-13855848.jpg",
+      "authorSlug": "jala-pishyari-1741972",
+      "originalDimensions": [
+        3024,
+        3780
+      ],
+      "originalSHA256": "cdc93715c74e17a570d7e386adcee9b51673e58046e69fe18ed6dd95e928e671",
+      "position": [
+        50,
+        55
+      ]
+    },
+    {
+      "id": "sun5",
+      "reference": 39,
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "橙黄色食物",
+      "candidatePexels": "5668181",
+      "sha256": "e367e312c3fa1b5224ea3d56b94e6dc964ff5ce581f989cdd7f7a7292ef02d29",
+      "bytes": 100793,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6667233752977203,
+      "candidatePreview": "https://images.pexels.com/photos/5668181/pexels-photo-5668181.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/5668181/",
+      "sourceFile": "τ┤áµ¥É2/pexels-jdgromov-5668181.jpg",
+      "authorSlug": "jdgromov",
+      "originalDimensions": [
+        3919,
+        5878
+      ],
+      "originalSHA256": "6751354ccbf6fb524d703947584ad9496f05444eb41479f3dcb304a5ec71aa4c",
+      "position": [
+        50,
+        48
+      ]
+    },
+    {
+      "id": "sea",
+      "reference": 39,
+      "dimensions": [
+        1000,
+        667
+      ],
+      "description": "落日下的海面（仅私有示意）",
+      "candidatePexels": "19310157",
+      "sha256": "12c6c4dbeb41f168b614f1d257ce2d6ce1251f5c4a00c8ba21217d31a7e01e8d",
+      "bytes": 75314,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "candidatePreview": "https://images.pexels.com/photos/19310157/pexels-photo-19310157.jpeg?auto=compress&cs=tinysrgb&w=1000",
+      "candidatePage": "https://www.pexels.com/photo/19310157/",
+      "sourceFile": "τ┤áµ¥É2/pexels-david-kanigan-239927285-19310157.jpg",
+      "authorSlug": "david-kanigan-239927285",
+      "originalDimensions": [
+        8192,
+        5464
+      ],
+      "originalSHA256": "040ee0ff5ae13844637d3fa511f8ace19b27527db2671b6b95eef034c841aec7",
+      "slotRatio": 2.6785714285714284,
+      "cropRetention": 0.5597266959492436,
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "rain-drink",
+      "reference": "new-1",
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "蓝色饮品",
+      "candidatePexels": "11256813",
+      "candidatePreview": "https://images.pexels.com/photos/11256813/pexels-photo-11256813.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/11256813/",
+      "sha256": "c75eb2c295606eb10e128326716be477845eaab1f55642a71d2ee927e56efdfd",
+      "bytes": 61723,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-tolgaaslanturk-11256813.jpg",
+      "authorSlug": "tolgaaslanturk",
+      "originalDimensions": [
+        4000,
+        6000
+      ],
+      "originalSHA256": "4abd48451969534c3f492b92019b3a462aee13937ecf2dbc033c826be513c44b",
+      "slotRatio": 1.78125,
+      "cropRetention": 0.3742690058479532,
+      "position": [
+        50,
+        54
+      ]
+    },
+    {
+      "id": "rain-building",
+      "reference": "new-1",
+      "dimensions": [
+        1000,
+        667
+      ],
+      "description": "黄色建筑与蓝天",
+      "candidatePexels": "16829800",
+      "candidatePreview": "https://images.pexels.com/photos/16829800/pexels-photo-16829800.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/16829800/",
+      "sha256": "144633323a80de4e18de24b1e5045ed447b95fa2fcde334fdabdd0792bcc1806",
+      "bytes": 145740,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-jan-van-der-wolf-11680885-16829800.jpg",
+      "authorSlug": "jan-van-der-wolf-11680885",
+      "originalDimensions": [
+        6000,
+        4000
+      ],
+      "originalSHA256": "51d254d01982692d423f1f96a97f5c6efb4a793f09aa3a54a0e0e11ea6c37390",
+      "slotRatio": 1.78125,
+      "cropRetention": 0.8421052631578947,
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "rain-umbrella",
+      "reference": "new-1",
+      "dimensions": [
+        750,
+        1000
+      ],
+      "description": "透明伞与雨景",
+      "candidatePexels": "12329919",
+      "candidatePreview": "https://images.pexels.com/photos/12329919/pexels-photo-12329919.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/12329919/",
+      "sha256": "49f549c23997b45d5d5cea6df592f3a8a698cb9d5111b5814d630cafd14bad35",
+      "bytes": 140267,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-hypedh-12329919.jpg",
+      "authorSlug": "hypedh",
+      "originalDimensions": [
+        5304,
+        7072
+      ],
+      "originalSHA256": "eeed74e293dbec9774f10d5128b36ad59db0c331111bd3282dc3d85116ac2144",
+      "slotRatio": 1.7647058823529411,
+      "cropRetention": 0.425,
+      "position": [
+        50,
+        24
+      ]
+    },
+    {
+      "id": "rain-interior",
+      "reference": "new-1",
+      "dimensions": [
+        750,
+        1000
+      ],
+      "description": "室内生活片段",
+      "candidatePexels": "30224012",
+      "candidatePreview": "https://images.pexels.com/photos/30224012/pexels-photo-30224012.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/30224012/",
+      "sha256": "1d75498fb17e247fb9914a2f383b6c681551669d9513e47f62f6fa4a154150b2",
+      "bytes": 113484,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-sarah-o-shea-98049248-30224012.jpg",
+      "authorSlug": "sarah-o-shea-98049248",
+      "originalDimensions": [
+        3024,
+        4032
+      ],
+      "originalSHA256": "3063d2746254f12545525a5e434038d314330289cd39b0656e025160a1ad4466",
+      "slotRatio": 1.78125,
+      "cropRetention": 0.42105263157894735,
+      "position": [
+        50,
+        61
+      ]
+    },
+    {
+      "id": "moon-sky",
+      "reference": "new-2",
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "私有参考蓝天月亮照片；去除参考残余装饰；正式需图库原图",
+      "candidatePexels": "35847602",
+      "candidatePreview": "https://images.pexels.com/photos/35847602/pexels-photo-35847602.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/35847602/",
+      "sha256": "842fdda4d6f168e807a5a586de44951b79c88f24e4a394ef5485a1e68d05fedb",
+      "bytes": 45813,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-saul-siguenza-355267816-35847602.jpg",
+      "authorSlug": "saul-siguenza-355267816",
+      "originalDimensions": [
+        2801,
+        4202
+      ],
+      "originalSHA256": "773a96d4b1270cef33834c0d0d0031ca85eebd224bc09cdf7fcd6d94c5a58fff",
+      "slotRatio": 0.75,
+      "cropRetention": 0.8887831191496113,
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "drop-coffee",
+      "reference": "new-3",
+      "dimensions": [
+        750,
+        1000
+      ],
+      "description": "木桌上的抹茶与拿铁（参考修补仅示意）",
+      "candidatePexels": "36045804",
+      "candidatePreview": "https://images.pexels.com/photos/36045804/pexels-photo-36045804.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/36045804/",
+      "sha256": "0d3e97e7d42c7acd6241e9b04bfdb576e53e26734e649017e2c6aee731286c99",
+      "bytes": 113204,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-paolo-sanchez-2149881372-36045804.jpg",
+      "authorSlug": "paolo-sanchez-2149881372",
+      "originalDimensions": [
+        2570,
+        3427
+      ],
+      "originalSHA256": "ef478a01e434ae6327f6506c8bed5215e4f0c55c38b4e91ac56ee3d9669107c5",
+      "slotRatio": 1.434782608695652,
+      "cropRetention": 0.5226764287166972,
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "freeze-ref-phone",
+      "reference": "new-4",
+      "dimensions": [
+        664,
+        1000
+      ],
+      "description": "桌面手机与书",
+      "candidatePexels": "18207374",
+      "candidatePreview": "https://images.pexels.com/photos/18207374/pexels-photo-18207374.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/18207374/",
+      "sha256": "beb658f85682a6fe84ec8483ac0e867e851deff88ac5a9c0286b6b9c18383114",
+      "bytes": 107847,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-dung-ph-m-694024428-18207374.jpg",
+      "authorSlug": "dung-ph-m-694024428",
+      "originalDimensions": [
+        6328,
+        9528
+      ],
+      "originalSHA256": "b070d7e4c6780658df305f2b5dc7c526dbc82877ef8b753fe20e08c42d152bcd",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6641477749790092,
+      "position": [
+        50,
+        75
+      ]
+    },
+    {
+      "id": "freeze-ref-detail",
+      "reference": "new-4",
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "金属质感小物",
+      "candidatePexels": "30837716",
+      "candidatePreview": "https://images.pexels.com/photos/30837716/pexels-photo-30837716.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/30837716/",
+      "sha256": "238723be54278eab825d7be4a8a1b321a211f897a79cfd3b76fba5f53d50ac3c",
+      "bytes": 124964,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-introspectivedsgn-30837716 (1).jpg",
+      "authorSlug": "introspectivedsgn",
+      "originalDimensions": [
+        3842,
+        5763
+      ],
+      "originalSHA256": "5efe3f0dead2e3394c78200aef729d9e57b3dcab6336dba72f61ddc5e44d824d",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6666666666666666,
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "freeze-ref-cup",
+      "reference": "new-4",
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "手持拿铁",
+      "candidatePexels": "15404793",
+      "candidatePreview": "https://images.pexels.com/photos/15404793/pexels-photo-15404793.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/15404793/",
+      "sha256": "6210672b9520f38a46728ed91677eb3821438b08d616556df7c2a677b537d307",
+      "bytes": 78182,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-connorscottmcmanus-15404793.jpg",
+      "authorSlug": "connorscottmcmanus",
+      "originalDimensions": [
+        5152,
+        7728
+      ],
+      "originalSHA256": "545a1572652ff9ec6f825eeebe8843505f1f497ee68fef546300fac72b99591b",
+      "slotRatio": 1.0,
+      "cropRetention": 0.6666666666666666,
+      "position": [
+        50,
+        54
+      ]
+    },
+    {
+      "id": "freeze-ref-wide",
+      "reference": "new-4",
+      "dimensions": [
+        1000,
+        667
+      ],
+      "description": "深色咖啡桌俯视",
+      "candidatePexels": "8444443",
+      "candidatePreview": "https://images.pexels.com/photos/8444443/pexels-photo-8444443.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/8444443/",
+      "sha256": "a6dce5ef96880dd8d49b6b2c6f3e3d57ccd1bc49b005315fe51c17bddf8c6e84",
+      "bytes": 166945,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-guto-macedo-72150916-8444443 (1).jpg",
+      "authorSlug": "guto-macedo-72150916",
+      "originalDimensions": [
+        4774,
+        3183
+      ],
+      "originalSHA256": "a08b84947bf73cf1970036d4e74330fba2143b2e39b219568fdd38c42f4e2028",
+      "slotRatio": 1.530612244897959,
+      "cropRetention": 0.9798973714525082,
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "blend-ref-wide",
+      "reference": "new-5",
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "深色桌面双饮品",
+      "candidatePexels": "36415285",
+      "candidatePreview": "https://images.pexels.com/photos/36415285/pexels-photo-36415285.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/36415285/",
+      "sha256": "1306dc546fde499195b2cbc0897d710e772c36aefd05094916e7801c8b37d1cc",
+      "bytes": 109783,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-bynamnamnam-43716305-36415285.jpg",
+      "authorSlug": "bynamnamnam-43716305",
+      "originalDimensions": [
+        3264,
+        4896
+      ],
+      "originalSHA256": "5b5dbacfb37a1d6fa61bdde42162eb2ae6102d627f9fed6002814cd4207e091a",
+      "slotRatio": 1.328609388839681,
+      "cropRetention": 0.5017777777777778,
+      "position": [
+        50,
+        50
+      ]
+    },
+    {
+      "id": "time-top",
+      "reference": "new-6",
+      "dimensions": [
+        750,
+        1000
+      ],
+      "description": "咖啡桌静物",
+      "candidatePexels": "30224012",
+      "candidatePreview": "https://images.pexels.com/photos/30224012/pexels-photo-30224012.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/30224012/",
+      "sha256": "1d75498fb17e247fb9914a2f383b6c681551669d9513e47f62f6fa4a154150b2",
+      "bytes": 113484,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-sarah-o-shea-98049248-30224012.jpg",
+      "authorSlug": "sarah-o-shea-98049248",
+      "originalDimensions": [
+        3024,
+        4032
+      ],
+      "originalSHA256": "3063d2746254f12545525a5e434038d314330289cd39b0656e025160a1ad4466",
+      "slotRatio": 1.6257485029940122,
+      "cropRetention": 0.46132596685082866,
+      "position": [
+        50,
+        62
+      ]
+    },
+    {
+      "id": "time-bottom",
+      "reference": "new-6",
+      "dimensions": [
+        667,
+        1000
+      ],
+      "description": "咖啡桌、书与人物视角",
+      "candidatePexels": "13685637",
+      "candidatePreview": "https://images.pexels.com/photos/13685637/pexels-photo-13685637.jpeg?auto=compress&cs=tinysrgb&w=1200",
+      "candidatePage": "https://www.pexels.com/photo/13685637/",
+      "sha256": "3c96a4b7a0f602deb1d927525a018fe7fabd1a2eb11922a8bca6641c22ef08b5",
+      "bytes": 89263,
+      "rights": "Pexels candidate; composite catalog only; no standalone redistribution",
+      "purpose": "private offline review; sample never inserted in user page",
+      "sourceFile": "τ┤áµ¥É2/pexels-busranur-aydin-3800407-13685637.jpg",
+      "authorSlug": "busranur-aydin-3800407",
+      "originalDimensions": [
+        3456,
+        5184
+      ],
+      "originalSHA256": "3eee39c8f3e6e6fcadf88123b89ff1e36be26200e2b8d03a6405e5ebe60b6972",
+      "slotRatio": 1.5,
+      "cropRetention": 0.4444444444444444,
+      "position": [
+        50,
+        50
+      ]
+    }
+  ],
+  "decorations": [
+    {
+      "id": "ds3-cafe-chalk-clock",
+      "name": "Chalk clock",
+      "category": "ins",
+      "width": 320,
+      "height": 303,
+      "sha256": "94c3368922ca04b4d44fc9c0b09f6d05950ee93dea5bbc6c5713257a399b8d92",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds3-cafe-chalk-frame-a",
+      "name": "Chalk frame a",
+      "category": "ins",
+      "width": 347,
+      "height": 490,
+      "sha256": "3d40e07fde31b7d4895a5b59afccbd4218d8daf29ebc5fe1933e465fa0a28772",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds3-cafe-chalk-frame-b",
+      "name": "Chalk frame b",
+      "category": "ins",
+      "width": 372,
+      "height": 475,
+      "sha256": "1448e118ddb979ea10d98c180311178f7fff89d1048808ab9f9fef3090146c86",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds3-cafe-chalk-raindrops",
+      "name": "Chalk raindrops",
+      "category": "ins",
+      "width": 180,
+      "height": 220,
+      "sha256": "b5db2881c162298c1350aaffc3c50110dfb9e7b65c18bfae803c7f1bfd8ec630",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds3-cafe-chalk-route",
+      "name": "Chalk route",
+      "category": "ins",
+      "width": 266,
+      "height": 555,
+      "sha256": "fc113ba8714ba5c3a117adaad0fe50e117cf92a5bfd5b1226490432bfe226e32",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds3-cafe-chalk-star-a",
+      "name": "Chalk star a",
+      "category": "ins",
+      "width": 86,
+      "height": 85,
+      "sha256": "986d30ebca31c4b18909f1ca0bc1ec92daceed1032156761d2e66e38474c2adc",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds3-cafe-chalk-star-b",
+      "name": "Chalk star b",
+      "category": "ins",
+      "width": 92,
+      "height": 105,
+      "sha256": "85f91a411bdf846d7a68cf4ef3c7afec5722eedc7e1fd84c8c7eb0fa905dd756",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds3-cafe-chalk-star-blue",
+      "name": "Chalk star blue",
+      "category": "ins",
+      "width": 92,
+      "height": 105,
+      "sha256": "a372ed54e566c2bd935c3ca2bd2e7a541a632d524da3f47194cf23bf927077ec",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds3-cafe-chalk-star-c",
+      "name": "Chalk star c",
+      "category": "ins",
+      "width": 72,
+      "height": 76,
+      "sha256": "bacbeecc35f9538e60c6a5d863022b6c62383edf84b5e11e9a83afb869681ad7",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    }
+  ],
+  "files": [
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-clock.imageset/ds3-cafe-chalk-clock.png",
+      "bytes": 23535,
+      "sha256": "94c3368922ca04b4d44fc9c0b09f6d05950ee93dea5bbc6c5713257a399b8d92",
+      "gitBlob": "0376837a926dba0895d7226f6a6134abde54d7ef",
+      "dimensions": [
+        320,
+        303
+      ],
+      "role": "independent-decoration",
+      "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-clock.imageset/Contents.json",
+      "bytes": 163,
+      "sha256": "cdf7c511347881bc6d871cbd3c552d8da453c20126c7c471bb84069f4420907f",
+      "gitBlob": "c6de37b13ac845d8536237b4666dc095baa75851"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-frame-a.imageset/ds3-cafe-chalk-frame-a.png",
+      "bytes": 163983,
+      "sha256": "3d40e07fde31b7d4895a5b59afccbd4218d8daf29ebc5fe1933e465fa0a28772",
+      "gitBlob": "c1f4373c2eac130ba5a107038e7f34b962a40c1a",
+      "dimensions": [
+        347,
+        490
+      ],
+      "role": "independent-decoration",
+      "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-frame-a.imageset/Contents.json",
+      "bytes": 165,
+      "sha256": "513920a31bac48b540c4354c54fe832ddfec219441e2bf8505f2e039ad355ae6",
+      "gitBlob": "919e60caea7f11bbad6d8ce1c3f396e48c93e079"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-frame-b.imageset/ds3-cafe-chalk-frame-b.png",
+      "bytes": 165123,
+      "sha256": "1448e118ddb979ea10d98c180311178f7fff89d1048808ab9f9fef3090146c86",
+      "gitBlob": "b154b48bccba7fc63b42f4bfa79c39c72d526748",
+      "dimensions": [
+        372,
+        475
+      ],
+      "role": "independent-decoration",
+      "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-frame-b.imageset/Contents.json",
+      "bytes": 165,
+      "sha256": "733ae311d554b45db2caa0a37bffc533e4f314f8152491817a786004246dcda5",
+      "gitBlob": "e6aded93490a65848c6700c911be5e9fc7aecff0"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-raindrops.imageset/ds3-cafe-chalk-raindrops.png",
+      "bytes": 23667,
+      "sha256": "b5db2881c162298c1350aaffc3c50110dfb9e7b65c18bfae803c7f1bfd8ec630",
+      "gitBlob": "0ebcb275ed96d72bc6f3fa45e3291ea86da6de36",
+      "dimensions": [
+        180,
+        220
+      ],
+      "role": "independent-decoration",
+      "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-raindrops.imageset/Contents.json",
+      "bytes": 167,
+      "sha256": "a30ba35486d1d527897e0bad24807e4ebe40fbc7719276421e7f2b9119c7b7af",
+      "gitBlob": "1ee5ee0e5d14a3ccde9d0c6bf3b860b8fde65a49"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-route.imageset/ds3-cafe-chalk-route.png",
+      "bytes": 128485,
+      "sha256": "fc113ba8714ba5c3a117adaad0fe50e117cf92a5bfd5b1226490432bfe226e32",
+      "gitBlob": "122077cd3b548074d704dc70008ca1e1d5c4910e",
+      "dimensions": [
+        266,
+        555
+      ],
+      "role": "independent-decoration",
+      "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-route.imageset/Contents.json",
+      "bytes": 163,
+      "sha256": "afbbe14f8d5b91198e972f58e84cb1c47bb94f06d130be87e0b9735e822c0c74",
+      "gitBlob": "36841eaee3340ab4bfae90d8aabeea475648a647"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-a.imageset/ds3-cafe-chalk-star-a.png",
+      "bytes": 14436,
+      "sha256": "986d30ebca31c4b18909f1ca0bc1ec92daceed1032156761d2e66e38474c2adc",
+      "gitBlob": "3ffb4487fc02aeaa8924a580921c97dfca10b435",
+      "dimensions": [
+        86,
+        85
+      ],
+      "role": "independent-decoration",
+      "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-a.imageset/Contents.json",
+      "bytes": 164,
+      "sha256": "7a3abd9f8b40a08d8efb1c67c78a2f24dee2720998c8cd5d8bc6641ee00d53c7",
+      "gitBlob": "b794c20bc010231f3f2454ccfb0fe4b6bcf2ddd2"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-b.imageset/ds3-cafe-chalk-star-b.png",
+      "bytes": 18378,
+      "sha256": "85f91a411bdf846d7a68cf4ef3c7afec5722eedc7e1fd84c8c7eb0fa905dd756",
+      "gitBlob": "c410790f004bd468e8118ac9e85ca07813b56778",
+      "dimensions": [
+        92,
+        105
+      ],
+      "role": "independent-decoration",
+      "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-b.imageset/Contents.json",
+      "bytes": 164,
+      "sha256": "250cf64befaed8c82dad244f3569513cd20f946c531f8a6af1454c225617e515",
+      "gitBlob": "216a2daa8263d58c45040e55a641ccb4485ef579"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-blue.imageset/ds3-cafe-chalk-star-blue.png",
+      "bytes": 5134,
+      "sha256": "a372ed54e566c2bd935c3ca2bd2e7a541a632d524da3f47194cf23bf927077ec",
+      "gitBlob": "00cd03975b38bf3becdd19777d509bcbd28ecc2a",
+      "dimensions": [
+        92,
+        105
+      ],
+      "role": "independent-decoration",
+      "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-blue.imageset/Contents.json",
+      "bytes": 167,
+      "sha256": "ab19f6e798bb709506a81814229fd50ddb25bb9a30bc2c86b59074204098d872",
+      "gitBlob": "d50f94cb711a862110b6d3223b0bd9b6340e09af"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-c.imageset/ds3-cafe-chalk-star-c.png",
+      "bytes": 11240,
+      "sha256": "bacbeecc35f9538e60c6a5d863022b6c62383edf84b5e11e9a83afb869681ad7",
+      "gitBlob": "667a8c4f3c3aa2b2525fbb0c972ce97dc0bb796e",
+      "dimensions": [
+        72,
+        76
+      ],
+      "role": "independent-decoration",
+      "source": "New generated chalk artwork V4, gen_id 910828c6-f1ea-495e-a040-530881c94199"
+    },
+    {
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds3-cafe-chalk-star-c.imageset/Contents.json",
+      "bytes": 164,
+      "sha256": "c7689102238db28b3ac6fa7368cee0f37caf81fc9af161e4f3368648f3b23a12",
+      "gitBlob": "90b7c46ac82e806da792a35af4656d0b3239d334"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-special-blend.imageset/moments-cafe-poster-special-blend.jpg",
+      "bytes": 16265,
+      "sha256": "cd8531f0277e4bef2365d9def27836a2d9783f9e7e5c422a0d5c932c44fb99ce",
+      "gitBlob": "26c2dc919be430d7a32d6265f3af8e3b0aa2f2bd",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "19764457"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-special-blend.imageset/Contents.json",
+      "bytes": 176,
+      "sha256": "58b17ec483e38e09d4759474e1e1145e3f2150288fadbca2659bd57d16e2267e",
+      "gitBlob": "cdf7a2d97e0199434fbf065d4eca2d4b63c965e0"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-freeze.imageset/moments-cafe-poster-freeze.jpg",
+      "bytes": 35052,
+      "sha256": "59e3cd56194cbb63287bcf1bfb620984690aec4319fc5437373528f1e527f10e",
+      "gitBlob": "13f0eadcde771e4d0456f2fd7f19a505bc492519",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "15404793",
+        "30837716",
+        "37838322",
+        "8444443"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-freeze.imageset/Contents.json",
+      "bytes": 169,
+      "sha256": "e58b3a07ae8b35615b6aa567c5cac43e9d1f0ee1448e7979137674842648c8ee",
+      "gitBlob": "f9cb83606578d1116cf833b1f71cba2821cd419c"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-quiet.imageset/moments-cafe-poster-quiet.jpg",
+      "bytes": 30084,
+      "sha256": "284b5fb630f698ccf71c4a6f1031e832e84818ec847e27e89cc9d8003c2818e1",
+      "gitBlob": "2d575a48f096ec6fcdf4b44cdc0af596bff761a8",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "9409793",
+        "37421580",
+        "35135152"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-quiet.imageset/Contents.json",
+      "bytes": 168,
+      "sha256": "7831ee8d83377a71dd1b63904ea59114d0296a641c5c0a6649d08a28cd608d69",
+      "gitBlob": "be11dfc8e8b0c0908808dbb8c07dd72937d5c38d"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-green-walk.imageset/moments-cafe-poster-green-walk.jpg",
+      "bytes": 20362,
+      "sha256": "5220bd3ab5d03b774705b353f2731bf7a7b1396a9e86a8e93e498ff166088eb8",
+      "gitBlob": "cdeff77043c7e9fd7870a1e895a3a28a6e3d0469",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "33618578",
+        "17671660",
+        "32695045",
+        "33179731"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-green-walk.imageset/Contents.json",
+      "bytes": 173,
+      "sha256": "ce7d6e0f09b1bbee4d3763a1be7f5dc314b48749a19162f65b373884a34d6d1f",
+      "gitBlob": "232937504d1b7eabfffb2d83e1a83fe78626fb7f"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-afterglow.imageset/moments-cafe-poster-afterglow.jpg",
+      "bytes": 19542,
+      "sha256": "f542732c44cbb730bf1d0f60d0f34ba6c49f47b6df832f29ef9f374ee2c4c5ca",
+      "gitBlob": "e9971331345030a16ba7dab82172a9782729b919",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "36959911",
+        "36959875",
+        "37105713",
+        "13855848",
+        "5668181",
+        "19310157"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-afterglow.imageset/Contents.json",
+      "bytes": 172,
+      "sha256": "5c3989423a32120249ee0f098dece8a35975bcccc46f2ed9eb42a888b2466730",
+      "gitBlob": "4a4d3bdeb160d00247680b762e4838b4d87fbeb2"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-rain-map.imageset/moments-cafe-poster-rain-map.jpg",
+      "bytes": 13798,
+      "sha256": "febcff54b8b3344592023b08ac3eee7ab8c7f1f2a4d67075865495423f05304a",
+      "gitBlob": "0a07fb792e9fd1cf73a28e171f25c5bf56f2be17",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "11256813",
+        "16829800",
+        "12329919",
+        "30224012"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-rain-map.imageset/Contents.json",
+      "bytes": 171,
+      "sha256": "174b3782236586e9890ca5201add83de8e983422390eef8cfbb10152fddd7547",
+      "gitBlob": "5dc68202b4808608057318af9c9c667ec4b7597a"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-moon-clock.imageset/moments-cafe-poster-moon-clock.jpg",
+      "bytes": 22260,
+      "sha256": "53f7cd7abc2c52ebe5f787f7779d86ced84c0f4202d64d2dfd773292fa6ed941",
+      "gitBlob": "32b84dbf2da5bdc016cc47ec6c06ea4e1da87cba",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "35847602"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-moon-clock.imageset/Contents.json",
+      "bytes": 173,
+      "sha256": "b28146c59bb841e61faf0a136bbf09de2ca38d76e3063aaaaa00245a506f47bf",
+      "gitBlob": "5a243b9e0b9341a4bd004ff1b87e3340418bf7a8"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-rain-drop.imageset/moments-cafe-poster-rain-drop.jpg",
+      "bytes": 22244,
+      "sha256": "7d0a221c80b9aeccb7db1ef03fe4b009cd40f20b6f629685bddb887fca2bef77",
+      "gitBlob": "df39b39ead2581129e252091c129913978747d00",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "36045804"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-rain-drop.imageset/Contents.json",
+      "bytes": 172,
+      "sha256": "eeede58c73585e15f17595de684134a2bcc2c998899b0f38d6c5f71f459ff0e7",
+      "gitBlob": "6007c2b09a43238d9eb0759fa8310c0a637367ae"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-freeze-poster.imageset/moments-cafe-poster-freeze-poster.jpg",
+      "bytes": 34113,
+      "sha256": "eb7b2155f85aa72b416cbe353935b40c941b3a9e5e7248e0df30c4d823382e1b",
+      "gitBlob": "e40ca7a7cc6068586eb2afd22bef60c28f3d4561",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "18207374",
+        "30837716",
+        "15404793",
+        "8444443"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-freeze-poster.imageset/Contents.json",
+      "bytes": 176,
+      "sha256": "727c2a6c54c951456d34b7abe739e45e397fef2277eff13460638385304d52ae",
+      "gitBlob": "9151b879f71b06fc865927d403b6c4309c2c0314"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-blend-poster.imageset/moments-cafe-poster-blend-poster.jpg",
+      "bytes": 21906,
+      "sha256": "50ef33bc0d2ebd324cf95adf9c35b34676042822176dc6e0aad83d4ae499a7e8",
+      "gitBlob": "856a57492a313d56dacf1a7f1aa80bde85fd57a8",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "36415285"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-blend-poster.imageset/Contents.json",
+      "bytes": 175,
+      "sha256": "2ccda8241e42dbdd41f2f17dde55fbdd04c092af7edb318258cdcf19f9b484fa",
+      "gitBlob": "b7556a2d3c6bdcd55b26bb9c4b1bfed44c656ca7"
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-coffee-time.imageset/moments-cafe-poster-coffee-time.jpg",
+      "bytes": 29255,
+      "sha256": "417d46e02f65395086a27e690bf9f0862a5a6e3bde4736b9012be048eca86d24",
+      "gitBlob": "a9b99f097193f167620a2f4b8714aeba61098cfc",
+      "dimensions": [
+        360,
+        480
+      ],
+      "role": "composite-catalog-only",
+      "sourceIDs": [
+        "30224012",
+        "13685637"
+      ]
+    },
+    {
+      "path": "moments-personal/App/CompositionPaper.xcassets/moments-cafe-poster-coffee-time.imageset/Contents.json",
+      "bytes": 174,
+      "sha256": "6370d9ee636db9a4b9879aec3cf2d9f77bd774ef0b5fddab21b774956bb9c776",
+      "gitBlob": "2fe55faf37113887aa1c79ebb4d76f39eb531db7"
+    }
+  ],
+  "status": "candidate; not native-tested",
+  "notes": [
+    "Pexels license: https://www.pexels.com/license/ and https://www.pexels.com/terms-of-service/; catalog composites only, no independent photographs. Individual third-party rights not guaranteed.",
+    "Afterglow empty template uses base color palette; sea sample only in catalog.",
+    "Rain pair requires one media identity with two complementary linked render regions; native feature pending verification.",
+    "Font HTML external webfont offline fallback; exact native font not verified."
+  ]
+}
