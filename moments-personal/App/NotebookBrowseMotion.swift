@@ -16,6 +16,8 @@ enum NotebookBrowseGeometry {
         let scale: CGFloat
         let opacity: Double
         let depth: Double
+        let light: CGFloat
+        var perspectiveScale: CGFloat { 1000 / (1000 + 94 * light) }
     }
     static func projection(distance d: CGFloat, width: CGFloat, reduced: Bool,
                            focusWidth:CGFloat?=nil,pageWidth:CGFloat?=nil) -> Projection {
@@ -33,7 +35,7 @@ enum NotebookBrowseGeometry {
                           degrees: reduced ? 0 : Double(-sign * 51 * e),
                           scale: reduced ? 1 : 1 - 0.085 * e,
                           opacity: reduced ? Double(edge) : Double(fade),
-                          depth: -Double(a))
+                          depth: -Double(a), light: reduced ? 0 : e)
     }
     static func visibleIndices(position:CGFloat,count:Int)->Range<Int> {
         guard count>0,position.isFinite else{return 0..<0}
@@ -175,7 +177,12 @@ struct NotebookPagerArtwork<Content:View>: View {
                 let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width)
                 content(item.key,item.index,size)
                     .environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-abs(d)*0.23)))
-                    .scaleEffect(p.scale)
+                    .overlay {
+                        LinearGradient(colors:[.black.opacity(0.27),.clear,.black.opacity(0.13)],startPoint:.leading,endPoint:.trailing)
+                            .opacity(Double(p.light)*0.79)
+                            .allowsHitTesting(false)
+                    }
+                    .scaleEffect(p.scale*p.perspectiveScale)
                     .rotation3DEffect(.degrees(p.degrees),axis:(x:0,y:1,z:0),perspective:0.55)
                     .opacity(p.opacity)
                     .position(x:(CGFloat(item.index)+0.5)*stride+p.offset,y:viewport.height/2)
@@ -231,6 +238,7 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
             cover.frame(width:rect.width,height:rect.height)
                 .rotation3DEffect(.degrees(pose.angle),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.5)
                 .rotationEffect(.degrees(pose.tilt))
+                .colorMultiply(Color(white:1-0.35*abs(pose.angle)/148))
                 .opacity(pose.coverOpacity)
                 .position(x:rect.midX,y:rect.midY)
         }
