@@ -16,7 +16,12 @@ Product branch integration/ios-v1 and feature branch feat/templates-cafe-color-w
 | Implementation | 11 recipes registered, 30 slots, 11 independent decorations and 11 composite posters committed. |
 | HTML | 11/11 papers and 49/49 images decoded; replacement, crop and paired mask sync, empty state and preview checked. No JS errors. External font requests may fail offline. |
 | Asset integrity | 44/44 asset and configuration Git blob hashes match final tree. |
-| Native | XCTest cases added/updated; build and XCTest not executed in this environment. No push workflow run found at landing check. |
+| Native | XCTest cases added/updated; build and XCTest not executed in this environment. Initial push run 49591410321: portable asset verifier failed; native validation was in progress at inspection. Follow-up run 49592476102 covers the verifier repair; see below. |
 | UX/visual | Native font, edit/gesture/save/reopen/export, existing calendar and winter regression, paired Live playback synchronization/performance pending actual device verification. |
 
 No TestFlight or external distribution requested. Do not claim native release readiness from HTML or asset checks; use actual CI and device validation before formal release. Pexels composite use and generated sticker provenance recorded; no blanket guarantee of third-party rights.
+
+## Follow-up: portable asset gate repair
+- Initial exact-source [run 49591410321](https://github.com/EvieHe/moments/actions/runs/49591410321), job 152709535982, failed on `ds2-ins-winter-crescent`: the verifier hard-coded `artwork.png` rather than the image filename declared in `Contents.json`. Café assets use the same named-file convention.
+- Product repair [`7c16d07`](https://github.com/EvieHe/moments/commit/7c16d07d1f32146c8099839b82bde61aa3d6acdf) reads the declared local PNG basename, rejects unsafe paths, symlinks and extra PNGs, retains SHA-256/unique digest, PNG header, CRC, size, alpha and manifest/catalog equality checks. No product UI, path, steps, data or visual change. Remote source read back; actual portable verification pending in [run 49592476102](https://github.com/EvieHe/moments/actions/runs/49592476102).
+- Native code review confirms a full-paper slot for Moon Notes and a single `rainPair` contour with shared crop. The paired renderer currently constructs two `PaperRasterMovie` views; synchronized Live playback, duplicate decode cost and export fidelity remain unverified and must not be called passed. Native font parity and sample crop quality also remain open. Existing delivery owner dot remains responsible for full CI/release coordination; no duplicate release request created.
