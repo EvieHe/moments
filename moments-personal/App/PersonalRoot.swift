@@ -53,6 +53,7 @@ struct PersonalRoot: View {
     @State private var monthPanelWidth:CGFloat=340
     @State private var monthTransitionID=UUID()
     @State private var monthSettling=false
+    @State private var monthPresentationRows: Int? = nil
     @State private var outgoingMonth:Date?
     @State private var outgoingDirection=0
     @State private var enteredHome=false
@@ -1823,7 +1824,7 @@ struct PersonalRoot: View {
                     .navigationTitle("Go to month")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { monthJump = false } }
-                        ToolbarItem(placement: .confirmationAction) { Button("Go") { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthDrag=CalendarSwipeState();month=jumpDate;monthJump=false } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Go") { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil;monthDrag=CalendarSwipeState();month=jumpDate;monthJump=false } }
                     }
             }.presentationDetents([.medium, .large])
         }
@@ -2286,7 +2287,7 @@ struct PersonalRoot: View {
             }
             .onDisappear {
                 if target { targetListScroll.stopHeldPan() }
-                else { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthDrag=CalendarSwipeState() }
+                else { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil;monthDrag=CalendarSwipeState() }
             }
             .onAppear { if !target { calendarScrollMemory.resume() } }
             .onChange(of: month) { _, _ in
@@ -2326,6 +2327,7 @@ struct PersonalRoot: View {
                         }
                     }.allowsHitTesting(false)
                 }
+                .frame(height: homeCalendarGridHeight(rows: monthPresentationRows ?? calendarCells(for: month).count / 7), alignment: .top)
                 .clipped()
                 .background {
                     GeometryReader { geo in
@@ -2340,7 +2342,7 @@ struct PersonalRoot: View {
                             var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
                             withTransaction(transaction) {
                                 if monthSettling {
-                                    monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil
+                                    monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil
                                 }
                                 monthDrag=CalendarSwipeState(translation:delta,width:monthPanelWidth)
                             }
@@ -2351,6 +2353,11 @@ struct PersonalRoot: View {
                 }
         }
         )
+    }
+
+    private func homeCalendarGridHeight(rows: Int) -> CGFloat {
+        // 22pt weekday line, 5pt gap, 50pt cells, 5pt row gaps, 8pt outer padding.
+        22 + 5 + CGFloat(rows) * 50 + CGFloat(max(0, rows - 1)) * 5 + 16
     }
 
     private func settleMonth(_ direction:Int) {
@@ -2368,6 +2375,7 @@ struct PersonalRoot: View {
             // The logical date commits synchronously with release, before
             // the cosmetic animation, so fast consecutive swipes and AX
             // reads cannot see a stale month.
+            monthPresentationRows = reduceMotion ? nil : calendarCells(for: previous).count / 7
             month=next
             outgoingMonth=reduceMotion ? nil:previous
             outgoingDirection=direction
@@ -2379,11 +2387,12 @@ struct PersonalRoot: View {
         Task { @MainActor in
             await Task.yield()
             guard monthTransitionID==token,monthSettling,capture.route == .home else { return }
-            withAnimation(.easeOut(duration:0.22),completionCriteria:.logicallyComplete) {
+            withAnimation(.timingCurve(0.2, 0.76, 0.22, 1, duration: 0.4),completionCriteria:.logicallyComplete) {
+                monthPresentationRows=calendarCells(for: next).count / 7
                 monthDrag=CalendarSwipeState()
             } completion: {
                 guard monthTransitionID==token else { return }
-                monthSettling=false;outgoingMonth=nil
+                monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil
             }
         }
     }
@@ -2420,7 +2429,7 @@ struct PersonalRoot: View {
                 targetIcon(.month(1),icon:"chevron.right",label:"Next month")
             } else {
                 Button {
-                    monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil
+                    monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil
                     monthDrag=CalendarSwipeState();month = .now;dailyRibbonAnchor=store.dailyRecords(PersonalDay.today).first?.id;dailyRibbonTailDay=nil;dailyDay=PersonalDay.today
                 } label:{
                     Text(MomentL10n.text("Today")).font(.caption.weight(.medium))
@@ -2442,9 +2451,9 @@ struct PersonalRoot: View {
             }
                 // A month is at most 42 cells. Mount the complete calendar
                 // rather than recycling positional lazy-grid accessibility nodes.
-                let cells = calendarCells(for: date)
+                let cells = calendarCells(for: date, target: target)
                 VStack(spacing: 5) {
-                    ForEach(0..<6, id: \.self) { week in
+                    ForEach(0..<(cells.count / 7), id: \.self) { week in
                         HStack(spacing: 3) {
                             ForEach(0..<7, id: \.self) { column in
                                 let index = week * 7 + column
@@ -2881,14 +2890,15 @@ struct PersonalRoot: View {
         }
     }
 
-    private func calendarCells(for month: Date) -> [Date?] {
+    private func calendarCells(for month: Date, target: Bool = false) -> [Date?] {
         let calendar = PersonalDay.calendar
         guard let interval = calendar.dateInterval(of: .month, for: month),
               let range = calendar.range(of: .day, in: .month, for: month) else { return [] }
         let preceding = calendar.component(.weekday, from: interval.start) - 1
         let cells: [Date?] = Array(repeating: nil, count: preceding) +
             range.map { calendar.date(byAdding: .day, value: $0 - 1, to: interval.start) }
-        return cells + Array(repeating: nil, count: max(0, 42 - cells.count))
+        let rows = target ? 6 : HomeVisualGeometry.rows(leading: preceding, days: range.count)
+        return cells + Array(repeating: nil, count: max(0, rows * 7 - cells.count))
     }
 
     private func dayCell(_ day: String,target:Bool,reveal:JournalRevealPhase = .immediate,order:Int=0) -> some View {
@@ -3058,7 +3068,7 @@ struct PersonalRoot: View {
                     return
                 }
             }
-            withAnimation(.easeInOut(duration:0.44),completionCriteria:.logicallyComplete) {
+            withAnimation(.linear(duration:0.74),completionCriteria:.logicallyComplete) {
                 homeNotebookProgress=opening ? 1:0
             } completion: {
                 guard homeNotebookFlight?.id==flight.id else{return}
