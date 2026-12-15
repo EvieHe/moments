@@ -38,7 +38,7 @@ struct NotebookAuthoredArrival:ViewModifier {
                 let elapsed=scope.continuity.arrivalElapsed(scope.page)
                 // Before the first eligible render, keep the authored layer
                 // concealed; after a remount sample the same existing epoch.
-                let sample=active ? min(duration,elapsed ?? 0):nil
+                let sample:Double? = reduced ? nil : elapsed.map {min(duration,$0)} ?? (active ? 0:nil)
                 content.environment(\.notebookArrivalTime,sample)
             }
             .task(id:Trigger(page:scope.page,recipe:recipe,enabled:active,count:itemCount)) {
