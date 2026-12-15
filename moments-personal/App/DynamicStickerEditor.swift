@@ -901,7 +901,12 @@ struct JournalDynamicStickerFrame:View {
         let sampleRate:Int
     }
     var body:some View {
-        let tier=JournalDynamicPlayback.tier(logical:layer.logicalSize(),unit:unit,displayScale:displayScale)
+        // Notebook sheets change geometry continuously; keep one frame
+        // tier through browse/zoom/read so a threshold crossing cannot
+        // cancel decoding. Editing still uses the size-adaptive tier.
+        let tier:JournalPreviewTier=notebookPlayback == nil
+            ? JournalDynamicPlayback.tier(logical:layer.logicalSize(),unit:unit,displayScale:displayScale)
+            : .medium
         let playback=Playback(motion:motion,tier:tier,active:playing && scenePhase == .active && !reducedMotion,sampleRate:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:motion.fps))
         let retained=continuityKey.flatMap { notebookPlayback?.continuity.lastFrame($0) }
         let candidateKey=frameKey ?? retained?.key
