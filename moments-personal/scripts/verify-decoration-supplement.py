@@ -23,8 +23,15 @@ def verify(root):
         folder = catalog / ('moments-decoration-' + asset_id + '.imageset')
         entry = json.loads((folder / 'Contents.json').read_text())
         imgs = entry['images']
-        assert len(imgs) == 1 and imgs[0]['filename'] == 'artwork.png' and imgs[0]['idiom'] == 'universal', asset_id
-        data = (folder / 'artwork.png').read_bytes()
+        assert len(imgs) == 1 and imgs[0]['idiom'] == 'universal', asset_id
+        # Xcode identifies an image by its imageset, not the PNG basename.
+        # Use the declared local file; keep strict inventory and byte checks.
+        filename = imgs[0]['filename']
+        assert isinstance(filename, str) and re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]*\.png', filename), asset_id
+        image = folder / filename
+        assert image.is_file() and not image.is_symlink(), asset_id
+        assert {p.name for p in folder.iterdir() if p.suffix.lower() == '.png'} == {filename}, asset_id
+        data = image.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         assert digest == row['sha256'] and digest not in digests, asset_id
         digests.add(digest)
