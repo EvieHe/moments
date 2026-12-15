@@ -554,7 +554,7 @@ struct DefaultPaperSettings:View {
             }.pickerStyle(.segmented)
         },controls:{
             Text(studioText("纸张颜色","Paper color")).font(.headline)
-            AppearanceColorControls(color:Binding(get:{sampleColor},set:{draft.color=$0}))
+            AppearanceColorControls(color:Binding(get:{sampleColor},set:{draft.color=$0}),palette:CreationPaperAppearance.palette)
             Button(studioText("恢复默认","Restore default")) {draft=Draft(finish:.fine,color:CreationPaperAppearance.warmIvory)}
             if let error {Text(error).font(.caption).foregroundStyle(.red)}
         }).navigationTitle(studioText("默认纸张","Default paper")).navigationBarTitleDisplayMode(.inline)

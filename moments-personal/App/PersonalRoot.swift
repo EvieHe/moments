@@ -11754,7 +11754,7 @@ struct PersonalRoot: View {
             origin = CoverOrigin(day: day, rect: source, viewport: viewport)
         } else { origin = nil }
         // Existing unfinished drafts keep their established recovery route.
-        open(day,edit:false,rememberImmediately:false)
+        open(day,edit:false,rememberImmediately:store.notebook.drafts[day] != nil)
         notebookReaderSession = !editing
         notebookReaderViewport = viewport
         // Browsing identity is independent of the optional cover animation.
@@ -11845,6 +11845,7 @@ struct PersonalRoot: View {
 
     private func open(_ day: String, edit: Bool = true, rememberImmediately:Bool=true) {
         guard store.canOpen(day) else { show(MomentL10n.text("This page is unavailable.")); return }
+        resetReaderTurn()
         let continuingNotebookReader = !edit && notebookReaderSession && activeBook == store.bookRef(day)
         notebookReaderSession = continuingNotebookReader
         if !continuingNotebookReader { notebookReaderViewport = nil }
