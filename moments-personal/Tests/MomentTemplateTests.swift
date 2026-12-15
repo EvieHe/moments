@@ -3,6 +3,45 @@ import UIKit
 @testable import MomentsPersonal
 
 final class MomentTemplateTests: XCTestCase {
+    func testWinterV4GeometryAndPortableDefinitions() throws {
+        let recipes=MomentTemplate.winterCatalog()
+        XCTAssertEqual(recipes.map(\.capacity),[2,1,2,3,1])
+        XCTAssertEqual(Set(recipes.map(\.catalogID)).count,5)
+        for recipe in recipes {
+            XCTAssertTrue(recipe.valid)
+            XCTAssertFalse(recipe.periodDriven)
+            XCTAssertFalse(recipe.supportsStructureAdjustment)
+            XCTAssertEqual(recipe,try JSONDecoder().decode(MomentTemplate.self,from:JSONEncoder().encode(recipe)))
+            for index in 0..<recipe.capacity {
+                let frame=recipe.slot(index).frame
+                XCTAssertGreaterThanOrEqual(frame.minX,0)
+                XCTAssertGreaterThanOrEqual(frame.minY,0)
+                XCTAssertLessThanOrEqual(frame.maxX,1.000001)
+                XCTAssertLessThanOrEqual(frame.maxY,1.000001)
+            }
+        }
+        let tree=try XCTUnwrap(recipes[1].generatedForeground(in:JournalPaperRatio.portrait.extent).first)
+        XCTAssertEqual(tree.decorationMotion?.systemPreset,.christmasTrace)
+        XCTAssertTrue(tree.studioOrnament == true && tree.studioInstanceMember == true)
+        XCTAssertTrue(recipes[1].requiresCoffeeMotionReader)
+        let legacy=MomentTemplate.builtIn(.summer)
+        XCTAssertNil(try JSONDecoder().decode(MomentTemplate.self,from:JSONEncoder().encode(legacy)).winterLife)
+        let catalog=MomentTemplate.catalog()
+        XCTAssertEqual(catalog.filter(\.periodDriven).count,5)
+        XCTAssertEqual(catalog.filter{!$0.periodDriven}.count,WinterLifeTemplate.assetsReady ? 5:2)
+    }
+
+    func testWinterV4ApplyEmptyAndExistingMedia() throws {
+        for recipe in MomentTemplate.winterCatalog() {
+            let empty=try recipe.apply(to:page(0))
+            XCTAssertTrue(empty.items.allSatisfy{!$0.studioMedia})
+            let source=page(recipe.capacity)
+            let applied=try recipe.apply(to:source)
+            XCTAssertEqual(Set(source.items.map(\.id)),Set(applied.items.filter(\.studioMedia).map(\.id)))
+            XCTAssertEqual(Set(applied.items.compactMap(\.studioSlotIndex)),Set(0..<recipe.capacity))
+        }
+    }
+
     @MainActor
     func testEditorRootValueHasBoundedInlineFootprint() {
         let bytes = MemoryLayout<PersonalRoot>.stride

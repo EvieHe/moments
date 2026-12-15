@@ -639,7 +639,7 @@ struct StudioPicker: View {
                             }
                         }
                     } else {
-                        Image(i%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
+                        Image(recipe.winterLife?.sampleName(i) ?? (i%2==0 ? "moments-voyage-ocean":"moments-voyage-forest")).resizable().scaledToFill()
                     }
                 }.frame(width:66,height:88).clipShape(RoundedRectangle(cornerRadius:7))
                  .overlay {if recipe == (selectedTemplate ?? page.studio) {RoundedRectangle(cornerRadius:7).strokeBorder(lineWidth:2)}}
@@ -696,6 +696,30 @@ struct StudioTemplateArt<Media:View>:View {
                     StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true,previewFilledSlots:Set(filledSlots),previewPaper:paper)
                 } else {
                     Text(studioText("当前参数不适合此纸幅","Layout does not fit this paper")).font(.caption2).multilineTextAlignment(.center).padding(4)
+                }
+            }
+            .overlay {
+                if recipe.winterLife != nil {
+                    GeometryReader { proxy in
+                        let unit=proxy.size.width/paper.width
+                        let layers=recipe.generatedForeground(in:paper).filter(\.isDecoration)
+                        ForEach(layers) { layer in
+                            if let value=layer.decoration {
+                                let size=layer.logicalSize()
+                                Group {
+                                    if let preset=layer.decorationMotion?.systemPreset {
+                                        JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase)
+                                    } else {
+                                        JournalDecorationArt(value:value,unit:unit*layer.displayScale)
+                                    }
+                                }
+                                .frame(width:size.width*unit,height:size.height*unit)
+                                .opacity(layer.displayOpacity)
+                                .rotationEffect(.degrees(layer.angle))
+                                .position(x:layer.at.x*340*unit,y:layer.at.y*340*unit)
+                            }
+                        }
+                    }.allowsHitTesting(false)
                 }
             }
             .clipped().accessibilityHidden(true)

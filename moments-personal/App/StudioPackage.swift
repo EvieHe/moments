@@ -43,9 +43,9 @@ struct StudioPackage: Codable {
 }
 
 extension MomentTemplate {
-    var requiresCoffeeMotionReader:Bool {(fixed ?? []).contains{$0.decorationMotion?.requiresCoffeeMotionReader == true} || (foregroundOverrides ?? [:]).values.contains{$0.style.decorationMotion?.requiresCoffeeMotionReader == true}}
+    var requiresCoffeeMotionReader:Bool {winterLife == .winterwish || (fixed ?? []).contains{$0.decorationMotion?.requiresCoffeeMotionReader == true} || (foregroundOverrides ?? [:]).values.contains{$0.style.decorationMotion?.requiresCoffeeMotionReader == true}}
     var motionExchangeVersion:Int {requiresCoffeeMotionReader ? 4:requiresSystemMotionReader ? 3:requiresElementMaskReader ? 2:1}
-    var requiresSystemMotionReader:Bool {(fixed ?? []).contains{$0.decorationMotion?.isSystemPreset == true} || (foregroundOverrides ?? [:]).values.contains{$0.style.decorationMotion?.isSystemPreset == true}}
+    var requiresSystemMotionReader:Bool {winterLife == .winterwish || (fixed ?? []).contains{$0.decorationMotion?.isSystemPreset == true} || (foregroundOverrides ?? [:]).values.contains{$0.style.decorationMotion?.isSystemPreset == true}}
     var requiresElementMaskReader:Bool {
         (fixed ?? []).contains{$0.elementMask != nil} || (foregroundOverrides ?? [:]).values.contains{$0.style.elementMask != nil}
     }

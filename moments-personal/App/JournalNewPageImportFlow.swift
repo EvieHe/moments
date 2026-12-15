@@ -1085,7 +1085,7 @@ struct JournalNewPageImportFlow:View {
                     CollectionStickerArtwork(store:store,id:stickerIDs[mediaIndex-previews.count],tier:.small)
                 }
             } else {
-                Image(index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
+                Image(recipe.winterLife?.sampleName(index) ?? (index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest")).resizable().scaledToFill()
             }
         }.clipShape(RoundedRectangle(cornerRadius:10))
     }

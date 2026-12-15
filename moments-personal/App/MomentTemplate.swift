@@ -1,4 +1,69 @@
 import SwiftUI
+import UIKit
+
+/// V4 approved geometry; sample photography is never a page layer.
+/// All named assets must be locally bundled before replacing the old Life shelf.
+enum WinterLifeTemplate:String,Codable,CaseIterable {
+    case goodnight,winterwish,moon,quiet,forest
+    var title:String {
+        switch self {
+        case .goodnight:return "goodnight."
+        case .winterwish:return "winter wish"
+        case .moon:return "moon."
+        case .quiet:return "quiet days"
+        case .forest:return "in this scent"
+        }
+    }
+    var defaultCaption:String {
+        switch self {
+        case .goodnight:return "goodnight."
+        case .moon:return "moon."
+        case .forest:return "In this scent, I breathed in freedom."
+        default:return ""
+        }
+    }
+    var frames:[CGRect] {
+        func f(_ x:Double,_ y:Double,_ w:Double,_ h:Double)->CGRect {
+            CGRect(x:x/100,y:y/100,width:w/100,height:h/100)
+        }
+        switch self {
+        case .goodnight:return [f(50,16.2,32,32),f(50,51.8,32,32)]
+        case .winterwish:return [f(0,45.3,100,54.7)]
+        case .moon:return [f(0,0,100,33.33),f(0,66.66,100,33.34)]
+        case .quiet:return [f(27,8.2,46,26),f(27,36.6,46,26.5),f(26.5,66.4,47,27)]
+        case .forest:return [f(0,42.6,100,57.4)]
+        }
+    }
+    var sampleIDs:[Int] {
+        switch self {
+        case .goodnight:return [4544732,4544733]
+        case .winterwish:return [35412876]
+        case .moon:return [34918973,37311125]
+        case .quiet:return [32850353,30925512,30536462]
+        case .forest:return [31180711]
+        }
+    }
+    func sampleName(_ index:Int)->String? {
+        guard sampleIDs.indices.contains(index) else{return nil}
+        return "moments-winter-photo-\(sampleIDs[index])"
+    }
+    static let quietBackground="moments-winter-photo-34110996"
+    static let moonAsset="ds2-ins-winter-full-moon"
+    static let crescentAsset="ds2-ins-winter-crescent"
+    static let heartAsset="ds2-ins-winter-silver-heart"
+    // The preparation tool writes a receipt only after operator review.
+    // Resolve once, never repeatedly decode the asset pack during scrolling.
+    static let assetsReady:Bool = {
+        guard Bundle.main.url(forResource:"winter-v4-approved",withExtension:"json") != nil else{return false}
+        let samples=allCases.flatMap{recipe in recipe.sampleIDs.indices.compactMap{recipe.sampleName($0)}}
+        guard (samples+[quietBackground]).allSatisfy({UIImage(named:$0) != nil}) else{return false}
+        return [moonAsset,crescentAsset,heartAsset].allSatisfy{ id in
+            guard let asset=VectorKitBundle.asset(id) else{return false}
+            return UIImage(named:asset.xcodeAssetName) != nil
+        }
+    }()
+}
+
 
 /// Instance-only similarity in the same 340-point paper coordinate system
 /// as PersonalLayer.at (stored normalized by 340). Never mutate a preset
@@ -117,6 +182,8 @@ struct MomentTemplate: Codable, Equatable {
     }
     // Optional period-driven definition; old preset packages decode unchanged.
     var calendarDefinition:JournalCalendarRecipe?
+    // Optional for backward-compatible decoding of every existing preset.
+    var winterLife:WinterLifeTemplate?
     // Lamplight is a fixed artwork with a regular date grid. Adjust media
     // inside the cells, not the title, date anchors or decorative grid.
     struct LampMediaSettings:Codable,Equatable {
@@ -194,6 +261,25 @@ struct MomentTemplate: Codable, Equatable {
         case .coast: caption = "A better\nview, just\none ladder\naway."; motion.effect = .drift; motion.coastalWipe = true
         }
     }
+    init(winter definition:WinterLifeTemplate,date:Date=Date()) {
+        self.init(.summer,date:date)
+        winterLife=definition
+        editableForeground=true
+        caption=definition.defaultCaption
+        slots=definition.frames.map { frame in
+            var value=Slot(frame:frame)
+            value.shape = .original
+            value.corner=0
+            value.border=0
+            value.shadow=false
+            return value
+        }
+        motion.effect = .cascade
+        motion.stagger=0.043
+    }
+    static func winterCatalog(date:Date=Date())->[Self] {
+        WinterLifeTemplate.allCases.map{Self(winter:$0,date:date)}
+    }
     init(calendar definition:JournalCalendarRecipe) {
         self.init(.summer,date:definition.date ?? Date())
         calendarDefinition=definition
@@ -212,15 +298,18 @@ struct MomentTemplate: Codable, Equatable {
         return value
     }
     static func catalog(date:Date=Date())->[Self] {
-        Kind.allCases.map{builtIn($0,date:date)} +
+        // Retire the legacy Life shelf only as an atomic replacement.
+        // Keep the old enum cases and definitions available to saved works.
+        let life=WinterLifeTemplate.assetsReady ? winterCatalog(date:date):[builtIn(.summer,date:date),builtIn(.coast,date:date)]
+        return [builtIn(.lamp,date:date)] + life +
         JournalCalendarRecipe.Kind.allCases.map{kind in
             var definition=JournalCalendarRecipe(kind:kind,date:date)
             definition.weekStartsSunday=true
             return Self(calendar:definition)
         }
     }
-    var catalogID:String {calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? kind.rawValue}
-    var displayTitle:String {calendarDefinition?.kind.rawValue ?? kind.title}
+    var catalogID:String {calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? winterLife.map{"winter-"+$0.rawValue} ?? kind.rawValue}
+    var displayTitle:String {calendarDefinition?.kind.rawValue ?? winterLife?.title ?? kind.title}
     var periodDriven:Bool {calendarDefinition != nil || kind == .lamp}
     var periodTitle:String {
         if let definition=calendarDefinition {
@@ -256,11 +345,12 @@ struct MomentTemplate: Codable, Equatable {
 
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     static var portableForegroundRoleIDs:Set<UUID> {
-        let names=["title","subtitle","calendar-grid","caption","heading","quote","mantra"] + (0..<7).map{"weekday-\($0)"} + (0..<31).map{"date-\($0)"}
+        let names=["title","subtitle","calendar-grid","caption","heading","quote","mantra","winter-goodnight-caption","winter-goodnight-moon","winter-goodnight-star","winter-winterwish-tree","winter-moon-caption","winter-moon-crescent","winter-moon-star","winter-quiet-heart","winter-forest-caption"] + (0..<7).map{"weekday-\($0)"} + (0..<31).map{"date-\($0)"}
         return Set(names.map{PersonalPage.stableID("studio-foreground-"+$0)})
     }
     var valid: Bool {
         guard extrasValid,
+              winterLife.map({kind == .summer && calendarDefinition == nil && !slots.isEmpty && editableForeground == true && slots.count == $0.frames.count}) ?? true,
               hiddenForegroundRoles?.isSubset(of:Self.portableForegroundRoleIDs) ?? true,
               initialTransform.map({$0.valid && periodDriven}) ?? true,
               lampMediaSettings.map({$0.valid && kind == .lamp && calendarDefinition == nil}) ?? true,
@@ -441,7 +531,7 @@ struct MomentTemplate: Codable, Equatable {
         value.framing=includeBackground ? page.backgroundFraming:nil
         value.initialTransform=value.periodDriven ? page.studioInstanceTransform:nil
         if includeAuthored == false {
-            value.caption=value.calendarDefinition == nil ? Self(value.kind).caption:""
+            value.caption=value.calendarDefinition == nil ? (value.winterLife?.defaultCaption ?? Self(value.kind).caption):""
             value.strokes=nil
         }
         if value.background != nil {value.color=nil}
@@ -585,6 +675,53 @@ extension MomentTemplate {
             }
             return resolvedForeground(result)
         }
+        if let winter=winterLife {
+            func center(_ x:Double,_ y:Double)->CGPoint {
+                CGPoint(x:x*paper.width/100,y:y*paper.height/100)
+            }
+            func title(_ role:String,_ x:Double,_ y:Double,_ w:Double,_ percent:Double,_ ink:JournalRGB,font:String?=nil) {
+                text(role,caption,center(x,y),w*paper.width/100,percent*paper.width/100,ink,font:font)
+                if font == nil,let i=result.indices.last {result[i].typeface = .system}
+            }
+            func decoration(_ role:String,_ value:JournalDecoration,_ x:Double,_ y:Double,scale:Double=1,motion:JournalDecorationMotion?=nil) {
+                let p=center(x,y)
+                var item=PersonalLayer(sticker:"",at:LayerPoint(x:p.x/340,y:p.y/340),kind:.decoration)
+                item.id=PersonalPage.stableID("studio-foreground-"+role)
+                item.decoration=value;item.scale=scale;item.decorationMotion=motion
+                item.studioOrnament=true;item.studioInstanceMember=true
+                result.append(item)
+            }
+            func bitmap(_ role:String,_ assetID:String,_ x:Double,_ y:Double,_ w:Double,_ h:Double,motion:JournalDecorationMotion?=nil) {
+                guard let asset=VectorKitBundle.asset(assetID) else{return}
+                var value=VectorKitBundle.decoration(asset)
+                value.width=w*paper.width/100;value.height=h*paper.height/100
+                decoration(role,value,x,y,motion:motion)
+            }
+            func star(_ role:String,_ x:Double,_ y:Double,_ ink:JournalRGB) {
+                var value=JournalDecoration(kind:.ellipse,width:12,height:12,stroke:0.5,color:ink)
+                value.filled=true
+                decoration(role,value,x,y,scale:0.25)
+            }
+            switch winter {
+            case .goodnight:
+                bitmap("winter-goodnight-moon",WinterLifeTemplate.moonAsset,27,32.875,8.2,6.15)
+                star("winter-goodnight-star",36.45,36.4625,JournalRGB(r:1,g:0.855,b:0.333))
+                title("winter-goodnight-caption",33.8,68,29,4.2,JournalRGB(r:0.969,g:0.961,b:0.933))
+            case .winterwish:
+                var value=JournalSystemMotionPreset.christmasTrace.placement(day:PersonalDay.today)
+                value.width=paper.width*0.36;value.height=paper.height*0.27
+                decoration("winter-winterwish-tree",value,50,21.3,motion:.init(systemPreset:.christmasTrace))
+            case .moon:
+                bitmap("winter-moon-crescent",WinterLifeTemplate.crescentAsset,50.9,47.125,7,5.25)
+                star("winter-moon-star",58.75,51.1875,JournalRGB(r:0.898,g:0.957,b:0.902))
+                title("winter-moon-caption",41.9,55.3,25,3.8,JournalRGB(r:0.965,g:0.863,b:0.514))
+            case .quiet:
+                bitmap("winter-quiet-heart",WinterLifeTemplate.heartAsset,75.9,42.3,18.2,13.2,motion:.init(effect:.sparkle))
+            case .forest:
+                title("winter-forest-caption",50,21.45,86,3.85,JournalRGB(r:0.973,g:0.961,b:0.914),font:"OfficeTypeWritter")
+            }
+            return resolvedForeground(result)
+        }
         func design(_ x:Double,_ y:Double)->CGPoint {CGPoint(x:x*paper.width/1290,y:y*paper.height/1720)}
         let u=paper.width/1290
         switch kind {
@@ -721,7 +858,7 @@ struct StudioArtwork: View, Animatable {
             let paper = CGRect(x:0,y:0,width:1290,height:1720)
             if foreground {
                 if drawLamplightGrid && recipe.showsLamplightGrid { drawGrid(&context) }
-                if recipe.ornaments && recipe.calendarDefinition == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
+                if recipe.ornaments && recipe.calendarDefinition == nil && recipe.winterLife == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
                 if previewGeneratedText && recipe.editableForeground == true {
                     let paper=previewPaper ?? JournalPaperRatio.portrait.extent
                     let u=size.width/paper.width
@@ -763,13 +900,31 @@ struct StudioArtwork: View, Animatable {
                     context.stroke(line,with:.color(recipe.kind == .coast ? Color(red:0.24,green:0.21,blue:0.18) : .white),style:StrokeStyle(lineWidth:5,lineCap:.round,lineJoin:.round))
                 }
             } else {
+                if let color=recipe.color {context.fill(Path(paper),with:.color(color.color));return}
+                if let winter=recipe.winterLife {
+                    func tone(_ r:Double,_ g:Double,_ b:Double)->Color {Color(red:r/255,green:g/255,blue:b/255)}
+                    let base:Color
+                    switch winter {
+                    case .goodnight:base=tone(251,250,246)
+                    case .winterwish:base=tone(84,116,154)
+                    case .moon:base=tone(78,113,155)
+                    case .quiet:base=tone(53,53,51)
+                    case .forest:base=tone(62,81,61)
+                    }
+                    context.fill(Path(paper),with:.color(base))
+                    if winter == .goodnight {
+                        context.fill(Path(CGRect(x:0,y:0,width:967.5,height:1720)),with:.color(tone(90,120,158)))
+                    } else if winter == .quiet,UIImage(named:WinterLifeTemplate.quietBackground) != nil {
+                        context.draw(Image(WinterLifeTemplate.quietBackground),in:paper)
+                    }
+                    return
+                }
                 let colors: [Color]
                 switch recipe.kind {
                 case .summer: colors = [Color(red:0.75,green:0.80,blue:0.77),Color(red:0.66,green:0.78,blue:0.68),Color(red:0.39,green:0.58,blue:0.35)]
                 case .coast: colors = [Color(red:0.97,green:0.94,blue:0.87),Color(red:0.95,green:0.92,blue:0.85)]
                 case .lamp: colors = [Color(red:0.13,green:0.07,blue:0.03),Color(red:0.52,green:0.33,blue:0.16),Color(red:0.35,green:0.26,blue:0.19)]
                 }
-                if let color=recipe.color {context.fill(Path(paper),with:.color(color.color));return}
                 context.fill(Path(paper),with:.linearGradient(Gradient(colors:colors),startPoint:.zero,endPoint:CGPoint(x:0,y:1720)))
                 if recipe.kind == .lamp {lamp(&context)}
                 else {
