@@ -1080,7 +1080,7 @@ extension MomentTemplate {
                 }
                 var center=PersonalLayer(sticker:"",at:LayerPoint(x:hub.x/340,y:hub.y/340),kind:.decoration)
                 center.id=PersonalPage.stableID("studio-foreground-"+PetLifeTemplate.busyHandRoles[2])
-                var disk=JournalDecoration(kind:.ellipse,width:paper.width*0.035,height:paper.width*0.035,stroke:0.5,color:ink)
+                var disk=JournalDecoration(kind:.ellipse,width:max(12,paper.width*0.035),height:max(12,paper.width*0.035),stroke:0.5,color:ink)
                 disk.filled=true;center.decoration=disk;center.studioOrnament=true;center.studioInstanceMember=true
                 result.append(center)
             }
