@@ -87,7 +87,7 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(store.hasVisibleContent(PersonalDay.today))
         try store.setDefaultPaper(finish:.fine,color:nil)
         let explicit=try store.beginCreationDraft(in:.diary,day:PersonalDay.today)
-        XCTAssertNil(store.displayPage(explicit).paperColor)
+        XCTAssertEqual(store.displayPage(explicit).paperColor,CreationPaperAppearance.warmIvory)
         store.cancelCreationDraft(explicit)
         XCTAssertEqual(CreationPaperAppearance.palette.count,6)
     }

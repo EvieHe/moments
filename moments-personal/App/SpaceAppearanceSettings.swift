@@ -538,7 +538,7 @@ struct DefaultPaperSettings:View {
     }
     init(store:PersonalStore,sampleDay:String?) {
         self.store=store;self.sampleDay=sampleDay
-        _draft=State(initialValue:.init(finish:store.notebook.defaultFinish ?? .fine,color:store.notebook.defaultPaperColor ?? (store.notebook.defaultFinish == nil ? CreationPaperAppearance.warmIvory:nil)))
+        _draft=State(initialValue:.init(finish:store.notebook.defaultFinish ?? .fine,color:store.notebook.defaultPaperColor ?? CreationPaperAppearance.warmIvory))
     }
     private var sampleColor:JournalRGB {
         draft.color ?? SpacePalette.rgb(draft.finish == .fine ? "#FBF8F1":draft.finish == .rough ? "#EBDDD1":"#F5F1EB")

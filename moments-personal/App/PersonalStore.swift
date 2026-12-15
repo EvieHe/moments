@@ -2246,7 +2246,7 @@ final class PersonalStore: ObservableObject {
 
     /// Apply only to newly created paper, before any explicit template/style.
     private static func applyCreationColor(_ page:inout PersonalPage,in value:PersonalNotebook) {
-        guard let color=value.defaultPaperColor ?? (value.defaultFinish == nil ? CreationPaperAppearance.warmIvory : nil) else{return}
+        let color=value.defaultPaperColor ?? CreationPaperAppearance.warmIvory
         page.paperColor=color
         page.paperMaterial=CreationPaperAppearance.material(for:page.finish)
         page.creationPaperMaterial=page.paperMaterial
