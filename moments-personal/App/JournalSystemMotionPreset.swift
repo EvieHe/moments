@@ -7,6 +7,14 @@ import UIKit
 enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
     case frostTree="frost-tree", lightTree="light-tree", miniFireworks="mini-fireworks"
     case goldOrbit="gold-orbit", stardust, steam, heart, snow
+    case surfaceOrbit="surface-orbit-v2", typographyRing="typography-ring-v2", letterRain="letter-rain-v2"
+    case refinedGoldOrbit="gold-orbit-v2", quietSteam="quiet-steam-v2", christmasTrace="christmas-trace-v2"
+    static let catalog:[Self]=[.surfaceOrbit,.typographyRing,.letterRain,.refinedGoldOrbit,.quietSteam,.christmasTrace]
+    var isCoffeeMotion:Bool {Self.catalog.contains(self)}
+    var supportsPerspective:Bool {
+        switch self {case .surfaceOrbit,.typographyRing,.refinedGoldOrbit,.christmasTrace:return true;default:return false}
+    }
+    var supportsText:Bool {self == .typographyRing}
     var id:String {rawValue}
     var english:String {
         switch self {
@@ -18,6 +26,12 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
         case .steam:return "Steam"
         case .heart:return "Heart trail"
         case .snow:return "Soft snow"
+        case .surfaceOrbit:return "Surface orbit"
+        case .typographyRing:return "Typography ring"
+        case .letterRain:return "Letter rain"
+        case .refinedGoldOrbit:return "Golden orbit"
+        case .quietSteam:return "Quiet steam"
+        case .christmasTrace:return "Christmas trace"
         }
     }
     var chinese:String {
@@ -30,6 +44,12 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
         case .steam:return "轻盈热气"
         case .heart:return "心动光轨"
         case .snow:return "微光飘雪"
+        case .surfaceOrbit:return "冰蓝星尘"
+        case .typographyRing:return "立体文字环"
+        case .letterRain:return "字符雨"
+        case .refinedGoldOrbit:return "香槟金星轨"
+        case .quietSteam:return "轻盈热气"
+        case .christmasTrace:return "冰晶圣诞树"
         }
     }
     var name:String {MomentL10n.locale.identifier.lowercased().hasPrefix("zh") ? chinese:english}
@@ -41,6 +61,11 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
         case .steam:return "coffee tea food everyday 咖啡 热气 日常"
         case .heart:return "love pink everyday 爱心 日常"
         case .snow:return "snow winter festive 雪 冬日 节日"
+        case .surfaceOrbit,.refinedGoldOrbit:return "coffee orbit light particle 咖啡 光轨 星尘"
+        case .typographyRing:return "coffee text letters ring 咖啡 环绕 文字"
+        case .letterRain:return "coffee rain text 咖啡 字符 细线"
+        case .quietSteam:return "coffee tea steam 咖啡 热气 日常"
+        case .christmasTrace:return "Christmas tree ice light 圣诞 冰晶 光轨"
         }
     }
     func matches(_ term:String)->Bool {
@@ -92,7 +117,7 @@ final class JournalSystemMotionFrames:@unchecked Sendable {
         packs.setObject(SystemMotionPackBox(value),forKey:key,cost:data.count)
         return value
     }
-    func available(_ preset:JournalSystemMotionPreset)->Bool {pack(preset) != nil}
+    func available(_ preset:JournalSystemMotionPreset)->Bool {preset.isCoffeeMotion || pack(preset) != nil}
     func frame(_ preset:JournalSystemMotionPreset,index:Int,maximum:Int=320)->CGImage? {
         let size=maximum<=128 ? 128:320
         let key="\(preset.rawValue)|\(index)|\(size)" as NSString
@@ -129,8 +154,13 @@ struct JournalSystemMotionArtwork:View {
     let preset:JournalSystemMotionPreset
     let phase:Double
     var maximum=320
+    var perspective:Double=0.36
+    var brightness:Double=1
+    var text:String="HAVE A NICE DAY"
     var body:some View {
-        if let image=JournalSystemMotionFrames.shared.frame(preset,index:JournalSystemMotionPack.index(phase:phase),maximum:maximum) {
+        if preset.isCoffeeMotion {
+            JournalCoffeeMotionArtwork(preset:preset,phase:phase,perspective:perspective,brightness:brightness,text:text)
+        } else if let image=JournalSystemMotionFrames.shared.frame(preset,index:JournalSystemMotionPack.index(phase:phase),maximum:maximum) {
             Image(decorative:image,scale:1).resizable().scaledToFit().allowsHitTesting(false)
         } else {JournalSystemMotionMissing()}
     }
@@ -190,7 +220,11 @@ struct JournalSystemMotionPreview:View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
         if animate && scenePhase == .active && !reduced {
-            JournalSystemMotionPlayback(preset:preset,speed:1,rate:4,maximum:128)
+            if preset.isCoffeeMotion {
+                JournalCoffeeMotionPlayback(preset:preset,speed:1,rate:4)
+            } else {
+                JournalSystemMotionPlayback(preset:preset,speed:1,rate:4,maximum:128)
+            }
         } else {JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase,maximum:128)}
     }
 }

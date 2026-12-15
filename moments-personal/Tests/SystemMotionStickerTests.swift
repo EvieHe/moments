@@ -6,14 +6,15 @@ import UIKit
 @MainActor
 final class SystemMotionStickerTests:XCTestCase {
     func testCatalogStableIDsTimingAndLegacyRecipe() throws {
-        XCTAssertEqual(JournalSystemMotionPreset.allCases.map(\.rawValue),["frost-tree","light-tree","mini-fireworks","gold-orbit","stardust","steam","heart","snow"])
+        XCTAssertEqual(JournalSystemMotionPreset.allCases.filter{!$0.isCoffeeMotion}.map(\.rawValue),["frost-tree","light-tree","mini-fireworks","gold-orbit","stardust","steam","heart","snow"])
+        XCTAssertEqual(JournalSystemMotionPreset.catalog.map(\.rawValue),["surface-orbit-v2","typography-ring-v2","letter-rain-v2","gold-orbit-v2","quiet-steam-v2","christmas-trace-v2"])
         XCTAssertEqual(JournalSystemMotionPreset.duration,3)
         XCTAssertEqual(JournalSystemMotionPreset.phase(seconds:3),0,accuracy:0.0001)
         XCTAssertEqual(JournalSystemMotionPreset.phase(seconds:1.5,speed:2),0,accuracy:0.0001)
         let legacy=try JSONDecoder().decode(JournalDecorationMotion.self,from:Data(#"{"effect":"Sparkle","speed":1,"paused":false}"#.utf8))
         XCTAssertNil(legacy.systemPreset)
         XCTAssertEqual(legacy.cycleDuration,2.5)
-        for preset in JournalSystemMotionPreset.allCases {
+        for preset in JournalSystemMotionPreset.allCases.filter({!$0.isCoffeeMotion}) {
             XCTAssertTrue(preset.matches(preset.chinese))
             XCTAssertTrue(preset.matches(preset.english))
             let recipe=JournalDecorationMotion(systemPreset:preset)
@@ -43,6 +44,26 @@ final class SystemMotionStickerTests:XCTestCase {
             XCTAssertTrue(alpha.contains(where:{$0>32}),preset.rawValue+" nonempty poster")
             let other=ImageRenderer(content:JournalSystemMotionArtwork(preset:preset,phase:0.25).frame(width:160,height:160));other.scale=1
             XCTAssertNotEqual(poster.pngData(),other.uiImage?.pngData(),preset.rawValue+" changes with time")
+        }
+    }
+    func testCoffeeMotionParametersAndPoster() throws {
+        XCTAssertEqual(JournalSystemMotionPreset.catalog.filter(\.supportsPerspective).count,4)
+        for preset in JournalSystemMotionPreset.catalog {
+            var recipe=JournalDecorationMotion(systemPreset:preset)
+            XCTAssertEqual(recipe.resolvedPerspective,0.36)
+            XCTAssertEqual(recipe.resolvedBrightness,1)
+            recipe.perspective=0.7;recipe.brightness=1.3;recipe.ringText="COFFEE"
+            XCTAssertTrue(recipe.valid)
+            XCTAssertEqual(try JSONDecoder().decode(JournalDecorationMotion.self,from:JSONEncoder().encode(recipe)),recipe)
+            let first=ImageRenderer(content:JournalSystemMotionArtwork(preset:preset,phase:0.35).frame(width:240,height:240))
+            first.scale=1
+            let second=ImageRenderer(content:JournalSystemMotionArtwork(preset:preset,phase:0.65,perspective:0.7,brightness:1.3,text:"COFFEE").frame(width:240,height:240))
+            second.scale=1
+            XCTAssertNotNil(first.uiImage)
+            XCTAssertNotNil(second.uiImage)
+            XCTAssertNotEqual(first.uiImage?.pngData(),second.uiImage?.pngData(),preset.rawValue)
+            recipe.brightness=2
+            XCTAssertFalse(recipe.valid)
         }
     }
     func testPlacementDoesNotCreateCollectionOrDailyRecordAndReopens() throws {

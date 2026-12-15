@@ -7,17 +7,26 @@ struct JournalDecorationMotion:Codable,Equatable {
     var paused=false
     // Keep future catalog IDs intact through local reopen and exchange.
     var systemPresetID:String?=nil
+    var perspective:Double?=nil
+    var brightness:Double?=nil
+    var ringText:String?=nil
+    var resolvedPerspective:Double {perspective ?? 0.36}
+    var resolvedBrightness:Double {brightness ?? 1}
+    var resolvedRingText:String {ringText?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false ? (ringText ?? ""):"HAVE A NICE DAY"}
     var systemPreset:JournalSystemMotionPreset? {systemPresetID.flatMap(JournalSystemMotionPreset.init(rawValue:))}
     var isSystemPreset:Bool {systemPresetID != nil}
     var cycleDuration:Double {isSystemPreset ? JournalSystemMotionPreset.duration:2.5}
     var valid:Bool {
         speed.isFinite && (0.5...2).contains(speed) &&
+        (perspective.map{$0.isFinite && (0.12...0.85).contains($0)} ?? true) &&
+        (brightness.map{$0.isFinite && (0.5...1.5).contains($0)} ?? true) &&
+        (ringText.map{$0.count<=64 && $0.utf8.count<=256} ?? true) &&
         (systemPresetID.map{!$0.isEmpty && $0.utf8.count<=128 && $0.utf8.allSatisfy{(48...57).contains($0)||(65...90).contains($0)||(97...122).contains($0)||$0==45||$0==95}} ?? true)
     }
     init(effect:Effect = .sparkle,speed:Double=1,paused:Bool=false,systemPreset:JournalSystemMotionPreset?=nil) {
         self.effect=effect;self.speed=speed;self.paused=paused;systemPresetID=systemPreset?.rawValue
     }
-    private enum CodingKeys:String,CodingKey {case effect,speed,paused;case systemPresetID="systemPreset"}
+    private enum CodingKeys:String,CodingKey {case effect,speed,paused,perspective,brightness,ringText;case systemPresetID="systemPreset"}
 }
 struct JournalAnimatedDecoration<Artwork:View>:View {
     let recipe:JournalDecorationMotion?
@@ -59,7 +68,8 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
             .offset(y:recipe.effect == .float ? -2*wave:0)
     }
     private func presetArtwork(_ preset:JournalSystemMotionPreset,phase:Double)->some View {
-        masked(JournalSystemMotionArtwork(preset:preset,phase:phase)
+        masked(JournalSystemMotionArtwork(preset:preset,phase:phase,
+            perspective:recipe?.resolvedPerspective ?? 0.36,brightness:recipe?.resolvedBrightness ?? 1,text:recipe?.resolvedRingText ?? "HAVE A NICE DAY")
             .opacity(layer?.displayOpacity ?? 1))
     }
     var body:some View {
@@ -68,9 +78,16 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
                 if !recipe.paused,let sampleTime,sampleTime.isFinite {
                     presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:sampleTime,speed:recipe.speed))
                 } else if playing,systemAllowed,!recipe.paused,scenePhase == .active,!reducedMotion {
-                    masked(JournalSystemMotionPlayback(preset:preset,speed:recipe.speed,
-                        rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad))
-                        .opacity(layer?.displayOpacity ?? 1))
+                    if preset.isCoffeeMotion {
+                        masked(JournalCoffeeMotionPlayback(preset:preset,speed:recipe.speed,
+                            rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),
+                            perspective:recipe.resolvedPerspective,brightness:recipe.resolvedBrightness,text:recipe.resolvedRingText)
+                            .opacity(layer?.displayOpacity ?? 1))
+                    } else {
+                        masked(JournalSystemMotionPlayback(preset:preset,speed:recipe.speed,
+                            rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad))
+                            .opacity(layer?.displayOpacity ?? 1))
+                    }
                 } else {presetArtwork(preset,phase:preset.posterPhase)}
             } else {masked(JournalSystemMotionMissing().opacity(layer?.displayOpacity ?? 1))}
         } else if let recipe,recipe.valid,!recipe.paused,let sampleTime,sampleTime.isFinite {

@@ -93,7 +93,7 @@ struct VectorKitLibrary: View {
     }
     private var motionPresets:[JournalSystemMotionPreset] {
         guard addAnimated != nil else{return []}
-        let available=JournalSystemMotionPreset.allCases.filter{JournalSystemMotionFrames.shared.available($0)}
+        let available=JournalSystemMotionPreset.catalog.filter{JournalSystemMotionFrames.shared.available($0)}
         if searchTerm.isEmpty {return activeCategory=="motion" ? available:[]}
         return available.filter{$0.matches(searchTerm)}
     }
@@ -190,17 +190,6 @@ struct VectorKitLibrary: View {
                 }.scrollIndicators(.hidden)
             }
             if !motionPresets.isEmpty {motionGrid}
-            if activeCategory == "motion" && searchTerm.isEmpty,let addAnimated {
-                ScrollView(.horizontal) {
-                    HStack(spacing:12) {
-                        ForEach(JournalDecorationMotion.Effect.allCases,id:\.self) {effect in
-                            Button(MomentL10n.text(effect.rawValue)) {
-                                _ = addAnimated(.preset(.star,date:day),.init(effect:effect),keepAdding)
-                            }.font(.caption).frame(minHeight:44)
-                        }
-                    }
-                }.scrollIndicators(.hidden)
-            }
             if activeCategory != "motion" && activeCategory != "native" || !searchTerm.isEmpty {
                 if VectorKitBundle.availableAssets.isEmpty {
                     Text("Decoration resources unavailable").font(.caption)
