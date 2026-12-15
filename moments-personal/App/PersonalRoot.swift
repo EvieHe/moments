@@ -1022,7 +1022,9 @@ struct PersonalRoot: View {
             }
             if let day = mountedPaperDay {
                 StartupDeferredView { AnyView(paper(day)) }.id(day)
-                    .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(day):nil)
+                    .modifier(NotebookAuthoredArrival(recipe:store.displayPage(day).revealRecipe,
+                        itemCount:store.displayPage(day).items.count,enabled:notebookReaderSession && !editing && capture.held == nil && coverFlight == nil))
+                    .environment(\.notebookPlaybackScope,notebookReaderSession && !editing ? notebookPlaybackScope(day):nil)
                     .blur(radius: capture.route == .photo && !reduceTransparency ? 16 : 0)
                     .opacity(capture.route == .photo && reduceTransparency ? 0 : 1)
                     .allowsHitTesting(capture.route != .photo && (coverFlight == nil || notebookReaderCollapsing))
@@ -4416,6 +4418,7 @@ struct PersonalRoot: View {
         let extent = page.compositionExtent()
         let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:fitViewport)/max(1,extent.width))
         return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate,playBackground:notebookReaderSession && !reduceMotion,playForeground:notebookReaderSession && !reduceMotion,playAuthoredEffects:notebookReaderSession && !reduceMotion,playbackSurface:.readingPage)
+            .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:notebookReaderSession))
             .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(key):nil)
             .background { Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit) }
             .journalGrade(page.pageGrade)
@@ -5964,6 +5967,7 @@ struct PersonalRoot: View {
                 }
                 .buttonStyle(.plain)
                 .frame(width: logical.width * unit, height: logical.height * unit)
+                .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession))
                 .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
                 .position(board.local(layer.at))
                 .accessibilityLabel(notebookReaderSession ? "Edit journal photo":"View original photo")
@@ -5980,6 +5984,7 @@ struct PersonalRoot: View {
                 PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && capture.held==nil && layer.motionPaused != true)
                     .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
+                    .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession && !layer.isDecoration))
                     .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
                     .position(board.local(layer.at))
                     .allowsHitTesting(false)
@@ -11592,8 +11597,8 @@ struct PersonalRoot: View {
                 NotebookNeighborZoom(distance:d,viewport:frame,browseSize:size,centerBrowseWidth:flight.origin.rect.width,
                                      readerRect:flight.readerRect,progress:coverProgress) {
                     JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,fullPage:true,
-                                        playBackground:abs(d)<=1.05 && !reduceMotion,playbackSurface:.notebookPager,
-                                        playForeground:abs(d)<=1.05 && !reduceMotion,playAuthoredEffects:abs(d)<2.25 && !reduceMotion)
+                                        playBackground:abs(d)<1.5 && !reduceMotion,playbackSurface:.notebookPager,
+                                        playForeground:abs(d)<1.5 && !reduceMotion,playAuthoredEffects:abs(d)<2.25 && !reduceMotion)
                         .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
                 }
                 .zIndex(-Double(abs(d)))
