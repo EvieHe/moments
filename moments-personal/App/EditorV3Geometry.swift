@@ -119,6 +119,31 @@ enum EditorV3Geometry {
                         y: fixed.y + diagonal.y * scale / 2), scale)
     }
 
+    /// Free crop, starting from the actual visible source window and the
+    /// stationary opposite edge. Translation is expressed in screen points.
+    static func directCornerCrop(source:PhotoCrop,content:CGSize,scale:Double,angle:Double,
+                                 delta:CGSize,unit:CGFloat)->(crop:PhotoCrop,size:CGSize,shift:CGPoint)? {
+        guard source.valid,scale.isFinite,scale>0,unit.isFinite,unit>0,
+              [content.width,content.height,delta.width,delta.height,CGFloat(angle)].allSatisfy(\.isFinite),
+              content.width>0,content.height>0 else{return nil}
+        let local=rotatedVector(CGPoint(x:delta.width,y:delta.height),angle:-angle)
+        let dx=Double(local.x/unit/scale/content.width)*source.width
+        let dy=Double(local.y/unit/scale/content.height)*source.height
+        let right=source.x+source.width,bottom=source.y+source.height
+        let minW=min(source.width,max(minimumCropDimension,12*source.width/content.width))
+        let minH=min(source.height,max(minimumCropDimension,12*source.height/content.height))
+        let left=max(0,right-min(source.width*680/content.width,right),
+                     min(right-minW,source.x+dx))
+        let top=max(0,bottom-min(source.height*680/content.height,bottom),
+                    min(bottom-minH,source.y+dy))
+        let crop=PhotoCrop(x:left,y:top,width:right-left,height:bottom-top)
+        guard crop.valid else{return nil}
+        let size=CGSize(width:content.width*crop.width/source.width,height:content.height*crop.height/source.height)
+        guard [size.width,size.height].allSatisfy(\.isFinite) else{return nil}
+        let shift=rotatedVector(CGPoint(x:(content.width-size.width)*scale/2,y:(content.height-size.height)*scale/2),angle:angle)
+        return (crop,size,shift)
+    }
+
     static func dockSlots(width: CGFloat, hasSource: Bool) -> Int {
         guard width.isFinite else { return 4 }
         return max(4, Int((max(0,width)-30-(hasSource ? 44 : 0))/44))

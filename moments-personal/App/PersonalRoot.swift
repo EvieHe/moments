@@ -626,6 +626,7 @@ struct PersonalRoot: View {
         }
     }
     @EditorHeapState private var widthOriginal: PersonalLayer? = nil
+    @EditorHeapState private var cornerAlignmentGuides:PaperAlignment.Guides? = nil
     @State private var tab: Tab = .time
     @State private var activeBook: NotebookRef?
     @State private var bookDensity = 1
@@ -6610,10 +6611,11 @@ struct PersonalRoot: View {
         let origin=capture.frames[.paper(day)]?.origin ?? .zero
         let anchor=CGPoint(x:origin.x+center.x,y:origin.y+center.y)
         let stamp=CGSize(width:logical.width*board.unit,height:logical.height*board.unit)
-        let points=PaperBoardGeometry.mediaHandleCenters(center:center,size:stamp,angle:layer.angle)
+        let points=PaperBoardGeometry.mediaHandleCenters(center:center,
+            size:CGSize(width:stamp.width*liveScale,height:stamp.height*liveScale),
+            angle:layer.angle+liveRotation.degrees)
         if layer.isPhoto && !layer.isEmptyPhotoFrame {
-            textActionHandle("crop",label:studioText("纸面裁剪","Crop on paper")) {beginEditorCrop(layer,day:day)}
-                .position(points[0]).accessibilityIdentifier("object-crop-handle")
+            directCropHandle(layer,day:day,board:board,point:points[0])
         } else {
             objectCornerHandle(layer,day:day,corner:0,handleSize:stamp,anchor:anchor,size:size,aspect:aspect,center:center,board:board,screenPosition:points[0])
         }
@@ -6622,10 +6624,110 @@ struct PersonalRoot: View {
         objectCornerHandle(layer,day:day,corner:3,handleSize:stamp,anchor:anchor,size:size,aspect:aspect,center:center,board:board,screenPosition:points[3])
     }
 
+    private func preparedCornerGuides(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry)->PaperAlignment.Guides {
+        if let cornerAlignmentGuides {return cornerAlignmentGuides}
+        let peers=store.displayPage(day).items.filter{$0.id != layer.id}.map {item -> CGRect in
+            let bounds=item.rotatedSize(item.logicalSize(aspect:item.photoAspect ?? item.stickerAspect ?? 1))
+            let center=board.local(item.at)
+            return CGRect(x:center.x-bounds.width*board.unit/2,y:center.y-bounds.height*board.unit/2,
+                          width:bounds.width*board.unit,height:bounds.height*board.unit)
+        }.filter{[$0.minX,$0.minY,$0.width,$0.height].allSatisfy(\.isFinite)}
+        let guides=PaperAlignment.Guides(paper:CGRect(origin:.zero,size:board.size),peers:peers)
+        cornerAlignmentGuides=guides
+        return guides
+    }
+
+    private func directCropHandle(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry,point:CGPoint)->some View {
+        let gesture=DragGesture(minimumDistance:3,coordinateSpace:.named("personalCapture"))
+            .updating($objectHandleActive){_,active,transaction in active=true;transaction.animation=nil}
+            .onChanged {value in updateDirectCropCorner(layer,day:day,board:board,delta:value.translation)}
+            .onEnded {value in
+                updateDirectCropCorner(layer,day:day,board:board,delta:value.translation)
+                guard !paperTouches.blocked,!paperPinching,let old=widthOriginal,old.id==layer.id,
+                      let next=widthProposal,capture.route == .paper(day),
+                      store.displayPage(day).items.contains(old) else{resetTransform();return}
+                var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
+                withTransaction(transaction) {resetTransform();_=changeSticker(next,previous:old,day:day)}
+            }
+        return Image(systemName:"crop").font(.system(size:10,weight:.semibold))
+            .foregroundStyle(theme.ink).frame(width:21,height:21).background(theme.tint,in:Circle())
+            .frame(width:44,height:44).contentShape(Rectangle()).position(point)
+            .highPriorityGesture(gesture)
+            .onTapGesture {beginEditorCrop(layer,day:day)}
+            .onChange(of:objectHandleActive){was,active in
+                if was && !active && widthOriginal?.id==layer.id {
+                    Task { @MainActor in
+                        await Task.yield()
+                        if !objectHandleActive && widthOriginal?.id==layer.id {resetTransform()}
+                    }
+                }
+            }
+            .accessibilityLabel(studioText("纸面裁剪","Crop on paper"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction{beginEditorCrop(layer,day:day)}
+            .accessibilityIdentifier("object-crop-handle")
+    }
+
+    private func updateDirectCropCorner(_ layer:PersonalLayer,day:String,board:PaperBoardGeometry,delta:CGSize) {
+        guard editing,capture.route == .paper(day),selection==layer.id,!paperTouches.blocked,!paperPinching,
+              capture.held==nil,transformOwner==nil,editorSession.cropOriginal==nil,pendingDirectSave==nil,
+              layer.isPhoto,!layer.isEmptyPhotoFrame,layer.locked != true,board.unit>0,
+              delta.width.isFinite,delta.height.isFinite else{return}
+        if widthOriginal==nil {
+            guard let stored=store.displayPage(day).items.first(where:{$0.id==layer.id}),stored==layer else{return}
+            widthOriginal=stored
+        }
+        guard let original=widthOriginal,original.id==layer.id else{return}
+        let content=CGSize(width:original.photoContentWidth,height:original.photoContentHeight)
+        let frame=CGSize(width:content.width*original.displayScale*board.unit,height:content.height*original.displayScale*board.unit)
+        if original.preservesStudioPhotoFrame || original.displayPhotoShape != .original || original.photoContour != nil {
+            // Fixed masks retain the authored frame: drag changes the focal
+            // point; pinch/double tap can additionally change magnification.
+            let crop=original.effectivePhotoCrop
+            var next=original
+            let local=EditorV3Geometry.rotatedVector(CGPoint(x:delta.width,y:delta.height),angle:-original.angle)
+            next.crop=EditorV3Geometry.focusedCrop(PhotoCrop(x:crop.minX,y:crop.minY,width:crop.width,height:crop.height),
+                dx:local.x/max(1,frame.width),dy:local.y/max(1,frame.height),zoom:1,anchor:CGPoint(x:0.5,y:0.5))
+            widthProposal=next
+            return
+        }
+        let rect=original.effectivePhotoCrop
+        let source=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
+        let center=board.local(original.at)
+        let corner=EditorV3Geometry.rotatedVector(CGPoint(x:-frame.width/2,y:-frame.height/2),angle:original.angle)
+        let guides=preparedCornerGuides(original,day:day,board:board)
+        let snap=PaperAlignment.freeCorner(point:CGPoint(x:center.x+corner.x+delta.width,y:center.y+corner.y+delta.height),
+            guides:guides,previous:activeAlignment)
+        let proposedDelta=CGSize(width:delta.width+snap.dx,height:delta.height+snap.dy)
+        func proposal(_ offset:CGSize)->PersonalLayer? {
+            guard let result=EditorV3Geometry.directCornerCrop(source:source,content:content,scale:original.displayScale,
+                angle:original.angle,delta:offset,unit:board.unit) else{return nil}
+            var next=original
+            next.crop=result.crop;next.photoFrameWidth=result.size.width;next.photoFrameHeight=result.size.height;next.photoRatioLocked=false
+            next.at=LayerPoint(x:original.at.x+result.shift.x/340,y:original.at.y+result.shift.y/340)
+            if let bounds=store.displayPage(day).fixedBounds {
+                guard PaperBoardGeometry.validAuthoredPlacement(next,in:bounds) else{return nil}
+                next=PaperBoardGeometry.authoredPlacement(next,in:bounds)
+            }
+            return next.editorPropertiesValid ? next:nil
+        }
+        guard let next=proposal(proposedDelta) ?? proposal(delta) else{return}
+        // Report only guides that the clamped geometry really reaches.
+        let newCenter=board.local(next.at)
+        let newCorner=EditorV3Geometry.rotatedVector(CGPoint(x:-next.photoContentWidth*next.displayScale*board.unit/2,
+            y:-next.photoContentHeight*next.displayScale*board.unit/2),angle:next.angle)
+        var actual=snap
+        if let x=actual.x,abs(newCenter.x+newCorner.x-x.guide)>1 {actual.x=nil}
+        if let y=actual.y,abs(newCenter.y+newCorner.y-y.guide)>1 {actual.y=nil}
+        if actual.entersGuide(from:activeAlignment) {UISelectionFeedbackGenerator().selectionChanged()}
+        objectDragPresentation.update(translation:.zero,alignment:actual)
+        widthProposal=next
+    }
+
     private func resetTransform() {
         objectDragPresentation.reset()
         transformOwner = nil; objectMoveSession = nil
-        widthProposal = nil; widthOriginal = nil
+        widthProposal = nil; widthOriginal = nil;cornerAlignmentGuides=nil
         objectAnchor = nil; objectDrag = .zero
     }
 
@@ -7012,9 +7114,19 @@ struct PersonalRoot: View {
             }
             if fits(next) { widthProposal = next }
         } else {
-            let result = EditorV3Geometry.anchoredCornerScale(center:originalCenter,size:before,
-                angle:original.angle,corner:corner,translation:delta,
-                minScale:CGFloat(PaperPairGeometry.minimumScaleFactor(original,paper:fixedBounds)),maxScale:CGFloat(PaperPairGeometry.maximumScaleFactor(original,paper:fixedBounds)),bounds:(original.permitsIndependentPaperClipping || original.supportsAuthoredMediaOverflow) ? nil:fixedBounds)
+            let minScale=CGFloat(PaperPairGeometry.minimumScaleFactor(original,paper:fixedBounds))
+            let maxScale=CGFloat(PaperPairGeometry.maximumScaleFactor(original,paper:fixedBounds))
+            let limit=(original.permitsIndependentPaperClipping || original.supportsAuthoredMediaOverflow) ? nil:fixedBounds
+            func solve(_ shift:CGSize)->(center:CGPoint,scale:CGFloat) {
+                EditorV3Geometry.anchoredCornerScale(center:originalCenter,size:before,angle:original.angle,corner:corner,
+                    translation:shift,minScale:minScale,maxScale:maxScale,bounds:limit)
+            }
+            let raw=solve(delta)
+            let diagonal=EditorV3Geometry.rotatedVector(CGPoint(x:sx*before.width,y:sy*before.height),angle:original.angle)
+            let rawCorner=board.local(LayerPoint(x:(raw.center.x+diagonal.x*raw.scale/2)/340,y:(raw.center.y+diagonal.y*raw.scale/2)/340))
+            let snap=PaperAlignment.constrainedCorner(point:rawCorner,vector:diagonal,
+                guides:preparedCornerGuides(original,day:day,board:board),previous:activeAlignment)
+            let result=solve(CGSize(width:delta.width+snap.correction.width/board.unit,height:delta.height+snap.correction.height/board.unit))
             var next = original
             if original.supportsFreeStickerSizing {
                 next=JournalFreeStickerImport.resized(original,to:original.stickerLongestEdge*Double(result.scale),paper:fixedBounds)
@@ -7028,6 +7140,14 @@ struct PersonalRoot: View {
                     guard paper.insetBy(dx:-0.01,dy:-0.01).contains(result.center) else{return}
                 }
             }
+            let actualCenter=board.local(next.at)
+            let after=next.logicalSize(aspect:aspect)
+            let edge=EditorV3Geometry.rotatedVector(CGPoint(x:sx*after.width*board.unit/2,y:sy*after.height*board.unit/2),angle:next.angle)
+            var actual=snap.result
+            if let x=actual.x,abs(actualCenter.x+edge.x-x.guide)>1 {actual.x=nil}
+            if let y=actual.y,abs(actualCenter.y+edge.y-y.guide)>1 {actual.y=nil}
+            if actual.entersGuide(from:activeAlignment) {UISelectionFeedbackGenerator().selectionChanged()}
+            objectDragPresentation.update(translation:.zero,alignment:actual)
             widthProposal = next
         }
     }
@@ -8093,6 +8213,10 @@ struct PersonalRoot: View {
             editorSession.cropSaveFailed=true
             show("The photo changed. Discard crop and reopen it.");return false
         }
+        guard draft.editorPropertiesValid,draft.normalizedCrop.valid else {
+            editorSession.cropSaveFailed=true
+            return false
+        }
         do {
             if draft != editorSession.cropInitialDraft {
                 draft=PaperBoardGeometry.authoredEdit(draft,previous:baseline,in:store.displayPage(day).fixedBounds)
@@ -8264,7 +8388,10 @@ struct PersonalRoot: View {
                 let zoom: Double = Double(value.second?.magnification ?? 1)
                 updateCropPan(delta: delta, focus: focus, zoom: zoom, frame: frame, angle: angle)
             }
-            .onEnded { _ in
+            .onEnded { value in
+                guard editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed else{return}
+                updateCropPan(delta:value.first?.translation ?? .zero,focus:value.second?.startAnchor ?? .center,
+                    zoom:Double(value.second?.magnification ?? 1),frame:frame,angle:angle)
                 editorSession.cropGestureStart=nil
                 if let day=editorSession.cropDay {_ = commitEditorCrop(day,close:false)}
             }
@@ -8274,7 +8401,8 @@ struct PersonalRoot: View {
     }
 
     private func updateCropPan(delta: CGSize, focus: UnitPoint, zoom: Double, frame: CGRect, angle: Double) {
-        guard delta.width.isFinite,delta.height.isFinite,focus.x.isFinite,focus.y.isFinite,zoom.isFinite,zoom>0,
+        guard let day=editorSession.cropDay,capture.route == .paper(day),!editorSession.cropSaveFailed,
+              delta.width.isFinite,delta.height.isFinite,focus.x.isFinite,focus.y.isFinite,zoom.isFinite,zoom>0,
               frame.width.isFinite,frame.height.isFinite,frame.width>0,frame.height>0,angle.isFinite else{return}
         if editorSession.cropGestureStart == nil { editorSession.cropGestureStart = editorSession.cropDraft }
         guard let start = editorSession.cropGestureStart else { return }
@@ -8284,9 +8412,7 @@ struct PersonalRoot: View {
         var next = start
         next.crop = EditorV3Geometry.focusedCrop(start.normalizedCrop, dx: dx, dy: dy, zoom: zoom,
                                                  anchor: CGPoint(x: focus.x, y: focus.y))
-        if let day=editorSession.cropDay {
-            realtimePreview.setCrop(.init(day:day,layer:next,window:editorSession.cropDisplayWindow))
-        }
+        realtimePreview.setCrop(.init(day:day,layer:next,window:editorSession.cropDisplayWindow))
     }
 
     private func cropGuideGrid(frame: CGRect) -> some View {
@@ -8324,6 +8450,7 @@ struct PersonalRoot: View {
                 updateCropResize(handle, delta: value.translation, full: full, angle: angle)
             }
             .onEnded { value in
+                guard editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed else{return}
                 updateCropResize(handle,delta:value.translation,full:full,angle:angle)
                 editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
                 if let day=editorSession.cropDay {_ = commitEditorCrop(day,close:false)}
@@ -8336,7 +8463,8 @@ struct PersonalRoot: View {
     }
 
     private func updateCropResize(_ handle: PhotoCrop.Handle, delta: CGSize, full: CGSize, angle: Double) {
-        guard delta.width.isFinite,delta.height.isFinite,full.width.isFinite,full.height.isFinite,
+        guard let day=editorSession.cropDay,capture.route == .paper(day),!editorSession.cropSaveFailed,
+              delta.width.isFinite,delta.height.isFinite,full.width.isFinite,full.height.isFinite,
               full.width>0,full.height>0,angle.isFinite else{return}
         if editorSession.cropGestureStart == nil {
             editorSession.cropGestureStart = editorSession.cropDraft
@@ -8360,13 +8488,12 @@ struct PersonalRoot: View {
         let shift=EditorV3Geometry.rotatedVector(CGPoint(x:centerDX,y:centerDY),angle:start.angle)
         next.photoFrameWidth=w;next.photoFrameHeight=h;next.photoRatioLocked=false
         next.at=LayerPoint(x:start.at.x+Double(shift.x)/340,y:start.at.y+Double(shift.y)/340)
-        if let day=editorSession.cropDay,let bounds=store.displayPage(day).fixedBounds {
+        if let bounds=store.displayPage(day).fixedBounds {
             guard PaperBoardGeometry.validAuthoredPlacement(next,in:bounds) else{return}
             next=PaperBoardGeometry.authoredPlacement(next,in:bounds)
         }
-        if let day=editorSession.cropDay {
-            realtimePreview.setCrop(.init(day:day,layer:next,window:result.window))
-        }
+        guard next.editorPropertiesValid else{return}
+        realtimePreview.setCrop(.init(day:day,layer:next,window:result.window))
     }
 
     @inline(never)

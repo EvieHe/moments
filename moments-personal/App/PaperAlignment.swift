@@ -38,6 +38,32 @@ enum PaperAlignment {
                y: match(anchors:[rect.minY,rect.midY,rect.maxY],guides:guides.vertical,old:previous.y,enter:enter,exit:exit))
     }
 
+    /// Snap a moving point constrained to a line (e.g. an aspect-locked
+    /// corner). The returned correction lies along that line; the fixed
+    /// opposite corner is not translated. Hysteresis chooses just one axis.
+    static func constrainedCorner(point:CGPoint,vector:CGPoint,guides:Guides,
+                                  previous:Result = .init(),enter:CGFloat=5,exit:CGFloat=9)->(correction:CGSize,result:Result) {
+        let norm=hypot(vector.x,vector.y)
+        guard norm.isFinite,norm>0.000001,[point.x,point.y].allSatisfy(\.isFinite) else{return (.zero,.init())}
+        let ux=vector.x/norm,uy=vector.y/norm
+        let x=abs(ux)>0.15 ? match(anchors:[point.x],guides:guides.horizontal,old:previous.x,enter:enter,exit:exit):nil
+        let y=abs(uy)>0.15 ? match(anchors:[point.y],guides:guides.vertical,old:previous.y,enter:enter,exit:exit):nil
+        let tx=x.map{$0.delta/ux},ty=y.map{$0.delta/uy}
+        if let x,let tx,abs(tx)<=exit/abs(ux),
+           ty==nil || (previous.x?.guide==x.guide && previous.y==nil) || abs(tx)<=abs(ty ?? .infinity) {
+            return (CGSize(width:tx*ux,height:tx*uy),Result(x:x))
+        }
+        if let y,let ty,abs(ty)<=exit/abs(uy) {
+            return (CGSize(width:ty*ux,height:ty*uy),Result(y:y))
+        }
+        return (.zero,.init())
+    }
+
+    static func freeCorner(point:CGPoint,guides:Guides,previous:Result = .init())->Result {
+        Result(x:match(anchors:[point.x],guides:guides.horizontal,old:previous.x,enter:5,exit:9),
+               y:match(anchors:[point.y],guides:guides.vertical,old:previous.y,enter:5,exit:9))
+    }
+
     private static func match(anchors: [CGFloat], guides: [CGFloat], old: Match?, enter: CGFloat, exit: CGFloat) -> Match? {
         if let old, guides.contains(old.guide), anchors.indices.contains(old.anchor) {
             let delta = old.guide - anchors[old.anchor]
