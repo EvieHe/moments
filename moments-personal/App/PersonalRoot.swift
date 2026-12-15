@@ -233,7 +233,7 @@ struct PersonalRoot: View {
     }
     private var activeTemplateGroup:Bool {
         guard templateGroupSelected,editing,selection==nil,paperMultiSelection==nil,
-              editorSession.editorInspector==nil,case .paper(let day)=capture.route else{return false}
+              (editorSession.editorInspector==nil || (editorSession.editorInspector == .studio && studioWorkspaceTab == .group && studioDraft==nil)),case .paper(let day)=capture.route else{return false}
         let page=store.displayPage(day)
         return page.studio != nil || !page.editableTemplateMemberIDs.isEmpty
     }
@@ -408,6 +408,7 @@ struct PersonalRoot: View {
     @EditorHeapState private var studioFillBaseline:PersonalPage? = nil
     @State private var studioFillChoice=false
     @State private var studioSlotEditing=false
+    @State private var studioWorkspaceTab:StudioWorkspaceTab = .templates
     @State private var studioSlotDragTarget:Int?
     @EditorHeapState private var studioSlotDragSource:PersonalPage? = nil
     @GestureState private var studioSlotGestureActive=false
@@ -6646,7 +6647,7 @@ struct PersonalRoot: View {
         selection=nil
         editorSession.editorInspector=nil
         switch tool {
-        case .template: editorSession.editorInspector = .studio
+        case .template: studioWorkspaceTab = .templates;editorSession.editorInspector = .studio
         case .media:
             layoutAfterPicker=false
             librarySelection.removeAll()
@@ -6774,7 +6775,12 @@ struct PersonalRoot: View {
                             perform {try store.removeStudioTheme(day:day,expected:source)}
                         }
                     } message:{Text(studioText("保留素材、手动内容和已更换的背景。","Keeps media, authored content and any background you replaced."))}
-                StudioPicker(page:store.displayPage(day),previewPage:studioDraft?.proposed,store:store,drawing:$studioDrawing,slotEditing:$studioSlotEditing,apply:{value,keeping,metadata in
+                StudioPicker(page:store.displayPage(day),previewPage:studioDraft?.proposed,store:store,drawing:$studioDrawing,slotEditing:$studioSlotEditing,workspaceTab:$studioWorkspaceTab,
+                    groupActive:activeTemplateGroup,endGroup:{templateGroupSelected=false;clearDirectGroupInteraction()},
+                    alignGroup:{direction in
+                        let alignment:StudioGroupAlignment = direction == "left" ? .left:direction == "right" ? .right:direction == "top" ? .top:direction == "bottom" ? .bottom:.center
+                        adjustTemplateGroup(day,factor:1,alignment:alignment)
+                    },scaleGroup:{adjustTemplateGroup(day,factor:$0)},stagedImage:{stagedLayoutMedia?.previewImage($0)},exportTemplate:{exportStudio(day)},apply:{value,keeping,metadata in
                     guard capture.route == .paper(day),editing else{return}
                     perform {
                         if let value {try store.applyStudio(value,day:day,keeping:keeping,metadata:metadata)}
@@ -6794,7 +6800,7 @@ struct PersonalRoot: View {
                     return true
                 },discardPreview:{
                     invalidateArrangementImports();studioDraft=nil;stagedLayoutMedia=nil;clearStudioFill();layoutFailure=nil
-                },media:{beginStudioFill(day)},selectGroup:{selectTemplateGroup(day)},
+                },media:{beginStudioFill(day)},selectGroup:{selectTemplateGroup(day,keepingStudio:true)},
                 adjustStructure:{recipe,finished in
                     adjustStudioStructure(recipe,day:day,finished:finished)
                 },cancelAdjustment:{directParameterPreview=nil},
@@ -7195,6 +7201,16 @@ struct PersonalRoot: View {
         // Select the dock before building any variadic SwiftUI content.
         // 54.1 exhausted the stack at directGroupDock entry, with the
         // parent GeometryReader/VStack/HStack/ScrollView still on stack.
+        if editorSession.editorInspector == .studio,calendarLayoutDay != day,selected == nil {
+            return AnyView(StudioWorkspaceDock(active:studioWorkspaceTab,recipe:studioDraft?.proposed.studio ?? page.studio,close:{
+                guard !promptBeforeDraftExit(day,{closeEditorInspector(day)}) else{return}
+                closeEditorInspector(day)
+            },choose:{tab in
+                guard studioWorkspaceTab != tab,pendingDirectSave==nil else{return}
+                clearDirectGroupInteraction();templateGroupSelected=false;studioSlotEditing=false;clearStudioSlotDrag();studioDrawing=false
+                studioWorkspaceTab=tab
+            }).foregroundStyle(theme.ink).padding(.horizontal,4))
+        }
         if activeTemplateGroup {
             return AnyView(StartupDeferredView {AnyView(templateGroupDock(day))}.padding(.horizontal,4))
         }
@@ -7294,14 +7310,16 @@ struct PersonalRoot: View {
         )
     }
 
-    private func selectTemplateGroup(_ day:String) {
+    private func selectTemplateGroup(_ day:String,keepingStudio:Bool=false) {
         guard commitEditorProposal(day),finishInline(day) else{return}
         let page=store.displayPage(day)
         guard page.studio != nil || page.editableTemplateMemberIDs.count>=2 else{return}
         if page.studioHasLockedMembers {show(studioText("请先解锁模板内的元素","Unlock template elements first"));return}
         clearDirectGroupInteraction();resetTransform()
         selection=nil;paperMultiSelection=nil;paperMultiPrevious=nil;paperMultiOrder.removeAll()
-        editorSession.editorInspector=nil;templateGroupSelected=true
+        if keepingStudio {editorSession.editorInspector = .studio;studioWorkspaceTab = .group}
+        else {editorSession.editorInspector=nil}
+        templateGroupSelected=true
     }
 
     private func templateGroupDock(_ day:String)->some View {
@@ -8110,7 +8128,8 @@ struct PersonalRoot: View {
                 livePhotoImportSession=nil
             },close:{if livePhotoImportSession==session || livePhotoImportSession==nil {livePhotoImportOpen=false}},
             requiresNotebook:false,mixed:mixed,limit:limit,photosOnly:photosOnly,onLayoutSelection:handoff,
-            onSubjectSelection:subjectCommit,extractOnly:extract,subjectSelectionLimit:reviewLimit).tint(theme.ink)
+            onSubjectSelection:subjectCommit,extractOnly:extract,subjectSelectionLimit:reviewLimit,
+            templateFillRemaining:studioFill ? studioFillRemaining:nil).tint(theme.ink)
     }
 
     private struct PaperLayoutImport {
@@ -8606,7 +8625,8 @@ struct PersonalRoot: View {
             }
         }
         if editing,!paperPinching,editorSession.editorInspector == .studio,
-           calendarDraft==nil,selection==nil,studioFillDay==nil,pendingDirectSave==nil {
+           calendarDraft==nil,selection==nil,studioFillDay==nil,pendingDirectSave==nil,!activeTemplateGroup,
+           studioWorkspaceTab == .fill || studioSlotEditing {
             let page=directParameterPreview ?? studioDraft?.proposed ?? store.displayPage(day)
             if page.studio != nil {
                 studioVacantCanvasGuides(day,page:page,board:board,allowFill:directParameterPreview==nil && !studioSlotEditing)

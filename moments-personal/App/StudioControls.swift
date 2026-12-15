@@ -199,12 +199,68 @@ private struct StudioPeriodQuickPicker:View {
     }
 }
 
+enum StudioWorkspaceTab: String, CaseIterable {
+    case templates, fill, group, adjust
+    var title: String {
+        switch self {
+        case .templates: return studioText("模板选择","Templates")
+        case .fill: return studioText("填充","Fill")
+        case .group: return studioText("整体换位","Arrange")
+        case .adjust: return studioText("调整","Adjust")
+        }
+    }
+    var icon: String {
+        switch self {
+        case .templates: return "rectangle.3.group"
+        case .fill: return "plus.rectangle.on.rectangle"
+        case .group: return "arrow.left.arrow.right"
+        case .adjust: return "slider.horizontal.3"
+        }
+    }
+    static func available(_ recipe:MomentTemplate?) -> [Self] {
+        guard let recipe else {return [.templates]}
+        return recipe.supportsStructureAdjustment ? allCases : [.templates,.fill,.group]
+    }
+}
+
+struct StudioWorkspaceDock:View {
+    let active:StudioWorkspaceTab
+    let recipe:MomentTemplate?
+    let close:()->Void
+    let choose:(StudioWorkspaceTab)->Void
+    var body:some View {
+        HStack(spacing:2) {
+            Button(action:close) {
+                Image(systemName:"chevron.left").frame(minWidth:44,minHeight:54)
+            }.accessibilityLabel(studioText("返回编辑工具","Back to editing tools"))
+                .accessibilityIdentifier("studio-workspace-back")
+            ForEach(StudioWorkspaceTab.available(recipe),id:\.self) { tab in
+                Button {choose(tab)} label:{
+                    VStack(spacing:3) {
+                        Image(systemName:tab.icon).font(.system(size:17)).frame(height:21)
+                        Text(tab.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+                    }.frame(maxWidth:.infinity,minHeight:54)
+                        .background(active == tab ? Color.primary.opacity(0.08):Color.clear,in:RoundedRectangle(cornerRadius:10))
+                }.accessibilityAddTraits(active == tab ? .isSelected:[])
+                    .accessibilityIdentifier("studio-workspace-"+tab.rawValue)
+            }
+        }.buttonStyle(.plain)
+    }
+}
+
 struct StudioPicker: View {
     let page: PersonalPage
     var previewPage:PersonalPage? = nil
     let store:PersonalStore
     @Binding var drawing:Bool
     @Binding var slotEditing:Bool
+    @Binding var workspaceTab:StudioWorkspaceTab
+    var groupActive:Bool = false
+    var endGroup:()->Void = {}
+    var alignGroup:(String)->Void = {_ in}
+    var scaleGroup:(Double)->Void = {_ in}
+    var stagedImage:(String)->UIImage? = {_ in nil}
+    var exportTemplate:()->Void = {}
     let apply: (MomentTemplate?,Set<UUID>?,Bool) -> Void
     let preview: (MomentTemplate,Set<UUID>?,StudioPackage?,Bool) -> Int?
     let commitPreview: () -> Bool
@@ -216,10 +272,10 @@ struct StudioPicker: View {
     @State private var unplacedCount=0
     @State private var reading=false
     @State private var fileReadTask:Task<Void,Never>?
-    @State private var browsingLibrary=false
-    @State private var showingAdjustment=false
-    private var mediaCandidates:[PersonalLayer] {(previewPage ?? page).studioMediaCandidates}
-    private var browsing:Bool {page.studio == nil || browsingLibrary || selectedTemplate != nil}
+    private var target:PersonalPage {previewPage ?? page}
+    private var current:MomentTemplate? {target.studio}
+    private var mediaCandidates:[PersonalLayer] {target.studioMediaCandidates}
+    private var browsing:Bool {workspaceTab == .templates || current == nil}
     private var catalog:[MomentTemplate] {
         let recipes=MomentTemplate.catalog()
         let count=mediaCandidates.count
@@ -236,9 +292,9 @@ struct StudioPicker: View {
         drawing=false;slotEditing=false
         guard let count=preview(value,keeping,package,preserveGrid) else{return}
         selectedTemplate=value;unplacedCount=count;preserveGridOnSelection=preserveGrid
-        browsingLibrary=true;showingAdjustment=false
+        workspaceTab = .templates
     }
-    private func resetChoice() {selectedTemplate=nil;unplacedCount=0;preserveGridOnSelection=false;browsingLibrary=false}
+    private func resetChoice() {selectedTemplate=nil;unplacedCount=0;preserveGridOnSelection=false;workspaceTab = .templates}
     let media: () -> Void
     var selectGroup: () -> Void = {}
     var adjustStructure: (MomentTemplate,Bool) -> Bool = {_,_ in false}
@@ -281,74 +337,26 @@ struct StudioPicker: View {
     }
     var body: some View {
         ScrollView {
-            VStack(alignment:.leading,spacing:8) {
-                HStack {
-                    Text(selectedTemplate?.displayTitle ?? page.studio?.displayTitle ?? StudioTool.template.title).font(.subheadline.bold())
-                    Spacer()
-                    if page.studio != nil && selectedTemplate == nil {
-                        Button {drawing.toggle()} label:{
-                            Image(systemName:drawing ? "checkmark":"pencil.tip").frame(width:44,height:44)
-                        }.accessibilityLabel(Text(studioText("手绘","Draw")))
-                    }
-                    if let current=page.studio,selectedTemplate==nil {
-                        Text(studioText("已填充","Filled")+" \(page.studioOccupiedIndices.count)/\(current.capacity)")
-                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            VStack(alignment:.leading,spacing:6) {
+                if workspaceTab == .templates || current == nil {
+                    templateLibrary
+                } else if workspaceTab == .fill,let current {
+                    fillPanel(current)
+                } else if workspaceTab == .group,let current {
+                    groupPanel(current)
+                } else if workspaceTab == .adjust,let current,current.supportsStructureAdjustment {
+                    if previewPage == nil {
+                        StudioStructureControls(recipe:current,change:adjustStructure,cancel:cancelAdjustment)
                     } else {
-                        Button(action:media) {
-                            if let previewPage,let definition=previewPage.studio {
-                                Text(studioText("填充 \(previewPage.studioOccupiedIndices.count)/\(definition.capacity)","Fill \(previewPage.studioOccupiedIndices.count)/\(definition.capacity)"))
-                            } else {Text(studioText("选择素材  ›","Add media  ›"))}
-                        }.accessibilityIdentifier("studio-choose-media")
+                        Text(studioText("使用模板后可调整结构","Use the template to adjust its structure")).font(.caption).foregroundStyle(.secondary)
                     }
-                }.frame(minHeight:44)
-                if browsing {
-                StudioCatalogTabs(category:$category)
-                ScrollView(.horizontal,showsIndicators:false) {
-                    HStack(spacing:12) {
-                        ForEach(catalog.filter{category.includes($0)},id:\.catalogID) { recipe in
-                            card(recipe,recipe.displayTitle)
-                        }
-                        if category == .mine || category == .all {
-                            ForEach(savedPresets) {preset in
-                                card(preset.recipe,preset.name)
-                                    .contextMenu {
-                                        Button(studioText("重命名","Rename")) {managingPreset=preset;presetName=preset.name;namingPreset=true}
-                                        Button(studioText("复制","Duplicate")) {
-                                            var copy=preset;copy.id=UUID();copy.name=String((preset.name+studioText(" 副本"," copy")).prefix(60))
-                                            persistPresets(savedPresets+[copy])
-                                        }
-                                        Button(studioText("删除","Delete"),role:.destructive) {persistPresets(savedPresets.filter{$0.id != preset.id})}
-                                    }
-                            }
-                        }
-                        if category == .all || category == .mine {
-                            Button {importing=true} label:{
-                                VStack {Image(systemName:"plus").frame(width:66,height:88); Text(studioText("导入","Import")).font(.caption)}
-                            }
-                        }
-                    }.padding(.horizontal,3).padding(.top,3)
                 }
-                }
-                if let selectedTemplate {
-                    if selectedTemplate.periodDriven {StudioTemplatePeriodBar(recipe:selectedTemplate){request($0)}}
-                    if let previewPage,previewPage.items.contains(where:{$0.studioMedia && $0.studioSlotIndex != nil}) {
-                        Button {
-                            slotEditing.toggle();drawing=false
-                        } label:{
-                            Label(slotEditing ? studioText("结束换位","Done"):studioText("换位","Swap"),systemImage:"arrow.left.arrow.right")
-                                .frame(minHeight:44)
-                        }.accessibilityIdentifier("studio-preview-slot-edit")
-                            .accessibilityAddTraits(slotEditing ? .isSelected:[])
-                        if slotEditing {
-                            Text(studioText("长按素材并拖到另一个位置，使用模板后保存。","Hold and drag to another slot. Use template to save."))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
+                if let selectedTemplate,previewPage != nil {
                     HStack {
                         Button(studioText("取消","Cancel"),role:.cancel) {discardPreview();resetChoice()}
                             .accessibilityIdentifier("studio-cancel-preview")
-                        if (previewPage?.offPaperMedia.count ?? unplacedCount)>0 {
-                            Button(studioText("未上纸 \(previewPage?.offPaperMedia.count ?? unplacedCount)","Off paper \(previewPage?.offPaperMedia.count ?? unplacedCount)")) {
+                        if target.offPaperMedia.count>0 {
+                            Button(studioText("未上纸","Off paper")+" "+String(target.offPaperMedia.count)) {
                                 choice=StudioSelection(recipe:selectedTemplate,layers:mediaCandidates)
                             }.accessibilityIdentifier("studio-unplaced-preview")
                         }
@@ -357,68 +365,10 @@ struct StudioPicker: View {
                             .accessibilityIdentifier("studio-apply-preview")
                     }.frame(minHeight:44)
                 }
-                if selectedTemplate == nil,let current = page.studio {
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        HStack(spacing:14) {
-                            Button {browsingLibrary.toggle();showingAdjustment=false;slotEditing=false} label:{
-                                Label(browsingLibrary ? studioText("收起模板","Close library"):studioText("换模板","Change template"),systemImage:"square.grid.2x2")
-                            }.accessibilityIdentifier("studio-change-template")
-                            Button(action:media) {Label(studioText("填充","Fill"),systemImage:"plus.rectangle")}.accessibilityIdentifier("studio-choose-media")
-                            Button(action:selectGroup) {Label(studioText("整体","Group"),systemImage:"viewfinder")}
-                                .accessibilityIdentifier("template-group-select")
-                            Button {
-                                slotEditing.toggle();browsingLibrary=false;showingAdjustment=false;drawing=false
-                            } label:{
-                                Label(slotEditing ? studioText("结束换位","Done"):studioText("换位","Swap"),systemImage:"arrow.left.arrow.right")
-                            }.accessibilityIdentifier("studio-slot-edit").accessibilityAddTraits(slotEditing ? .isSelected:[])
-                                .disabled(!page.items.contains{$0.studioMedia && $0.studioSlotIndex != nil})
-                            if current.supportsStructureAdjustment {
-                                Button {showingAdjustment.toggle();browsingLibrary=false;slotEditing=false} label:{
-                                    Label(studioText("调整","Adjust"),systemImage:"slider.horizontal.3")
-                                }.accessibilityIdentifier("studio-structure-adjust")
-                            }
-                            Menu {
-                                Button(studioText("改文字","Caption")) {caption=current.caption;editing=true}
-                                Button(studioText("装饰","Ornaments")) {var next=current;next.ornaments.toggle();apply(next,nil,true)}
-                                Button(studioText("保存为模板","Save as template")) {
-                                    managingPreset=nil;presetName=current.displayTitle
-                                    presetIncludesBackground=false;presetIncludesAuthored=false;namingPreset=true
-                                }.accessibilityIdentifier("studio-save-preset")
-                                Button(studioText("设为默认模板","Set as default")) {
-                                    do {preferred=try JSONEncoder().encode(MomentTemplate.capture(page,includeBackground:false,includeAuthored:false))}
-                                    catch {self.error(error.localizedDescription)}
-                                }
-                                if !preferred.isEmpty {Button(studioText("清除默认模板","Clear default")){preferred=Data()}}
-                                Button(studioText("解除模板布局","Detach layout")){apply(nil,nil,false)}
-                                Button(studioText("移除模板主题","Remove theme"),role:.destructive,action:removeTheme)
-                            } label:{Label(studioText("更多","More"),systemImage:"ellipsis.circle")}
-                        }.font(.caption.weight(.medium)).frame(minHeight:44)
-                    }.scrollBounceBehavior(.basedOnSize)
-                    if slotEditing {
-                        Text(studioText("长按素材并拖到另一个位置，可交换或移入空位。","Hold a media item, then drag to swap it or move it into a vacant slot."))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    if current.periodDriven {StudioTemplatePeriodBar(recipe:current){slotEditing=false;apply($0,nil,true)}}
-                    if showingAdjustment,current.supportsStructureAdjustment {
-                        StudioStructureControls(recipe:current,change:adjustStructure,cancel:cancelAdjustment)
-                    }
-                }
-                if let target=previewPage ?? (selectedTemplate==nil ? page:nil),target.studio != nil {
-                    let vacant=store.studioVacantSlots(in:target)
-                    if !vacant.isEmpty {
-                        ScrollView(.horizontal,showsIndicators:false) {
-                            HStack(spacing:8) {
-                                ForEach(vacant,id:\.self) {index in
-                                    Button {slot(index)} label:{
-                                        Label(studioText("空位 ","Slot ")+String(index+1),systemImage:"plus.rectangle")
-                                            .font(.caption).frame(minHeight:44)
-                                    }.buttonStyle(.bordered).accessibilityIdentifier("studio-fill-slot-"+String(index))
-                                }
-                            }
-                        }.scrollBounceBehavior(.basedOnSize)
-                    }
-                }
             }.font(.subheadline).buttonStyle(.plain)
+        }
+        .onChange(of:previewPage == nil) {_,empty in
+            if empty {selectedTemplate=nil;unplacedCount=0}
         }
         .onDisappear {drawing=false;slotEditing=false;fileReadTask?.cancel()}
         .sheet(item:$choice){ item in
@@ -488,6 +438,145 @@ struct StudioPicker: View {
             }
         }
     }
+    @ViewBuilder private var templateLibrary:some View {
+        HStack {
+            Text(current?.displayTitle ?? StudioTool.template.title).font(.subheadline.weight(.medium))
+            Spacer()
+            if let current,previewPage == nil {
+                Menu {
+                                Button(studioText("手绘","Draw")) {drawing.toggle()}
+                                Button(studioText("导出模板","Export template"),action:exportTemplate)
+                                Button(studioText("改文字","Caption")) {caption=current.caption;editing=true}
+                                Button(studioText("装饰","Ornaments")) {var next=current;next.ornaments.toggle();apply(next,nil,true)}
+                                Button(studioText("保存为模板","Save as template")) {
+                                    managingPreset=nil;presetName=current.displayTitle
+                                    presetIncludesBackground=false;presetIncludesAuthored=false;namingPreset=true
+                                }.accessibilityIdentifier("studio-save-preset")
+                                Button(studioText("设为默认模板","Set as default")) {
+                                    do {preferred=try JSONEncoder().encode(MomentTemplate.capture(page,includeBackground:false,includeAuthored:false))}
+                                    catch {self.error(error.localizedDescription)}
+                                }
+                                if !preferred.isEmpty {Button(studioText("清除默认模板","Clear default")){preferred=Data()}}
+                                Button(studioText("解除模板布局","Detach layout")){apply(nil,nil,false)}
+                                Button(studioText("移除模板主题","Remove theme"),role:.destructive,action:removeTheme)
+                            } label:{Label(studioText("更多","More"),systemImage:"ellipsis.circle")}
+            }
+        }
+                        StudioCatalogTabs(category:$category)
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:12) {
+                        ForEach(catalog.filter{category.includes($0)},id:\.catalogID) { recipe in
+                            card(recipe,recipe.displayTitle)
+                        }
+                        if category == .mine || category == .all {
+                            ForEach(savedPresets) {preset in
+                                card(preset.recipe,preset.name)
+                                    .contextMenu {
+                                        Button(studioText("重命名","Rename")) {managingPreset=preset;presetName=preset.name;namingPreset=true}
+                                        Button(studioText("复制","Duplicate")) {
+                                            var copy=preset;copy.id=UUID();copy.name=String((preset.name+studioText(" 副本"," copy")).prefix(60))
+                                            persistPresets(savedPresets+[copy])
+                                        }
+                                        Button(studioText("删除","Delete"),role:.destructive) {persistPresets(savedPresets.filter{$0.id != preset.id})}
+                                    }
+                            }
+                        }
+                        if category == .all || category == .mine {
+                            Button {importing=true} label:{
+                                VStack {Image(systemName:"plus").frame(width:66,height:88); Text(studioText("导入","Import")).font(.caption)}
+                            }
+                        }
+                    }.padding(.horizontal,3).padding(.top,3)
+                }
+
+        if let current,current.periodDriven {
+            StudioTemplatePeriodBar(recipe:current) {value in
+                if previewPage != nil {request(value)}
+                else {apply(value,nil,true)}
+            }
+        }
+    }
+
+    @ViewBuilder private func fillPanel(_ recipe:MomentTemplate)->some View {
+        let vacant=store.studioVacantSlots(in:target)
+        HStack {
+            Text(studioText("已填充","Filled")+" "+String(target.studioOccupiedIndices.count)+"/"+String(recipe.capacity))
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Spacer()
+            Button(action:media) {
+                Label(vacant.isEmpty ? studioText("自由添加","Add freely"):studioText("填充","Fill"),systemImage:"plus.rectangle")
+            }.accessibilityIdentifier("studio-choose-media")
+                .disabled(vacant.isEmpty && previewPage != nil)
+        }.frame(minHeight:44)
+        ScrollView(.horizontal,showsIndicators:false) {
+            HStack(spacing:8) {
+                ForEach(0..<recipe.capacity,id:\.self) {index in
+                    if let layer=target.items.first(where:{$0.studioMedia && $0.studioSlotIndex==index}) {
+                        VStack(spacing:2) {
+                            Group {
+                                if let image=stagedImage(layer.sticker) {
+                                    Image(uiImage:image).resizable().aspectRatio(contentMode:layer.isSticker ? .fit:.fill)
+                                } else {
+                                    JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) {image in
+                                        Image(uiImage:image).resizable().aspectRatio(contentMode:layer.isSticker ? .fit:.fill)
+                                    }
+                                }
+                            }.frame(width:46,height:46).clipped().clipShape(RoundedRectangle(cornerRadius:5))
+                            Text(String(index+1)).font(.caption2)
+                        }
+                    } else if vacant.contains(index) {
+                        Button {slot(index)} label:{
+                            VStack(spacing:2) {
+                                Image(systemName:"plus").frame(width:46,height:46)
+                                    .overlay(RoundedRectangle(cornerRadius:5).strokeBorder(Color.secondary.opacity(0.4),style:StrokeStyle(lineWidth:1,dash:[3,3])))
+                                Text(String(index+1)).font(.caption2)
+                            }
+                        }.accessibilityLabel(studioText("填充空位","Fill slot")+" "+String(index+1))
+                            .accessibilityIdentifier("studio-fill-slot-"+String(index))
+                    }
+                }
+            }
+        }.scrollBounceBehavior(.basedOnSize)
+        if previewPage == nil && !target.offPaperMedia.isEmpty {
+            Text(studioText("本页素材区","Page media")+" "+String(target.offPaperMedia.count))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private func groupPanel(_ recipe:MomentTemplate)->some View {
+        HStack(spacing:12) {
+            Button {
+                slotEditing=false;drawing=false
+                selectGroup()
+            } label:{Label(studioText("整体","Group"),systemImage:"viewfinder")}
+                .accessibilityIdentifier("template-group-select")
+                .accessibilityAddTraits(groupActive ? .isSelected:[])
+                .disabled(previewPage != nil)
+            if recipe.capacity>1 {
+                Button {
+                    endGroup();drawing=false;slotEditing.toggle()
+                } label:{Label(studioText("换位","Swap"),systemImage:"arrow.left.arrow.right")}
+                    .accessibilityIdentifier(previewPage == nil ? "studio-slot-edit":"studio-preview-slot-edit")
+                    .accessibilityAddTraits(slotEditing ? .isSelected:[])
+                    .disabled(!target.items.contains{$0.studioMedia && $0.studioSlotIndex != nil})
+            }
+        }.frame(minHeight:44)
+        if groupActive {
+            HStack(spacing:12) {
+                Button {scaleGroup(0.9)} label:{Image(systemName:"minus.magnifyingglass").frame(minWidth:44,minHeight:44)}
+                    .accessibilityLabel(studioText("缩小整体","Scale down"))
+                Button {scaleGroup(1.1)} label:{Image(systemName:"plus.magnifyingglass").frame(minWidth:44,minHeight:44)}
+                    .accessibilityLabel(studioText("放大整体","Scale up"))
+                ForEach(["center","left","right","top","bottom"],id:\.self) {direction in
+                    Button {alignGroup(direction)} label:{
+                        Image(systemName:direction=="center" ? "viewfinder":direction=="left" ? "align.horizontal.left":direction=="right" ? "align.horizontal.right":direction=="top" ? "align.vertical.top":"align.vertical.bottom")
+                            .frame(minWidth:32,minHeight:44)
+                    }.accessibilityLabel(direction)
+                }
+            }.frame(maxWidth:.infinity)
+        }
+    }
+
     private func month(_ delta:Int,_ current:MomentTemplate) {
         guard let date=MomentTemplate.calendar.date(byAdding:.month,value:delta,to:current.first) else{return}
         var next=current
@@ -516,8 +605,12 @@ struct StudioPicker: View {
                 let shown=Array(0..<count).filter{i in media.isEmpty ? recipe.kind != .lamp || i%3 == 1:i<media.count}
                 StudioTemplateArt(recipe:recipe,store:store,paper:page.fixedBounds ?? JournalPaperRatio.portrait.extent,filledSlots:shown) {i in
                     if i<media.count {
-                        JournalThumbnail(store:store,key:media[i].sticker,tier:.small,showProgress:false){ image in
+                        if let image=stagedImage(media[i].sticker) {
                             Image(uiImage:image).resizable().aspectRatio(contentMode:media[i].isSticker ? .fit:.fill)
+                        } else {
+                            JournalThumbnail(store:store,key:media[i].sticker,tier:.small,showProgress:false){ image in
+                                Image(uiImage:image).resizable().aspectRatio(contentMode:media[i].isSticker ? .fit:.fill)
+                            }
                         }
                     } else {
                         Image(i%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
@@ -593,10 +686,10 @@ private struct StudioStructureControls:View {
     var body:some View {
         if let definition=(candidate ?? recipe).calendarDefinition {
             VStack(alignment:.leading,spacing:6) {
-                slider(studioText("大小","Size"),value:definition.size,range:0.45...1,key:\.size)
+                slider(studioText("布局大小","Layout size"),value:definition.size,range:0.45...1,key:\.size)
                 slider(studioText("横向间距","Horizontal gap"),value:definition.gapX,range:0...30,key:\.gapX)
                 slider(studioText("纵向间距","Vertical gap"),value:definition.gapY,range:0...30,key:\.gapY)
-                slider(studioText("留白","Margin"),value:definition.margin,range:0...48,key:\.margin)
+                slider(studioText("边缘距","Margin"),value:definition.margin,range:0...48,key:\.margin)
                 Menu {
                     Button(studioText("模板默认","Template default")){setShape(nil)}
                     ForEach(JournalRecipeGeometry.Shape.allCases.filter{$0 != .natural},id:\.self){shape in
@@ -611,8 +704,8 @@ private struct StudioStructureControls:View {
             let settings=(candidate ?? recipe).lampMediaSettings ?? .init()
             VStack(alignment:.leading,spacing:6) {
                 Text(studioText("日期和格线保持原位，调整格内素材。","Adjust media within the cells; dates and grid stay fixed.")).font(.caption).foregroundStyle(.secondary)
-                lampSlider(studioText("横向间距","Horizontal gap"),value:settings.gapX,range:0...20){$0.gapX=$1}
-                lampSlider(studioText("纵向间距","Vertical gap"),value:settings.gapY,range:0...20){$0.gapY=$1}
+                lampSlider(studioText("横向格内留白","Horizontal cell inset"),value:settings.gapX,range:0...20){$0.gapX=$1}
+                lampSlider(studioText("纵向格内留白","Vertical cell inset"),value:settings.gapY,range:0...20){$0.gapY=$1}
                 Menu {
                     Button(studioText("模板默认","Template default")){setLampShape(nil)}
                     ForEach(JournalRecipeGeometry.Shape.allCases.filter{$0 != .natural},id:\.self){shape in

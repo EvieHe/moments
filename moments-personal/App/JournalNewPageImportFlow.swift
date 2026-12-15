@@ -409,6 +409,7 @@ struct JournalNewPageImportFlow:View {
     var extractOnly=false
     var subjectSelectionLimit=12
     var onOpenDailyJournal: (() -> Void)? = nil
+    var templateFillRemaining:Int? = nil
     @State private var reviewingExistingSubjects=false
     @State private var providers:[JournalImportSelection]=[]
     @State private var shots:[JournalImportCapture]=[]
@@ -779,8 +780,13 @@ struct JournalNewPageImportFlow:View {
         VStack(alignment:.leading,spacing:3) {
             Text(MomentL10n.format("%lld selected",Int64(count))).font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("import-selected-count")
-            Text(count>=itemLimit ? MomentL10n.text("Selection is full."):MomentL10n.format("Up to %lld items",Int64(itemLimit)))
-                .font(.caption).foregroundStyle(.secondary)
+            if let remaining=templateFillRemaining {
+                Text(studioText("还需","Remaining")+" "+String(max(0,remaining-count))+" / "+String(remaining))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            } else {
+                Text(count>=itemLimit ? MomentL10n.text("Selection is full."):MomentL10n.format("Up to %lld items",Int64(itemLimit)))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }.fixedSize(horizontal:true,vertical:false)
     }
     private var nextButton:some View {
