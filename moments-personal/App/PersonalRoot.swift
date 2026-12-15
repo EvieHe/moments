@@ -4460,12 +4460,10 @@ struct PersonalRoot: View {
         let page = store.displayPage(key)
         let extent = page.compositionExtent()
         let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:fitViewport)/max(1,extent.width))
-        return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate,playBackground:notebookReaderSession && !reduceMotion,playForeground:notebookReaderSession && !reduceMotion,playAuthoredEffects:notebookReaderSession && !reduceMotion,playbackSurface:.readingPage)
+        return NotebookReadPaper(page:page,board:board,theme:theme,store:store,play:notebookReaderSession && !reduceMotion)
             .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:notebookReaderSession))
             .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(key):nil)
             .environment(\.notebookDefaultArrivalEnabled,homeMotionEnabled)
-            .background { Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit) }
-            .journalGrade(page.pageGrade)
             .frame(maxWidth:.infinity,alignment:.top)
             .padding(.top,16)
             .frame(width:viewport.width,height:viewport.height,alignment:.top)
@@ -5606,7 +5604,25 @@ struct PersonalRoot: View {
     }
 
     private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry) -> AnyView {
-        AnyView(PaperLiveZoom(feedback:paperFeedback) {
+        // Fixed notebook pages share the read-only renderer with adjacent
+        // pages. Keep the legacy/unbounded and held-capture paths unchanged.
+        if notebookReaderSession && !editing && page.paperRatio != nil && capture.held == nil {
+            let actions=NotebookReadActions(blank:{
+                guard canTurnReaderPage(day),!readerDragActive,!readerTurnSettling else{return}
+                leaveNotebookReader(day)
+            },edit:{beginNotebookReaderEdit(day)},original:{layer,image in
+                guard capture.route == .paper(day),!paperTouches.blocked,!paperPinching else{return}
+                readingPhoto=JournalReadingPhoto(id:layer.sticker,image:image)
+            },zoom:{setBoardZoom(paperZoom*1.35)},fit:{fitBoard(day)})
+            return AnyView(PaperLiveZoom(feedback:paperFeedback) {
+                NotebookReadPaper(page:page,board:board,theme:theme,store:store,
+                    play:capture.route == .paper(day) && !reduceMotion && !paperPinching && coverFlight==nil && scenePhase == .active,
+                    actions:actions,detail:true)
+                    .modifier(NotebookReaderAdjacentMotion(motion:readerMotion))
+                    .personalBoard(day,board:board)
+            })
+        }
+        return AnyView(PaperLiveZoom(feedback:paperFeedback) {
         GeometryReader { geometry in
             let size = geometry.size
             let graded=page.pageGrade?.nonNeutral != nil

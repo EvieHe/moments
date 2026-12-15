@@ -66,6 +66,15 @@ enum JournalPlaybackBudget {
     }
 }
 
+/// Optional reader interaction, independent of the editor's transactions.
+struct NotebookReadActions {
+    let blank:()->Void
+    let edit:()->Void
+    let original:(PersonalLayer,UIImage)->Void
+    let zoom:()->Void
+    let fit:()->Void
+}
+
 /// The cover is a bounded crop of the same logical paper, not a second
 /// layout of its content. Only media intersecting the visible crop is loaded.
 @MainActor
@@ -85,6 +94,8 @@ struct JournalStaticCanvas: View {
     var playAuthoredEffects:Bool?=nil
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     var sampleTime:Double?=nil
+    var readActions:NotebookReadActions?=nil
+    var readerResolution=false
     @Environment(\.journalMotionLoad) private var inheritedMotionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
 
@@ -105,7 +116,13 @@ struct JournalStaticCanvas: View {
         let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
         let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:playbackSurface,visibleIDs:Set(visible.map(\.id))) : []
         ZStack(alignment: .topLeading) {
-            Color.clear
+            if let actions=readActions {
+                Color.clear.contentShape(Rectangle()).onTapGesture(perform:actions.blank)
+                    .accessibilityLabel("Paper canvas")
+                    .accessibilityIdentifier("fixed-paper-canvas")
+                    .accessibilityAction(named:Text("Zoom in"),actions.zoom)
+                    .accessibilityAction(named:Text("Fit all content"),actions.fit)
+            } else {Color.clear}
             ForEach(Array(visible.enumerated()),id:\.element.id) { index,item in
                 let order=ranks[item.id] ?? index
                 if let cropped=trimmedImages[item.id] {
@@ -113,8 +130,14 @@ struct JournalStaticCanvas: View {
                 } else if let original=images[item.sticker],item.hasMedia {
                     positioned(item,image:original,order:order,active:activeIDs.contains(item.id))
                 } else if let store,item.hasMedia {
-                    JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false) { image in
-                        positioned(item,image:image,order:order,active:activeIDs.contains(item.id))
+                    if readerResolution {
+                        JournalPaperMedia(store:store,key:item.sticker,tier:.detail) { image in
+                            positioned(item,image:image,order:order,active:activeIDs.contains(item.id))
+                        }
+                    } else {
+                        JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false) { image in
+                            positioned(item,image:image,order:order,active:activeIDs.contains(item.id))
+                        }
                     }
                 } else {
                     positioned(item,image:nil,order:order,active:activeIDs.contains(item.id))
@@ -145,9 +168,10 @@ struct JournalStaticCanvas: View {
         if alreadyTrimmed { rendered.templateStickerTrim=nil }
         let retain=notebookPlaybackScope != nil && !rasterGrade && JournalPlaybackBudget.playsInReader(item)
         let movie=(active || retain) ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
-        return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
+        let art=PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
                               dynamicStore:(active || retain) ? store:nil,playDecoration:(playAuthoredEffects ?? playForeground) && item.motionPaused != true,
                               decorationSampleTime:sampleTime,playMedia:active)
+        return readerArtwork(art,item:item,image:image)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:order,enabled:sampleTime != nil ? !item.isDecoration:NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe),sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil))
@@ -155,6 +179,47 @@ struct JournalStaticCanvas: View {
             .modifier(NotebookReaderLayerInertia(layer:item,order:order))
             .environment(\.notebookPlaybackScope,notebookPlaybackScope?.layer(item.id))
             .position(board.local(item.at))
+    }
+
+    @ViewBuilder private func readerArtwork<Art:View>(_ art:Art,item:PersonalLayer,image:UIImage?)->some View {
+        if let actions=readActions {
+            if item.isPhoto,let image {
+                Button(action:actions.edit) {art}.buttonStyle(.plain)
+                    .accessibilityLabel("Edit journal photo")
+                    .accessibilityIdentifier("notebook-reader-photo-"+item.id.uuidString)
+                    .contextMenu {Button("View original photo"){actions.original(item,image)}}
+                    .accessibilityAction(named:Text("View original photo")){actions.original(item,image)}
+            } else {art.allowsHitTesting(false)}
+        } else {art}
+    }
+}
+
+/// Shared read-only surface for both current and adjacent fixed pages.
+/// The scroll/zoom host remains the gesture owner; editing is a separate route.
+@MainActor
+struct NotebookReadPaper:View {
+    let page:PersonalPage
+    let board:PaperBoardGeometry
+    let theme:PaperTheme
+    let store:PersonalStore
+    let play:Bool
+    var actions:NotebookReadActions?=nil
+    var detail=false
+    var body:some View {
+        JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,
+            playBackground:play,playForeground:play,playAuthoredEffects:play,
+            playbackSurface:.readingPage,readActions:actions,readerResolution:detail)
+            .background {
+                if page.compositionPaper == nil {
+                    Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
+                        .journalMaterial(page.basePaperMaterial,unit:board.unit)
+                }
+            }
+            .journalGrade(page.pageGrade)
+            .overlay {if page.paperRatio != nil {
+                Rectangle().strokeBorder(theme.ink.opacity(0.12),lineWidth:1).allowsHitTesting(false).accessibilityHidden(true)
+            }}
+            .clipped()
     }
 }
 
