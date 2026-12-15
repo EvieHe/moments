@@ -97,7 +97,7 @@ private final class JournalPerformanceProbe:NSObject {
         if let previous {
             let dt=(now-previous)*1000
             let expected=max(1,(display.targetTimestamp-display.timestamp)*1000)
-            if dt.isFinite,dt>=0,dt<2000 {
+            if dt.isFinite,dt>0 {
                 intervals.append(dt)
                 excess+=max(0,dt-expected)
             }

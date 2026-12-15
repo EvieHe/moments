@@ -41,4 +41,6 @@ xcodebuild test-without-building -xctestrun "$RUN" -destination "$DESTINATION" \
   -parallel-testing-enabled NO \
   -only-testing:MomentsPersonalUITests/PersonalNavigationTests/testPerformanceDensePagerAndReader \
   -resultBundlePath "$REPORT/Performance.xcresult" 2>&1 | tee "$REPORT/benchmark.log"
+# A skipped opt-in test is not a performance result.
+grep -E "testPerformanceDensePagerAndReader.*passed" "$REPORT/benchmark.log" >/dev/null
 echo "Results: $REPORT/Performance.xcresult"

@@ -7991,10 +7991,10 @@ struct PersonalRoot: View {
     }
 
     private func beginEditorCrop(_ layer: PersonalLayer, day: String,keepingFrame:Bool=false) {
-        realtimePreview.clearCrop()
         guard layer.isPhoto,!layer.isEmptyPhotoFrame,layer.locked != true,
               commitEditorProposal(day),finishInline(day),
               capture.route == .paper(day),store.displayPage(day).items.contains(layer) else{return}
+        realtimePreview.clearCrop()
         editorSession.editorInspector=nil
         selection=layer.id
         editorSession.cropOriginal=layer
@@ -8212,6 +8212,8 @@ struct PersonalRoot: View {
     }
 
     private func updateCropPan(delta: CGSize, focus: UnitPoint, zoom: Double, frame: CGRect, angle: Double) {
+        guard delta.width.isFinite,delta.height.isFinite,focus.x.isFinite,focus.y.isFinite,zoom.isFinite,zoom>0,
+              frame.width.isFinite,frame.height.isFinite,frame.width>0,frame.height>0,angle.isFinite else{return}
         if editorSession.cropGestureStart == nil { editorSession.cropGestureStart = editorSession.cropDraft }
         guard let start = editorSession.cropGestureStart else { return }
         let tx = Double(delta.width), ty = Double(delta.height)
@@ -8259,7 +8261,8 @@ struct PersonalRoot: View {
             .onChanged { value in
                 updateCropResize(handle, delta: value.translation, full: full, angle: angle)
             }
-            .onEnded { _ in
+            .onEnded { value in
+                updateCropResize(handle,delta:value.translation,full:full,angle:angle)
                 editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
                 if let day=editorSession.cropDay {_ = commitEditorCrop(day,close:false)}
             }
@@ -8271,11 +8274,13 @@ struct PersonalRoot: View {
     }
 
     private func updateCropResize(_ handle: PhotoCrop.Handle, delta: CGSize, full: CGSize, angle: Double) {
+        guard delta.width.isFinite,delta.height.isFinite,full.width.isFinite,full.height.isFinite,
+              full.width>0,full.height>0,angle.isFinite else{return}
         if editorSession.cropGestureStart == nil {
             editorSession.cropGestureStart = editorSession.cropDraft
             editorSession.cropGestureWindow = editorSession.cropDisplayWindow
         }
-        guard let start = editorSession.cropGestureStart, let initial = editorSession.cropGestureWindow else { return }
+        guard let start = editorSession.cropGestureStart, let initial = editorSession.cropGestureWindow,initial.valid else { return }
         let tx = Double(delta.width), ty = Double(delta.height)
         let dx: Double = (tx * cos(angle) + ty * sin(angle)) / max(1, Double(full.width))
         let dy: Double = (-tx * sin(angle) + ty * cos(angle)) / max(1, Double(full.height))

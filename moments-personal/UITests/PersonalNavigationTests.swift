@@ -4568,7 +4568,10 @@ final class PersonalNavigationTests: XCTestCase {
         centered(day)
         let pagingStart=ProcessInfo.processInfo.systemUptime
         for index in 1..<50 {
-            viewport.swipeLeft()
+            let previous=try XCTUnwrap(formatter.calendar.date(byAdding:.day,value:1-index,to:Date()))
+            let current=app.buttons["cover-"+formatter.string(from:previous)]
+            current.coordinate(withNormalizedOffset:CGVector(dx:0.83,dy:0.5))
+                .press(forDuration:0.05,thenDragTo:current.coordinate(withNormalizedOffset:CGVector(dx:0.1,dy:0.5)))
             let date=try XCTUnwrap(formatter.calendar.date(byAdding:.day,value:-index,to:Date()))
             centered(formatter.string(from:date))
             XCTAssertFalse(app.buttons["journal-done"].exists)
@@ -4587,13 +4590,16 @@ final class PersonalNavigationTests: XCTestCase {
         cover.tap();enterNotebookEditor(app)
         let objects=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@","paper-object-"))
         XCTAssertGreaterThanOrEqual(objects.count,20)
-        let sticker=try XCTUnwrap(objects.allElementsBoundByIndex.first(where:{$0.label=="Placed sticker" && $0.isHittable}))
+        let sticker=try XCTUnwrap(objects.allElementsBoundByIndex.filter{$0.label=="Placed sticker" && $0.isHittable}
+            .max(by:{$0.frame.midY<$1.frame.midY}))
+        let startFrame=sticker.frame
         let dragStart=ProcessInfo.processInfo.systemUptime
         for _ in 0..<5 {
             let point=sticker.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
             point.press(forDuration:0.05,thenDragTo:point.withOffset(CGVector(dx:10,dy:0)))
             XCTAssertEqual(app.state,.runningForeground)
         }
+        XCTAssertGreaterThan(abs(sticker.frame.midX-startFrame.midX),5,"Fixture must exercise a real unlocked transform")
         let dragSeconds=ProcessInfo.processInfo.systemUptime-dragStart
         let summary="rail_16_swipes_s=\(railSeconds)\\npager_49_swipes_s=\(pagingSeconds)\\nreader_20_cycles_s=\(flightSeconds)\\neditor_5_drags_s=\(dragSeconds)"
         let attachment=XCTAttachment(string:summary)

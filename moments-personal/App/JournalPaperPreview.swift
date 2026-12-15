@@ -129,6 +129,7 @@ struct JournalStaticCanvas: View {
                     .accessibilityAction(named:Text("Zoom in"),actions.zoom)
                     .accessibilityAction(named:Text("Fit all content"),actions.fit)
             } else {Color.clear}
+            if prepare {
             ForEach(runs) {run in
                 if run.prepared,let store,let preparationID,let pagerContext {
                     let requests=run.layers.filter(\.hasMedia).map {JournalRasterInput(key:$0.sticker,tier:previewTier($0))}
@@ -147,6 +148,11 @@ struct JournalStaticCanvas: View {
                     ForEach(run.layers) {item in
                         liveItem(item,order:orderByID[item.id] ?? 0,active:activeIDs.contains(item.id))
                     }
+                }
+            }
+            } else {
+                ForEach(Array(visible.enumerated()),id:\.element.id) {index,item in
+                    liveItem(item,order:ranks[item.id] ?? index,active:activeIDs.contains(item.id))
                 }
             }
         }
@@ -227,7 +233,7 @@ struct JournalStaticCanvas: View {
     /// intrinsic artwork once. Rotation, reveal and inertia remain outside
     /// the cached pixels, exactly as on the live path.
     @ViewBuilder private func preparedArtwork(_ art:PaperObjectArt,item:PersonalLayer,image:UIImage?,stamp:CGSize,alreadyTrimmed:Bool)->some View {
-        if let store,let preparationID,let pagerContext,readActions==nil,!rasterGrade,!alreadyTrimmed,
+        if let store,let preparationID,let pagerContext,readActions==nil,!rasterGrade,!alreadyTrimmed,sampleTime==nil,revealPhase == .immediate,
            JournalPreparedLayerRun.artworkEligible(item),
            (item.isPhoto || item.isSticker),let image,
            item.outlinePattern==nil,

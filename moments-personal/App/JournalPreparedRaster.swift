@@ -101,7 +101,7 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
     private var request:JournalRasterRequest {
         // A last-page anchor write is not a visual change. Content equality
         // and the separate media epoch guard cache reuse across navigation.
-        let key="\(ObjectIdentifier(store))|\(store.previewCacheEpoch)|\(identity)|\(size.width)|\(size.height)|\(displayScale)|\(colorScheme)|\(dynamicType)|\(locale.identifier)"
+        let key="\(store.root.path)|\(ObjectIdentifier(store))|\(store.previewCacheEpoch)|\(identity)|\(size.width)|\(size.height)|\(displayScale)|\(colorScheme)|\(dynamicType)|\(locale.identifier)"
         return JournalRasterRequest(key:key,signature:signature)
     }
     static func fitsBudget(size:CGSize,scale:CGFloat)->Bool {
@@ -110,18 +110,17 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
     }
     var body:some View {
         let request=self.request
+        // Read even on a cold miss so completion invalidates the fallback.
+        let _=resolvedRequest
         Group {
             if !suspended,let image=JournalPreparedRasterCache.shared.image(request) {
-                // Reading the state token makes the completed raster visible
-                // without retaining an extra unbounded bitmap per mounted view.
-                let _=resolvedRequest
                 Image(uiImage:image).resizable().interpolation(.high).frame(width:size.width,height:size.height)
                     .allowsHitTesting(false).accessibilityHidden(true)
             } else {fallback()}
         }
         .task(id:JournalRasterTaskID(request:request,enabled:!suspended && scenePhase == .active)) {
             guard !suspended,scenePhase == .active,Self.fitsBudget(size:size,scale:displayScale) else{return}
-            if let image=JournalPreparedRasterCache.shared.image(request) {resolvedRequest=request;return}
+            if JournalPreparedRasterCache.shared.image(request) != nil {resolvedRequest=request;return}
             let epoch=store.previewCacheEpoch
             do {
                 try await Task.sleep(for:.milliseconds(250))
