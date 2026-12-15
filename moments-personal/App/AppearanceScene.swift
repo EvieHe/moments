@@ -118,3 +118,48 @@ struct AppearanceScenePicker:View {
         }
     }
 }
+
+
+/// The five reference bindings plus additional tonal comparisons. A style
+/// sets a cover's color and composition, never its notebook ID or name.
+struct CoverStylePreset: Identifiable {
+    let id:String
+    let zh:String
+    let en:String
+    let hex:String
+    let source:NotebookCoverSource
+    var sceneID:String?=nil
+    var name:String {studioText(zh,en)}
+    static let all:[Self] = [
+        .init(id:"forest",zh:"林间",en:"Woodland",hex:"#455746",source:.photo,sceneID:"F3"),
+        .init(id:"ivory",zh:"素笺",en:"Ivory",hex:"#EBE0C9",source:.framed,sceneID:"M3"),
+        .init(id:"wine",zh:"酒红",en:"Burgundy",hex:"#713733",source:.solid),
+        .init(id:"ocean",zh:"深海",en:"Deep sea",hex:"#15364A",source:.photo,sceneID:"O2"),
+        .init(id:"moss",zh:"苔绿",en:"Moss",hex:"#314B40",source:.solid),
+        .init(id:"oat",zh:"燕麦",en:"Oat",hex:"#E5D7C0",source:.solid),
+        .init(id:"terracotta",zh:"陶土",en:"Terracotta",hex:"#A05843",source:.solid),
+        .init(id:"mist",zh:"雾蓝",en:"Mist blue",hex:"#CBDDE3",source:.solid),
+        .init(id:"plum",zh:"藤灰",en:"Wisteria",hex:"#D5D0DE",source:.solid),
+        .init(id:"ink",zh:"墨灰",en:"Ink",hex:"#343536",source:.solid),
+        .init(id:"moon",zh:"月下",en:"Moonlight",hex:"#314760",source:.framed,sceneID:"N1"),
+        .init(id:"rose",zh:"霞光",en:"Rose dusk",hex:"#E4C8C3",source:.framed,sceneID:"S1")
+    ]
+    func appearance(from draft:NotebookCoverAppearance)->NotebookCoverAppearance {
+        var next=draft
+        next.source=source
+        next.color=JournalColorPalette.parse(hex) ?? draft.color
+        return next
+    }
+}
+
+@MainActor
+struct CoverPresetSwatch:View {
+    let preset:CoverStylePreset
+    let name:String
+    let store:PersonalStore
+    var body:some View {
+        let scene=AppearanceScene.all.first{$0.id==preset.sceneID}
+        NotebookMaterialCover(appearance:preset.appearance(from:NotebookCoverAppearance()),name:name,store:store,previewURL:scene?.url(width:300))
+            .frame(width:76,height:103)
+    }
+}
