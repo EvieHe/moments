@@ -11506,6 +11506,7 @@ struct PersonalRoot: View {
                     Toggle(studioText("空间动效","Spatial motion"),isOn:Binding(
                         get:{homeAppearance.motion},set:{value in perform {try store.setSpatialMotion(value)}}
                     )).accessibilityIdentifier("settings-spatial-motion")
+                    TouchRecordingSetting(label: studioText("显示触控位置","Show touches"))
                 }
                 Section {
                     NavigationLink(MomentsReleaseNotesView.title) { MomentsReleaseNotesView() }
