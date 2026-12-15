@@ -149,6 +149,7 @@ private final class DailyRibbonPinchAnchor {
     private var focal: CGFloat = 0
     private var requested: (stride: CGFloat, expected: CGFloat, inset: CGFloat)?
     func connect(_ view: UIScrollView) {
+        if scroll !== view {touchStartEdge=nil}
         scroll=view
         alignIfReady()
     }
@@ -775,9 +776,9 @@ private struct DailyHomePanObserver: UIViewRepresentable {
                 settleTask?.cancel();settleTask=nil
                 let minimum = -scroll.adjustedContentInset.left
                 let maximum = max(minimum, scroll.contentSize.width - scroll.bounds.width + scroll.adjustedContentInset.right)
-                // A touch recorded on the previous day's scroll can race
-                // replacement; prefer the actual current recognizer geometry.
-                start = nil
+                // The pinch anchor clears its recorded edge whenever the
+                // native scroll owner changes; only a current touch survives.
+                start = initialEdge()
                 if start == nil {
                     // The first touch may land in the same run loop as the
                     // UIKit recognizer. Reconstruct the starting offset before
