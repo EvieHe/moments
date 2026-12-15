@@ -47,6 +47,10 @@ enum JournalPlaybackBudget {
         layer.motionPaused != true && (layer.photoMovie != nil || layer.dynamicSticker?.frames.first == layer.sticker)
     }
 
+    static func playsAuthoredEffect(_ layer:PersonalLayer)->Bool {
+        layer.motionPaused != true && layer.decorationMotion?.valid == true && layer.decorationMotion?.paused == false
+    }
+
     static func foregroundIDs(_ page:PersonalPage,surface:Surface = .readingPage,
                               visibleIDs:Set<UUID>?=nil)->Set<UUID> {
         let eligible=page.items.filter { layer in
