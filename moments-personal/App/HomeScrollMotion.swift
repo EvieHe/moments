@@ -113,3 +113,17 @@ struct HomeShelfPerspective: ViewModifier {
         }
     }
 }
+
+
+/// System material provides live backdrop sampling on iOS 17+.
+/// Only the pressed control changes shape; touch bounds and scroll layout
+/// stay fixed, and Reduce Motion keeps the feedback immediate.
+struct GlassDockPressStyle: ButtonStyle {
+    let reduced: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduced ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.84 : 1)
+            .animation(reduced ? nil : .spring(response:0.24,dampingFraction:0.78),value:configuration.isPressed)
+    }
+}
