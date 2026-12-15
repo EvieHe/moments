@@ -188,6 +188,10 @@ final class JournalSystemMotionFrames:@unchecked Sendable {
         return value
     }
     func available(_ preset:JournalSystemMotionPreset)->Bool {preset.usesProceduralMotion || pack(preset) != nil}
+    func cachedFrame(_ preset:JournalSystemMotionPreset,index:Int,maximum:Int=320)->CGImage? {
+        let size=maximum<=128 ? 128:320
+        return images.object(forKey:"\(preset.rawValue)|\(index)|\(size)" as NSString)
+    }
     func frame(_ preset:JournalSystemMotionPreset,index:Int,maximum:Int=320)->CGImage? {
         let size=maximum<=128 ? 128:320
         let key="\(preset.rawValue)|\(index)|\(size)" as NSString
@@ -236,30 +240,55 @@ struct JournalSystemMotionArtwork:View {
         } else {JournalSystemMotionMissing()}
     }
 }
+/// Playback owns only its local frame. The shared immutable decoder cache
+/// and page/layer scoped last frame keep handoffs independent of view identity.
+@MainActor
 struct JournalSystemMotionPlayback:View {
     let preset:JournalSystemMotionPreset
     let speed:Double
     let rate:Int
     var maximum=320
     var brightness:Double=1
+    var playing=true
+    @Environment(\.notebookPlaybackScope) private var scope
     @State private var frame:CGImage?
     @State private var framePreset:JournalSystemMotionPreset?
+    @State private var frameScope:String?
+    @State private var failedScope:String?
     private struct Config:Equatable {
         let preset:JournalSystemMotionPreset
         let speed:Double
         let rate:Int
         let maximum:Int
+        let playing:Bool
+        let scopeKey:String?
     }
+    private var key:String? {scope?.key("system|"+preset.rawValue+"|"+String(speed))}
     var body:some View {
-        let config=Config(preset:preset,speed:speed,rate:max(1,min(20,rate)),maximum:maximum)
+        let config=Config(preset:preset,speed:speed,rate:max(1,min(20,rate)),maximum:maximum,playing:playing,scopeKey:key)
+        let identity=key ?? preset.rawValue
+        let retained=key.flatMap{scope?.continuity.lastFrame($0)?.image.cgImage}
+        let poster=JournalSystemMotionFrames.shared.cachedFrame(preset,index:JournalSystemMotionPack.posterIndex,maximum:maximum)
         Group {
-            if let frame,framePreset==preset {
-                Image(decorative:frame,scale:1).resizable().scaledToFit().brightness(preset.isR11Asset ? (brightness-1)*0.25:0)
-            } else {JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase,maximum:maximum,brightness:brightness)}
+            if let image=(framePreset==preset && frameScope==identity ? frame:nil) ?? retained ?? poster {
+                Image(decorative:image,scale:1).resizable().scaledToFit().brightness(preset.isR11Asset ? (brightness-1)*0.25:0)
+            } else if failedScope==identity {JournalSystemMotionMissing()}
+            else {Color.clear}
         }.allowsHitTesting(false)
         .task(id:config) {
             let clock=ContinuousClock(),tick=Duration.nanoseconds(Int64(1_000_000_000/config.rate))
             var last:Int?
+            if !config.playing {
+                // Do not replace a running frame with a poster during a route
+                // handoff. Decode the poster only for a cold inactive preview.
+                guard frameScope != identity || framePreset != config.preset else{return}
+                guard retained==nil else{return}
+                let next=await JournalSystemMotionFrames.shared.asyncFrame(config.preset,index:JournalSystemMotionPack.posterIndex,maximum:config.maximum)
+                guard !Task.isCancelled else{return}
+                if let next {frame=next;framePreset=config.preset;frameScope=identity;failedScope=nil}
+                else {failedScope=identity}
+                return
+            }
             while !Task.isCancelled {
                 let deadline=clock.now+tick
                 let phase=JournalSystemMotionPreset.phase(seconds:ProcessInfo.processInfo.systemUptime,speed:config.speed,duration:config.preset.cycleDuration)
@@ -267,9 +296,11 @@ struct JournalSystemMotionPlayback:View {
                 if index != last {
                     let next=await JournalSystemMotionFrames.shared.asyncFrame(config.preset,index:index,maximum:config.maximum)
                     guard !Task.isCancelled else{return}
-                    if let next {frame=next;framePreset=config.preset;last=index}
+                    if let next {
+                        frame=next;framePreset=config.preset;frameScope=identity;failedScope=nil;last=index
+                        if let key=config.scopeKey {scope?.continuity.remember(UIImage(cgImage:next),frame:String(index),for:key)}
+                    } else if frameScope != identity && retained==nil && poster==nil {failedScope=identity;return}
                 }
-                // One pending decode per view; skip late frames.
                 do {try await clock.sleep(until:max(deadline,clock.now+tick/2))}
                 catch {return}
             }

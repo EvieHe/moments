@@ -225,12 +225,13 @@ struct NotebookMaterialCover: View {
 struct AppearanceColorControls: View {
     @Binding var color: JournalRGB
     var swatches=true
+    var palette:[JournalRGB]=HomeAppearancePalette.colors
     @State private var hex = ""
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             if swatches {
                 LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:2),count:6),spacing:4) {
-                    ForEach(Array(HomeAppearancePalette.colors.enumerated()),id:\.offset) { _,swatch in
+                    ForEach(Array(palette.enumerated()),id:\.offset) { _,swatch in
                         Button {color=swatch} label:{
                             Circle().fill(swatch.color).frame(width:30,height:30)
                                 .padding(5).overlay {Circle().strokeBorder(Color.primary.opacity(swatch==color ? 0.85:0.10),lineWidth:swatch==color ? 2:1)}

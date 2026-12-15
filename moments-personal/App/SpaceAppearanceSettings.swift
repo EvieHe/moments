@@ -538,7 +538,7 @@ struct DefaultPaperSettings:View {
     }
     init(store:PersonalStore,sampleDay:String?) {
         self.store=store;self.sampleDay=sampleDay
-        _draft=State(initialValue:.init(finish:store.notebook.defaultFinish ?? .fine,color:store.notebook.defaultPaperColor))
+        _draft=State(initialValue:.init(finish:store.notebook.defaultFinish ?? .fine,color:store.notebook.defaultPaperColor ?? CreationPaperAppearance.warmIvory))
     }
     private var sampleColor:JournalRGB {
         draft.color ?? SpacePalette.rgb(draft.finish == .fine ? "#FBF8F1":draft.finish == .rough ? "#EBDDD1":"#F5F1EB")
@@ -554,8 +554,8 @@ struct DefaultPaperSettings:View {
             }.pickerStyle(.segmented)
         },controls:{
             Text(studioText("纸张颜色","Paper color")).font(.headline)
-            AppearanceColorControls(color:Binding(get:{sampleColor},set:{draft.color=$0}))
-            Button(studioText("恢复默认","Restore default")) {draft=Draft(finish:.fine,color:nil)}
+            AppearanceColorControls(color:Binding(get:{sampleColor},set:{draft.color=$0}),palette:CreationPaperAppearance.palette)
+            Button(studioText("恢复默认","Restore default")) {draft=Draft(finish:.fine,color:CreationPaperAppearance.warmIvory)}
             if let error {Text(error).font(.caption).foregroundStyle(.red)}
         }).navigationTitle(studioText("默认纸张","Default paper")).navigationBarTitleDisplayMode(.inline)
             .task(id:draft) {

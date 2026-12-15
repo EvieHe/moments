@@ -57,6 +57,7 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.journalMotionLoad) private var motionLoad
     @Environment(\.journalSystemMotionIDs) private var activeIDs
+    @Environment(\.notebookPlaybackScope) private var scope
     private var systemAllowed:Bool {
         guard let activeIDs,let layer else{return true}
         return activeIDs.contains(layer.id)
@@ -95,28 +96,39 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
             if let preset=recipe.systemPreset {
                 if !recipe.paused,let sampleTime,sampleTime.isFinite {
                     presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:sampleTime,speed:recipe.speed,duration:preset.cycleDuration))
-                } else if playing,systemAllowed,!recipe.paused,scenePhase == .active,!reducedMotion {
+                } else if !recipe.paused {
+                    let active=playing && systemAllowed && scenePhase == .active && !reducedMotion
                     if preset.usesProceduralMotion {
                         masked(JournalCoffeeMotionPlayback(preset:preset,speed:recipe.speed,
                             rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),
-                            perspective:recipe.resolvedPerspective,brightness:recipe.resolvedBrightness,text:recipe.resolvedRingText)
+                            perspective:recipe.resolvedPerspective,brightness:recipe.resolvedBrightness,text:recipe.resolvedRingText,playing:active)
                             .opacity(layer?.displayOpacity ?? 1))
                     } else {
+                        // Keep the same view and its last frame while eligibility
+                        // changes; no main-thread PNG decode on a scroll tick.
                         masked(JournalSystemMotionPlayback(preset:preset,speed:recipe.speed,
-                            rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),brightness:recipe.resolvedBrightness)
+                            rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),brightness:recipe.resolvedBrightness,playing:active)
                             .opacity(layer?.displayOpacity ?? 1))
                     }
                 } else {presetArtwork(preset,phase:preset.posterPhase)}
             } else {masked(JournalSystemMotionMissing().opacity(layer?.displayOpacity ?? 1))}
         } else if let recipe,recipe.valid,!recipe.paused,let sampleTime,sampleTime.isFinite {
             animated(recipe,time:sampleTime)
-        } else if let recipe,recipe.valid,playing,!recipe.paused,scenePhase == .active,!reducedMotion {
+        } else if let recipe,recipe.valid,!recipe.paused {
             let period=recipe.cycleDuration/recipe.speed
             let fps=JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24)
-            TimelineView(.animation(minimumInterval:1.0/Double(fps),paused:false)) { _ in
-                // Monotonic, period-aligned phase: no restart on remount and
-                // no discontinuity every 60 seconds at fractional speeds.
-                animated(recipe,time:ProcessInfo.processInfo.systemUptime.truncatingRemainder(dividingBy:period))
+            let active=playing && scenePhase == .active && !reducedMotion
+            let key=scope?.key("effect|"+recipe.effect.rawValue+"|"+String(recipe.speed)+"|"+String(recipe.cycleDuration))
+            TimelineView(.animation(minimumInterval:1.0/Double(fps),paused:!active)) { _ in
+                let seconds:Double?=active
+                    ? ProcessInfo.processInfo.systemUptime.truncatingRemainder(dividingBy:period)
+                    : key.flatMap{scope?.continuity.lastSample($0)}
+                Group {
+                    if let seconds {animated(recipe,time:seconds)}
+                    else {masked(artwork())}
+                }.onChange(of:seconds,initial:true) {_,value in
+                    if active,let value,let key {scope?.continuity.rememberSample(value,for:key)}
+                }
             }
         } else {masked(artwork())}
     }

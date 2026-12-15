@@ -1283,6 +1283,31 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testNotebookShelfShortDragCancelsAndFullReturnKeepsAnchor() throws {
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        openLibrary(app,section:"Journals")
+        let back=app.buttons["Back to journal"]
+        let viewport=app.descendants(matching:.any)["book-pages-viewport"].firstMatch
+        let cover=app.buttons["cover-"+fixture.day]
+        XCTAssertTrue(cover.waitForExistence(timeout:8))
+        XCTAssertTrue(viewport.waitForExistence(timeout:8))
+        let center=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.65))
+        center.press(forDuration:0.1,thenDragTo:center.withOffset(CGVector(dx:0,dy:-32)))
+        XCTAssertTrue(back.waitForExistence(timeout:8),"Short upward drag must cancel without closing the notebook")
+        XCTAssertTrue(cover.waitForExistence(timeout:8))
+        let begin=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.8))
+        let end=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.15))
+        begin.press(forDuration:0.08,thenDragTo:end)
+        let diary=app.buttons["notebook-diary"]
+        let restored=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in diary.exists && diary.isHittable && !back.exists},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:8),.completed)
+        diary.tap()
+        XCTAssertTrue(cover.waitForExistence(timeout:8),"Reopening must retain the same paper identity")
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+    }
+
+    @MainActor
     func testCalendarBannerReturnRestoresBrowsePosition() throws {
         let fixture = try mixedJournalBackup()
         let app = app(run: UUID().uuidString, backup: fixture.data)

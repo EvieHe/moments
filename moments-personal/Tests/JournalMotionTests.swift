@@ -9,6 +9,10 @@ final class JournalMotionTests: XCTestCase {
         let pageB=NotebookPlaybackScope(continuity:state,page:"b")
         let a=pageA.key("movie|clip"),b=pageB.key("movie|clip")
         XCTAssertNotEqual(a,b)
+        let layer=UUID(),other=UUID()
+        XCTAssertEqual(pageA.layer(layer).key("movie"),pageA.layer(layer).key("movie"))
+        XCTAssertNotEqual(pageA.layer(layer).key("movie"),pageA.layer(other).key("movie"))
+        XCTAssertNotEqual(pageA.layer(layer).key("movie"),pageB.layer(layer).key("movie"))
         XCTAssertEqual(state.elapsed(a,now:100),0)
         XCTAssertEqual(state.elapsed(a,now:100.25),0.25,accuracy:0.001)
         XCTAssertEqual(state.elapsed(b,now:100.25),0)
@@ -59,17 +63,113 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertEqual(center.opacity,1)
         XCTAssertEqual(center.offset,0)
         XCTAssertEqual(center.degrees,0)
+        XCTAssertLessThanOrEqual(abs(side.degrees),22)
         XCTAssertLessThan(side.opacity,center.opacity)
         XCTAssertLessThan(side.depth,center.depth)
         XCTAssertEqual(far.opacity,0,accuracy:0.001)
     }
-    func testNotebookStickerMotionKeepsPhotosAndTextFixed() {
+    func testNotebookMaterialMotionKeepsFixedStructureAndMovesLooseMedia() {
         let photo = PersonalLayer(sticker:"photo",at:.center,kind:.photo)
         let sticker = PersonalLayer(sticker:"sticker",at:.center,kind:.sticker)
         let motion = NotebookStickerMotion(displacement:8)
-        XCTAssertEqual(motion.offset(photo,order:0),.zero)
+        XCTAssertNotEqual(motion.offset(photo,order:0),.zero)
         XCTAssertNotEqual(motion.offset(sticker,order:0),.zero)
+        XCTAssertLessThan(abs(motion.offset(photo,order:0).width),abs(motion.offset(sticker,order:0).width))
+        var fixed=photo;fixed.locked=true
+        XCTAssertEqual(motion.offset(fixed,order:0),.zero)
+        fixed=photo;fixed.calendarSlotDate="2026-12-15"
+        XCTAssertEqual(motion.offset(fixed,order:0),.zero)
+        XCTAssertTrue(NotebookBrowseGeometry.shouldMount(distance:2.9))
+        XCTAssertFalse(NotebookBrowseGeometry.shouldMount(distance:3.1))
         XCTAssertEqual(NotebookStickerMotion.zero.offset(sticker,order:0),.zero)
+    }
+
+    @MainActor func testReaderMotionAndPagePlanResetAreIndependent() {
+        let reader=NotebookReaderMotion()
+        reader.update(offset:80,inertia:-5)
+        XCTAssertEqual(reader.sample.offset,80)
+        XCTAssertEqual(reader.sample.inertia,-5)
+        reader.reset()
+        XCTAssertEqual(reader.sample.offset,0)
+        XCTAssertEqual(reader.sample.inertia,0)
+        let pager=NotebookPagerMotion()
+        var builds=0
+        func plan()->NotebookPagerPagePlan {
+            builds+=1
+            return .init(page:PersonalPage(),size:CGSize(width:200,height:260),motionCount:0,accessibilityTitle:"Page")
+        }
+        let viewport=CGSize(width:390,height:600)
+        _=pager.preparedPage("page-a",revision:1,viewport:viewport,build:plan)
+        _=pager.preparedPage("page-a",revision:1,viewport:viewport,build:plan)
+        XCTAssertEqual(builds,1)
+        _=pager.preparedPage("page-b",revision:1,viewport:viewport,build:plan)
+        _=pager.preparedPage("page-a",revision:2,viewport:viewport,build:plan)
+        _=pager.preparedPage("page-a",revision:2,viewport:CGSize(width:430,height:600),build:plan)
+        XCTAssertEqual(builds,4)
+    }
+
+    @MainActor func testCoarsePagerWindowAndReaderRegrab() {
+        let window=NotebookPagerWindow()
+        window.update(1.02)
+        XCTAssertEqual(window.position,1)
+        window.update(1.24)
+        XCTAssertEqual(window.position,1)
+        window.update(1.26)
+        XCTAssertEqual(window.position,1.25)
+        let reader=NotebookReaderMotion()
+        reader.drag(offset:-80,motionEnabled:true,time:100)
+        reader.interrupt()
+        XCTAssertEqual(reader.sample.offset,-80)
+        reader.drag(offset:-60,motionEnabled:true,time:100.02)
+        XCTAssertEqual(reader.sample.offset,-60)
+        reader.reset()
+        XCTAssertEqual(reader.sample.inertia,0)
+    }
+
+    func testNeighborPrefetchInterleavesDensePagesWithoutDuplicateAssets() {
+        let dense=(0..<100).map{"dense-\($0)"}
+        let result=PersonalStore.interleavedPreviewKeys([dense,["other-bg","dense-0","other-photo"]],limit:5)
+        XCTAssertEqual(result,["dense-0","other-bg","dense-1","dense-2","other-photo"])
+        XCTAssertEqual(PersonalStore.interleavedPreviewKeys([["","a","a"],["a","b"]],limit:8),["a","b"])
+        XCTAssertTrue(PersonalStore.interleavedPreviewKeys([dense],limit:0).isEmpty)
+    }
+
+    func testCoverRegrabDoesNotJumpAndSupportsReversal() {
+        for progress:CGFloat in [0,0.2,0.5,0.8,1] {
+            for translation:CGFloat in [-100,-20,0,20,100] {
+                let base=NotebookBrowseGeometry.regrabBase(presentation:progress,translation:translation,travel:270)
+                XCTAssertEqual(NotebookBrowseGeometry.returnProgress(base:base,translation:translation),progress,accuracy:0.00001)
+            }
+        }
+        XCTAssertTrue(NotebookBrowseGeometry.shouldFinishReturn(progress:0.4,translation:CGSize(width:0,height:-30),projected:CGSize(width:0,height:-40)))
+        XCTAssertFalse(NotebookBrowseGeometry.shouldFinishReturn(progress:0.8,translation:CGSize(width:0,height:-20),projected:CGSize(width:0,height:-22)))
+        XCTAssertFalse(NotebookBrowseGeometry.shouldFinishReturn(progress:0.7,translation:CGSize(width:0,height:35),projected:CGSize(width:0,height:70)))
+    }
+
+    @MainActor func testMotionSamplesAreIsolatedAndBounded() {
+        let continuity=NotebookPlaybackContinuity()
+        let first=NotebookPlaybackScope(continuity:continuity,page:"first").layer(UUID())
+        let second=NotebookPlaybackScope(continuity:continuity,page:"second").layer(UUID())
+        let a=first.key("system"),b=second.key("system")
+        continuity.rememberSample(0.45,for:a)
+        XCTAssertEqual(continuity.lastSample(a),0.45)
+        XCTAssertNil(continuity.lastSample(b))
+        continuity.rememberSample(.nan,for:a)
+        XCTAssertEqual(continuity.lastSample(a),0.45)
+        for i in 0..<100 {continuity.rememberSample(0.5,for:"asset-\(i)")}
+        XCTAssertNil(continuity.lastSample(a))
+        continuity.reset()
+        XCTAssertNil(continuity.lastSample("asset-99"))
+    }
+
+    func testDefaultReaderArrivalDoesNotOverrideAuthoredNone() {
+        XCTAssertEqual(NotebookArrivalPolicy.resolved(nil).effect,.together)
+        var authored=JournalPageRevealRecipe.initial;authored.effect = .none
+        XCTAssertEqual(NotebookArrivalPolicy.resolved(authored),authored)
+        var fixed=PersonalLayer(sticker:"photo",at:.center,kind:.photo)
+        XCTAssertTrue(NotebookArrivalPolicy.eligible(fixed,authored:nil))
+        fixed.locked=true
+        XCTAssertFalse(NotebookArrivalPolicy.eligible(fixed,authored:nil))
     }
 
     func testNewMotionFollowsLayerOrderButLegacyReadingOrderDecodes() throws {

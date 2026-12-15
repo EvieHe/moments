@@ -73,6 +73,25 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(restored.notebook.selectedSpaceTheme?.name,"Evening")
     }
 
+    func testUnifiedExperienceWarmPaperDefaultIsNonDestructive() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        XCTAssertFalse(store.hasVisibleContent(PersonalDay.today))
+        let draft=try store.beginCreationDraft(in:.diary,day:PersonalDay.today)
+        let page=store.displayPage(draft)
+        XCTAssertEqual(page.paperColor,CreationPaperAppearance.warmIvory)
+        XCTAssertEqual(page.paperMaterial,CreationPaperAppearance.material(for:.fine))
+        XCTAssertFalse(page.hasContent)
+        store.cancelCreationDraft(draft)
+        XCTAssertFalse(store.hasVisibleContent(PersonalDay.today))
+        try store.setDefaultPaper(finish:.fine,color:nil)
+        let explicit=try store.beginCreationDraft(in:.diary,day:PersonalDay.today)
+        XCTAssertEqual(store.displayPage(explicit).paperColor,CreationPaperAppearance.warmIvory)
+        store.cancelCreationDraft(explicit)
+        XCTAssertEqual(CreationPaperAppearance.palette.count,6)
+    }
+
     func testR7DefaultPaperDoesNotRewritePagesOrCreateCalendarRecords() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}

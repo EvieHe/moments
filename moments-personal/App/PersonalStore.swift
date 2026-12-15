@@ -2246,7 +2246,7 @@ final class PersonalStore: ObservableObject {
 
     /// Apply only to newly created paper, before any explicit template/style.
     private static func applyCreationColor(_ page:inout PersonalPage,in value:PersonalNotebook) {
-        guard let color=value.defaultPaperColor else{return}
+        let color=value.defaultPaperColor ?? CreationPaperAppearance.warmIvory
         page.paperColor=color
         page.paperMaterial=CreationPaperAppearance.material(for:page.finish)
         page.creationPaperMaterial=page.paperMaterial
@@ -2481,32 +2481,45 @@ final class PersonalStore: ObservableObject {
         return await thumbnail(key, tier: tier)
     }
 
-    // Same preview tier used by JournalStaticCanvas in the single-page
-    // browser. Deduplicate and bound the work; the existing thumbnail cache
-    // coalesces any in-flight loads from mounted neighbouring pages.
+    /// Each nearby sheet receives an initial resource budget before any
+    /// single dense sheet fills the entire queue. No writes or extra caches.
+    nonisolated static func interleavedPreviewKeys(_ rows:[[String]],limit:Int)->[String] {
+        guard limit>0 else{return []}
+        var seen=Set<String>(),result:[String]=[]
+        let count=rows.map(\.count).max() ?? 0
+        for index in 0..<count {
+            for row in rows where row.indices.contains(index) {
+                let key=row[index]
+                if !key.isEmpty,seen.insert(key).inserted {
+                    result.append(key)
+                    if result.count>=limit {return result}
+                }
+            }
+        }
+        return result
+    }
+    private func previewKeys(_ page:PersonalPage)->[String] {
+        (page.paperBackground.map{[$0.still]} ?? []) + page.items.filter(\.hasMedia).map(\.sticker)
+    }
+    private func warmPreviewRows(_ rows:[[String]],limit:Int) async {
+        for key in Self.interleavedPreviewKeys(rows,limit:limit) {
+            guard !Task.isCancelled else{return}
+            _=await thumbnail(key,tier:.medium)
+        }
+    }
     func prefetchBookCovers(_ keys:[String],around current:String) async {
         guard let index=keys.firstIndex(of:current) else {return}
         let neighbours=[index,index+1,index-1].filter{keys.indices.contains($0)}
-        var seen=Set<String>()
-        for i in neighbours {
-            for layer in displayPage(keys[i]).items where layer.hasMedia {
-                guard !Task.isCancelled,seen.count<48 else {return}
-                if seen.insert(layer.sticker).inserted {_=await thumbnail(layer.sticker,tier:.medium)}
-            }
-        }
+        let rows=neighbours.map{previewKeys(displayPage(keys[$0]))}
+        await warmPreviewRows(rows,limit:48)
     }
 
     func prefetchPaperNeighbours(_ day: String) async {
-        let days = visibleDays
-        guard let index = days.firstIndex(of: day) else { return }
-        let neighbours = [index - 1, index + 1].filter { days.indices.contains($0) }
-        var seen = Set<String>()
-        for i in neighbours {
-            for item in page(days[i]).items.filter(\.hasMedia).prefix(3) {
-                guard !Task.isCancelled else { return }
-                if seen.insert(item.sticker).inserted { _ = await thumbnail(item.sticker, tier: .medium) }
-            }
-        }
+        let days=pageKeys(bookRef(day))
+        guard let index=days.firstIndex(of:day) else{return}
+        let neighbours=[index+1,index-1].filter{days.indices.contains($0)}
+        let rows=neighbours.map{previewKeys(displayPage(days[$0]))}
+        await warmPreviewRows(rows,limit:32)
     }
 
     nonisolated static func stickerPixelEdge(_ data: Data) -> Double? {

@@ -193,7 +193,11 @@ final class HomeVisualGeometryTests: XCTestCase {
         XCTAssertEqual(HomeVisualGeometry.readerReturnLift(0),0,accuracy:0.001)
         XCTAssertEqual(HomeVisualGeometry.readerReturnLift(1),0,accuracy:0.001)
         XCTAssertEqual(HomeVisualGeometry.readerReturnLift(0.5),-32,accuracy:0.001)
-        XCTAssertEqual(HomeVisualGeometry.notebookFlightDuration,0.56)
+        XCTAssertEqual(HomeVisualGeometry.notebookFlightDuration,0.42)
+        XCTAssertEqual(HomeVisualGeometry.notebookFlightRemainingDuration(from:0,to:1),0.42,accuracy:0.00001)
+        XCTAssertEqual(HomeVisualGeometry.notebookFlightRemainingDuration(from:1,to:0),0.42,accuracy:0.00001)
+        XCTAssertEqual(HomeVisualGeometry.notebookFlightRemainingDuration(from:0.5,to:0.5),0.12,accuracy:0.00001)
+        XCTAssertEqual(HomeVisualGeometry.notebookFlightRemainingDuration(from:0.2,to:0.8),HomeVisualGeometry.notebookFlightRemainingDuration(from:0.8,to:0.2),accuracy:0.00001)
         XCTAssertLessThan(HomeVisualGeometry.coverFlight(0.2,referenceWidth:403).angle,0)
     }
 
