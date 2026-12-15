@@ -456,6 +456,34 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertEqual(store.pageKeys(ref),[first,second])
     }
 
+    func testObjectDragPresentationRejectsInvalidAndResets() {
+        let state=EditorObjectDragPresentation()
+        let paper=CGRect(x:0,y:0,width:340,height:453)
+        let result=PaperAlignment.resolve(rect:CGRect(x:2,y:1,width:50,height:70),paper:paper,peers:[])
+        state.update(translation:CGSize(width:12,height:4),alignment:result)
+        XCTAssertEqual(state.translation,CGSize(width:12,height:4))
+        XCTAssertEqual(state.alignment,result)
+        state.update(translation:CGSize(width:CGFloat.nan,height:0),alignment:.init())
+        XCTAssertEqual(state.translation,CGSize(width:12,height:4))
+        state.reset()
+        XCTAssertEqual(state.translation,.zero)
+        XCTAssertEqual(state.alignment,.init())
+    }
+
+    func testPreparedAlignmentPreservesHysteresisAndTieOrder() {
+        let paper=CGRect(x:0,y:0,width:340,height:453)
+        let peers=(0..<30).map {CGRect(x:$0*7,y:$0*11,width:30,height:40)}
+        let guides=PaperAlignment.Guides(paper:paper,peers:peers)
+        var previous=PaperAlignment.Result()
+        for x in stride(from:-10,through:350,by:2) {
+            let rect=CGRect(x:x,y:60,width:51,height:73)
+            let reference=PaperAlignment.resolve(rect:rect,paper:paper,peers:peers,previous:previous)
+            let prepared=PaperAlignment.resolve(rect:rect,guides:guides,previous:previous)
+            XCTAssertEqual(reference,prepared)
+            previous=prepared
+        }
+    }
+
     func testCancelledThumbnailRequestDoesNotScheduleDecode() async {
         let loader=JournalThumbnailLoader()
         let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

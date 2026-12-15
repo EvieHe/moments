@@ -733,12 +733,14 @@ struct PersonalRoot: View {
     @State private var paperMultiSelection: Set<UUID>?
     @State private var paperMultiOrder:[UUID]=[]
     @State private var paperMultiPrevious: UUID?
-    @State private var move: CGSize = .zero
-    @State private var liveScale: CGFloat = 1
-    @State private var liveRotation: Angle = .zero
-    @State private var activeAlignment = PaperAlignment.Result()
+    // Presentation samples never invalidate PersonalRoot. Only the selected
+    // object's artwork, detached chrome and guide overlay observe this clock.
+    @State private var objectDragPresentation = EditorObjectDragPresentation()
+    private var move: CGSize {objectDragPresentation.translation}
+    private let liveScale: CGFloat = 1
+    private let liveRotation: Angle = .zero
+    private var activeAlignment: PaperAlignment.Result {objectDragPresentation.alignment}
     @State private var transformOwner: UUID?
-    @State private var alignmentPeers: [CGRect] = []
     @EditorHeapState private var objectMoveSession: ObjectMoveSession? = nil
 
     // Freeze the starting geometry and instance for the entire physical drag.
@@ -752,7 +754,8 @@ struct PersonalRoot: View {
         let center: CGPoint
         let bounds: CGSize
         let paperSize: CGSize
-        let peers: [CGRect]
+        let guides: PaperAlignment.Guides
+        let page: PersonalPage
     }
     @State private var paperPreview: PaperFinish?
     @State private var stickerStyle = false
@@ -5858,18 +5861,8 @@ struct PersonalRoot: View {
                         .accessibilityHidden(true)
                         .zIndex(9_999)
                 }
-                if let x = activeAlignment.x?.guide {
-                    Rectangle().fill(theme.ink.opacity(0.35))
-                        .frame(width: 1, height: size.height)
-                        .position(x: x, y: size.height / 2)
-                        .allowsHitTesting(false).accessibilityHidden(true).zIndex(10_000)
-                }
-                if let y = activeAlignment.y?.guide {
-                    Rectangle().fill(theme.ink.opacity(0.35))
-                        .frame(width: size.width, height: 1)
-                        .position(x: size.width / 2, y: y)
-                        .allowsHitTesting(false).accessibilityHidden(true).zIndex(10_000)
-                }
+                EditorObjectAlignmentGuides(presentation:objectDragPresentation,size:size,ink:theme.ink)
+                    .allowsHitTesting(false).accessibilityHidden(true).zIndex(10_000)
             }
             .overlay {
                 if capture.held != nil {
@@ -5944,7 +5937,7 @@ struct PersonalRoot: View {
             }
         }
         .rotationEffect(.degrees(layer.angle))
-        .position(x:board.local(layer.at).x + (transformOwner == layer.id ? move.width : 0),y:board.local(layer.at).y + (transformOwner == layer.id ? move.height : 0))
+        .modifier(EditorObjectDragPosition(presentation:objectDragPresentation,enabled:transformOwner == layer.id,center:board.local(layer.at)))
         .accessibilityLabel(Text("Write here"))
         .accessibilityIdentifier("journal-text")
         .contextMenu {
@@ -6246,7 +6239,6 @@ struct PersonalRoot: View {
         let logical = layer.logicalSize(aspect: aspect)
         let stamp = CGSize(width: logical.width * unit, height: logical.height * unit)
         let center = board.local(layer.at)
-        let translation = chosen ? move : .zero
         let transform=DragGesture(minimumDistance:5,coordinateSpace:.named("personalCapture"))
             .updating($objectGestureActive) { _,state,transaction in
                 state=true;transaction.animation=nil
@@ -6262,9 +6254,10 @@ struct PersonalRoot: View {
                       board.unit.isFinite, board.unit > 0,
                       value.translation.width.isFinite, value.translation.height.isFinite else { return }
                 if transformOwner==nil {
-                    guard let original=store.displayPage(day).items.first(where: { $0.id == layer.id }),
+                    let page=store.displayPage(day)
+                    guard let original=page.items.first(where: { $0.id == layer.id }),
                           original == layer, original.locked != true else { return }
-                    let peers=store.displayPage(day).items.filter{$0.id != layer.id}.map { item -> CGRect in
+                    let peers=page.items.filter{$0.id != layer.id}.map { item -> CGRect in
                         let imageAspect = !item.hasMedia ? 1 : store.cachedPaperImage(item.sticker).map { Double($0.size.width/max(1,$0.size.height)) } ?? 1
                         let bounds=item.rotatedSize(item.logicalSize(aspect:imageAspect))
                         let location=board.local(item.at)
@@ -6275,7 +6268,7 @@ struct PersonalRoot: View {
                     guard [center.x,center.y,bounds.width,bounds.height,size.width,size.height].allSatisfy(\.isFinite) else { return }
                     resetTransform()
                     objectMoveSession=ObjectMoveSession(day:day,revision:store.manifestRevision,original:original,board:board,center:center,
-                        bounds:bounds,paperSize:size,peers:peers)
+                        bounds:bounds,paperSize:size,guides:PaperAlignment.Guides(paper:CGRect(origin:.zero,size:size),peers:peers),page:page)
                     transformOwner=layer.id;selection=layer.id
                 }
                 guard let session=objectMoveSession,session.original.id == layer.id,session.day == day,session.revision==store.manifestRevision else { return }
@@ -6283,19 +6276,17 @@ struct PersonalRoot: View {
                 let u=session.board.unit
                 let rect=CGRect(x:session.center.x+raw.width-session.bounds.width*u/2,
                     y:session.center.y+raw.height-session.bounds.height*u/2,width:session.bounds.width*u,height:session.bounds.height*u)
-                let result=PaperAlignment.resolve(rect:rect,paper:CGRect(origin:.zero,size:session.paperSize),peers:session.peers,previous:activeAlignment)
+                let result=PaperAlignment.resolve(rect:rect,guides:session.guides,previous:activeAlignment)
                 if result.entersGuide(from:activeAlignment) { UISelectionFeedbackGenerator().selectionChanged() }
-                if activeAlignment != result { activeAlignment=result }
                 var next=CGSize(width:raw.width+result.dx,height:raw.height+result.dy)
                 if session.original.permitsIndependentPaperClipping || session.original.supportsAuthoredMediaOverflow {
-                    let page=store.displayPage(day)
                     let desired=session.board.logical(CGPoint(x:session.center.x+next.width,y:session.center.y+next.height))
-                    if let position=page.independentFixedPosition(for:session.original,near:desired) {
+                    if let position=session.page.independentFixedPosition(for:session.original,near:desired) {
                         let local=session.board.local(position)
                         next=CGSize(width:local.x-session.center.x,height:local.y-session.center.y)
                     }
                 }
-                if move != next { move=next }
+                objectDragPresentation.update(translation:next,alignment:result)
             }
             .onEnded { value in
                 guard transformOwner==layer.id,let session=objectMoveSession,
@@ -6303,7 +6294,7 @@ struct PersonalRoot: View {
                 let raw=value.translation,u=session.board.unit
                 let rect=CGRect(x:session.center.x+raw.width-session.bounds.width*u/2,
                     y:session.center.y+raw.height-session.bounds.height*u/2,width:session.bounds.width*u,height:session.bounds.height*u)
-                let alignment=PaperAlignment.resolve(rect:rect,paper:CGRect(origin:.zero,size:session.paperSize),peers:session.peers,previous:activeAlignment)
+                let alignment=PaperAlignment.resolve(rect:rect,guides:session.guides,previous:activeAlignment)
                 let translation=CGSize(width:raw.width+alignment.dx,height:raw.height+alignment.dy)
                 // Consume the session once, even if SwiftUI delivers a late
                 // end/cancel from a rebuilt view. Never overwrite a newer edit.
@@ -6371,7 +6362,7 @@ struct PersonalRoot: View {
         let positioned = AnyView(artwork
             .journalRotatedArtwork(size:stamp,angle:angle,scale:objectScale*landing)
             .contentShape(JournalRotatedObjectHitShape(layer:layer,chosen:chosen,size:stamp,angle:angle,scale:objectScale*landing))
-            .position(x: center.x + translation.width, y: center.y + translation.height))
+            .modifier(EditorObjectDragPosition(presentation:objectDragPresentation,enabled:chosen,center:center)))
         let handleDoubleTap = {
             guard !paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true else { return }
             if layer.isText {
@@ -6461,9 +6452,11 @@ struct PersonalRoot: View {
                 }.frame(width:logical.width*board.unit,height:logical.height*board.unit)
                     .scaleEffect(multi ? 1:liveScale)
                     .rotationEffect(.degrees(layer.angle+(multi ? 0:liveRotation.degrees)))
-                    .position(x:center.x+(multi ? 0:move.width),y:center.y+(multi ? 0:move.height))
+                    .modifier(EditorObjectDragPosition(presentation:objectDragPresentation,enabled:!multi,center:center))
                 if !multi && layer.locked != true && !paperPinching && !layer.isText && layer.decoration?.kind != .curve {
-                    mediaScreenHandles(layer,day:day,size:size,aspect:aspect,center:center,logical:logical,board:board)
+                    EditorObjectDragHandles(presentation:objectDragPresentation,center:center) { liveCenter in
+                        mediaScreenHandles(layer,day:day,size:size,aspect:aspect,center:liveCenter,logical:logical,board:board)
+                    }
                 }
             }
         }
@@ -6488,8 +6481,8 @@ struct PersonalRoot: View {
     }
 
     private func resetTransform() {
-        move = .zero; liveScale = 1; liveRotation = .zero
-        activeAlignment = .init(); transformOwner = nil; alignmentPeers = []; objectMoveSession = nil
+        objectDragPresentation.reset()
+        transformOwner = nil; objectMoveSession = nil
         widthProposal = nil; widthOriginal = nil
         objectAnchor = nil; objectDrag = .zero
     }
@@ -12715,6 +12708,67 @@ struct PersonalRoot: View {
         }
     }
 
+}
+
+/// A single sample per physical drag, with no document write or root update.
+@MainActor
+final class EditorObjectDragPresentation: ObservableObject {
+    struct Sample: Equatable {
+        var translation:CGSize = .zero
+        var alignment = PaperAlignment.Result()
+    }
+    @Published private(set) var sample = Sample()
+    var translation:CGSize {sample.translation}
+    var alignment:PaperAlignment.Result {sample.alignment}
+    func update(translation:CGSize,alignment:PaperAlignment.Result) {
+        guard translation.width.isFinite,translation.height.isFinite else{return}
+        let next=Sample(translation:translation,alignment:alignment)
+        if next != sample {sample=next}
+    }
+    func reset() {update(translation:.zero,alignment:.init())}
+}
+
+@MainActor
+private struct EditorObjectDragPosition: ViewModifier {
+    let presentation:EditorObjectDragPresentation
+    let enabled:Bool
+    let center:CGPoint
+    func body(content:Content)->some View {
+        if enabled {
+            EditorObjectDragHandles(presentation:presentation,center:center) {point in
+                content.position(point)
+            }
+        } else {content.position(center)}
+    }
+}
+
+@MainActor
+private struct EditorObjectDragHandles<Content:View>:View {
+    @ObservedObject var presentation:EditorObjectDragPresentation
+    let center:CGPoint
+    @ViewBuilder let content:(CGPoint)->Content
+    var body:some View {
+        content(CGPoint(x:center.x+presentation.translation.width,y:center.y+presentation.translation.height))
+    }
+}
+
+@MainActor
+private struct EditorObjectAlignmentGuides:View {
+    @ObservedObject var presentation:EditorObjectDragPresentation
+    let size:CGSize
+    let ink:Color
+    var body:some View {
+        ZStack {
+            if let x=presentation.alignment.x?.guide {
+                Rectangle().fill(ink.opacity(0.35)).frame(width:1,height:size.height)
+                    .position(x:x,y:size.height/2)
+            }
+            if let y=presentation.alignment.y?.guide {
+                Rectangle().fill(ink.opacity(0.35)).frame(width:size.width,height:1)
+                    .position(x:size.width/2,y:y)
+            }
+        }.frame(width:size.width,height:size.height)
+    }
 }
 
 @MainActor
