@@ -1005,6 +1005,71 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(archiveStore.displayPage(day),expanded,"A stale preview must not change the newer page")
     }
 
+    func testEmptySummerFirstFillRetriesFourOriginalsAndReopensInOrder() throws {
+        let root=directory(),fm=FileManager.default
+        defer {try? fm.removeItem(at:root)}
+        let store=PersonalStore(root:root),recipe=MomentTemplate(.summer)
+        let before=store.notebook
+        let key=try store.beginCreationDraft(in:.diary,day:PersonalDay.today,template:recipe)
+        let original=store.displayPage(key)
+        let data=try [UIColor.red,.blue,.green,.orange].map{try png($0)}
+        let hashes=data.map{PersonalStore.digest($0)}
+        let stage=try store.stageLayoutPhotos(data.map{.init(still:$0,movie:nil)},day:key)
+        store.beginHistory()
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertEqual(store.studioVacantSlots(in:original).count,4)
+
+        let blocked=root.appendingPathComponent("Notebook.json",isDirectory:true)
+        try fm.createDirectory(at:blocked,withIntermediateDirectories:false)
+        try Data([1]).write(to:blocked.appendingPathComponent("block-write"))
+        XCTAssertThrowsError(try store.fillStudioFromStage(stage,day:key))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertTrue(store.isCreationDraft(key))
+        XCTAssertFalse(store.canUndoEdit)
+        XCTAssertTrue(hashes.allSatisfy{store.bytes($0)==nil})
+        try fm.removeItem(at:blocked)
+
+        let filled=try store.fillStudioFromStage(stage,day:key)
+        XCTAssertEqual(filled.map(\.sticker),hashes)
+        XCTAssertEqual(filled.map(\.id),stage.source.items.suffix(4).map(\.id))
+        XCTAssertFalse(store.isCreationDraft(key))
+        XCTAssertThrowsError(try store.fillStudioFromStage(stage,day:key))
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(key),original)
+        XCTAssertFalse(store.canUndoEdit)
+        try store.redoEdit()
+        let reopened=PersonalStore(root:root)
+        XCTAssertTrue(reopened.canOpen(key))
+        let page=reopened.displayPage(key)
+        XCTAssertEqual(page.studio,recipe)
+        XCTAssertTrue(reopened.studioVacantSlots(in:page).isEmpty)
+        let photos=page.items.filter{$0.isPhoto}.sorted{($0.studioSlotIndex ?? -1)<($1.studioSlotIndex ?? -1)}
+        XCTAssertEqual(photos.map(\.sticker),hashes)
+        for (hash,bytes) in zip(hashes,data) {XCTAssertEqual(reopened.bytes(hash),bytes)}
+    }
+
+    func testCancelledTemplatePreviewCannotWriteIntoAnotherDraft() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),recipe=MomentTemplate(.summer)
+        let before=store.notebook
+        let key=try store.beginCreationDraft(in:.diary,day:PersonalDay.today,template:recipe)
+        let data=try png(.red)
+        let stage=try store.stageLayoutPhotos([.init(still:data,movie:nil)],day:key)
+        let preview=store.displayPage(key)
+        let assigned=try store.assigningStudioPreviewFill(stage,preview:preview,slot:2)
+        let proposed=try store.studioFilledPreview(assigned,preview:preview,slot:2)
+        XCTAssertEqual(store.studioVacantSlots(in:proposed).count,3)
+        XCTAssertEqual(store.notebook,before)
+        store.cancelCreationDraft(key)
+        let next=try store.beginCreationDraft(in:.diary,day:PersonalDay.today,template:recipe)
+        XCTAssertThrowsError(try store.fillStudioFromStage(stage,day:key))
+        XCTAssertThrowsError(try store.fillStudioFromStage(stage,day:next))
+        XCTAssertTrue(store.isCreationDraft(next))
+        XCTAssertNil(store.bytes(PersonalStore.digest(data)))
+        XCTAssertEqual(store.notebook,before)
+    }
+
     func testExplicitTemplateFillUsesActualVacanciesAndDoesNotMoveExistingMedia() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

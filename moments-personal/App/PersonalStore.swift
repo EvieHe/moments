@@ -3497,7 +3497,7 @@ final class PersonalStore: ObservableObject {
         next.transientStills=previous.transientStills;next.transientMovies=previous.transientMovies
         next.transientPreviews=previous.transientPreviews
         next.studioPreviewRecipe=previous.studioPreviewRecipe;next.studioPreviewSlots=previous.studioPreviewSlots
-        try validateLayoutMedia(next,source:next.source,day:day,in:notebook)
+        try validateLayoutMedia(next,source:next.source,day:day)
         return next
     }
 
@@ -3634,6 +3634,20 @@ final class PersonalStore: ObservableObject {
         committed=true
     }
 
+    /// Preflight the same in-memory page that write(record:) will validate.
+    /// An untouched creation draft deliberately has no entry in the manifest.
+    /// Never seed the manifest or bypass the second guard inside the transaction.
+    private func validateLayoutMedia(_ staged:StagedLayoutMedia?,source:PersonalPage,day:String) throws {
+        let snapshot:PersonalNotebook
+        if let draft=newPageDraft,draft.key==day {
+            snapshot=try seededNotebook(for:draft)
+        } else {
+            guard Self.canEdit(day,in:notebook) else { throw PersonalStorageError.invalid }
+            snapshot=notebook
+        }
+        try validateLayoutMedia(staged,source:source,day:day,in:snapshot)
+    }
+
     private func validateLayoutMedia(_ staged:StagedLayoutMedia?,source:PersonalPage,day:String,
                                      in value:PersonalNotebook) throws {
         guard let staged else {
@@ -3669,7 +3683,7 @@ final class PersonalStore: ObservableObject {
     /// proposal; the only permitted changed layers are the recipe's targets.
     func applyLayoutRecipe(_ options:JournalFixedLayout.Options,source:PersonalPage,day:String,
                            staged:StagedLayoutMedia?=nil)throws {
-        try validateLayoutMedia(staged,source:source,day:day,in:notebook)
+        try validateLayoutMedia(staged,source:source,day:day)
         guard var recipe=options.recipe,let ratio=source.paperRatio else{throw PersonalStorageError.invalid}
         switch options.composition {
         case .grid:recipe.kind = .grid
@@ -4039,7 +4053,7 @@ final class PersonalStore: ObservableObject {
     func applyCalendarRecipe(_ recipe:JournalCalendarRecipe,source:PersonalPage,day:String,autoFill:Bool,
                              rebuilding:Bool=false,draftID:UUID=UUID(),assignments:[String:UUID]=[:],
                              overflowIDs:Set<UUID>=[],staged:StagedLayoutMedia?=nil)throws {
-        try validateLayoutMedia(staged,source:source,day:day,in:notebook)
+        try validateLayoutMedia(staged,source:source,day:day)
         let result=try calendarProposal(recipe,source:source,autoFill:autoFill,rebuilding:rebuilding,draftID:draftID,assignments:assignments,overflowIDs:overflowIDs)
         try withDurableLayoutFiles(staged) {
             try write {value in
@@ -4364,7 +4378,7 @@ final class PersonalStore: ObservableObject {
     /// subsequent fills and the final atomic application.
     func assigningStudioPreviewFill(_ staged:StagedLayoutMedia,preview:PersonalPage,slot:Int?)throws->StagedLayoutMedia {
         guard let recipe=preview.studio else{throw PersonalStorageError.invalid}
-        try validateLayoutMedia(staged,source:staged.source,day:staged.day,in:notebook)
+        try validateLayoutMedia(staged,source:staged.source,day:staged.day)
         let known=Set(preview.retainedItems.map(\.id))
         let incoming=staged.layers.filter{!known.contains($0.id)}
         let vacant=preview.studioVacantIndices
@@ -4395,7 +4409,7 @@ final class PersonalStore: ObservableObject {
         var result=staged ?? StagedLayoutMedia(day:day,baseline:expected,libraryEntries:[:],layers:[],
             paperRatio:expected.paperRatio ?? bookPaperRatio(bookRef(day)))
         guard result.baseline==expected else{throw PersonalStorageError.invalid}
-        try validateLayoutMedia(result,source:result.source,day:day,in:notebook)
+        try validateLayoutMedia(result,source:result.source,day:day)
         let moved=try studioMovedMediaProposal(preview,id:id,to:target)
         let known=Set(result.source.studioMediaCandidates.map(\.id))
         var assignments:[UUID:Int]=[:]
@@ -4415,7 +4429,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func studioStagedProposal(_ recipe:MomentTemplate,staged:StagedLayoutMedia,keeping:Set<UUID>?=nil)throws->PersonalPage {
-        try validateLayoutMedia(staged,source:staged.source,day:staged.day,in:notebook)
+        try validateLayoutMedia(staged,source:staged.source,day:staged.day)
         return try studioProposalIncludingStage(recipe,staged:staged,keeping:keeping)
     }
 
@@ -4442,7 +4456,7 @@ final class PersonalStore: ObservableObject {
     /// Fill an in-memory proposal at its actual transformed slots. The stage
     /// is still the sole owner of imported bytes until the explicit Use action.
     func studioFilledPreview(_ staged:StagedLayoutMedia,preview:PersonalPage,slot:Int?)throws->PersonalPage {
-        try validateLayoutMedia(staged,source:staged.source,day:staged.day,in:notebook)
+        try validateLayoutMedia(staged,source:staged.source,day:staged.day)
         guard let recipe=preview.studio,let paper=preview.fixedBounds else{throw PersonalStorageError.invalid}
         let known=Set(preview.retainedItems.map(\.id))
         let incoming=staged.layers.filter{!known.contains($0.id)}
@@ -4514,7 +4528,7 @@ final class PersonalStore: ObservableObject {
         }
         if let staged {
             guard recipe != nil,!metadata,!preserveLamplightGrid else{throw PersonalStorageError.invalid}
-            try validateLayoutMedia(staged,source:staged.source,day:day,in:notebook)
+            try validateLayoutMedia(staged,source:staged.source,day:day)
         }
         try withDurableLayoutFiles(staged) {
         try withDurableMediaFiles(stills:stills,movies:movies) {
@@ -4598,7 +4612,7 @@ final class PersonalStore: ObservableObject {
     /// the user's current preset. Import and manifest commit are one transaction.
     @discardableResult
     func fillStudioFromStage(_ staged:StagedLayoutMedia,day:String,slot:Int?=nil) throws -> [PersonalLayer] {
-        try validateLayoutMedia(staged,source:staged.source,day:day,in:notebook)
+        try validateLayoutMedia(staged,source:staged.source,day:day)
         let page=staged.baseline
         guard let recipe=page.studio,let paper=page.fixedBounds else{throw PersonalStorageError.invalid}
         let vacant=studioVacantSlots(in:page)
