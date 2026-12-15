@@ -53,31 +53,117 @@ private struct JournalRasterTaskID:Equatable {
     let enabled:Bool
 }
 
+/// One admission clock for every mounted paper/object. Offscreen candidates
+/// do not each run a polling task. Prioritize the focused page and adapt the
+/// spacing to the last actual raster cost; never queue work on a scroll tick.
+@MainActor
+private final class JournalRasterAdmission {
+    static let shared=JournalRasterAdmission()
+    private struct Waiter {
+        let id:UUID
+        let ready:()->Bool
+        let priority:()->CGFloat
+        let raster:Bool
+        let continuation:CheckedContinuation<Bool,Never>
+    }
+    private var waiters:[Waiter]=[]
+    private var pump:Task<Void,Never>?
+    private var nextRaster:TimeInterval=0
+    private var suspendedUntil:TimeInterval=0
+    func wait(raster:Bool,ready:@escaping()->Bool,priority:@escaping()->CGFloat) async -> Bool {
+        guard !Task.isCancelled,waiters.count<128,ProcessInfo.processInfo.systemUptime>=suspendedUntil else{return false}
+        let id=UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else{continuation.resume(returning:false);return}
+                waiters.append(.init(id:id,ready:ready,priority:priority,raster:raster,continuation:continuation))
+                start()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancel(id) }
+        }
+    }
+    private func cancel(_ id:UUID) {
+        guard let i=waiters.firstIndex(where:{$0.id==id}) else{return}
+        waiters.remove(at:i).continuation.resume(returning:false)
+    }
+    private func start() {
+        guard pump==nil else{return}
+        pump=Task { @MainActor [weak self] in
+            guard let self else{return}
+            while !self.waiters.isEmpty {
+                let now=ProcessInfo.processInfo.systemUptime
+                if now>=self.suspendedUntil {
+                    var best:Int?
+                    for i in self.waiters.indices {
+                        let w=self.waiters[i]
+                        if w.raster && now<self.nextRaster {continue}
+                        guard w.ready() else{continue}
+                        if let old=best {
+                            if w.priority()<self.waiters[old].priority(){best=i}
+                        } else {best=i}
+                    }
+                    if let best {
+                        let w=self.waiters.remove(at:best)
+                        if w.raster {self.nextRaster=now+0.15}
+                        w.continuation.resume(returning:true)
+                    }
+                }
+                if self.waiters.isEmpty {break}
+                try? await Task.sleep(for:.milliseconds(75))
+            }
+            self.pump=nil
+        }
+    }
+    func finished(milliseconds:Double) {
+        guard milliseconds.isFinite,milliseconds>=0 else{return}
+        // Expensive cold renders receive a longer quiet interval rather
+        // than forcing a backlog into the next few frames.
+        nextRaster=max(nextRaster,ProcessInfo.processInfo.systemUptime+min(1.2,max(0.15,milliseconds*0.025)))
+    }
+    func pressure() {
+        suspendedUntil=ProcessInfo.processInfo.systemUptime+5
+        let pending=waiters;waiters.removeAll()
+        for w in pending {w.continuation.resume(returning:false)}
+    }
+}
+
+/// Hard cache accounting instead of relying only on NSCache's advisory cost.
+/// The displayed Image may retain its current pixels until unmounted, but the
+/// cache itself never accumulates an unbounded history of visited pages.
 @MainActor
 private final class JournalPreparedRasterCache {
     static let shared=JournalPreparedRasterCache()
-    private final class Entry:NSObject {
+    private struct Entry {
         let signature:JournalRasterSignature
         let image:UIImage
-        init(signature:JournalRasterSignature,image:UIImage){self.signature=signature;self.image=image}
+        let cost:Int
+        var access:UInt64
     }
-    private let cache=NSCache<NSString,Entry>()
-    private var lastAdmission:TimeInterval = -.infinity
-    private init(){cache.totalCostLimit=32*1024*1024;cache.countLimit=32}
+    private var entries:[String:Entry]=[:]
+    private var cost=0
+    private var access:UInt64=0
+    private let limit=32*1024*1024
     func image(_ request:JournalRasterRequest)->UIImage? {
-        guard let entry=cache.object(forKey:request.key as NSString),entry.signature==request.signature else{return nil}
+        guard var entry=entries[request.key],entry.signature==request.signature else{return nil}
+        access &+= 1;entry.access=access;entries[request.key]=entry
         return entry.image
     }
-    func put(_ image:UIImage,request:JournalRasterRequest){
+    func put(_ image:UIImage,request:JournalRasterRequest) {
         guard let cg=image.cgImage else{return}
-        cache.setObject(Entry(signature:request.signature,image:image),forKey:request.key as NSString,cost:cg.bytesPerRow*cg.height)
+        let bytes=cg.bytesPerRow*cg.height
+        guard bytes>0,bytes<=limit else{return}
+        if let old=entries.removeValue(forKey:request.key){cost-=old.cost}
+        while cost+bytes>limit || entries.count>=32 {
+            guard let key=entries.min(by:{$0.value.access<$1.value.access})?.key,
+                  let old=entries.removeValue(forKey:key) else{break}
+            cost-=old.cost
+        }
+        access &+= 1
+        entries[request.key]=Entry(signature:request.signature,image:image,cost:bytes,access:access)
+        cost+=bytes
     }
-    func clear(){cache.removeAllObjects()}
-    func reserve()->Bool {
-        let now=ProcessInfo.processInfo.systemUptime
-        guard now-lastAdmission>=0.10 else{return false}
-        lastAdmission=now;return true
-    }
+    func clear(){entries.removeAll();cost=0}
 }
 
 @MainActor
@@ -88,6 +174,7 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
     let size:CGSize
     let inputs:[JournalRasterInput]
     let canPrepare:()->Bool
+    var priority:()->CGFloat = {0}
     @ViewBuilder let snapshot:([String:UIImage])->Snapshot
     @ViewBuilder let fallback:()->Fallback
     @Environment(\.displayScale) private var displayScale
@@ -122,27 +209,22 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
             guard !suspended,scenePhase == .active,Self.fitsBudget(size:size,scale:displayScale) else{return}
             if JournalPreparedRasterCache.shared.image(request) != nil {resolvedRequest=request;return}
             let epoch=store.previewCacheEpoch
-            do {
-                try await Task.sleep(for:.milliseconds(250))
-                while !canPrepare() {try await Task.sleep(for:.milliseconds(100))}
-                try Task.checkCancellation()
-            } catch{return}
+            guard await JournalRasterAdmission.shared.wait(raster:false,ready:canPrepare,priority:priority),
+                  !Task.isCancelled else{return}
+            if JournalPreparedRasterCache.shared.image(request) != nil {resolvedRequest=request;return}
             var loaded:[String:UIImage]=[:]
             let tiers=Dictionary(inputs.map{($0.key,$0.tier)},uniquingKeysWith:{ $0.rawValue >= $1.rawValue ? $0:$1 })
             for (asset,tier) in tiers {
                 guard !Task.isCancelled,let image=await store.thumbnail(asset,tier:tier,prefetch:true) else{return}
                 loaded[asset]=image
             }
-            // One-shot main-actor rendering only during an idle window.
-            do {
-                while !canPrepare() || !JournalPreparedRasterCache.shared.reserve() {
-                    try await Task.sleep(for:.milliseconds(100))
-                }
-                try Task.checkCancellation()
-            } catch {return}
-            guard epoch==store.previewCacheEpoch,!Task.isCancelled else{return}
+            // A single global queue prioritizes visible work and deduplicates
+            // a cache hit that arrived while this view was waiting.
+            guard await JournalRasterAdmission.shared.wait(raster:true,ready:canPrepare,priority:priority),
+                  epoch==store.previewCacheEpoch,!Task.isCancelled,canPrepare() else{return}
+            if JournalPreparedRasterCache.shared.image(request) != nil {resolvedRequest=request;return}
             let span=JournalTrace.begin("PreparedPaperRaster")
-            defer {JournalTrace.end(span)}
+            defer {JournalRasterAdmission.shared.finished(milliseconds:JournalTrace.end(span))}
             let renderer=ImageRenderer(content:snapshot(loaded)
                 .frame(width:size.width,height:size.height)
                 .environment(\.colorScheme,colorScheme).environment(\.dynamicTypeSize,dynamicType).environment(\.locale,locale))
@@ -153,7 +235,7 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
             resolvedRequest=request
         }
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)){_ in
-            JournalPreparedRasterCache.shared.clear();suspended=true;resolvedRequest=nil
+            JournalPreparedRasterCache.shared.clear();JournalRasterAdmission.shared.pressure();suspended=true;resolvedRequest=nil
         }
     }
 }

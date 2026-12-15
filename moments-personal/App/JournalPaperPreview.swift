@@ -135,7 +135,7 @@ struct JournalStaticCanvas: View {
                     let requests=run.layers.filter(\.hasMedia).map {JournalRasterInput(key:$0.sticker,tier:previewTier($0))}
                     JournalPreparedRaster(store:store,identity:preparationID+"|run|"+run.id.uuidString,signature:.objects(run.layers),
                         size:CGSize(width:board.size.width,height:visibleHeight),inputs:requests,
-                        canPrepare:{!pagerContext.motion.isScrolling && abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)<1.5}) { loaded in
+                        canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { loaded in
                         JournalFixedRunArtwork(layers:run.layers,board:board,height:visibleHeight,images:loaded)
                     } fallback: {
                         ZStack(alignment:.topLeading) {
@@ -163,7 +163,7 @@ struct JournalStaticCanvas: View {
                page.paperBackground != nil || page.compositionPaper != nil {
                 let inputs=page.paperBackground.map{[JournalRasterInput(key:$0.still,tier:.detail)]} ?? []
                 JournalPreparedRaster(store:store,identity:preparationID+"|surface",signature:.surface(page),size:CGSize(width:board.size.width,height:visibleHeight),inputs:inputs,
-                    canPrepare:{!pagerContext.motion.isScrolling && abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)<1.5}) { loaded in
+                    canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { loaded in
                     staticSurface(loaded:loaded,preview:true)
                 } fallback: {staticSurface(loaded:images,preview:false)}
             } else {staticSurface(loaded:images,preview:false)}
@@ -242,7 +242,7 @@ struct JournalStaticCanvas: View {
             let extent=CGSize(width:stamp.width+2*margin,height:stamp.height+2*margin)
             // Do not crop shadow/edge overflow at the intrinsic object frame.
             JournalPreparedRaster(store:store,identity:preparationID+"|object|"+item.id.uuidString+"|"+String(image.cgImage?.width ?? 0)+"|"+String(image.cgImage?.height ?? 0),
-                signature:.objects([item]),size:extent,inputs:[],canPrepare:{!pagerContext.motion.isScrolling && abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)<1.5}) { _ in
+                signature:.objects([item]),size:extent,inputs:[],canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { _ in
                 art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
             } fallback: {
                 art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
@@ -327,7 +327,7 @@ struct JournalCoverPreview: View {
                 JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface,preparationID:page.paperRatio != nil && pagerContext != nil ? day:nil)
                     .background {
                         if let pagerContext,page.basePaperMaterial?.active == true {
-                            JournalPreparedRaster(store:store,identity:day+"|base|"+theme.rawValue,signature:.surface(page),size:board.size,inputs:[],canPrepare:{!pagerContext.motion.isScrolling && abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)<1.5}) { _ in
+                            JournalPreparedRaster(store:store,identity:day+"|base|"+theme.rawValue,signature:.surface(page),size:board.size,inputs:[],canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { _ in
                                 basePaper(board)
                             } fallback: {basePaper(board)}
                         } else {basePaper(board)}

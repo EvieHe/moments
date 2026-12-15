@@ -335,6 +335,17 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         guard let scroll else{return false}
         return scroll.isTracking || scroll.isDragging || scroll.isDecelerating || sample.moving
     }
+    private var lastScrollActivity=ProcessInfo.processInfo.systemUptime
+    private var preparationPaused=false
+    func pausePreparation(_ paused:Bool) {
+        guard paused != preparationPaused else{return}
+        preparationPaused=paused;lastScrollActivity=ProcessInfo.processInfo.systemUptime
+    }
+    func canPrepare(index:Int)->Bool {
+        guard !preparationPaused,scroll?.window != nil,!isScrolling,sample.displacement==0,
+              ProcessInfo.processInfo.systemUptime-lastScrollActivity>=0.35 else{return false}
+        return abs(CGFloat(index)-sample.position)<1.5
+    }
     private var link: CADisplayLink?
     private var offsetObservation: NSKeyValueObservation?
     private var previousOffset: CGFloat = 0
@@ -361,6 +372,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         guard scroll !== view || link == nil else { return }
         stop()
         scroll = view
+        lastScrollActivity=ProcessInfo.processInfo.systemUptime
         previousOffset = view.contentOffset.x + view.adjustedContentInset.left
         sample = Sample(position: previousOffset / self.stride)
         window.update(sample.position)
@@ -369,9 +381,11 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         link = display
         offsetObservation = view.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
             MainActor.assumeIsolated {
-                guard let self, let link = self.link, link.isPaused else { return }
-                self.previousTime = 0
-                link.isPaused = false
+                guard let self,let link=self.link else{return}
+                self.lastScrollActivity=ProcessInfo.processInfo.systemUptime
+                if link.isPaused {
+                    self.previousTime=0;link.isPaused=false
+                }
             }
         }
     }
@@ -390,6 +404,9 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         if reduced { spring = NotebookStickerSpring() }
         else { spring.step(scrollVelocity: speed, dt: CGFloat(dt)) }
         let next = Sample(position: offset / stride, displacement: spring.displacement, moving: moving)
+        if moving || spring.displacement != 0 || spring.velocity != 0 {
+            lastScrollActivity=ProcessInfo.processInfo.systemUptime
+        }
         if next != sample { sample = next }
         window.update(next.position)
         if !moving && spring.displacement == 0 && spring.velocity == 0 { display.isPaused = true }
@@ -450,6 +467,9 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
                 }
             }
         }.frame(width:max(stride,CGFloat(keys.count)*stride),height:viewport.height,alignment:.topLeading)
+            .onChange(of:shelfFlightActive || !playbackEnabled || openingProgress<0.999,initial:true){_,paused in
+                motion.pausePreparation(paused)
+            }
     }
 }
 
