@@ -2675,7 +2675,8 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(sources.waitForExistence(timeout:5))
         sources.buttons["System stickers"].tap()
         selectDecorationCategory(app,"motion")
-        let preset=app.buttons["system-motion-frost-tree"]
+        XCTAssertFalse(app.buttons["system-motion-frost-tree"].exists)
+        let preset=app.buttons["system-motion-surface-orbit-v2"]
         XCTAssertTrue(preset.waitForExistence(timeout:5))
         XCTAssertTrue(preset.isHittable);preset.tap()
         // A pending personal selection keeps the drawer open. A system layer
@@ -2687,7 +2688,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.buttons["tray-stickers-tab"].waitForExistence(timeout:5))
         app.buttons["Cancel"].tap()
-        let layer=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Frost tree")).firstMatch
+        let layer=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Surface orbit")).firstMatch
         XCTAssertTrue(layer.waitForExistence(timeout:5))
         XCTAssertEqual(r4MediaIDs(app,label:"Placed sticker").count,0,"Unsubmitted personal sticker must not be placed")
         let undo=app.buttons["Undo edit"]

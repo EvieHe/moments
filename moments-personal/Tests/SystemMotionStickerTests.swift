@@ -57,6 +57,13 @@ final class SystemMotionStickerTests:XCTestCase {
             XCTAssertEqual(try JSONDecoder().decode(JournalDecorationMotion.self,from:JSONEncoder().encode(recipe)),recipe)
             let first=ImageRenderer(content:JournalSystemMotionArtwork(preset:preset,phase:0.35).frame(width:240,height:240))
             first.scale=1
+            let brighter=ImageRenderer(content:JournalSystemMotionArtwork(preset:preset,phase:0.35,brightness:0.5).frame(width:240,height:240))
+            brighter.scale=1
+            XCTAssertNotEqual(first.uiImage?.pngData(),brighter.uiImage?.pngData(),preset.rawValue+" brightness")
+            let perspective=ImageRenderer(content:JournalSystemMotionArtwork(preset:preset,phase:0.35,perspective:0.7).frame(width:240,height:240))
+            perspective.scale=1
+            if preset.supportsPerspective {XCTAssertNotEqual(first.uiImage?.pngData(),perspective.uiImage?.pngData(),preset.rawValue+" geometry")}
+            else {XCTAssertEqual(first.uiImage?.pngData(),perspective.uiImage?.pngData(),preset.rawValue+" no perspective")}
             let second=ImageRenderer(content:JournalSystemMotionArtwork(preset:preset,phase:0.65,perspective:0.7,brightness:1.3,text:"COFFEE").frame(width:240,height:240))
             second.scale=1
             XCTAssertNotNil(first.uiImage)
@@ -71,8 +78,10 @@ final class SystemMotionStickerTests:XCTestCase {
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root),day="2026-12-15"
         let personal=store.notebook.stickers,daily=store.notebook.dailyStickers
-        let preset=JournalSystemMotionPreset.frostTree
-        let first=try store.addDecoration(preset.placement(day:day),day:day,motion:.init(systemPreset:preset))
+        let preset=JournalSystemMotionPreset.typographyRing
+        var recipe=JournalDecorationMotion(systemPreset:preset)
+        recipe.perspective=0.7;recipe.brightness=1.3;recipe.ringText="COFFEE"
+        let first=try store.addDecoration(preset.placement(day:day),day:day,motion:recipe)
         let second=try store.addDecoration(preset.placement(day:day),day:day,motion:.init(systemPreset:preset))
         XCTAssertNotEqual(first.id,second.id)
         XCTAssertEqual(store.notebook.stickers.keys.sorted(),personal.keys.sorted())
@@ -80,14 +89,14 @@ final class SystemMotionStickerTests:XCTestCase {
         XCTAssertTrue(first.isDecoration);XCTAssertFalse(first.hasMedia)
         XCTAssertFalse(first.supportsDecorationRatio)
         let reopened=PersonalStore(root:root)
-        XCTAssertEqual(reopened.page(day).items.first(where:{$0.id==first.id})?.decorationMotion?.systemPreset,preset)
+        XCTAssertEqual(reopened.page(day).items.first(where:{$0.id==first.id})?.decorationMotion,recipe)
         XCTAssertEqual(reopened.page(day).items.first(where:{$0.id==second.id})?.decorationMotion?.systemPreset,preset)
         let backup=try reopened.backup()
         let destination=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:destination)}
         let restored=PersonalStore(root:destination)
         try restored.restore(backup)
-        XCTAssertEqual(restored.page(day).items.first(where:{$0.id==first.id})?.decorationMotion?.systemPreset,preset)
+        XCTAssertEqual(restored.page(day).items.first(where:{$0.id==first.id})?.decorationMotion,recipe)
         XCTAssertTrue(restored.notebook.requiresSystemMotionReader)
         XCTAssertEqual(restored.notebook.stickers.keys.sorted(),personal.keys.sorted())
         XCTAssertEqual(restored.notebook.dailyStickers?.count,daily?.count)

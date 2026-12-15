@@ -742,7 +742,7 @@ struct EditorV3Inspector: View {
                         }
                         knob(studioText("亮度","Brightness"),value:motion.resolvedBrightness,range:0.5...1.5){$0.decorationMotion?.brightness=$1}
                         if motion.systemPreset?.supportsText == true {
-                            TextField(studioText("环绕文字","Ring text"),text:Binding(get:{motion.resolvedRingText},set:{ value in
+                            TextField(studioText("环绕文字","Ring text"),text:Binding(get:{motion.ringText ?? "HAVE A NICE DAY"},set:{ value in
                                 let key="motion/ringText"
                                 if let previous=activeSlider,previous != key {
                                     guard !sliderTouches.contains(previous),flushSlider() else{return}

@@ -14,7 +14,16 @@ struct JournalCoffeeMotionArtwork:View {
         return v-floor(v)
     }
     private func fract(_ x:Double)->Double {x-floor(x)}
-    private func alpha(_ x:Double)->Double {max(0,min(1,x*brightness))}
+    private func alpha(_ x:Double)->Double {max(0,min(1,x))}
+    private func light(_ r:Double,_ g:Double,_ b:Double)->Color {
+        // Gain adjusts emitted light color, not the placement opacity.
+        // Tone-map above neutral so the pale cores retain color detail.
+        func channel(_ v:Double)->Double {
+            if brightness<=1 {return v*brightness}
+            return v+(1-v)*(brightness-1)*1.6
+        }
+        return Color(red:channel(r),green:channel(g),blue:channel(b))
+    }
     private func point(_ a:Double,_ r:Double,_ h:Double=0)->CGPoint {
         CGPoint(x:cos(a)*r,y:sin(a)*r*perspective+h)
     }
@@ -33,10 +42,10 @@ struct JournalCoffeeMotionArtwork:View {
         stroke(c,[CGPoint(x:p.x-r,y:p.y),CGPoint(x:p.x+r,y:p.y)],color,opacity,0.55)
         stroke(c,[CGPoint(x:p.x,y:p.y-r),CGPoint(x:p.x,y:p.y+r)],color,opacity,0.55)
     }
-    private var blue:Color {Color(red:0.71,green:0.91,blue:1)}
-    private var white:Color {Color(red:0.94,green:0.98,blue:1)}
-    private var gold:Color {Color(red:1,green:0.89,blue:0.68)}
-    private var cream:Color {Color(red:1,green:0.96,blue:0.88)}
+    private var blue:Color {light(0.71,0.91,0.98)}
+    private var white:Color {light(0.94,0.98,0.99)}
+    private var gold:Color {light(0.98,0.89,0.68)}
+    private var cream:Color {light(0.98,0.96,0.88)}
     private func orbit(_ c:GraphicsContext,_ phase:Double,warm:Bool) {
         let color=warm ? gold:blue,core=warm ? cream:white
         for k in 0..<2 {
