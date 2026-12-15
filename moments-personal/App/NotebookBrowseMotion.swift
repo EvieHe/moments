@@ -399,6 +399,8 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
     let viewport:CGSize
     let reduced:Bool
     var playbackEnabled:Bool
+    let shelfMotion:NotebookReaderMotion
+    let shelfFlightActive:Bool
     nonisolated var openingProgress:CGFloat
     nonisolated var animatableData:CGFloat {
         get {openingProgress}
@@ -408,9 +410,9 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
     let prepare:(String)->NotebookPagerPagePlan
     let content:(String,Int,NotebookPagerPagePlan)->Content
     init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
-         revision:UInt64,prepare:@escaping(String)->NotebookPagerPagePlan,@ViewBuilder content:@escaping(String,Int,NotebookPagerPagePlan)->Content) {
+         revision:UInt64,shelfMotion:NotebookReaderMotion,shelfFlightActive:Bool,prepare:@escaping(String)->NotebookPagerPagePlan,@ViewBuilder content:@escaping(String,Int,NotebookPagerPagePlan)->Content) {
         self.motion=motion;self._window=ObservedObject(wrappedValue:motion.window);self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
-        self.revision=revision;self.prepare=prepare;self.content=content
+        self.revision=revision;self.shelfMotion=shelfMotion;self.shelfFlightActive=shelfFlightActive;self.prepare=prepare;self.content=content
     }
     private func plan(_ key:String)->NotebookPagerPagePlan {
         motion.preparedPage(key,revision:revision,viewport:viewport){prepare(key)}
@@ -436,7 +438,7 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
                         .environment(\.journalMotionLoad,max(1,load))
                         .environment(\.notebookPagerLayerContext,NotebookPagerLayerContext(motion:motion,index:item.index,reduced:reduced))
                         .modifier(NotebookProjectedCard(motion:motion,index:item.index,count:keys.count,viewport:viewport,
-                            pageWidth:page.size.width,widths:widths,reduced:reduced,opening:openingProgress))
+                            pageWidth:page.size.width,widths:widths,reduced:reduced,opening:openingProgress,shelfMotion:shelfMotion,shelfFlightActive:shelfFlightActive))
                 }
             }
         }.frame(width:max(stride,CGFloat(keys.count)*stride),height:viewport.height,alignment:.topLeading)
@@ -454,6 +456,8 @@ struct NotebookProjectedCard:ViewModifier {
     let widths:[Int:CGFloat]
     let reduced:Bool
     let opening:CGFloat
+    @ObservedObject var shelfMotion:NotebookReaderMotion
+    let shelfFlightActive:Bool
     func body(content:Content)->some View {
         let position=motion.sample.position
         let focusPosition=min(CGFloat(max(0,count-1)),max(0,position))
@@ -462,7 +466,7 @@ struct NotebookProjectedCard:ViewModifier {
         let focus=(widths[lo] ?? pageWidth)*(1-fraction)+(widths[hi] ?? pageWidth)*fraction
         let distance=CGFloat(index)-position
         let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:reduced,
-            focusWidth:focus,pageWidth:pageWidth,reveal:HomeVisualGeometry.readerChrome(opening))
+            focusWidth:focus,pageWidth:pageWidth,reveal:HomeVisualGeometry.readerChrome(shelfFlightActive ? shelfMotion.sample.offset:opening))
         content.modifier(NotebookPageLighting(projection:p))
             .opacity(p.opacity)
             .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width),y:viewport.height/2)
@@ -592,8 +596,8 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
                 // relaying out every sticker and image every frame.
                 .frame(width:max(1,inner.width),height:max(1,inner.height))
                 .scaleEffect(x:paperRect.width/max(1,inner.width),y:paperRect.height/max(1,inner.height))
-                .frame(width:paperRect.width,height:paperRect.height)
-                .position(x:paperRect.midX,y:paperRect.midY)
+                .position(x:inner.midX,y:inner.midY)
+                .offset(x:paperRect.midX-inner.midX,y:paperRect.midY-inner.midY)
                 .opacity(pose.paperOpacity)
             cover.frame(width:max(1,source.width),height:max(1,source.height))
                 .scaleEffect(x:rect.width/max(1,source.width),y:rect.height/max(1,source.height))

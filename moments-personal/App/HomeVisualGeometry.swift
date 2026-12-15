@@ -4,7 +4,12 @@ import Foundation
 /// Presentation only: does not change date or notebook identity.
 enum HomeVisualGeometry {
     /// One shared duration for both directions; geometry remains reversible.
-    static let notebookFlightDuration: Double = 0.56
+    static let notebookFlightDuration: Double = 0.42
+
+    static func notebookFlightRemainingDuration(from:CGFloat,to:CGFloat)->Double {
+        let distance=Double(min(1,max(0,abs(to-from))))
+        return 0.12+(notebookFlightDuration-0.12)*distance
+    }
 
     /// Only an unoccupied visible region may dismiss the browse/read surface.
     static func isBlank(_ point: CGPoint, viewport: CGRect, occupied: [CGRect], tolerance: CGFloat = 6) -> Bool {

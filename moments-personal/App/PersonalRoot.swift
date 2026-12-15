@@ -678,7 +678,9 @@ struct PersonalRoot: View {
     @State private var homeNotebookFrames: [String:CGRect] = [:]
     @State private var homeNotebookOrigin: HomeNotebookOrigin?
     @State private var homeNotebookFlight: HomeNotebookFlight?
-    @State private var homeNotebookProgress: CGFloat = 0
+    @State private var shelfMotion=NotebookReaderMotion()
+    @State private var shelfDragBase:CGFloat?=nil
+    @GestureState private var shelfDragActive=false
     @State private var homeScrollMotion = HomeScrollMotion()
     @Namespace private var dockGlassSelection
     @State private var coverAppearanceRef: NotebookRef?
@@ -691,7 +693,8 @@ struct PersonalRoot: View {
         let origin: HomeNotebookOrigin
         let page: String?
         var innerRect: CGRect?
-        let opening: Bool
+        var opening: Bool
+        let artwork:PersonalPage?
     }
     @State private var coverOrigin: CoverOrigin?
     @State private var coverFlight: CoverFlight?
@@ -1016,7 +1019,7 @@ struct PersonalRoot: View {
     // 31.1 device frames locate Swift type instantiation in the home column's
     // VStack closure. Keep its two child types concrete at the builder boundary.
     private var notebookEnvironmentProgress: CGFloat {
-        homeNotebookFlight != nil ? homeNotebookProgress : (activeBook == nil ? 0 : 1)
+        activeBook == nil ? 0 : 1
     }
 
     private var notebookReaderEnvironment: Bool {
@@ -1034,7 +1037,7 @@ struct PersonalRoot: View {
             StartupDeferredView { navigation }
                 .padding(.bottom,6)
                 .modifier(HomeDirectionalDock(motion:homeScrollMotion,enabled:tab == .time && homeMotionEnabled && capture.held == nil))
-                .modifier(NotebookFlightDock(progress:notebookEnvironmentProgress))
+                .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.dock))
         }.frame(maxWidth:.infinity,maxHeight:.infinity))
     }
 
@@ -1054,13 +1057,13 @@ struct PersonalRoot: View {
                     activeBook == nil && dailyExpanded && homeNotebookFlight == nil
                         ? AnyView(dailyCollectionView) : startupHomeColumn
                 }
-                .modifier(NotebookHomeContentTransition(progress:notebookEnvironmentProgress))
+                .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.home))
                 .allowsHitTesting(capture.route == .home && homeNotebookFlight == nil && activeBook == nil)
                 .accessibilityHidden(homeNotebookFlight != nil || activeBook != nil || capture.route != .home)
             }
             if capture.route == .home, activeBook != nil {
                 StartupDeferredView { AnyView(bookBrowser) }
-                    .allowsHitTesting(homeNotebookFlight == nil && coverFlight == nil)
+                    .allowsHitTesting(coverFlight == nil)
                     .accessibilityHidden(homeNotebookFlight != nil || coverFlight != nil)
             }
             if let day = mountedPaperDay {
@@ -1104,18 +1107,20 @@ struct PersonalRoot: View {
             }
             if let flight = homeNotebookFlight, !reduceMotion {
                 GeometryReader { geometry in
-                    let viewport = CGRect(origin:.zero,size:geometry.size)
-                    let inner = flight.innerRect ?? notebookFlightInnerRect(flight.page,viewport:viewport)
-                    NotebookCoverOpening(source:flight.origin.rect,inner:inner,progress:homeNotebookProgress) {
-                        notebookCoverArt(flight.origin.ref)
-                    } paper: {
-                        if let key=flight.page, store.canOpen(key) {
-                            JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
-                                .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
-                                .clipShape(RoundedRectangle(cornerRadius:5))
-                        } else { Color.clear }
+                    let viewport=CGRect(origin:.zero,size:geometry.size)
+                    let inner=flight.innerRect ?? notebookFlightInnerRect(flight.page,viewport:viewport)
+                    NotebookCoverProgressView(motion:shelfMotion) {progress in
+                        NotebookCoverOpening(source:flight.origin.rect,inner:inner,progress:progress) {
+                            notebookCoverArt(flight.origin.ref)
+                        } paper: {
+                            if let key=flight.page,let artwork=flight.artwork {
+                                JournalCoverPreview(day:key,page:artwork,theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
+                                    .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
+                                    .clipShape(RoundedRectangle(cornerRadius:5))
+                            } else {Color.clear}
+                        }
                     }
-                }.allowsHitTesting(false).accessibilityHidden(true).transition(.opacity).zIndex(7)
+                }.allowsHitTesting(false).accessibilityHidden(true).zIndex(7)
             }
             if let held = capture.held, !capture.selectingPlacement {
                 HeldStickerOverlay(image: held.image, presentation: capture.presentation)
@@ -1150,7 +1155,7 @@ struct PersonalRoot: View {
                     ivory
                     HomeAppearanceSurface(appearance: notebookReaderEnvironment || tab == .time ? homeAppearance : libraryAppearance, store:store,
                         play:tab == .time && homeMotionEnabled && activeBook == nil && capture.route == .home && !settings)
-                        .modifier(NotebookEnvironmentTransition(progress:notebookEnvironmentProgress,reduceTransparency:reduceTransparency))
+                        .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.backdrop,reduceTransparency:reduceTransparency))
                 }.ignoresSafeArea()
             } else if case .paper=capture.route {
                 paperWorkspaceChrome.ignoresSafeArea()
@@ -3196,12 +3201,11 @@ struct PersonalRoot: View {
     }
 
     private func closeNotebook() {
-        guard homeNotebookFlight == nil else { return }
+        if let flight=homeNotebookFlight {settleShelfFlight(flight.id,to:0);return}
         if let key=currentCover { perform { try store.rememberPage(key) } }
         let key=currentCover
         let inner=key.flatMap { capture.frames[.cover($0)] }
         let origin=homeNotebookOrigin
-        homeNotebookOrigin=nil
         if let origin, let key, let inner, homeMotionEnabled, capture.held == nil {
             // Home is retained while browsing; do not discard its current
             // source rect and wait for a preference that may not change.
@@ -3212,14 +3216,14 @@ struct PersonalRoot: View {
     }
 
     private func completeHomeNotebookClose() {
-        homeNotebookFlight=nil
+        homeNotebookFlight=nil;homeNotebookOrigin=nil;shelfDragBase=nil;shelfMotion.reset()
         activeBook=nil;currentCover=nil;bookFocusRequest=nil
         notebookPlaybackContinuity.reset()
     }
 
     private func cancelHomeNotebookFlight() {
         if homeNotebookFlight?.opening==false {completeHomeNotebookClose()}
-        else {homeNotebookFlight=nil}
+        else {homeNotebookFlight=nil;shelfDragBase=nil;shelfMotion.reset()}
     }
 
     private func notebookFlightInnerRect(_ key:String?, viewport:CGRect)->CGRect {
@@ -3230,49 +3234,75 @@ struct PersonalRoot: View {
         return CGRect(x:area.midX-size.width/2,y:area.midY-size.height/2,width:size.width,height:size.height)
     }
 
-    private func runHomeNotebookFlight(_ origin:HomeNotebookOrigin,page:String?,opening:Bool,inner:CGRect?) {
-        let flight=HomeNotebookFlight(origin:origin,page:page,innerRect:inner,opening:opening)
-        homeNotebookProgress=opening ? 0:1
+    private func runHomeNotebookFlight(_ origin:HomeNotebookOrigin,page:String?,opening:Bool,inner:CGRect?,interactive:Bool=false) {
+        // Preserve source identity and freeze document/geometry at admission.
+        // Never wait for a closing tile to remount while the user is dragging.
+        if !opening {
+            guard let actual=homeNotebookFrames[origin.ref.id],
+                  abs(actual.midX-origin.rect.midX)<8,abs(actual.midY-origin.rect.midY)<8 else {
+                completeHomeNotebookClose();return
+            }
+        }
+        let flight=HomeNotebookFlight(origin:origin,page:page,innerRect:inner,opening:opening,artwork:page.map{store.displayPage($0)})
+        shelfMotion.reset();shelfMotion.update(offset:opening ? 0:1,inertia:0)
         homeNotebookFlight=flight
+        if interactive {return}
         Task { @MainActor in
             await Task.yield()
-            guard homeNotebookFlight?.id == flight.id else { return }
-            if opening, let page {
-                // Never wait through eight layout frames before starting.
-                // The fallback geometry is fixed for the duration of flight.
-                for _ in 0..<2 {
-                    if let rect=capture.frames[.cover(page)], let viewport=capture.frames[.coverViewport],
-                       JournalMotion.usableCover(rect,viewport:viewport) {
-                        homeNotebookFlight?.innerRect=rect; break
-                    }
-                    try? await Task.sleep(for:.milliseconds(16))
-                    guard homeNotebookFlight?.id==flight.id else {return}
-                }
-            } else if !opening {
-                // The previous home position is provisional until the
-                // existing scroll-memory restoration has remounted its tile.
-                var actual:CGRect?
-                for _ in 0..<8 {
-                    if let rect=homeNotebookFrames[origin.ref.id],
-                       abs(rect.midX-origin.rect.midX)<8,abs(rect.midY-origin.rect.midY)<8 {
-                        actual=rect;break
-                    }
-                    try? await Task.sleep(for:.milliseconds(16))
-                    guard homeNotebookFlight?.id==flight.id else{return}
-                }
-                if actual==nil {
-                    // Never fly to a stale or offscreen cover.
-                    withAnimation(.easeOut(duration:0.14)) { completeHomeNotebookClose() }
-                    return
-                }
+            guard homeNotebookFlight?.id==flight.id,shelfDragBase==nil else{return}
+            if opening,let page,let rect=capture.frames[.cover(page)],let viewport=capture.frames[.coverViewport],
+               JournalMotion.usableCover(rect,viewport:viewport) {
+                homeNotebookFlight?.innerRect=rect
             }
-            withAnimation(.linear(duration:HomeVisualGeometry.notebookFlightDuration),completionCriteria:.logicallyComplete) {
-                homeNotebookProgress=opening ? 1:0
-            } completion: {
-                guard homeNotebookFlight?.id==flight.id else{return}
-                if opening {homeNotebookFlight=nil}
-                else {completeHomeNotebookClose()}
+            settleShelfFlight(flight.id,to:opening ? 1:0)
+        }
+    }
+
+    private func settleShelfFlight(_ id:UUID,to target:CGFloat) {
+        guard homeNotebookFlight?.id==id else{return}
+        shelfDragBase=nil
+        homeNotebookFlight?.opening=target>0.5
+        shelfMotion.settle(to:target,duration:HomeVisualGeometry.notebookFlightRemainingDuration(from:shelfMotion.sample.offset,to:target),motionEnabled:false) {
+            guard homeNotebookFlight?.id==id else{return}
+            if target>0.5 {homeNotebookFlight=nil;shelfMotion.reset()}
+            else {
+                if let key=currentCover {perform {try store.rememberPage(key)}}
+                completeHomeNotebookClose()
             }
+        }
+    }
+
+    private func updateShelfDrag(_ value:DragGesture.Value) {
+        guard capture.route == .home,activeBook != nil,bookDensity==1,capture.held==nil,coverFlight==nil,
+              !bookTouches.blocked,!bookMorphing,homeMotionEnabled,coverAppearanceRef==nil,!settings else{return}
+        if shelfDragBase==nil {
+            let vertical=abs(value.translation.height)>abs(value.translation.width)*1.4
+            guard vertical else{return}
+            if homeNotebookFlight != nil {
+                shelfMotion.interrupt()
+                shelfDragBase=NotebookBrowseGeometry.regrabBase(presentation:shelfMotion.sample.offset,translation:value.translation.height,travel:270)
+            } else {
+                guard value.translation.height<0,let origin=homeNotebookOrigin else{return}
+                let key=currentCover
+                let inner=key.flatMap{capture.frames[.cover($0)]}
+                guard key==nil || inner != nil else{return}
+                runHomeNotebookFlight(origin,page:key,opening:false,inner:inner,interactive:true)
+                guard homeNotebookFlight != nil else{return}
+                shelfDragBase=1
+            }
+        }
+        if let base=shelfDragBase {
+            shelfMotion.update(offset:NotebookBrowseGeometry.returnProgress(base:base,translation:value.translation.height),inertia:0)
+        }
+    }
+
+    private func finishShelfDrag(_ value:DragGesture.Value) {
+        if shelfDragBase != nil,let flight=homeNotebookFlight {
+            let close=NotebookBrowseGeometry.shouldFinishReturn(progress:shelfMotion.sample.offset,translation:value.translation,projected:value.predictedEndTranslation)
+            settleShelfFlight(flight.id,to:close ? 0:1)
+        } else if bookDensity==1,canDismissNotebookBrowser,
+                  NotebookBrowseGeometry.readerReturn(translation:value.translation,projected:value.predictedEndTranslation) {
+            closeNotebook()
         }
     }
 
@@ -3302,7 +3332,7 @@ struct PersonalRoot: View {
                 } label: { MomentIcon("ellipsis", size: 22).frame(width: 44, height: 44) }
                 .accessibilityLabel("Notebook options")
             }.padding(.horizontal, 12)
-                .modifier(NotebookFlightChrome(progress:notebookEnvironmentProgress))
+                .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
                 .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
             if bookKeys.isEmpty {
                 VStack(spacing: 12) {
@@ -3315,11 +3345,8 @@ struct PersonalRoot: View {
                         guard canDismissNotebookBrowser else{return}
                         closeNotebook()
                     }}
-                    .modifier(NotebookFlightChrome(progress:notebookEnvironmentProgress))
-                    .simultaneousGesture(DragGesture(minimumDistance:24).onEnded { value in
-                        guard canDismissNotebookBrowser,NotebookBrowseGeometry.readerReturn(translation:value.translation,projected:value.predictedEndTranslation) else{return}
-                        closeNotebook()
-                    })
+                    .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
+ 
             } else {
                 AnyView(bookPages)
                     .opacity(coverFlight == nil ? 1 : 0)
@@ -3332,12 +3359,7 @@ struct PersonalRoot: View {
                         else{return}
                         closeNotebook()
                     })
-                    .simultaneousGesture(DragGesture(minimumDistance:24).onEnded { value in
-                        guard bookDensity==1,canDismissNotebookBrowser,
-                              NotebookBrowseGeometry.readerReturn(translation:value.translation,projected:value.predictedEndTranslation)
-                        else{return}
-                        closeNotebook()
-                    })
+ 
             }
             HStack {
                 Menu {
@@ -3358,9 +3380,28 @@ struct PersonalRoot: View {
                     MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(Color.white.opacity(0.18), in: Circle())
                 }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
             }.foregroundStyle(Color.white).padding(.horizontal, 20).padding(.bottom, 8)
-                .modifier(NotebookFlightChrome(progress:notebookEnvironmentProgress))
+                .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
                 .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
         }.foregroundStyle(.white)
+        .allowsHitTesting(homeNotebookFlight==nil)
+        .overlay {
+            if homeNotebookFlight != nil {Color.clear.contentShape(Rectangle()).accessibilityHidden(true)}
+        }
+        .contentShape(Rectangle())
+        .simultaneousGesture(DragGesture(minimumDistance:24,coordinateSpace:.named("personalCapture"))
+            .updating($shelfDragActive){_,state,_ in state=true}
+            .onChanged(updateShelfDrag)
+            .onEnded(finishShelfDrag))
+        .onChange(of:shelfDragActive) {_,active in
+            if !active {
+                Task { @MainActor in
+                    await Task.yield()
+                    if !shelfDragActive,shelfDragBase != nil,let flight=homeNotebookFlight {
+                        settleShelfFlight(flight.id,to:1)
+                    }
+                }
+            }
+        }
         .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
             guard homeNotebookFlight==nil,coverFlight==nil,let key=currentCover else{return}
             await store.prefetchBookCovers(bookKeys,around:key)
@@ -3424,7 +3465,7 @@ struct PersonalRoot: View {
                                 .overlay(alignment:.topLeading) {
                                     NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:!homeMotionEnabled,
                                         playbackEnabled:!reduceMotion && scenePhase == .active && !bookMorphing && capture.route == .home && capture.held == nil && !settings && coverAppearanceRef == nil && coverFlight == nil && homeNotebookFlight == nil,
-                                        openingProgress:notebookEnvironmentProgress,revision:store.manifestRevision,
+                                        openingProgress:notebookEnvironmentProgress,revision:store.manifestRevision,shelfMotion:shelfMotion,shelfFlightActive:homeNotebookFlight != nil,
                                         prepare:{ key in
                                             let page=store.displayPage(key)
                                             let extent=page.compositionExtent()

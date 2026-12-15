@@ -72,3 +72,24 @@ struct NotebookReaderReturnLift: AnimatableModifier {
         content.offset(y:enabled ? HomeVisualGeometry.readerReturnLift(progress):0)
     }
 }
+
+/// Only the local presentation wrapper subscribes to an active shelf flight.
+/// Outside a flight the settled value is stable; the document root is not
+/// invalidated by an animation tick.
+struct NotebookShelfPresentation:ViewModifier {
+    enum Role {case home,dock,chrome,backdrop}
+    @ObservedObject var motion:NotebookReaderMotion
+    let active:Bool
+    let settled:CGFloat
+    let role:Role
+    var reduceTransparency=false
+    @ViewBuilder func body(content:Content)->some View {
+        let q=active ? min(1,max(0,motion.sample.offset)):settled
+        switch role {
+        case .home:content.modifier(NotebookHomeContentTransition(progress:q))
+        case .dock:content.modifier(NotebookFlightDock(progress:q))
+        case .chrome:content.modifier(NotebookFlightChrome(progress:q))
+        case .backdrop:content.modifier(NotebookEnvironmentTransition(progress:q,reduceTransparency:reduceTransparency))
+        }
+    }
+}
