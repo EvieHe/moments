@@ -25,6 +25,7 @@
 集中写完批准业务及体验代码，模块化提交、自测，不等待无关 CI/发布；并发修改先核 HEAD，禁止 force push/覆盖他人工作。交付前以实际界面、模拟器截图/操作/UI 测试等可得证据核对完整路径、相邻入口及设计，删除无价值新增元素；源码存在、CI 绿、真机通过分别记账，未执行不算通过。已知偏差当轮修复；需真机验证提供最小操作，不让用户承担常规找 Bug。保留全部测试语义与正式门禁，不删测试、不降断言、不用旧 SHA 冒充当前验证。
 
 ## 3. 权威入口
+- 模板专项（参考图/录屏、节日或主题模板）：执行 [main:docs/moments-template-production.md](https://github.com/EvieHe/moments/blob/main/docs/moments-template-production.md) 最新 SOP，从解构、选材、HTML 视觉确认到原生接入、回归；不新增审批或 CI 门禁。
 - 自动化、分支、反馈、CI、TestFlight、协作及发布策略：以 [main:docs/moments-agent-runbook.md](https://github.com/EvieHe/moments/blob/main/docs/moments-agent-runbook.md) 最新版本为准。定时 Agent 直接读 Runbook；手动开发按需读取相关章节。实际 workflow 是工程门禁，不擅自绕过。
 - 已批准范围与验收证据：当前批次文档、`moments-personal/docs/experience-polish/MASTER-ACCEPTANCE.md`；涉及 Editor V3.1 查 `moments-personal/docs/editor-v3/EXPERIENCE-V31.md`（V31-01–08 优先于冲突 V3 UI）、CI-RECOVERY.md；涉及 notebooks-v1 查其 REQUIREMENTS、UX-DESIGN、TECHNICAL-DESIGN、ACCEPTANCE、TASKS、DEVICE-CHECK、EDITOR-V31-INTEGRATION，保留 N01–N10、V31、P01–P04。历史 MF-20261210-01 r4 仍按其文档有效范围验收，最新明确修订覆盖冲突项。
 - 记录每个验收 ID、精确源码/测试 SHA、实现/实际自测/产品符合各自分子分母及百分比，失败/未执行/阻塞独立标记；不以部分完成充数。用户验收失败直接重开。
