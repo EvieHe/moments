@@ -646,6 +646,7 @@ struct PersonalRoot: View {
     @State private var homeDailyFlightProgress: CGFloat = 0
     @State private var homeDailyFlightToken = UUID()
     @State private var homeDailyEntranceToken: UUID?
+    @State private var homeDailyEntranceStarted: TimeInterval?
     @State private var homeDailyEntranceRepresentative: UUID?
     @State private var coverAppearanceRef: NotebookRef?
     private struct HomeNotebookOrigin {
@@ -2598,7 +2599,7 @@ struct PersonalRoot: View {
             playbackAllowed:!settings && !dailyExpanded && capture.route == .home && tab == .time && activeBook == nil && detail == nil && newPageImport == nil && dailyDraft == nil && !workReceive,
             hostViewport:dailyRibbonHostViewport,
             flightRecord: homeDailyFlight?.record.id, environmentMotionEnabled: homeMotionEnabled,
-            selectionEntrance:homeDailyEntranceToken,entranceRepresentative:homeDailyEntranceRepresentative)
+            selectionEntrance:homeDailyEntranceStarted,entranceRepresentative:homeDailyEntranceRepresentative)
             .transition(.identity)
             .padding(.horizontal,4)
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:!dailyExpanded)
@@ -3012,6 +3013,7 @@ struct PersonalRoot: View {
         homeDailyFlight = nil
         homeDailyFlightProgress = 0
         homeDailyEntranceToken = nil
+        homeDailyEntranceStarted = nil
         homeDailyEntranceRepresentative = nil
     }
 
@@ -3019,10 +3021,12 @@ struct PersonalRoot: View {
         let token=UUID()
         homeDailyEntranceRepresentative=representative
         homeDailyEntranceToken=token
+        homeDailyEntranceStarted=ProcessInfo.processInfo.systemUptime
         Task { @MainActor in
             try? await Task.sleep(for:.milliseconds(480))
             guard homeDailyEntranceToken==token else{return}
             homeDailyEntranceToken=nil
+            homeDailyEntranceStarted=nil
             homeDailyEntranceRepresentative=nil
         }
     }
