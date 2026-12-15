@@ -3392,6 +3392,11 @@ struct PersonalRoot: View {
                                         paperSize:{ key in
                                             let extent=store.displayPage(key).compositionExtent()
                                             return NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height))
+                                        },motionCount:{ key in
+                                            let page=store.displayPage(key)
+                                            return page.items.filter {
+                                                JournalPlaybackBudget.playsInReader($0) || JournalPlaybackBudget.playsAuthoredEffect($0)
+                                            }.count+(page.paperBackground?.movie != nil ? 1:0)
                                         }) { key,index,size in
                                             journalCover(key,size:size) {
                                                 guard !bookTouches.blocked, !bookMorphing, !notebookPagerMotion.sample.moving,
@@ -3644,6 +3649,9 @@ struct PersonalRoot: View {
             JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
                 fullPage:true,revealPhase:.immediate,playBackground:false,
                 playbackSurface:.notebookPager)
+                .transformEnvironment(\.notebookPagePlayback) { playback in
+                    if homeNotebookFlight?.page == day { playback = .inactive }
+                }
                 .environment(\.notebookPlaybackScope,notebookPlaybackScope(day))
                 .id(day)
                 .frame(width:size.width,height:size.height)
