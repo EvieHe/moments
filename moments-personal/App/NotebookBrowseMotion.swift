@@ -323,10 +323,17 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
             .offsetBy(dx: 0, dy: pose.lift)
         ZStack {
             paper.environment(\.notebookPagePlayback,NotebookPagePlayback(media:pose.paperOpacity>0.02,effects:pose.paperOpacity>0.02))
+                // A fixed layout and decode size throughout the flight.
+                // The compositor scales the existing surface instead of
+                // relaying out every sticker and image every frame.
+                .frame(width:max(1,inner.width),height:max(1,inner.height))
+                .scaleEffect(x:paperRect.width/max(1,inner.width),y:paperRect.height/max(1,inner.height))
                 .frame(width:paperRect.width,height:paperRect.height)
                 .position(x:paperRect.midX,y:paperRect.midY)
                 .opacity(pose.paperOpacity)
-            cover.frame(width:rect.width,height:rect.height)
+            cover.frame(width:max(1,source.width),height:max(1,source.height))
+                .scaleEffect(x:rect.width/max(1,source.width),y:rect.height/max(1,source.height))
+                .frame(width:rect.width,height:rect.height)
                 .rotation3DEffect(.degrees(pose.angle),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.5)
                 .rotationEffect(.degrees(pose.tilt))
                 .colorMultiply(Color(white:1-0.35*abs(pose.angle)/148))
