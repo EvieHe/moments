@@ -112,7 +112,7 @@ struct VectorKitLibrary: View {
                                 .frame(width:76,height:54)
                                 .background(Color(red:0.15,green:0.19,blue:0.18),in:RoundedRectangle(cornerRadius:8))
                             Text(preset.name).font(.system(size:10)).lineLimit(1)
-                        }.frame(width:88,minHeight:70).contentShape(Rectangle())
+                        }.frame(width:88).frame(minHeight:70).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel(preset.name)
                         .accessibilityIdentifier("system-motion-"+preset.rawValue)
                 }
