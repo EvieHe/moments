@@ -3212,7 +3212,7 @@ struct PersonalRoot: View {
         bookDensity = 1
         bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: 1) }
         homeNotebookOrigin = source.flatMap { $0.width > 1 && $0.height > 1 ? HomeNotebookOrigin(ref:ref,rect:$0) : nil }
-        if let origin=homeNotebookOrigin, homeMotionEnabled, capture.held == nil, currentCover != nil {
+        if let origin=homeNotebookOrigin, homeMotionEnabled, capture.held == nil {
             runHomeNotebookFlight(origin, page:currentCover, opening:true, inner:nil)
         }
     }
@@ -3228,6 +3228,8 @@ struct PersonalRoot: View {
             // Home is retained while browsing; do not discard its current
             // source rect and wait for a preference that may not change.
             runHomeNotebookFlight(origin,page:key,opening:false,inner:inner)
+        } else if let origin,key==nil,homeMotionEnabled,capture.held==nil {
+            runHomeNotebookFlight(origin,page:nil,opening:false,inner:nil)
         } else { completeHomeNotebookClose() }
     }
 
@@ -3243,7 +3245,8 @@ struct PersonalRoot: View {
     }
 
     private func notebookFlightInnerRect(_ key:String?, viewport:CGRect)->CGRect {
-        let area=viewport.insetBy(dx:0,dy:64)
+        // Match the browser's 44pt header, 52pt footer and two 10pt gaps.
+        let area=viewport.insetBy(dx:0,dy:58).offsetBy(dx:0,dy:-4)
         let extent=key.map { store.displayPage($0).compositionExtent() }
         let size=NotebookBrowseGeometry.paperSize(in:area.size,extent:CGSize(width:extent?.width ?? 340,height:extent?.height ?? 453))
         return CGRect(x:area.midX-size.width/2,y:area.midY-size.height/2,width:size.width,height:size.height)
@@ -3330,6 +3333,15 @@ struct PersonalRoot: View {
                     Button("New page") {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)}.buttonStyle(.bordered)
                     Spacer()
                 }.frame(maxWidth: .infinity)
+                    .background {Color.clear.contentShape(Rectangle()).onTapGesture {
+                        guard canDismissNotebookBrowser else{return}
+                        closeNotebook()
+                    }}
+                    .modifier(NotebookFlightChrome(progress:notebookEnvironmentProgress))
+                    .simultaneousGesture(DragGesture(minimumDistance:24).onEnded { value in
+                        guard canDismissNotebookBrowser,NotebookBrowseGeometry.readerReturn(translation:value.translation,projected:value.predictedEndTranslation) else{return}
+                        closeNotebook()
+                    })
             } else {
                 AnyView(bookPages)
                     .opacity(coverFlight == nil ? 1 : 0)
@@ -3692,17 +3704,22 @@ struct PersonalRoot: View {
         Button(action:activate) {
             // Adjacent real pages must be visible *during* native paging,
             // not revealed after the bound page ID changes.
-            JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
-                fullPage:true,revealPhase:.immediate,playBackground:false,
-                playbackSurface:.notebookPager)
-                .transformEnvironment(\.notebookPagePlayback) { playback in
-                    if homeNotebookFlight?.page == day { playback = .inactive }
+            Group {
+                if homeNotebookFlight?.page == day {
+                    // The flight owns this paper's renderer until handoff;
+                    // keep only its real destination geometry in the pager.
+                    Color.clear
+                } else {
+                    JournalCoverPreview(day:day,page:store.displayPage(day),theme:theme,store:store,
+                        fullPage:true,revealPhase:.immediate,playBackground:false,
+                        playbackSurface:.notebookPager)
+                        .environment(\.notebookPlaybackScope,notebookPlaybackScope(day))
+                        .id(day)
                 }
-                .environment(\.notebookPlaybackScope,notebookPlaybackScope(day))
-                .id(day)
-                .frame(width:size.width,height:size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 5))
-                .shadow(color: .black.opacity(0.065), radius: 8, y: 3)
+            }
+            .frame(width:size.width,height:size.height)
+            .clipShape(RoundedRectangle(cornerRadius:5))
+            .shadow(color:.black.opacity(0.065),radius:8,y:3)
         }
         .buttonStyle(CalendarTapOnlyStyle())
         .accessibilityLabel(store.pageLabel(day) + ", " + pageTitle(day))
