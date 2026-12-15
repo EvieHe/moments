@@ -2498,7 +2498,10 @@ struct PersonalRoot: View {
     }
 
     private func calendarGrid(_ date: Date, target: Bool,reveal:JournalRevealPhase = .immediate) -> AnyView {
-        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 3), count: 7)
+        let joined = !target && homeCalendarCellShape == "square"
+        let columnGap: CGFloat = joined ? 0 : 3
+        let rowGap: CGFloat = joined ? 0 : 5
+        let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: columnGap), count: 7)
         return AnyView(VStack(spacing: 5) {
             LazyVGrid(columns: columns, spacing: 0) {
                 ForEach(Array(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].enumerated()), id: \.offset) { _, label in
@@ -2508,9 +2511,9 @@ struct PersonalRoot: View {
                 // A month is at most 42 cells. Mount the complete calendar
                 // rather than recycling positional lazy-grid accessibility nodes.
                 let cells = calendarCells(for: date)
-                VStack(spacing: 5) {
+                VStack(spacing: rowGap) {
                     ForEach(0..<6, id: \.self) { week in
-                        HStack(spacing: 3) {
+                        HStack(spacing: columnGap) {
                             ForEach(0..<7, id: \.self) { column in
                                 let index = week * 7 + column
                                 if cells.indices.contains(index), let value = cells[index] {
@@ -3011,7 +3014,7 @@ struct PersonalRoot: View {
                         if target {
                             RoundedRectangle(cornerRadius: 11).fill(hovering ? theme.tint.opacity(0.65) : calendarTile)
                         } else {
-                            homeDayShape.fill(dailyDay == day ? theme.tint.opacity(0.75) : Color.white.opacity(reduceTransparency ? 1 : min(1, max(0, homeCalendarCellOpacity))))
+                            homeDayShape.fill(dailyDay == day ? theme.tint.opacity(0.75) : Color(red: 239.0/255, green: 238.0/255, blue: 234.0/255).opacity(reduceTransparency ? 1 : min(1, max(0, homeCalendarCellOpacity))))
                             if homeCalendarCellShape == "square" {
                                 Rectangle().strokeBorder(browseInk.opacity(0.10), lineWidth: 0.5)
                             }
