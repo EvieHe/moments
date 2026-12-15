@@ -20,17 +20,20 @@ enum NotebookBrowseGeometry {
         var perspectiveScale: CGFloat { 1000 / (1000 + 94 * light) }
     }
     static func projection(distance d: CGFloat, width: CGFloat, reduced: Bool,
-                           focusWidth:CGFloat?=nil,pageWidth:CGFloat?=nil) -> Projection {
+                           focusWidth:CGFloat?=nil,pageWidth:CGFloat?=nil,
+                           reading:CGFloat=0,reveal:CGFloat=1) -> Projection {
         let a = abs(d), sign: CGFloat = d < 0 ? -1 : 1
         let u = min(a, 1)
-        let e = sin(u * .pi / 2)
+        let read = min(1,max(0,reading))
+        let appear = min(1,max(0,reveal))
+        let e = sin(u * .pi / 2)*(1-read)
         // The HTML reference uses a 49.3%-width side spacing with a
         // continuous sine shoulder. Preserve a separation floor for mixed
         // legacy page widths so that the central page remains unobstructed.
-        let targetStride = max(width * 0.493, ((focusWidth ?? width * 0.698) + (pageWidth ?? width * 0.698) * 0.64) / 2 + 6)
-        let target = sign * (targetStride * (u + 0.17 * sin(.pi * u)) + max(0, a - 1) * width * 0.185)
+        let targetStride = max(width * (0.493 + (0.999-0.493)*read), ((focusWidth ?? width * 0.698) + (pageWidth ?? width * 0.698) * 0.64) / 2 + 6)
+        let target = sign * (targetStride * (u + 0.17 * sin(.pi * u)) + max(0, a - 1) * width * 0.185) * appear
         let edge = min(1, max(0, 3.05 - a))
-        let fade = (1 - 0.10 * e) * edge
+        let fade = edge * (a < 0.001 ? 1 : appear)
         return Projection(offset: reduced ? 0 : target - d * stride(width),
                           degrees: reduced ? 0 : Double(-sign * 51 * e),
                           scale: reduced ? 1 : 1 - 0.085 * e,
@@ -70,6 +73,29 @@ struct NotebookStickerSpring {
     }
 }
 
+/// Resource eligibility follows the actual projected position, never the
+/// selected page ID or whether the finger is moving. Media work is bounded
+/// to the nearest two/three sheets; cheap authored effects also play on
+/// visible outer sheets.
+struct NotebookPagePlayback: Equatable {
+    var media = false
+    var effects = false
+    static let inactive = Self()
+    static func visible(distance: CGFloat, opacity: Double, enabled: Bool) -> Self {
+        guard enabled, distance.isFinite, opacity > 0.03 else { return .inactive }
+        return Self(media: abs(distance) <= 1.05, effects: abs(distance) < 2.25)
+    }
+}
+private struct NotebookPagePlaybackKey: EnvironmentKey {
+    static let defaultValue: NotebookPagePlayback? = nil
+}
+extension EnvironmentValues {
+    var notebookPagePlayback: NotebookPagePlayback? {
+        get { self[NotebookPagePlaybackKey.self] }
+        set { self[NotebookPagePlaybackKey.self] = newValue }
+    }
+}
+
 struct NotebookStickerMotion: Equatable {
     var displacement: CGFloat = 0
     static let zero = Self()
@@ -80,11 +106,11 @@ struct NotebookStickerMotion: Equatable {
     }
     func offset(_ layer: PersonalLayer, order: Int) -> CGSize {
         let w = weight(layer, order: order)
-        let direction: CGFloat = order % 2 == 0 ? 1 : -1
-        return CGSize(width: displacement * w, height: displacement * w * direction * 0.13)
+        let direction: CGFloat = order % 2 == 0 ? -0.78 : 1
+        return CGSize(width: displacement * w * direction * 0.7, height: -abs(displacement) * w * 0.3)
     }
     func rotation(_ layer: PersonalLayer, order: Int) -> Double {
-        Double(displacement * weight(layer, order: order) * (order % 2 == 0 ? 0.38 : -0.29))
+        Double(displacement * weight(layer, order: order) * (order % 2 == 0 ? -0.39 : 0.5))
     }
 }
 private struct NotebookStickerMotionKey: EnvironmentKey {
@@ -152,11 +178,12 @@ struct NotebookPagerArtwork<Content:View>: View {
     let keys:[String]
     let viewport:CGSize
     let reduced:Bool
+    var playbackEnabled:Bool
     let paperSize:(String)->CGSize
     let content:(String,Int,CGSize)->Content
-    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,
+    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,playbackEnabled:Bool=true,
          paperSize:@escaping(String)->CGSize,@ViewBuilder content:@escaping(String,Int,CGSize)->Content) {
-        self.motion=motion;self.keys=keys;self.viewport=viewport;self.reduced=reduced
+        self.motion=motion;self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled
         self.paperSize=paperSize;self.content=content
     }
     private var focusWidth:CGFloat {
@@ -176,6 +203,7 @@ struct NotebookPagerArtwork<Content:View>: View {
                 let d=CGFloat(item.index)-motion.sample.position
                 let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width)
                 content(item.key,item.index,size)
+                    .environment(\.notebookPagePlayback,NotebookPagePlayback.visible(distance:d,opacity:p.opacity,enabled:playbackEnabled))
                     .environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-abs(d)*0.23)))
                     .overlay {
                         LinearGradient(colors:[.black.opacity(0.27),.clear,.black.opacity(0.13)],startPoint:.leading,endPoint:.trailing)
