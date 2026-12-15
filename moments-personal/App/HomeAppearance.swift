@@ -84,15 +84,20 @@ struct HomeAppearanceSurface: View {
     let appearance: HomeAppearance
     let store: PersonalStore
     let play: Bool
+    var nativeVideoAllowed=false
     // Keep the scenery independent of the scroll observer.
     var body: some View {
         GeometryReader { geometry in
             ZStack {
                 if appearance.source == .photo, let asset = appearance.photo {
-                    PaperBackgroundSurface(asset: asset, store: store, image: nil,
-                                           play: play, framing: .initial)
-                        .frame(width: geometry.size.width * 1.08, height: geometry.size.height * 1.08)
-                        .blur(radius: appearance.blur * 0.105)
+                    if JournalVideoRenderPolicy.nativeAllowed(explicit:nativeVideoAllowed,blur:appearance.blur,hasMaterial:appearance.material?.active==true) {
+                        PaperBackgroundSurface(asset:asset,store:store,play:play,framing:.initial,nativePlaybackAllowed:true)
+                            .frame(width:geometry.size.width*1.08,height:geometry.size.height*1.08)
+                    } else {
+                        PaperBackgroundSurface(asset:asset,store:store,play:play,framing:.initial)
+                            .frame(width:geometry.size.width*1.08,height:geometry.size.height*1.08)
+                            .blur(radius:appearance.blur*0.105)
+                    }
                     LinearGradient(colors: [Color.white.opacity(0.48),
                                             Color.white.opacity(0.32),
                                             Color.white.opacity(0.28)],

@@ -1294,6 +1294,7 @@ final class PersonalStore: ObservableObject {
 
     @Published private(set) var notebook = PersonalNotebook()
     private(set) var manifestRevision:UInt64=0
+    private(set) var previewCacheEpoch:UInt64=0
     private var pageIndexRevision:UInt64?
     private var pageKeyCache:[NotebookRef:[String]]=[:]
     private var visibleDayCache:[String]?
@@ -6477,7 +6478,7 @@ final class PersonalStore: ObservableObject {
             cache.removeObject(forKey: key as NSString)
             removed += Int64(values.fileSize ?? 0)
         }
-        if removed > 0 { thumbnailLoader.clear(); StickerContourCache.shared.clear(); templateAlphaCache.removeAll() }
+        if removed > 0 { previewCacheEpoch &+= 1; thumbnailLoader.clear(); StickerContourCache.shared.clear(); templateAlphaCache.removeAll() }
         return removed
     }
 
@@ -6869,6 +6870,7 @@ final class PersonalStore: ObservableObject {
         manifestRevision &+= 1
         openingError = nil
         cache.removeAllObjects()
+        previewCacheEpoch &+= 1
         thumbnailLoader.clear()
         StickerContourCache.shared.clear()
     }

@@ -589,6 +589,8 @@ struct PaperBackgroundSurface:View {
     var image:UIImage?
     var play=false
     var framing:PaperBackgroundFraming = .initial
+    var nativePlaybackAllowed=false
+    @State private var failedNativeURL:URL?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.displayScale) private var displayScale
@@ -608,11 +610,16 @@ struct PaperBackgroundSurface:View {
                 }
                 if (play || notebookPlayback != nil),scenePhase == .active,!reduced,let movie=asset.movie,
                    let url=store?.paperMovieURL(movie) {
-                    // A UIKit player layer produces the system's yellow
-                    // placeholder when a parent canvas is composited. Every
-                    // surface uses real SwiftUI pixels, graded or ungraded.
-                    PaperRasterMovie(url:url,maxPixel:maxPixel,playing:play)
-                        .frame(width:size.width,height:size.height).clipped().id(movie)
+                    // Native video is explicitly admitted only by a known
+                    // uncomposited surface. Graded/masked/flight/reader
+                    // surfaces keep real SwiftUI pixels and continuity.
+                    if nativePlaybackAllowed,play,notebookPlayback==nil,failedNativeURL != url {
+                        JournalNativeMovie(url:url,failed:{failedNativeURL=url})
+                            .frame(width:size.width,height:size.height).clipped().id(movie)
+                    } else {
+                        PaperRasterMovie(url:url,maxPixel:maxPixel,playing:play)
+                            .frame(width:size.width,height:size.height).clipped().id(movie)
+                    }
                 }
             }
             .frame(width:size.width,height:size.height)

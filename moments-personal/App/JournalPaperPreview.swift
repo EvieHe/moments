@@ -132,7 +132,7 @@ struct JournalStaticCanvas: View {
             ForEach(runs) {run in
                 if run.prepared,let store,let preparationID,let pagerContext {
                     let requests=run.layers.filter(\.hasMedia).map {JournalRasterInput(key:$0.sticker,tier:previewTier($0))}
-                    JournalPreparedRaster(store:store,identity:preparationID+"|run|"+run.id.uuidString,
+                    JournalPreparedRaster(store:store,identity:preparationID+"|run|"+run.id.uuidString,signature:.objects(run.layers),
                         size:CGSize(width:board.size.width,height:visibleHeight),inputs:requests,
                         canPrepare:{!pagerContext.motion.isScrolling}) { loaded in
                         JournalFixedRunArtwork(layers:run.layers,board:board,height:visibleHeight,images:loaded)
@@ -156,7 +156,7 @@ struct JournalStaticCanvas: View {
                page.paperBackground?.movie == nil,page.studio == nil,
                page.paperBackground != nil || page.compositionPaper != nil {
                 let inputs=page.paperBackground.map{[JournalRasterInput(key:$0.still,tier:.detail)]} ?? []
-                JournalPreparedRaster(store:store,identity:preparationID+"|surface",size:CGSize(width:board.size.width,height:visibleHeight),inputs:inputs,
+                JournalPreparedRaster(store:store,identity:preparationID+"|surface",signature:.surface(page),size:CGSize(width:board.size.width,height:visibleHeight),inputs:inputs,
                     canPrepare:{!pagerContext.motion.isScrolling}) { loaded in
                     staticSurface(loaded:loaded,preview:true)
                 } fallback: {staticSurface(loaded:images,preview:false)}
@@ -212,14 +212,37 @@ struct JournalStaticCanvas: View {
         let art=PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
                               dynamicStore:(active || retain) ? store:nil,playDecoration:(playAuthoredEffects ?? playForeground) && item.motionPaused != true,
                               decorationSampleTime:sampleTime,playMedia:active)
-        return readerArtwork(art,item:item,image:image)
-            .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
+        let stamp=CGSize(width:size.width*board.unit,height:size.height*board.unit)
+        return preparedArtwork(art,item:item,image:image,stamp:stamp,alreadyTrimmed:alreadyTrimmed)
+            .frame(width:stamp.width,height:stamp.height,alignment:.top)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:order,enabled:sampleTime != nil ? !item.isDecoration:NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe),sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil,layer:item))
             .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
             .modifier(NotebookReaderLayerInertia(layer:item,order:order))
             .environment(\.notebookPlaybackScope,notebookPlaybackScope?.layer(item.id))
             .position(board.local(item.at))
+    }
+
+    /// Keep moving objects independent, but precompose their expensive
+    /// intrinsic artwork once. Rotation, reveal and inertia remain outside
+    /// the cached pixels, exactly as on the live path.
+    @ViewBuilder private func preparedArtwork(_ art:PaperObjectArt,item:PersonalLayer,image:UIImage?,stamp:CGSize,alreadyTrimmed:Bool)->some View {
+        if let store,let preparationID,let pagerContext,readActions==nil,!rasterGrade,!alreadyTrimmed,
+           JournalPreparedLayerRun.artworkEligible(item),
+           (item.isPhoto || item.isSticker),let image,
+           item.outlinePattern==nil,
+           item.displayShadow || item.material?.active==true || item.isPhoto || item.displayEdge != .original {
+            let margin:CGFloat=24
+            let extent=CGSize(width:stamp.width+2*margin,height:stamp.height+2*margin)
+            // Do not crop shadow/edge overflow at the intrinsic object frame.
+            JournalPreparedRaster(store:store,identity:preparationID+"|object|"+item.id.uuidString+"|"+String(image.cgImage?.width ?? 0)+"|"+String(image.cgImage?.height ?? 0),
+                signature:.objects([item]),size:extent,inputs:[],canPrepare:{!pagerContext.motion.isScrolling}) { _ in
+                art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
+            } fallback: {
+                art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
+            }
+            .frame(width:stamp.width,height:stamp.height,alignment:.center)
+        } else {readerArtwork(art,item:item,image:image)}
     }
 
     @ViewBuilder private func readerArtwork<Art:View>(_ art:Art,item:PersonalLayer,image:UIImage?)->some View {
@@ -298,7 +321,7 @@ struct JournalCoverPreview: View {
                 JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface,preparationID:page.paperRatio != nil && pagerContext != nil ? day:nil)
                     .background {
                         if let pagerContext,page.basePaperMaterial?.active == true {
-                            JournalPreparedRaster(store:store,identity:day+"|base|"+theme.rawValue,size:board.size,inputs:[],canPrepare:{!pagerContext.motion.isScrolling}) { _ in
+                            JournalPreparedRaster(store:store,identity:day+"|base|"+theme.rawValue,signature:.surface(page),size:board.size,inputs:[],canPrepare:{!pagerContext.motion.isScrolling}) { _ in
                                 basePaper(board)
                             } fallback: {basePaper(board)}
                         } else {basePaper(board)}

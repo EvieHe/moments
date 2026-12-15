@@ -1199,7 +1199,8 @@ struct PersonalRoot: View {
                 ZStack {
                     ivory
                     HomeAppearanceSurface(appearance: notebookReaderEnvironment || tab == .time ? homeAppearance : libraryAppearance, store:store,
-                        play:tab == .time && homeMotionEnabled && activeBook == nil && capture.route == .home && !settings)
+                        play:tab == .time && homeMotionEnabled && activeBook == nil && capture.route == .home && !settings,
+                        nativeVideoAllowed:homeNotebookFlight==nil && activeBook==nil && capture.route == .home && !settings)
                         .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.backdrop,reduceTransparency:reduceTransparency))
                 }.ignoresSafeArea()
             } else if case .paper=capture.route {

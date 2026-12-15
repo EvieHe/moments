@@ -498,8 +498,14 @@ struct NotebookPaperEdge:ViewModifier {
                     LinearGradient(colors:[.white.opacity(0.20*d),.black.opacity(0.07*d)],startPoint:.topLeading,endPoint:.bottomTrailing),
                     lineWidth:0.5).allowsHitTesting(false)
             }
-            .shadow(color:.black.opacity(0.075*d),radius:2,y:1)
-            .shadow(color:.black.opacity(0.12*d),radius:10,y:5)
+            // Compute contact/depth shadows from a known rounded paper
+            // silhouette, not the entire media hierarchy's alpha texture.
+            .background {
+                RoundedRectangle(cornerRadius:radius).fill(.white)
+                    .shadow(color:.black.opacity(0.075*d),radius:2,y:1)
+                    .shadow(color:.black.opacity(0.12*d),radius:10,y:5)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
     }
 }
 

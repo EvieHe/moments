@@ -9,7 +9,9 @@ struct JournalPreparedLayerRun:Identifiable {
     var id:UUID {layers[0].id}
     static func eligible(_ layer:PersonalLayer)->Bool {
         NotebookStickerMotion.zero.weight(layer,order:0)==0 &&
-        !NotebookArrivalPolicy.eligible(layer,authored:nil) &&
+        !NotebookArrivalPolicy.eligible(layer,authored:nil) && artworkEligible(layer)
+    }
+    static func artworkEligible(_ layer:PersonalLayer)->Bool {
         !layer.isEmptyPhotoFrame && layer.photoMovie==nil && layer.dynamicSticker==nil &&
         layer.decorationMotion==nil && layer.photoGrade==nil && layer.photoFilter==nil &&
         layer.textMask==nil && layer.stickerMask==nil && layer.elementMask==nil
@@ -38,16 +40,37 @@ struct JournalRasterInput:Hashable {
     let tier:JournalPreviewTier
 }
 
+enum JournalRasterSignature:Equatable {
+    case objects([PersonalLayer])
+    case surface(PersonalPage)
+}
+private struct JournalRasterRequest:Equatable {
+    let key:String
+    let signature:JournalRasterSignature
+}
+private struct JournalRasterTaskID:Equatable {
+    let request:JournalRasterRequest
+    let enabled:Bool
+}
+
 @MainActor
 private final class JournalPreparedRasterCache {
     static let shared=JournalPreparedRasterCache()
-    private let cache=NSCache<NSString,UIImage>()
+    private final class Entry:NSObject {
+        let signature:JournalRasterSignature
+        let image:UIImage
+        init(signature:JournalRasterSignature,image:UIImage){self.signature=signature;self.image=image}
+    }
+    private let cache=NSCache<NSString,Entry>()
     private var lastAdmission:TimeInterval = -.infinity
     private init(){cache.totalCostLimit=32*1024*1024;cache.countLimit=32}
-    func image(_ key:String)->UIImage? {cache.object(forKey:key as NSString)}
-    func put(_ image:UIImage,key:String){
+    func image(_ request:JournalRasterRequest)->UIImage? {
+        guard let entry=cache.object(forKey:request.key as NSString),entry.signature==request.signature else{return nil}
+        return entry.image
+    }
+    func put(_ image:UIImage,request:JournalRasterRequest){
         guard let cg=image.cgImage else{return}
-        cache.setObject(image,forKey:key as NSString,cost:cg.bytesPerRow*cg.height)
+        cache.setObject(Entry(signature:request.signature,image:image),forKey:request.key as NSString,cost:cg.bytesPerRow*cg.height)
     }
     func clear(){cache.removeAllObjects()}
     func reserve()->Bool {
@@ -61,6 +84,7 @@ private final class JournalPreparedRasterCache {
 struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
     let store:PersonalStore
     let identity:String
+    let signature:JournalRasterSignature
     let size:CGSize
     let inputs:[JournalRasterInput]
     let canPrepare:()->Bool
@@ -72,27 +96,30 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
     @Environment(\.locale) private var locale
     @Environment(\.scenePhase) private var scenePhase
     @State private var resolved:UIImage?
-    @State private var resolvedKey:String?
+    @State private var resolvedRequest:JournalRasterRequest?
     @State private var suspended=false
-    private var key:String {
-        "\(store.root.path)|\(store.manifestRevision)|\(identity)|\(size.width)|\(size.height)|\(displayScale)|\(colorScheme)|\(dynamicType)|\(locale.identifier)"
+    private var request:JournalRasterRequest {
+        // A last-page anchor write is not a visual change. Content equality
+        // and the separate media epoch guard cache reuse across navigation.
+        let key="\(ObjectIdentifier(store))|\(store.previewCacheEpoch)|\(identity)|\(size.width)|\(size.height)|\(displayScale)|\(colorScheme)|\(dynamicType)|\(locale.identifier)"
+        return JournalRasterRequest(key:key,signature:signature)
     }
     static func fitsBudget(size:CGSize,scale:CGFloat)->Bool {
         let w=size.width*scale,h=size.height*scale
         return w.isFinite && h.isFinite && w>0 && h>0 && max(w,h)<=1600 && w*h<=1_600_000
     }
     var body:some View {
-        let request=key
+        let request=self.request
         Group {
-            if !suspended,let image=(resolvedKey==request ? resolved:nil) ?? JournalPreparedRasterCache.shared.image(request) {
+            if !suspended,let image=(resolvedRequest==request ? resolved:nil) ?? JournalPreparedRasterCache.shared.image(request) {
                 Image(uiImage:image).resizable().interpolation(.high).frame(width:size.width,height:size.height)
                     .allowsHitTesting(false).accessibilityHidden(true)
             } else {fallback()}
         }
-        .task(id:request+"|"+String(suspended)+"|"+String(scenePhase == .active)) {
+        .task(id:JournalRasterTaskID(request:request,enabled:!suspended && scenePhase == .active)) {
             guard !suspended,scenePhase == .active,Self.fitsBudget(size:size,scale:displayScale) else{return}
-            if let image=JournalPreparedRasterCache.shared.image(request) {resolved=image;resolvedKey=request;return}
-            let revision=store.manifestRevision
+            if let image=JournalPreparedRasterCache.shared.image(request) {resolved=image;resolvedRequest=request;return}
+            let epoch=store.previewCacheEpoch
             var loaded:[String:UIImage]=[:]
             let tiers=Dictionary(inputs.map{($0.key,$0.tier)},uniquingKeysWith:{ $0.rawValue >= $1.rawValue ? $0:$1 })
             for (asset,tier) in tiers {
@@ -107,7 +134,7 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
                 }
                 try Task.checkCancellation()
             } catch {return}
-            guard revision==store.manifestRevision,request==key else{return}
+            guard epoch==store.previewCacheEpoch,!Task.isCancelled else{return}
             let span=JournalTrace.begin("PreparedPaperRaster")
             defer {JournalTrace.end(span)}
             let renderer=ImageRenderer(content:snapshot(loaded)
@@ -115,12 +142,12 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
                 .environment(\.colorScheme,colorScheme).environment(\.dynamicTypeSize,dynamicType).environment(\.locale,locale))
             renderer.scale=displayScale
             renderer.proposedSize=ProposedViewSize(size)
-            guard let image=renderer.uiImage,!Task.isCancelled,request==key else{return}
-            JournalPreparedRasterCache.shared.put(image,key:request)
-            resolved=image;resolvedKey=request
+            guard let image=renderer.uiImage,!Task.isCancelled,epoch==store.previewCacheEpoch else{return}
+            JournalPreparedRasterCache.shared.put(image,request:request)
+            resolved=image;resolvedRequest=request
         }
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)){_ in
-            JournalPreparedRasterCache.shared.clear();suspended=true;resolved=nil;resolvedKey=nil
+            JournalPreparedRasterCache.shared.clear();suspended=true;resolved=nil;resolvedRequest=nil
         }
     }
 }
