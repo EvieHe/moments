@@ -153,8 +153,8 @@
     "effective_at": "2026-12-14T09:33:03.753Z",
     "dot_schedules": "disabled",
     "github_workflows": "unchanged",
-    "candidate_source": "4103b77e112c755a9729fc266124d7e38b98711b",
-    "ci_run": 49423311035,
-    "release_run": 49423383690
+    "candidate_source": "5adb04f9dbcaade851b0e6f4e51091564a3031ab",
+    "ci_run": 49521406850,
+    "release_run": 49521458162
   }
 }
