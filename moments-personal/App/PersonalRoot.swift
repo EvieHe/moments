@@ -1,5 +1,6 @@
 import AVFoundation
 import CryptoKit
+import Combine
 import Darwin
 import LocalAuthentication
 import PhotosUI
@@ -12850,9 +12851,11 @@ private struct EditorObjectDragPosition: ViewModifier {
         // selected during the first drag sample. Swapping conditional
         // wrappers here could cancel its in-flight gesture recognizer.
         let shift=enabled ? translation:.zero
-        content.position(x:center.x+shift.width,y:center.y+shift.height)
-            .onReceive(presentation.$sample) {sample in
-                let next=enabled ? sample.translation:.zero
+        let updates:AnyPublisher<CGSize,Never> = enabled
+            ? presentation.$sample.map(\.translation).removeDuplicates().eraseToAnyPublisher()
+            : Just(CGSize.zero).eraseToAnyPublisher()
+        content.position(center).offset(shift)
+            .onReceive(updates) {next in
                 if translation != next {translation=next}
             }
             .onChange(of:enabled,initial:true) {_,active in

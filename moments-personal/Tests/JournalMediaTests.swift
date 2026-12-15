@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 import SwiftUI
 import UIKit
 @testable import MomentsPersonal
@@ -521,6 +522,47 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertNil(EditorRigidPose.make(base:styled,candidate:next,board:board))
         next=styled;next.at=LayerPoint(x:0.6,y:0.45)
         XCTAssertNotNil(EditorRigidPose.make(base:styled,candidate:next,board:board))
+    }
+
+    func testLayerSignalsOnlyNotifyAffectedArtworkAndResetAcrossDays() {
+        let state=EditorRealtimePreview()
+        let a=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center)
+        let b=PersonalLayer(sticker:String(repeating:"b",count:64),at:.center)
+        let unrelated=PersonalLayer(sticker:String(repeating:"c",count:64),at:.center)
+        let first=state.signal(for:a.id),second=state.signal(for:b.id),third=state.signal(for:unrelated.id)
+        XCTAssertTrue(first === state.signal(for:a.id))
+        var counts=[0,0,0]
+        let c1=first.changes.sink{counts[0]+=1}
+        let c2=second.changes.sink{counts[1]+=1}
+        let c3=third.changes.sink{counts[2]+=1}
+        defer {c1.cancel();c2.cancel();c3.cancel()}
+        var page=PersonalPage();page.items=[a,b]
+        state.setPair(page,day:"2026-12-15")
+        XCTAssertEqual(counts,[1,1,0])
+        for i in 1...30 {
+            page.items[0].at=LayerPoint(x:Double(i)/100,y:0.5)
+            state.setPair(page,day:"2026-12-15")
+        }
+        XCTAssertEqual(counts,[31,1,0])
+        state.setPair(page,day:"2026-12-16")
+        XCTAssertEqual(counts,[32,2,0])
+        state.clearAll()
+        XCTAssertEqual(counts,[33,3,0])
+    }
+
+    func testRigidPresentationMatrixUsesPivotAndThenTranslation() {
+        let size=CGSize(width:340,height:453)
+        let anchor=UnitPoint(x:0.25,y:0.7)
+        let pivot=CGPoint(x:size.width*anchor.x,y:size.height*anchor.y)
+        let shift=CGSize(width:12,height:-7)
+        let matrix=EditorRigidPose.matrix(scale:1.3,degrees:90,offset:shift,anchor:anchor,size:size)
+        let moved=pivot.applying(matrix)
+        XCTAssertEqual(moved.x,pivot.x+shift.width,accuracy:0.0001)
+        XCTAssertEqual(moved.y,pivot.y+shift.height,accuracy:0.0001)
+        let edge=CGPoint(x:pivot.x+10,y:pivot.y).applying(matrix)
+        XCTAssertEqual(edge.x,moved.x,accuracy:0.0001)
+        XCTAssertEqual(edge.y,moved.y+13,accuracy:0.0001)
+        XCTAssertEqual(EditorRigidPose.matrix(scale:1,degrees:0,offset:.zero,anchor:anchor,size:size),.identity)
     }
 
     func testRealtimePagePreviewDoesNotCrossDayAndClearsOnCommit() {

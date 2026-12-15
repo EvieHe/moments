@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// Transient presentation only. Never published by PersonalStore and never
 /// written to disk. Legacy free paper still uses its layout-affecting proposal.
@@ -30,6 +31,45 @@ final class EditorRealtimePreview:ObservableObject {
             return page
         }
     }
+    // Each artwork owns a stable channel. Only actually changed effective
+    // proposals notify that artwork; page-wide chrome keeps its own clock.
+    struct LayerProjection:Equatable {
+        let day:String?
+        let plain:PersonalLayer?
+        let grouped:PersonalLayer?
+    }
+    final class LayerSignal {
+        let changes=PassthroughSubject<Void,Never>()
+    }
+    private final class WeakSignal {
+        weak var value:LayerSignal?
+        init(_ value:LayerSignal){self.value=value}
+    }
+    private var signals:[UUID:WeakSignal]=[:]
+    func signal(for id:UUID)->LayerSignal {
+        if let existing=signals[id]?.value {return existing}
+        signals=signals.filter{$0.value.value != nil}
+        let signal=LayerSignal();signals[id]=WeakSignal(signal);return signal
+    }
+    private func projection(_ sample:PageSample,id:UUID)->LayerProjection {
+        let width=sample.width.flatMap{$0.id==id ? $0:nil}
+        let plain=width ?? (sample.pair != nil ? sample.pairLayers[id]:nil)
+        let grouped=plain ?? (sample.pair==nil && sample.group != nil ? sample.groupLayers[id]:nil)
+        return .init(day:plain==nil && grouped==nil ? nil:sample.day,plain:plain,grouped:grouped)
+    }
+    private func publish(_ next:PageSample) {
+        let old=page
+        guard next != old else{return}
+        page=next
+        // Copy the live recipients before synchronous delivery. A subscriber
+        // cannot invalidate this iteration by changing its own lifetime.
+        let changed=signals.compactMap { id,entry -> LayerSignal? in
+            guard projection(old,id:id) != projection(next,id:id) else{return nil}
+            return entry.value
+        }
+        signals=signals.filter{$0.value.value != nil}
+        for signal in changed {signal.changes.send(())}
+    }
     @Published private(set) var page=PageSample()
     @Published private(set) var crop:Crop?
     var pair:PersonalPage? {page.pair}
@@ -40,7 +80,7 @@ final class EditorRealtimePreview:ObservableObject {
         if let day,next.day != day {next=PageSample(day:day)}
         update(&next)
         if next.pair==nil && next.group==nil && next.width==nil {next.day=nil}
-        if next != page {page=next}
+        publish(next)
     }
     func setPair(_ value:PersonalPage,day:String){
         guard page.day != day || page.pair != value else{return}
@@ -56,7 +96,7 @@ final class EditorRealtimePreview:ObservableObject {
     func clearWidth(){change(day:nil){$0.width=nil}}
     func setCrop(_ value:Crop){if crop != value {crop=value}}
     func clearCrop(){if crop != nil {crop=nil}}
-    func clearAll(){if page != PageSample(){page=PageSample()};clearCrop()}
+    func clearAll(){publish(PageSample());clearCrop()}
 }
 
 /// Keep gesture/scroll owner and entire root stable during the preview.
@@ -110,6 +150,7 @@ struct EditorRealtimeLayerSurface<Content:View>:View {
     let board:PaperBoardGeometry
     let allowRigid:Bool
     private let baseContent:Content
+    private let signal:EditorRealtimePreview.LayerSignal
     let content:(PersonalLayer)->Content
     @State private var proposal:PersonalLayer?
     init(presentation:EditorRealtimePreview,day:String,base:PersonalLayer,allowGroup:Bool,enabled:Bool,
@@ -117,6 +158,7 @@ struct EditorRealtimeLayerSurface<Content:View>:View {
         self.presentation=presentation;self.day=day;self.base=base;self.allowGroup=allowGroup
         self.enabled=enabled;self.board=board;self.allowRigid=allowRigid
         self.content=content;self.baseContent=content(base)
+        self.signal=presentation.signal(for:base.id)
     }
     private func refresh(_ sample:EditorRealtimePreview.PageSample) {
         let candidate=enabled ? sample.layer(for:base,day:day,allowGroup:allowGroup):base
@@ -132,14 +174,36 @@ struct EditorRealtimeLayerSurface<Content:View>:View {
             if current==base || pose != nil {baseContent}
             else {content(current)}
         }
-            .scaleEffect(pose?.scale ?? 1,anchor:pose?.anchor ?? .center)
-            .rotationEffect(.degrees(pose?.angle ?? 0),anchor:pose?.anchor ?? .center)
-            .offset(pose?.offset ?? .zero)
-            .onReceive(presentation.$page){refresh($0)}
+            .modifier(EditorPresentationTransform(scale:pose?.scale ?? 1,
+                degrees:CGFloat(pose?.angle ?? 0),offset:pose?.offset ?? .zero,anchor:pose?.anchor ?? .center))
+            .onReceive(signal.changes){_ in refresh(presentation.page)}
             .onChange(of:base,initial:true){_,_ in refresh(presentation.page)}
             .onChange(of:allowGroup){_,_ in refresh(presentation.page)}
             .onChange(of:enabled){_,_ in refresh(presentation.page)}
             .onChange(of:day){_,_ in refresh(presentation.page)}
+    }
+}
+
+/// One presentation-only affine transform, using the actual laid-out size
+/// and the same pivot/order as scale -> rotation -> translation. SwiftUI
+/// owns compositing and hit testing; this is not a parallel UIKit document.
+private struct EditorPresentationTransform:GeometryEffect {
+    var scale:CGFloat
+    var degrees:CGFloat
+    var offset:CGSize
+    var anchor:UnitPoint
+    typealias AnimatableData=AnimatablePair<AnimatablePair<CGFloat,CGFloat>,
+        AnimatablePair<AnimatablePair<CGFloat,CGFloat>,AnimatablePair<CGFloat,CGFloat>>>
+    var animatableData:AnimatableData {
+        get {.init(.init(scale,degrees),.init(.init(offset.width,offset.height),.init(anchor.x,anchor.y)))}
+        set {
+            scale=newValue.first.first;degrees=newValue.first.second
+            offset=CGSize(width:newValue.second.first.first,height:newValue.second.first.second)
+            anchor=UnitPoint(x:newValue.second.second.first,y:newValue.second.second.second)
+        }
+    }
+    func effectValue(size:CGSize)->ProjectionTransform {
+        ProjectionTransform(EditorRigidPose.matrix(scale:scale,degrees:degrees,offset:offset,anchor:anchor,size:size))
     }
 }
 
@@ -151,6 +215,14 @@ struct EditorRigidPose:Equatable {
     let angle:Double
     let offset:CGSize
     let anchor:UnitPoint
+    static func matrix(scale:CGFloat,degrees:CGFloat,offset:CGSize,anchor:UnitPoint,size:CGSize)->CGAffineTransform {
+        let pivot=CGPoint(x:anchor.x*size.width,y:anchor.y*size.height)
+        let radians=degrees * .pi/180
+        let a=scale*cos(radians),b=scale*sin(radians)
+        return CGAffineTransform(a:a,b:b,c:-b,d:a,
+            tx:pivot.x-a*pivot.x+b*pivot.y+offset.width,
+            ty:pivot.y-b*pivot.x-a*pivot.y+offset.height)
+    }
     static func make(base:PersonalLayer,candidate:PersonalLayer,board:PaperBoardGeometry)->Self? {
         guard base.id==candidate.id,base.hasMedia,!base.isEmptyPhotoFrame,
               base.photoMovie==nil,base.dynamicSticker==nil,
