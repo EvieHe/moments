@@ -27,10 +27,10 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
     case champagnePearlTree="champagne-pearl-tree-v1"
     static let originalCatalog:[Self]=[.surfaceOrbit,.typographyRing,.letterRain,.refinedGoldOrbit,.quietSteam,.christmasTrace,.cloudSnow,.cloudDust,.colorShower,.goldTree,.silverTree,.blueDrops,.rainbowGlint,.musicNotes,.littleStars,.littleCat,.littleSnowman,.littleSwimmer]
     static let christmasAssets:[Self]=[.fullLightTree,.frostCrystalTree,.winterEvergreenTree,.champagnePearlTree]
-    static var catalog:[Self] {
+    static let catalog:[Self] = {
         guard christmasAssets.allSatisfy({JournalSystemMotionFrames.shared.available($0)}) else{return originalCatalog}
         return originalCatalog.filter{![Self.christmasTrace,.goldTree,.silverTree].contains($0)} + christmasAssets
-    }
+    }()
     var isR11Asset:Bool {Self.christmasAssets.contains(self)}
     var isCoffeeMotion:Bool {Self.originalCatalog.contains(self) || isR11Asset}
     var usesProceduralMotion:Bool {isCoffeeMotion && !isR11Asset}
