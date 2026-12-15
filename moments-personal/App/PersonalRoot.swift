@@ -5838,7 +5838,8 @@ struct PersonalRoot: View {
                         } else {
                             if localizedTransforms {
                                 EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:layer,
-                                    allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil) { current in
+                                    allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil,board:board,
+                                    allowRigid:editorSession.cropOriginal==nil && inlineText==nil && pageStyleDraft==nil && landingID != layer.id) { current in
                                     canvasArtworkLayer(current,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
                                 }.zIndex(Double(index))
                             } else {
@@ -5855,7 +5856,7 @@ struct PersonalRoot: View {
                     if !typing && inlineText?.id != primary.id && page.items.contains(where: \.isPrimary) {
                         if localizedTransforms {
                             EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:primary,
-                                allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil) { current in
+                                allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil,board:board,allowRigid:false) { current in
                                 paperLayer(current,image:nil,day:day,size:size,board:board,detachedChrome:graded || page.fixedBounds != nil)
                             }.zIndex(Double(page.items.firstIndex(where:\.isPrimary) ?? 0))
                         } else {

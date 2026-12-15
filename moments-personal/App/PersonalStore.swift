@@ -1301,6 +1301,7 @@ final class PersonalStore: ObservableObject {
     private(set) var previewCacheEpoch:UInt64=0
     private var diskCheckpointID:UUID?
     private var pageJournal:JournalPageEditLog?
+    private var pageJournalBytes:Data?
     private var checkpointTask:Task<Void,Never>?
     private var checkpointToken:UUID?
     private var pageJournalURL:URL {root.appendingPathComponent("NotebookPageEdits.json")}
@@ -1519,6 +1520,7 @@ final class PersonalStore: ObservableObject {
                 notebook = hydrateLegacyPhotoGeometry(decoded)
                 diskCheckpointID=checkpoint
                 pageJournal=recovered
+                pageJournalBytes=try recovered.map{_ in try Data(contentsOf:pageJournalURL)}
             } else if FileManager.default.fileExists(atPath:pageJournalURL.path) {
                 // Never silently open an empty notebook over recovered edits.
                 throw PersonalStorageError.invalid
@@ -2046,7 +2048,7 @@ final class PersonalStore: ObservableObject {
         try data.write(to:manifest,options:.atomic)
         // Atomic checkpoint replacement precedes journal cleanup. A crash
         // between them leaves a harmless log for an older checkpoint.
-        diskCheckpointID=id;pageJournal=nil
+        diskCheckpointID=id;pageJournal=nil;pageJournalBytes=nil
         try? FileManager.default.removeItem(at:pageJournalURL)
     }
 
@@ -2059,6 +2061,16 @@ final class PersonalStore: ObservableObject {
     /// checked patch. Unknown/new fields fall back to the original full write.
     private func persistPageEdit(_ value:PersonalNotebook,day:String) throws {
         guard openingError==nil else{throw PersonalStorageError.unavailable}
+        // A journal must never acknowledge an edit over a missing/blocked
+        // base manifest. Preserve the existing storage failure contract.
+        if diskCheckpointID != nil {
+            guard (try? manifest.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true else{
+                throw PersonalStorageError.unavailable
+            }
+        }
+        if let bytes=pageJournalBytes {
+            guard (try? Data(contentsOf:pageJournalURL))==bytes else{throw PersonalStorageError.unavailable}
+        }
         guard let id=diskCheckpointID,
               let patch=JournalPageEditLog.Patch.make(day:day,before:notebook,after:value) else {
             try persist(value);return
@@ -2077,7 +2089,7 @@ final class PersonalStore: ObservableObject {
         guard data.count<=JournalPageEditLog.maximumBytes else{try persist(value);return}
         cancelCheckpoint()
         try data.write(to:pageJournalURL,options:.atomic)
-        pageJournal=next
+        pageJournal=next;pageJournalBytes=data
     }
 
     /// The journal is already durable when this task starts. Background
@@ -2089,7 +2101,8 @@ final class PersonalStore: ObservableObject {
         let token=UUID();checkpointToken=token
         checkpointTask=Task { @MainActor [weak self] in
             do {try await Task.sleep(for:.seconds(2))} catch{return}
-            guard let self,self.checkpointToken==token,self.pageJournal != nil,self.openingError==nil else{return}
+            guard let self,self.checkpointToken==token,self.pageJournal != nil,self.openingError==nil,
+                  let journalBytes=self.pageJournalBytes else{return}
             let revision=self.manifestRevision
             let id=UUID()
             var disk=self.notebook;disk.localCheckpointID=id
@@ -2107,10 +2120,12 @@ final class PersonalStore: ObservableObject {
             do {
                 try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
                 try Task.checkCancellation()
-                guard self.checkpointToken==token,self.manifestRevision==revision,self.pageJournal != nil else{return}
+                guard self.checkpointToken==token,self.manifestRevision==revision,self.pageJournal != nil,
+                      (try? Data(contentsOf:self.pageJournalURL))==journalBytes,
+                      (try? self.manifest.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true else{return}
                 let status=temp.path.withCString {src in self.manifest.path.withCString {dst in Darwin.rename(src,dst)}}
                 guard status==0 else{throw PersonalStorageError.unavailable}
-                self.diskCheckpointID=id;self.pageJournal=nil
+                self.diskCheckpointID=id;self.pageJournal=nil;self.pageJournalBytes=nil
                 try? FileManager.default.removeItem(at:self.pageJournalURL)
                 self.checkpointToken=nil;self.checkpointTask=nil
             } catch {
@@ -6970,7 +6985,8 @@ final class PersonalStore: ObservableObject {
                 throw PersonalStorageError.invalid
             }
         }
-        let hydrated = hydrateLegacyPhotoGeometry(value)
+        var hydrated = hydrateLegacyPhotoGeometry(value)
+        hydrated.localCheckpointID=nil
         try installFullCheckpoint(hydrated)
         endHistory()
         notebook = hydrated

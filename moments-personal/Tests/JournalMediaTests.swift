@@ -476,6 +476,24 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertEqual(JournalPreparedLayerRun.partition(input,enabled:false).count,input.count)
     }
 
+    func testRigidPoseReusesOnlyEquivalentMediaGeometry() throws {
+        let board=PaperBoardGeometry(extent:CGRect(x:0,y:0,width:340,height:453),unit:1.5)
+        var base=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center)
+        base.kind = .sticker;base.whiteEdge=false;base.shadow=false;base.stickerAspect=1
+        var next=base;next.at=LayerPoint(x:0.6,y:0.45);next.angle=30;next.scale=1.2
+        let pose=try XCTUnwrap(EditorRigidPose.make(base:base,candidate:next,board:board))
+        XCTAssertEqual(pose.scale,1.2,accuracy:0.0001)
+        XCTAssertEqual(pose.offset.width,51,accuracy:0.0001)
+        XCTAssertEqual(pose.offset.height,-25.5,accuracy:0.0001)
+        XCTAssertEqual(pose.angle,30)
+        next.whiteEdge=true
+        XCTAssertNil(EditorRigidPose.make(base:base,candidate:next,board:board))
+        var styled=base;styled.shadow=true;next=styled;next.scale=1.2
+        XCTAssertNil(EditorRigidPose.make(base:styled,candidate:next,board:board))
+        next=styled;next.at=LayerPoint(x:0.6,y:0.45)
+        XCTAssertNotNil(EditorRigidPose.make(base:styled,candidate:next,board:board))
+    }
+
     func testRealtimePagePreviewDoesNotCrossDayAndClearsOnCommit() {
         let state=EditorRealtimePreview()
         var base=PersonalPage();base.paperRatio = .portrait

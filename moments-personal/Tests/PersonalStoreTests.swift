@@ -2752,6 +2752,72 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day),proposed)
     }
 
+    func testPageEditJournalReplaysAndOldCheckpointCannotResurrectUndo() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let original=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        store.endHistory();store.beginHistory()
+        let manifest=root.appendingPathComponent("Notebook.json")
+        let log=root.appendingPathComponent("NotebookPageEdits.json")
+        let checkpoint=try Data(contentsOf:manifest)
+        var moved=original;moved.at=LayerPoint(x:0.4,y:0.6)
+        try store.update(moved,day:day,expected:original)
+        XCTAssertEqual(try Data(contentsOf:manifest),checkpoint,"One page edit must not encode/rewrite the base manifest")
+        let journal=try Data(contentsOf:log)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items,[original])
+        // Simulate crash after checkpoint rename but before journal cleanup.
+        try journal.write(to:log,options:.atomic)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.displayPage(day).items,[original])
+    }
+
+    func testPageEditJournalFailureDoesNotAcknowledgeOrChangeHistory() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let original=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        store.endHistory();store.beginHistory()
+        let log=root.appendingPathComponent("NotebookPageEdits.json")
+        try FileManager.default.createDirectory(at:log,withIntermediateDirectories:false)
+        try Data([1]).write(to:log.appendingPathComponent("blocked"))
+        var moved=original;moved.at=LayerPoint(x:0.42,y:0.58)
+        let revision=store.manifestRevision
+        XCTAssertThrowsError(try store.update(moved,day:day,expected:original))
+        XCTAssertEqual(store.manifestRevision,revision)
+        XCTAssertEqual(store.displayPage(day).items,[original])
+        XCTAssertFalse(store.canUndoEdit)
+        try FileManager.default.removeItem(at:log)
+        try store.update(moved,day:day,expected:original)
+        XCTAssertTrue(store.canUndoEdit)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
+    }
+
+    func testIdlePageCheckpointCompactsWithoutPublishingOrChangingHistory() async throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let original=try store.place(png(.red),original:nil,day:day,at:.center).layer
+        store.endHistory();store.beginHistory()
+        var moved=original;moved.at=LayerPoint(x:0.46,y:0.56)
+        try store.update(moved,day:day,expected:original)
+        let revision=store.manifestRevision
+        let log=root.appendingPathComponent("NotebookPageEdits.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath:log.path))
+        for _ in 0..<80 where FileManager.default.fileExists(atPath:log.path) {
+            try await Task.sleep(for:.milliseconds(100))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath:log.path))
+        XCTAssertEqual(store.manifestRevision,revision)
+        XCTAssertTrue(store.canUndoEdit)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(day).items,[original])
+    }
+
     func testSelectedStickerMoveOnlyChangesOnePlacementAndPersistsEachUndo() throws {
         let root=directory()
         defer { try? FileManager.default.removeItem(at:root) }

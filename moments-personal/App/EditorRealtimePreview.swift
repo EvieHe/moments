@@ -107,19 +107,79 @@ struct EditorRealtimeLayerSurface<Content:View>:View {
     let base:PersonalLayer
     let allowGroup:Bool
     let enabled:Bool
-    @ViewBuilder let content:(PersonalLayer)->Content
+    let board:PaperBoardGeometry
+    let allowRigid:Bool
+    private let baseContent:Content
+    let content:(PersonalLayer)->Content
     @State private var proposal:PersonalLayer?
+    init(presentation:EditorRealtimePreview,day:String,base:PersonalLayer,allowGroup:Bool,enabled:Bool,
+         board:PaperBoardGeometry,allowRigid:Bool,@ViewBuilder content:@escaping(PersonalLayer)->Content) {
+        self.presentation=presentation;self.day=day;self.base=base;self.allowGroup=allowGroup
+        self.enabled=enabled;self.board=board;self.allowRigid=allowRigid
+        self.content=content;self.baseContent=content(base)
+    }
     private func refresh(_ sample:EditorRealtimePreview.PageSample) {
         let candidate=enabled ? sample.layer(for:base,day:day,allowGroup:allowGroup):base
         let next=candidate==base ? nil:candidate
         if proposal != next {proposal=next}
     }
     var body:some View {
-        content(enabled ? (proposal ?? base):base)
+        let current=enabled ? (proposal ?? base):base
+        let pose=allowRigid && current != base ? EditorRigidPose.make(base:base,candidate:current,board:board):nil
+        // A stable prebuilt content value avoids re-running image/contour/
+        // layout construction just to move an already prepared object.
+        Group {
+            if current==base || pose != nil {baseContent}
+            else {content(current)}
+        }
+            .scaleEffect(pose?.scale ?? 1,anchor:pose?.anchor ?? .center)
+            .rotationEffect(.degrees(pose?.angle ?? 0),anchor:pose?.anchor ?? .center)
+            .offset(pose?.offset ?? .zero)
             .onReceive(presentation.$page){refresh($0)}
             .onChange(of:base,initial:true){_,_ in refresh(presentation.page)}
             .onChange(of:allowGroup){_,_ in refresh(presentation.page)}
             .onChange(of:enabled){_,_ in refresh(presentation.page)}
             .onChange(of:day){_,_ in refresh(presentation.page)}
+    }
+}
+
+/// Rigid transforms reuse the exact base view and transform its presentation.
+/// If appearance, crop, text layout, material or non-uniform geometry changes,
+/// retain the exact per-object renderer rather than approximating the edit.
+struct EditorRigidPose:Equatable {
+    let scale:CGFloat
+    let angle:Double
+    let offset:CGSize
+    let anchor:UnitPoint
+    static func make(base:PersonalLayer,candidate:PersonalLayer,board:PaperBoardGeometry)->Self? {
+        guard base.id==candidate.id,base.hasMedia,!base.isEmptyPhotoFrame,
+              base.photoMovie==nil,base.dynamicSticker==nil,
+              base.directLayoutGroup==nil,base.studioSlotIndex==nil,base.calendarSlotDate==nil,
+              board.size.width>0,board.size.height>0 else{return nil}
+        var projected=base
+        projected.at=candidate.at;projected.angle=candidate.angle
+        projected.authoredPaperOverflow=candidate.authoredPaperOverflow
+        let old=base.logicalSize(),new=candidate.logicalSize()
+        guard old.width>0,old.height>0,new.width>0,new.height>0 else{return nil}
+        let ratio=new.width/old.width
+        let uniform=abs(new.height/old.height-ratio)<0.00001
+        // The unscaled artwork's intrinsic effects must not change size.
+        // Translation/rotation keep even styled media identical; only plain
+        // media admit scale reuse. All other scales use the existing renderer.
+        if abs(ratio-1)>0.00001 {
+            guard uniform,base.material==nil,base.elementMask==nil,base.stickerMask==nil,
+                  base.refinement==nil,base.templateStickerTrim==nil,
+                  (base.isSticker && base.displayEdge == .original && !base.displayShadow && base.backing==nil && base.outlinePattern==nil ||
+                   base.isPhoto && (base.photoFrame ?? .original) == .original && base.shadow != true &&
+                   base.photoContour==nil && (base.photoBorderWidth ?? 0)==0 && base.photoGrade==nil && base.photoFilter==nil) else{return nil}
+        }
+        projected.scale=candidate.scale
+        if base.supportsFreeStickerSizing {projected.templateStickerBaseEdge=candidate.templateStickerBaseEdge}
+        guard projected==candidate,uniform,ratio.isFinite,ratio>0 else{return nil}
+        let start=board.local(base.at),end=board.local(candidate.at)
+        guard [start.x,start.y,end.x,end.y,board.size.width,board.size.height,candidate.angle,base.angle].allSatisfy(\.isFinite) else{return nil}
+        return .init(scale:ratio,angle:candidate.angle-base.angle,
+                     offset:CGSize(width:end.x-start.x,height:end.y-start.y),
+                     anchor:UnitPoint(x:start.x/board.size.width,y:start.y/board.size.height))
     }
 }
