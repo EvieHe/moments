@@ -11,6 +11,11 @@ enum HomeVisualGeometry {
         guard !viewport.isEmpty, viewport.contains(point), !occupied.isEmpty else { return false }
         return !occupied.contains { !$0.isEmpty && $0.insetBy(dx: -tolerance, dy: -tolerance).contains(point) }
     }
+    static func readerReturnLift(_ progress: CGFloat) -> CGFloat {
+        guard progress.isFinite else { return 0 }
+        return -32 * sin(min(1,max(0,progress))*CGFloat.pi)
+    }
+
     static func rows(leading: Int, days: Int) -> Int {
         guard (0...6).contains(leading), (28...31).contains(days) else { return 0 }
         return (leading + days + 6) / 7
@@ -66,11 +71,13 @@ enum HomeVisualGeometry {
 
     static func coverFlight(_ progress: CGFloat, referenceWidth: CGFloat) -> CoverFlight {
         let travel = phase(progress, from: 0, to: 0.77)
-        let turn = phase(progress, from: 0.29, to: 0.92)
+        // Travel and the hinge start overlapping early rather than
+        // making the book first enlarge and only then open.
+        let turn = phase(progress, from: 0.16, to: 0.89)
         let arc = sin(travel * .pi)
         return CoverFlight(travel: travel,
                            angle: -148 * Double(turn),
-                           paperOpacity: Double(phase(progress, from: 0.37, to: 1)),
+                           paperOpacity: Double(phase(progress, from: 0.22, to: 0.84)),
                            // SwiftUI rotation3DEffect does not hide the back face.
                            // Remove it as it passes edge-on, not at an arbitrary end frame.
                            coverOpacity: Double(1 - phase(turn, from: 89.0 / 148, to: 91.0 / 148)),
