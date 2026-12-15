@@ -1570,11 +1570,11 @@ extension MomentTemplateTests {
     func testLittlePawsCatalogAndPortableAppearance() throws {
         XCTAssertTrue(PetLifeTemplate.assetsReady)
         let recipes=MomentTemplate.petCatalog()
-        XCTAssertEqual(recipes.count,9)
-        XCTAssertEqual(Set(recipes.map(\.catalogID)).count,9)
-        XCTAssertEqual(recipes.map(\.capacity),[1,1,1,1,1,1,12,1,1])
-        XCTAssertFalse(recipes.contains{$0.catalogID.contains("busy")})
-        XCTAssertEqual(MomentTemplate.catalog().filter{$0.petLife != nil}.count,9)
+        XCTAssertEqual(recipes.count,10)
+        XCTAssertEqual(Set(recipes.map(\.catalogID)).count,10)
+        XCTAssertEqual(recipes.map(\.capacity),[1,1,1,1,1,1,12,1,1,12])
+        XCTAssertEqual(recipes.filter{$0.catalogID=="pet-busy-day"}.count,1)
+        XCTAssertEqual(MomentTemplate.catalog().filter{$0.petLife != nil}.count,10)
         XCTAssertEqual(MomentTemplate.catalog().filter{$0.cafeLife != nil}.count,11)
         for recipe in recipes {
             XCTAssertTrue(recipe.valid)
@@ -1628,5 +1628,33 @@ extension MomentTemplateTests {
         XCTAssertEqual(replaced.stickerFilter,target.stickerFilter)
         XCTAssertEqual(replaced.sticker,PersonalStore.digest(other))
         XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
+    }
+}
+
+extension MomentTemplateTests {
+    func testBusyDayIndependentClockAndUnifiedTitle() throws {
+        let recipe=MomentTemplate(pet:.busyDay)
+        XCTAssertTrue(recipe.valid)
+        XCTAssertEqual(recipe.capacity,12)
+        let definition=PetLifeTemplate.busyDay
+        let titles=definition.labels.filter{["a very","busy","day"].contains($0.value)}
+        XCTAssertEqual(titles.count,3)
+        XCTAssertEqual(Set(titles.map(\.font)),Set([PetLifeTemplate.busyTitleFont]))
+        XCTAssertTrue(JournalFontCatalog.isInstalled(PetLifeTemplate.busyTitleFont))
+        XCTAssertEqual(Set(definition.labels.compactMap{Int($0.value)}),Set(1...12))
+        let foreground=recipe.generatedForeground(in:JournalPaperRatio.portrait.extent)
+        XCTAssertEqual(foreground.filter(\.isDecoration).count,4)
+        XCTAssertEqual(foreground.filter(\.isText).count,15)
+        XCTAssertEqual(Set(foreground.map(\.id)).count,19)
+        for i in 0..<12 {
+            XCTAssertEqual(recipe.slot(i).outline,.white)
+            XCTAssertEqual(recipe.slot(i).outlineWidth,2)
+        }
+        let empty=try recipe.apply(to:page(0))
+        XCTAssertFalse(empty.items.contains(where:\.studioMedia))
+        XCTAssertEqual(empty.paperMaterial,recipe.paperMaterial)
+        let applied=try recipe.apply(to:page(12))
+        XCTAssertEqual(Set(applied.items.filter(\.studioMedia).compactMap(\.studioSlotIndex)),Set(0..<12))
+        XCTAssertEqual(recipe,try JSONDecoder().decode(MomentTemplate.self,from:JSONEncoder().encode(recipe)))
     }
 }

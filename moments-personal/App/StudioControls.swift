@@ -662,7 +662,7 @@ struct StudioTemplateArt<Media:View>:View {
         self.recipe=recipe;self.store=store;self.paper=paper;self.filledSlots=filledSlots;self.catalogPoster=catalogPoster;self.media=media
     }
     @ViewBuilder var body:some View {
-        if catalogPoster,let pet=recipe.petLife,PetLifeTemplate.assetsReady {
+        if catalogPoster,let pet=recipe.petLife,PetLifeTemplate.assetsReady,UIImage(named:pet.posterName) != nil {
             Image(pet.posterName).resizable().scaledToFit()
                 .aspectRatio(paper.width/paper.height,contentMode:.fit).accessibilityHidden(true)
         } else if catalogPoster,let cafe=recipe.cafeLife,CafeLifeTemplate.assetsReady {
@@ -758,10 +758,10 @@ struct StudioTemplateArt<Media:View>:View {
                 }
             }
             .overlay {
-                if recipe.winterLife != nil || recipe.cafeLife != nil {
+                if recipe.winterLife != nil || recipe.cafeLife != nil || recipe.petLife == .busyDay {
                     GeometryReader { proxy in
                         let unit=proxy.size.width/paper.width
-                        let layers=recipe.generatedForeground(in:paper).filter{$0.isDecoration && $0.id != PersonalPage.stableID("studio-foreground-cafe-rain-map-art-0")}.compactMap { layer in
+                        let layers=recipe.generatedForeground(in:paper).filter{$0.isDecoration && $0.id != PersonalPage.stableID("studio-foreground-cafe-rain-map-art-0") && !(recipe.petLife?.backRoleIDs.contains($0.id) ?? false)}.compactMap { layer in
                             guard let transform=recipe.initialTransform else{return layer}
                             return try? transform.applying(to:layer)
                         }
