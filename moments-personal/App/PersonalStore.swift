@@ -1,4 +1,5 @@
 import CryptoKit
+import Darwin
 import Foundation
 import SwiftUI
 import UIKit
@@ -1040,6 +1041,9 @@ struct DailyPlacementEvent: Codable, Equatable {
 enum DailyJournalGenerationError: Error { case overflow }
 
 struct PersonalNotebook: Codable, Equatable {
+    // Local disk checkpoint identity only; never part of the live document,
+    // undo history, backup or export. Old manifests decode without it.
+    var localCheckpointID:UUID? = nil
     var spacePalette: SpacePalette?
     var activeSpaceThemeID: String?
     var spaceThemeBaseline: SpaceThemeSnapshot?
@@ -1295,6 +1299,11 @@ final class PersonalStore: ObservableObject {
     @Published private(set) var notebook = PersonalNotebook()
     private(set) var manifestRevision:UInt64=0
     private(set) var previewCacheEpoch:UInt64=0
+    private var diskCheckpointID:UUID?
+    private var pageJournal:JournalPageEditLog?
+    private var checkpointTask:Task<Void,Never>?
+    private var checkpointToken:UUID?
+    private var pageJournalURL:URL {root.appendingPathComponent("NotebookPageEdits.json")}
     private var pageIndexRevision:UInt64?
     private var pageKeyCache:[NotebookRef:[String]]=[:]
     private var visibleDayCache:[String]?
@@ -1494,12 +1503,25 @@ final class PersonalStore: ObservableObject {
     }
 
     func reload() {
+        cancelCheckpoint()
         do {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
             if FileManager.default.fileExists(atPath: manifest.path) {
                 let data = try Data(contentsOf: manifest)
-                let decoded = try openLocalNotebook(data)
+                var decoded = try openLocalNotebook(data)
+                let checkpoint=decoded.localCheckpointID
+                decoded.localCheckpointID=nil
+                let recovered=try JournalPageEditLog.read(at:pageJournalURL,checkpoint:checkpoint)
+                if let recovered {
+                    try recovered.apply(to:&decoded)
+                    try Self.validateNotebook(decoded)
+                }
                 notebook = hydrateLegacyPhotoGeometry(decoded)
+                diskCheckpointID=checkpoint
+                pageJournal=recovered
+            } else if FileManager.default.fileExists(atPath:pageJournalURL.path) {
+                // Never silently open an empty notebook over recovered edits.
+                throw PersonalStorageError.invalid
             }
             manifestRevision &+= 1
             openingError = nil
@@ -1507,6 +1529,7 @@ final class PersonalStore: ObservableObject {
             // Never sweep the whole library. Only files named by a prior
             // interrupted import are eligible; a committed manifest wins.
             try? recoverInterruptedImportedMedia()
+            if pageJournal != nil {scheduleCheckpoint()}
         } catch {
             openingError = "The notebook could not be opened."
         }
@@ -2002,21 +2025,103 @@ final class PersonalStore: ObservableObject {
         return value
     }
 
-    private func persist(_ value: PersonalNotebook) throws {
-        let span = JournalTrace.begin("ManifestPersist")
-        defer { JournalTrace.end(span) }
-        guard openingError == nil else { throw PersonalStorageError.unavailable }
+    private func cancelCheckpoint() {
+        checkpointToken=nil
+        checkpointTask?.cancel();checkpointTask=nil
+    }
+
+    private func installFullCheckpoint(_ value:PersonalNotebook) throws {
+        cancelCheckpoint()
+        let span=JournalTrace.begin("ManifestPersist")
+        defer{JournalTrace.end(span)}
+        let id=UUID()
+        var disk=value;disk.localCheckpointID=id
         let data:Data = try {
             let encode=JournalTrace.begin("ManifestEncode")
             defer {JournalTrace.end(encode)}
-            return try JSONEncoder().encode(value)
+            return try JSONEncoder().encode(disk)
         }()
         let atomicWrite=JournalTrace.begin("ManifestAtomicWrite")
-        defer {JournalTrace.end(atomicWrite)}
+        defer{JournalTrace.end(atomicWrite)}
         try data.write(to:manifest,options:.atomic)
+        // Atomic checkpoint replacement precedes journal cleanup. A crash
+        // between them leaves a harmless log for an older checkpoint.
+        diskCheckpointID=id;pageJournal=nil
+        try? FileManager.default.removeItem(at:pageJournalURL)
     }
 
-    private func write(record: Bool = true, draftDay: String? = nil, _ operation: (inout PersonalNotebook) throws -> Void) throws {
+    private func persist(_ value: PersonalNotebook) throws {
+        guard openingError == nil else { throw PersonalStorageError.unavailable }
+        try installFullCheckpoint(value)
+    }
+
+    /// Opt-in only for existing page edits whose entire mutation fits the
+    /// checked patch. Unknown/new fields fall back to the original full write.
+    private func persistPageEdit(_ value:PersonalNotebook,day:String) throws {
+        guard openingError==nil else{throw PersonalStorageError.unavailable}
+        guard let id=diskCheckpointID,
+              let patch=JournalPageEditLog.Patch.make(day:day,before:notebook,after:value) else {
+            try persist(value);return
+        }
+        var next=pageJournal ?? JournalPageEditLog(checkpoint:id)
+        guard next.checkpoint==id else{throw PersonalStorageError.invalid}
+        next.pages[day]=patch
+        if let book=patch.book {next.books[book.id]=book}
+        next.hasDraftFinishes=value.draftFinishes != nil
+        // Bound recovery time and journal size; large structural edits retain
+        // the original fully validated snapshot transaction.
+        if next.pages.count>8 {try persist(value);return}
+        let span=JournalTrace.begin("PageEditJournal")
+        defer{JournalTrace.end(span)}
+        let data=try JSONEncoder().encode(next)
+        guard data.count<=JournalPageEditLog.maximumBytes else{try persist(value);return}
+        cancelCheckpoint()
+        try data.write(to:pageJournalURL,options:.atomic)
+        pageJournal=next
+    }
+
+    /// The journal is already durable when this task starts. Background
+    /// compaction never publishes a document, alters history or races a newer
+    /// edit: the main actor installs only an unchanged revision/token.
+    private func scheduleCheckpoint() {
+        cancelCheckpoint()
+        guard pageJournal != nil else{return}
+        let token=UUID();checkpointToken=token
+        checkpointTask=Task { @MainActor [weak self] in
+            do {try await Task.sleep(for:.seconds(2))} catch{return}
+            guard let self,self.checkpointToken==token,self.pageJournal != nil,self.openingError==nil else{return}
+            let revision=self.manifestRevision
+            let id=UUID()
+            var disk=self.notebook;disk.localCheckpointID=id
+            let snapshot=disk
+            let temp=self.root.appendingPathComponent("NotebookCheckpoint-"+token.uuidString+".tmp")
+            defer{try? FileManager.default.removeItem(at:temp)}
+            let worker=Task.detached(priority:.utility) {
+                let span=JournalTrace.begin("ManifestBackgroundCheckpoint")
+                defer{JournalTrace.end(span)}
+                try Task.checkCancellation()
+                let data=try JSONEncoder().encode(snapshot)
+                try Task.checkCancellation()
+                try data.write(to:temp,options:.atomic)
+            }
+            do {
+                try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+                try Task.checkCancellation()
+                guard self.checkpointToken==token,self.manifestRevision==revision,self.pageJournal != nil else{return}
+                let status=temp.path.withCString {src in self.manifest.path.withCString {dst in Darwin.rename(src,dst)}}
+                guard status==0 else{throw PersonalStorageError.unavailable}
+                self.diskCheckpointID=id;self.pageJournal=nil
+                try? FileManager.default.removeItem(at:self.pageJournalURL)
+                self.checkpointToken=nil;self.checkpointTask=nil
+            } catch {
+                // The already-acknowledged journal remains the authority.
+                // Retry on the next edit, reload or full checkpoint.
+                if self.checkpointToken==token {self.checkpointToken=nil;self.checkpointTask=nil}
+            }
+        }
+    }
+
+    private func write(record: Bool = true, draftDay: String? = nil, pageEditDay:String?=nil, _ operation: (inout PersonalNotebook) throws -> Void) throws {
         guard openingError == nil else { throw PersonalStorageError.unavailable }
         let draft=record ? newPageDraft:nil
         let baseline=try draft.map{try seededNotebook(for:$0)} ?? notebook
@@ -2045,7 +2150,8 @@ final class PersonalStore: ObservableObject {
             }
         }
         guard next != notebook else{return}
-        try persist(next)
+        if let day=pageEditDay,draft==nil {try persistPageEdit(next,day:day)}
+        else {try persist(next)}
         if materialized {newPageDraft=nil}
         if historyActive && record {
             if draftDay == nil || draftDay != lastDraftDay {
@@ -2058,12 +2164,13 @@ final class PersonalStore: ObservableObject {
         notebook = next
         manifestRevision &+= 1
         publishHistory()
+        if pageJournal != nil {scheduleCheckpoint()}
     }
 
     func draft(_ text: String, day: String, template: PersonalLayer? = nil) throws {
         guard canOpen(day) else { throw PersonalStorageError.invalid }
         guard text != self.text(day) else { return }
-        try write(draftDay: day) {
+        try write(draftDay: day,pageEditDay:day) {
             if let template, template.isPrimary, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                !Self.openPage(day, in: $0).items.contains(where: \.isPrimary) {
                 var page = Self.openPage(day, in: $0)
@@ -2085,7 +2192,7 @@ final class PersonalStore: ObservableObject {
 
     func finish(_ day: String) throws {
         guard notebook.drafts[day] != nil else { return }
-        try write(record: false) { try Self.save(Self.openPage(day, in: $0), day: day, in: &$0) }
+        try write(record: false,pageEditDay:day) { try Self.save(Self.openPage(day, in: $0), day: day, in: &$0) }
     }
 
     private static func ratio(for day:String,in notebook:PersonalNotebook)->JournalPaperRatio {
@@ -5085,7 +5192,7 @@ final class PersonalStore: ObservableObject {
         var expected=source
         expected.items[i].crop=crop
         guard expected==proposed else{throw PersonalStorageError.invalid}
-        try write {value in
+        try write(pageEditDay:day) {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
             guard proposed != source else{return}
             try Self.save(proposed,day:day,in:&value)
@@ -5098,7 +5205,7 @@ final class PersonalStore: ObservableObject {
             // An empty template still has a logical structure. No placeholder
             // media or fabricated layer is needed to persist its geometry.
             _ = try source.studioTransform(after:proposed,ids:ids)
-            try write {value in
+            try write(pageEditDay:day) {value in
                 guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
                 guard proposed != source else{return}
                 try Self.save(proposed,day:day,in:&value)
@@ -5142,7 +5249,7 @@ final class PersonalStore: ObservableObject {
         if wholeStudio,source.studio != nil,allowed != source {
             allowed.studioInstanceTransform=try source.studioTransform(after:allowed,ids:ids)
         }
-        try write {value in
+        try write(pageEditDay:day) {value in
             guard Self.openPage(day,in:value)==source else{throw PersonalStorageError.invalid}
             guard allowed != source else{return}
             try Self.save(allowed,day:day,in:&value)
@@ -5542,7 +5649,7 @@ final class PersonalStore: ObservableObject {
         if layer.isDecoration {
             guard let value=layer.decoration, VectorKitBundle.valid(value) else { throw PersonalStorageError.invalid }
         }
-        try write {
+        try write(pageEditDay:day) {
             var page = Self.openPage(day, in: $0)
             guard let index = page.items.firstIndex(where: { $0.id == layer.id }),
                   expected.map({page.items[index]==$0}) ?? true else { throw PersonalStorageError.invalid }
@@ -6864,7 +6971,7 @@ final class PersonalStore: ObservableObject {
             }
         }
         let hydrated = hydrateLegacyPhotoGeometry(value)
-        try JSONEncoder().encode(hydrated).write(to: manifest, options: .atomic)
+        try installFullCheckpoint(hydrated)
         endHistory()
         notebook = hydrated
         manifestRevision &+= 1

@@ -1,0 +1,6 @@
+# Performance P3: interaction and durable edit hot paths
+
+Base d4b5115f26ed2cc9821732fe0ca89b37cba123d1. User confirmed the P2 version is noticeably smoother and approved completing the remaining performance batch. Keep P2 semantics and existing visual effects. No new product steps, no user-data wipe, no release without native gates.
+
+P31: page-local durable redo log with checkpoint identity, bounded size, exact mutation allowlist, synchronous atomic acknowledgment, idle background full checkpoint preparation and revision/token admission. Restore, undo, non-page edits and structural transactions use full checkpoint. Original store remains the only document authority. Crash before checkpoint retains journal; crash after rename ignores old checkpoint journal. Journal failure does not publish the edit. Never erase missing/corrupt manifest or replay mismatched checkpoint. Add native recovery/failure/history tests before integration.
+P32: direct presentation transforms for safe rigid geometry, exact fallback for crop/frame/text/structured proposals. P33: bounded idle render admission and cache pressure handling. P34: dynamic media/resource and compositor optimization with preserved visual/export parity. P35: comparable physical-device Instruments baseline, native XCTest and long-session stress. Native performance results still required.
