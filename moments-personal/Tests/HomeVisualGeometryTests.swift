@@ -96,4 +96,70 @@ final class HomeVisualGeometryTests: XCTestCase {
         XCTAssertEqual(reduced.perspectiveScale,1)
     }
 
+
+    func testNeighborProjectionContinuouslySpreadsAndFlattensInReader() {
+        for width:CGFloat in [320,390,403,768] {
+            let start=NotebookBrowseGeometry.projection(distance:1,width:width,reduced:false)
+            let end=NotebookBrowseGeometry.projection(distance:1,width:width,reduced:false,reading:1)
+            XCTAssertEqual(start.degrees,-51,accuracy:0.001)
+            XCTAssertEqual(end.degrees,0,accuracy:0.001)
+            XCTAssertEqual(end.light,0,accuracy:0.001)
+            XCTAssertEqual(end.scale,1,accuracy:0.001)
+            XCTAssertEqual(end.offset+NotebookBrowseGeometry.stride(width),width*0.999,accuracy:0.001)
+            var previous=start
+            for i in 1...360 {
+                let q=CGFloat(i)/360
+                let p=NotebookBrowseGeometry.projection(distance:1,width:width,reduced:false,reading:q)
+                XCTAssertGreaterThanOrEqual(p.offset,previous.offset)
+                XCTAssertGreaterThanOrEqual(p.degrees,previous.degrees)
+                XCTAssertLessThanOrEqual(p.light,previous.light)
+                previous=p
+            }
+            let hidden=NotebookBrowseGeometry.projection(distance:1,width:width,reduced:false,reveal:0)
+            XCTAssertEqual(hidden.opacity,0)
+            XCTAssertEqual(hidden.offset+NotebookBrowseGeometry.stride(width),0,accuracy:0.001)
+        }
+    }
+
+    func testPlaybackFollowsVisibleGeometryAndBoundsMediaWork() {
+        for i in 0...400 {
+            let position=CGFloat(i)/20
+            let pages=(0..<22).filter {
+                NotebookPagePlayback.visible(distance:CGFloat($0)-position,opacity:1,enabled:true).media
+            }
+            XCTAssertLessThanOrEqual(pages.count,3)
+        }
+        XCTAssertTrue(NotebookPagePlayback.visible(distance:-1,opacity:0.9,enabled:true).media)
+        XCTAssertTrue(NotebookPagePlayback.visible(distance:1,opacity:0.9,enabled:true).media)
+        XCTAssertFalse(NotebookPagePlayback.visible(distance:2,opacity:0.2,enabled:true).media)
+        XCTAssertTrue(NotebookPagePlayback.visible(distance:2,opacity:0.2,enabled:true).effects)
+        XCTAssertEqual(NotebookPagePlayback.visible(distance:0,opacity:0,enabled:true),.inactive)
+        XCTAssertEqual(NotebookPagePlayback.visible(distance:0,opacity:1,enabled:false),.inactive)
+    }
+
+    @MainActor func testAuthoredArrivalDoesNotReplayAcrossRendererHandoffOrMediaEviction() {
+        let scope=NotebookPlaybackContinuity()
+        XCTAssertNil(scope.arrivalElapsed("a",now:10))
+        XCTAssertEqual(scope.beginArrival("a",now:10),10)
+        XCTAssertEqual(scope.beginArrival("a",now:10.2),10)
+        XCTAssertEqual(scope.arrivalElapsed("a",now:11) ?? -1,1,accuracy:0.001)
+        for index in 0..<110 { _=scope.elapsed("asset-\(index)",now:11) }
+        XCTAssertEqual(scope.arrivalElapsed("a",now:12) ?? -1,2,accuracy:0.001)
+        XCTAssertNil(scope.arrivalElapsed("b",now:12))
+        scope.reset()
+        XCTAssertNil(scope.arrivalElapsed("a",now:13))
+    }
+
+    func testAuthoredEffectPauseAndValidityAreNotChangedByPhysics() {
+        var decoration=PersonalLayer(sticker:"",at:.center,kind:.decoration)
+        decoration.decorationMotion=JournalDecorationMotion(effect:.float,speed:1.4)
+        XCTAssertTrue(JournalPlaybackBudget.playsAuthoredEffect(decoration))
+        decoration.decorationMotion?.paused=true
+        XCTAssertFalse(JournalPlaybackBudget.playsAuthoredEffect(decoration))
+        decoration.decorationMotion?.paused=false
+        decoration.decorationMotion?.speed=4
+        XCTAssertFalse(JournalPlaybackBudget.playsAuthoredEffect(decoration))
+        XCTAssertEqual(NotebookStickerMotion.zero.offset(decoration,order:0),.zero)
+    }
+
 }
