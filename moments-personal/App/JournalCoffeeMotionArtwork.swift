@@ -285,6 +285,7 @@ struct JournalCoffeeMotionArtwork:View {
     private func doodle(_ source:GraphicsContext,_ phase:Double,kind:JournalSystemMotionPreset) {
         var c=source
         c.translateBy(x:0,y:sin(phase*Self.tau)*4)
+        c.scaleBy(x:3.6,y:3.6)
         let ink=Color(red:0.23,green:0.20,blue:0.19),paper=cream
         func oval(_ x:Double,_ y:Double,_ w:Double,_ h:Double,_ color:Color) {
             let shape=Path(ellipseIn:CGRect(x:x,y:y,width:w,height:h))

@@ -7885,13 +7885,9 @@ struct PersonalRoot: View {
                                         Text(layer.content ?? "").font(.system(size:10)).lineLimit(2)
                                             .frame(width:44,height:36)
                                     } else if layer.isDecoration, let decor=layer.decoration {
-                                        if let preset=layer.decorationMotion?.systemPreset {
-                                            JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase,maximum:128,
-                                                perspective:layer.decorationMotion?.resolvedPerspective ?? 0.36,
-                                                brightness:layer.decorationMotion?.resolvedBrightness ?? 1,
-                                                text:layer.decorationMotion?.resolvedRingText ?? "HAVE A NICE DAY")
-                                                .opacity(layer.displayOpacity).frame(width:44,height:36)
-                                        } else if layer.decorationMotion?.isSystemPreset == true {JournalSystemMotionMissing().frame(width:44,height:36)}
+                                        if layer.decorationMotion?.isSystemPreset == true {
+                                            JournalSystemMotionLayerThumbnail(layer:layer).frame(width:44,height:36)
+                                        }
                                         else {JournalDecorationArt(value:decor,unit:0.35).frame(width:44,height:36)}
                                     } else {
                                         JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) { image in
@@ -8000,13 +7996,9 @@ struct PersonalRoot: View {
                                 } else if layer.isText {
                                     Text(layer.content ?? "").font(.caption2).lineLimit(2)
                                 } else if let decoration=layer.decoration,layer.isDecoration {
-                                    if let preset=layer.decorationMotion?.systemPreset {
-                                        JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase,maximum:128,
-                                                perspective:layer.decorationMotion?.resolvedPerspective ?? 0.36,
-                                                brightness:layer.decorationMotion?.resolvedBrightness ?? 1,
-                                                text:layer.decorationMotion?.resolvedRingText ?? "HAVE A NICE DAY")
-                                                .opacity(layer.displayOpacity)
-                                    } else if layer.decorationMotion?.isSystemPreset == true {JournalSystemMotionMissing()}
+                                    if layer.decorationMotion?.isSystemPreset == true {
+                                            JournalSystemMotionLayerThumbnail(layer:layer)
+                                        }
                                     else {JournalDecorationArt(value:decoration,unit:0.3)}
                                 } else {Image(systemName:"square.on.circle")}
                             }.frame(width:42,height:42).padding(3)

@@ -131,7 +131,8 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
         // A solid square hit area (no outline-shaped hit holes), and the
         // existing independent decoration transform. Only the recipe draws.
         var value=JournalDecoration.preset(.rectangle,date:day)
-        value.width=112;value.height=112;value.filled=true
+        let side:Double=[Self.littleCat,.littleSnowman,.littleSwimmer].contains(self) ? 48:112
+        value.width=side;value.height=side;value.filled=true
         return value
     }
 }
@@ -274,5 +275,27 @@ struct JournalSystemMotionPreview:View {
                 JournalSystemMotionPlayback(preset:preset,speed:1,rate:4,maximum:128)
             }
         } else {JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase,maximum:128)}
+    }
+}
+
+/// The same layer-local eraser mask, opacity and authored parameters used
+/// on the paper. Fit the logical frame before applying the mask.
+struct JournalSystemMotionLayerThumbnail:View {
+    let layer:PersonalLayer
+    var body:some View {
+        GeometryReader { proxy in
+            let logical=layer.logicalSize()
+            let unit=min(proxy.size.width/max(1,logical.width),proxy.size.height/max(1,logical.height))
+            if let preset=layer.decorationMotion?.systemPreset {
+                JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase,maximum:128,
+                    perspective:layer.decorationMotion?.resolvedPerspective ?? 0.36,
+                    brightness:layer.decorationMotion?.resolvedBrightness ?? 1,
+                    text:layer.decorationMotion?.resolvedRingText ?? "HAVE A NICE DAY")
+                    .opacity(layer.displayOpacity)
+                    .frame(width:logical.width*unit,height:logical.height*unit)
+                    .modifier(JournalTextMaskModifier(layer:layer,unit:unit))
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else {JournalSystemMotionMissing().frame(maxWidth:.infinity,maxHeight:.infinity)}
+        }.allowsHitTesting(false)
     }
 }

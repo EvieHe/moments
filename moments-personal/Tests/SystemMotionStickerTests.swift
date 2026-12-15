@@ -119,6 +119,38 @@ final class SystemMotionStickerTests:XCTestCase {
         work.version=6;work.minimumReader=6
         XCTAssertThrowsError(try WorkPackageCodec.validate(work))
     }
+    func testMotionRingUsesExistingElementMaskAndTemplate() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root),day="2026-12-15"
+        let preset=JournalSystemMotionPreset.typographyRing
+        var recipe=JournalDecorationMotion(systemPreset:preset)
+        recipe.perspective=0.55;recipe.brightness=1.2;recipe.ringText="MATCHA"
+        var layer=try store.addDecoration(preset.placement(day:day),day:day,motion:recipe)
+        XCTAssertTrue(layer.supportsEraser)
+        XCTAssertTrue(layer.supportsElementMask)
+        let stroke=JournalTextMaskStroke(points:[LayerPoint(x:0,y:0)],radius:500,hardness:1,restore:false)
+        let logical=layer.logicalSize(),unit=160/max(1,max(logical.width,logical.height))
+        func pixels(_ value:PersonalLayer,time:Double)->Data? {
+            let renderer=ImageRenderer(content:PaperObjectArt(layer:value,image:nil,unit:unit,decorationSampleTime:time)
+                .frame(width:logical.width*unit,height:logical.height*unit))
+            renderer.scale=1
+            return renderer.uiImage?.pngData()
+        }
+        let initial=pixels(layer,time:0.5)
+        XCTAssertNotNil(initial)
+        layer.elementMask=[stroke]
+        XCTAssertTrue(layer.editorPropertiesValid)
+        let masked=pixels(layer,time:0.5)
+        XCTAssertNotNil(masked);XCTAssertNotEqual(initial,masked)
+        // A completely erased rotating ring must remain invisible for all frames.
+        XCTAssertEqual(masked,pixels(layer,time:1.4))
+        let fixed=try XCTUnwrap(layer.studioFixed(at:LayerPoint(x:0.5,y:0.5)))
+        XCTAssertEqual(fixed.elementMask,layer.elementMask)
+        XCTAssertEqual(fixed.decorationMotion,recipe)
+        layer.elementMask?.append(JournalTextMaskStroke(points:[LayerPoint(x:0,y:0)],radius:500,hardness:1,restore:true))
+        XCTAssertEqual(initial,pixels(layer,time:0.5))
+    }
     func testCoffeeMotionExchangeVersionsAndUnicode() throws {
         let legacy=JournalDecorationMotion(systemPreset:.frostTree)
         let current=JournalDecorationMotion(systemPreset:.surfaceOrbit)
