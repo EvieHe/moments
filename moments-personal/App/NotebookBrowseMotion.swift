@@ -131,17 +131,60 @@ struct NotebookReaderLayerInertia:ViewModifier {
 }
 /// Only leaf presentation modifiers observe interactive reader samples.
 @MainActor
-final class NotebookReaderMotion:ObservableObject {
+final class NotebookReaderMotion:NSObject,ObservableObject {
     struct Sample:Equatable {
         var offset:CGFloat=0
         var inertia:CGFloat=0
     }
     @Published private(set) var sample=Sample()
+    private var spring=NotebookStickerSpring()
+    private var lastTime:CFTimeInterval?
+    private var clock:CADisplayLink?
+    private var flight:Flight?
+    private struct Flight {
+        let from:CGFloat
+        let target:CGFloat
+        let start:CFTimeInterval
+        let duration:CFTimeInterval
+        let motionEnabled:Bool
+        let completion:()->Void
+    }
     func update(offset:CGFloat,inertia:CGFloat) {
         let next=Sample(offset:offset,inertia:inertia)
         if next != sample {sample=next}
     }
-    func reset() {update(offset:0,inertia:0)}
+    func drag(offset:CGFloat,motionEnabled:Bool,time:CFTimeInterval=CACurrentMediaTime()) {
+        let dt=min(0.05,max(1.0/120.0,time-(lastTime ?? time-1.0/60.0)))
+        lastTime=time
+        if motionEnabled {spring.step(scrollVelocity:(offset-sample.offset)/CGFloat(dt),dt:CGFloat(dt))}
+        else {spring=NotebookStickerSpring()}
+        update(offset:offset,inertia:spring.displacement)
+    }
+    /// A new drag takes over the *displayed* position, not a model target.
+    func interrupt() {
+        clock?.invalidate();clock=nil;flight=nil;lastTime=nil
+    }
+    func settle(to target:CGFloat,duration:CFTimeInterval,motionEnabled:Bool,completion:@escaping()->Void) {
+        interrupt()
+        let now=CACurrentMediaTime()
+        flight=Flight(from:sample.offset,target:target,start:now,duration:max(0.01,duration),motionEnabled:motionEnabled,completion:completion)
+        lastTime=now
+        let link=CADisplayLink(target:self,selector:#selector(tick(_:)))
+        link.add(to:.main,forMode:.common);clock=link
+    }
+    @objc private func tick(_ link:CADisplayLink) {
+        guard let flight else {interrupt();return}
+        let p=min(1,max(0,(link.timestamp-flight.start)/flight.duration))
+        let q=1-p
+        let offset=flight.from+(flight.target-flight.from)*CGFloat(1-q*q*q)
+        drag(offset:offset,motionEnabled:flight.motionEnabled,time:link.timestamp)
+        guard p>=1 else{return}
+        let completion=flight.completion
+        interrupt();spring=NotebookStickerSpring()
+        update(offset:flight.target,inertia:0)
+        completion()
+    }
+    func reset() {interrupt();spring=NotebookStickerSpring();update(offset:0,inertia:0)}
 }
 struct NotebookReaderPageOffset:ViewModifier {
     @ObservedObject var motion:NotebookReaderMotion

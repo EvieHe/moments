@@ -124,6 +124,7 @@ struct PersonalRoot: View {
     @State private var readerTurn: ReaderPageTurn?
     @State private var readerPageIntent: Bool?
     @State private var readerMotion = NotebookReaderMotion()
+    @State private var readerDragBase:CGFloat=0
     @State private var readerTurnSettling = false
     @State private var readerTurnToken = UUID()
     @Namespace private var photoMotion
@@ -4405,8 +4406,17 @@ struct PersonalRoot: View {
             }
             .updating($readerDragActive) { _, state, _ in state = true }
             .onChanged { value in
-                guard canTurnReaderPage(day), !readerTurnSettling else { return }
-                if updateNotebookReaderCollapse(day,value:value) { return }
+                guard canTurnReaderPage(day) else { return }
+                if readerTurnSettling {
+                    // Only a horizontal re-grab owns an in-flight page turn.
+                    guard abs(value.translation.width)>abs(value.translation.height)*1.5,
+                          value.startLocation.x>28 else{return}
+                    readerTurnToken=UUID()
+                    readerMotion.interrupt()
+                    readerDragBase=readerMotion.sample.offset
+                    readerTurnSettling=false;readerPageIntent=true
+                }
+                if readerDragBase==0 && updateNotebookReaderCollapse(day,value:value) { return }
                 updateReaderTurn(day, value: value)
             }
             .onEnded { value in
@@ -4432,7 +4442,9 @@ struct PersonalRoot: View {
                     return
                 }
                 updateReaderTurn(day, value: value)
-                settleReaderTurn(day, commit: JournalMotion.readerPageCommit(translation: value.translation, projected: value.predictedEndTranslation, width: max(1,boardViewport.width)))
+                let translation=CGSize(width:readerDragBase+value.translation.width,height:value.translation.height)
+                let projected=CGSize(width:readerDragBase+value.predictedEndTranslation.width,height:value.predictedEndTranslation.height)
+                settleReaderTurn(day, commit: JournalMotion.readerPageCommit(translation:translation,projected:projected,width:max(1,boardViewport.width)))
             }, including: editing ? .none : .all)
         .onChange(of: readerDragActive) { _, active in
             if !active {
@@ -4476,7 +4488,8 @@ struct PersonalRoot: View {
             readerPageIntent=abs(value.translation.width)>abs(value.translation.height)*1.5 && !(value.startLocation.x<=28 && value.translation.width>0)
         }
         guard readerPageIntent == true else {return}
-        let direction=JournalMotion.readerPageDirection(startX:value.startLocation.x,translation:value.translation)
+        let translation=CGSize(width:readerDragBase+value.translation.width,height:value.translation.height)
+        let direction=JournalMotion.readerPageDirection(startX:readerDragBase==0 ? value.startLocation.x:29,translation:translation)
         let width=max(1,boardViewport.width)
         let keys=store.pageKeys(store.bookRef(day))
         guard direction != 0, let index=keys.firstIndex(of:day),keys.indices.contains(index+direction) else {
@@ -4484,14 +4497,12 @@ struct PersonalRoot: View {
         }
         let turn=ReaderPageTurn(source:day,destination:keys[index+direction],direction:direction,width:width)
         if readerTurn != turn { readerTurn=turn }
-        let offset=reduceMotion ? 0 : JournalMotion.readerPageOffset(value.translation.width,width:width)
-        let projected=value.predictedEndTranslation.width-value.translation.width
-        let inertia:CGFloat=notebookReaderSession && homeMotionEnabled ? min(10,max(-10,-projected*0.045)):0
-        readerMotion.update(offset:offset,inertia:inertia)
+        let offset=reduceMotion ? 0 : JournalMotion.readerPageOffset(translation.width,width:width)
+        readerMotion.drag(offset:offset,motionEnabled:notebookReaderSession && homeMotionEnabled)
     }
 
     private func resetReaderTurn() {
-        readerTurnToken=UUID();readerTurn=nil;readerMotion.reset();readerTurnSettling=false;readerPageIntent=nil
+        readerTurnToken=UUID();readerTurn=nil;readerMotion.reset();readerDragBase=0;readerTurnSettling=false;readerPageIntent=nil
     }
 
     private func settleReaderTurn(_ day:String,commit:Bool) {
@@ -4500,9 +4511,9 @@ struct PersonalRoot: View {
         let advance=commit && canTurnReaderPage(day) && store.canOpen(turn.destination)
         if reduceMotion || (notebookReaderSession && !homeMotionEnabled) {resetReaderTurn();if advance {open(turn.destination,edit:false)};return}
         let token=UUID();readerTurnToken=token;readerTurnSettling=true
-        withAnimation(.timingCurve(0.2, 0.76, 0.22, 1, duration:notebookReaderSession ? 0.30 : 0.22),completionCriteria:.logicallyComplete) {
-            readerMotion.update(offset:advance ? -CGFloat(turn.direction)*turn.width:0,inertia:0)
-        } completion: {
+        readerMotion.settle(to:advance ? -CGFloat(turn.direction)*turn.width:0,
+                            duration:notebookReaderSession ? 0.34:0.22,
+                            motionEnabled:notebookReaderSession && homeMotionEnabled) {
             guard readerTurnToken==token else {return}
             var tx=Transaction(animation:nil);tx.disablesAnimations=true
             withTransaction(tx) {
