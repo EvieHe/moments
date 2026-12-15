@@ -115,8 +115,9 @@ struct JournalThumbnail<Content: View>: View {
         }
         .task(id: requestID) {
             let request = requestID
+            if loadedKey != request {loaded=nil;loadedKey=nil}
             let image = await store.thumbnail(key, tier: tier)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, request == requestID else { return }
             loaded = image
             loadedKey = request
         }

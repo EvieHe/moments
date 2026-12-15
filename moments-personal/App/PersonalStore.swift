@@ -2246,7 +2246,7 @@ final class PersonalStore: ObservableObject {
 
     /// Apply only to newly created paper, before any explicit template/style.
     private static func applyCreationColor(_ page:inout PersonalPage,in value:PersonalNotebook) {
-        guard let color=value.defaultPaperColor else{return}
+        guard let color=value.defaultPaperColor ?? (value.defaultFinish == nil ? CreationPaperAppearance.warmIvory : nil) else{return}
         page.paperColor=color
         page.paperMaterial=CreationPaperAppearance.material(for:page.finish)
         page.creationPaperMaterial=page.paperMaterial
@@ -2497,14 +2497,16 @@ final class PersonalStore: ObservableObject {
     }
 
     func prefetchPaperNeighbours(_ day: String) async {
-        let days = visibleDays
+        let days = pageKeys(bookRef(day))
         guard let index = days.firstIndex(of: day) else { return }
-        let neighbours = [index - 1, index + 1].filter { days.indices.contains($0) }
+        let neighbours = [index + 1, index - 1].filter { days.indices.contains($0) }
         var seen = Set<String>()
         for i in neighbours {
-            for item in page(days[i]).items.filter(\.hasMedia).prefix(3) {
-                guard !Task.isCancelled else { return }
-                if seen.insert(item.sticker).inserted { _ = await thumbnail(item.sticker, tier: .medium) }
+            let value=displayPage(days[i])
+            let assets=(value.paperBackground.map{[$0.still]} ?? []) + value.items.filter(\.hasMedia).map(\.sticker)
+            for key in assets {
+                guard !Task.isCancelled,seen.count<32 else { return }
+                if seen.insert(key).inserted { _ = await thumbnail(key, tier: .medium) }
             }
         }
     }

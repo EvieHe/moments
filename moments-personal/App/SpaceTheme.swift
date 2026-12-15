@@ -127,6 +127,7 @@ extension PersonalNotebook {
 }
 
 enum CreationPaperAppearance {
+    static let warmIvory=SpacePalette.rgb("#F3EBDD")
     static func material(for finish:PaperFinish)->JournalMaterial {
         let preset:JournalMaterialPreset
         switch finish {case .fine:preset = .finePaper;case .rough:preset = .handmade;case .frosted:preset = .matte}
