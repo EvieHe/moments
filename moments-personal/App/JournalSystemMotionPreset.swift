@@ -9,10 +9,22 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
     case goldOrbit="gold-orbit", stardust, steam, heart, snow
     case surfaceOrbit="surface-orbit-v2", typographyRing="typography-ring-v2", letterRain="letter-rain-v2"
     case refinedGoldOrbit="gold-orbit-v2", quietSteam="quiet-steam-v2", christmasTrace="christmas-trace-v2"
-    static let catalog:[Self]=[.surfaceOrbit,.typographyRing,.letterRain,.refinedGoldOrbit,.quietSteam,.christmasTrace]
+    case cloudSnow="cloud-snow-v2"
+    case cloudDust="cloud-dust-v2"
+    case colorShower="color-shower-v2"
+    case goldTree="gold-tree-v2"
+    case silverTree="silver-tree-v2"
+    case blueDrops="blue-drops-v2"
+    case rainbowGlint="rainbow-glint-v2"
+    case musicNotes="music-notes-v2"
+    case littleStars="little-stars-v2"
+    case littleCat="little-cat-v2"
+    case littleSnowman="little-snowman-v2"
+    case littleSwimmer="little-swimmer-v2"
+    static let catalog:[Self]=[.surfaceOrbit,.typographyRing,.letterRain,.refinedGoldOrbit,.quietSteam,.christmasTrace,.cloudSnow,.cloudDust,.colorShower,.goldTree,.silverTree,.blueDrops,.rainbowGlint,.musicNotes,.littleStars,.littleCat,.littleSnowman,.littleSwimmer]
     var isCoffeeMotion:Bool {Self.catalog.contains(self)}
     var supportsPerspective:Bool {
-        switch self {case .surfaceOrbit,.typographyRing,.refinedGoldOrbit,.christmasTrace:return true;default:return false}
+        switch self {case .surfaceOrbit,.typographyRing,.refinedGoldOrbit,.christmasTrace,.goldTree,.silverTree:return true;default:return false}
     }
     var supportsText:Bool {self == .typographyRing}
     var id:String {rawValue}
@@ -32,6 +44,18 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
         case .refinedGoldOrbit:return "Golden orbit"
         case .quietSteam:return "Quiet steam"
         case .christmasTrace:return "Christmas trace"
+        case .cloudSnow:return "Snow cloud"
+        case .cloudDust:return "Stardust cloud"
+        case .colorShower:return "Color shower"
+        case .goldTree:return "Golden ribbon tree"
+        case .silverTree:return "Silver glitter tree"
+        case .blueDrops:return "Blue droplets"
+        case .rainbowGlint:return "Prism light"
+        case .musicNotes:return "Music notes"
+        case .littleStars:return "Floating stars"
+        case .littleCat:return "Little cat"
+        case .littleSnowman:return "Little snowman"
+        case .littleSwimmer:return "Little swimmer"
         }
     }
     var chinese:String {
@@ -50,6 +74,18 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
         case .refinedGoldOrbit:return "香槟金星轨"
         case .quietSteam:return "轻盈热气"
         case .christmasTrace:return "冰晶圣诞树"
+        case .cloudSnow:return "云朵飘雪"
+        case .cloudDust:return "星尘云"
+        case .colorShower:return "彩色光雨"
+        case .goldTree:return "金色螺旋树"
+        case .silverTree:return "银白星屑树"
+        case .blueDrops:return "蓝色水滴"
+        case .rainbowGlint:return "彩虹光晕"
+        case .musicNotes:return "跳动音符"
+        case .littleStars:return "浮动星星"
+        case .littleCat:return "小猫"
+        case .littleSnowman:return "小雪人"
+        case .littleSwimmer:return "泳圈小人"
         }
     }
     var name:String {MomentL10n.locale.identifier.lowercased().hasPrefix("zh") ? chinese:english}
@@ -66,6 +102,18 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
         case .letterRain:return "coffee rain text 咖啡 字符 细线"
         case .quietSteam:return "coffee tea steam 咖啡 热气 日常"
         case .christmasTrace:return "Christmas tree ice light 圣诞 冰晶 光轨"
+        case .cloudSnow:return "cloud snow winter 云 雪 冬天"
+        case .cloudDust:return "cloud star magic 云 星星 光"
+        case .colorShower:return "rain confetti colorful 彩色 光雨"
+        case .goldTree:return "Christmas gold ribbon tree 圣诞 金色 树"
+        case .silverTree:return "Christmas silver sparkle tree 圣诞 银白 树"
+        case .blueDrops:return "water rain blue 水 滴 蓝"
+        case .rainbowGlint:return "rainbow prism light 彩虹 光晕"
+        case .musicNotes:return "music note 音乐 音符"
+        case .littleStars:return "star sparkle 星星"
+        case .littleCat:return "cat doodle 猫 简笔画"
+        case .littleSnowman:return "snowman winter 雪人"
+        case .littleSwimmer:return "swim float doodle 泳圈 小人"
         }
     }
     func matches(_ term:String)->Bool {

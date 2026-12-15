@@ -144,14 +144,186 @@ struct JournalCoffeeMotionArtwork:View {
         }
         spark(c,CGPoint(x:0,y:-150),3.4,blue,0.86)
     }
+
+    // Independent transparent overlays; the reference photograph is not baked in.
+    private func cloud(_ c:GraphicsContext,_ phase:Double,snow:Bool) {
+        let center = -116.0
+        for i in 0..<27 {
+            let x=(random(i+201)-0.5)*115
+            let y=center + (random(i+301)-0.5)*26 + sin(phase*Self.tau+Double(i))*2
+            let r=9+random(i+401)*14
+            let rect=CGRect(x:x-r,y:y-r,width:r*2,height:r*2)
+            let gradient=Gradient(colors:[white.opacity(0.25),white.opacity(0.06),white.opacity(0)])
+            c.fill(Path(ellipseIn:rect),with:.radialGradient(gradient,center:CGPoint(x:x,y:y),startRadius:0,endRadius:r))
+        }
+        for i in 0..<46 {
+            let f=fract(phase*Double(1+i%2)+random(i+91))
+            let x=(random(i+511)-0.5)*(79+f*36)+sin(f*Self.tau+Double(i))*5
+            let y=center+20+f*145
+            let a=sin(f*Double.pi)*0.8
+            let q=CGPoint(x:x,y:y)
+            if snow && i%5==0 {
+                let r=2.0+random(i+70)*2
+                for j in 0..<3 {
+                    let angle=Double(j)*Double.pi/3+phase*Self.tau
+                    let dx=cos(angle)*r,dy=sin(angle)*r
+                    stroke(c,[CGPoint(x:x-dx,y:y-dy),CGPoint(x:x+dx,y:y+dy)],white,a,0.65)
+                }
+            } else if !snow && i%7==0 {spark(c,q,2.0,gold,a)}
+            else {dot(c,q,0.5+random(i+71)*1.2,snow ? white:cream,a)}
+        }
+    }
+    private func coloredRain(_ c:GraphicsContext,_ phase:Double) {
+        let palette=[light(0.93,0.62,0.64),light(0.65,0.91,0.72),light(0.66,0.80,1),light(0.98,0.89,0.57),light(0.88,0.73,0.99)]
+        for i in 0..<38 {
+            let f=fract(phase*Double(1+i%2)+random(i+110))
+            let x=(random(i+21)-0.5)*103+sin(f*Self.tau+Double(i))*3
+            let y = -137+f*180
+            let a=sin(f*Double.pi)*0.85
+            dot(c,CGPoint(x:x,y:y),0.75+random(i+13)*0.65,palette[i%palette.count],a)
+        }
+    }
+    private func ribbonTree(_ c:GraphicsContext,_ phase:Double,silver:Bool) {
+        let color=silver ? white:gold
+        // Gold reference is a thin ribbon drawn upwards, not a solid tree.
+        if !silver {
+            let reveal=0.15+0.85*pow(sin(phase*Double.pi),2)
+            for j in 0..<40 {
+                let u=Double(j)/40
+                guard u<=reveal else{continue}
+                let pts=(0...4).map { k -> CGPoint in
+                    let f=min(1,u+Double(k)/160)
+                    let a=f*Self.tau*3.3+0.8
+                    let r=74*(1-f)
+                    return CGPoint(x:cos(a)*r,y:sin(a)*r*perspective*0.52-f*148)
+                }
+                let fade=min(1,max(0,(reveal-u)*14))
+                stroke(c,pts,color,fade*0.12,4)
+                stroke(c,pts,cream,fade*0.9,1.0)
+            }
+            for i in 0..<19 {
+                let u=random(i+40)
+                let a=u*Self.tau*3.3+0.8
+                let r=74*(1-u)
+                let q=CGPoint(x:cos(a)*r+(random(i+9)-0.5)*9,y:sin(a)*r*perspective*0.52-u*148)
+                dot(c,q,0.6+random(i+3),color,0.6*pow(sin(phase*Self.tau+Double(i)),2))
+            }
+        } else {
+            // Dense but airy horizontal tiers made from independently twinkling ice.
+            for row in 0..<12 {
+                let u=Double(row)/12
+                let r=70*(1-u)
+                for i in 0..<24 {
+                    let a=Double(i)/24*Self.tau+Double(row)*0.43
+                    let q=CGPoint(x:cos(a)*r,y:-u*145+sin(a)*r*perspective*0.38)
+                    let a0=0.16+0.66*pow(sin(phase*Self.tau+Double(i*3+row)),2)
+                    dot(c,q,0.38+random(i+row*29)*0.78,color,a0)
+                }
+            }
+        }
+        let glow=0.65+0.35*pow(sin(phase*Self.tau),2)
+        spark(c,CGPoint(x:0,y:-151),4.4,gold,glow)
+        dot(c,CGPoint(x:0,y:-151),1.8,cream,glow)
+    }
+    private func droplets(_ c:GraphicsContext,_ phase:Double) {
+        let water=light(0.49,0.74,0.94)
+        for i in 0..<8 {
+            let f=fract(phase*Double(1+i%2)+random(i+93))
+            let x=(random(i+20)-0.5)*118
+            let y = -125+f*153
+            let r=3+random(i+5)*3
+            var path=Path()
+            path.move(to:CGPoint(x:x,y:y-r*1.9))
+            path.addQuadCurve(to:CGPoint(x:x+r,y:y+r*0.2),control:CGPoint(x:x+r,y:y-r*0.25))
+            path.addQuadCurve(to:CGPoint(x:x,y:y+r),control:CGPoint(x:x+r,y:y+r))
+            path.addQuadCurve(to:CGPoint(x:x-r,y:y+r*0.2),control:CGPoint(x:x-r,y:y+r))
+            path.addQuadCurve(to:CGPoint(x:x,y:y-r*1.9),control:CGPoint(x:x-r,y:y-r*0.25))
+            let fade=sin(f*Double.pi)
+            c.fill(path,with:.color(water.opacity(fade*0.67)))
+            dot(c,CGPoint(x:x-r*0.27,y:y-r*0.1),0.85,white,fade*0.9)
+        }
+    }
+    private func prism(_ c:GraphicsContext,_ phase:Double) {
+        let palette=[light(0.99,0.55,0.58),light(1,0.85,0.56),light(0.60,0.91,0.65),light(0.58,0.83,1),light(0.85,0.65,1)]
+        let fade=0.60+0.32*sin(phase*Self.tau)
+        for (i,color) in palette.enumerated() {
+            let offset=Double(i-2)*4
+            var path=Path()
+            path.move(to:CGPoint(x:-91,y:74+offset))
+            path.addQuadCurve(to:CGPoint(x:92,y:-72+offset),control:CGPoint(x:-18,y:-19+offset))
+            c.stroke(path,with:.color(color.opacity(fade*0.075)),style:StrokeStyle(lineWidth:10,lineCap:.round))
+            c.stroke(path,with:.color(color.opacity(fade*0.12)),style:StrokeStyle(lineWidth:3,lineCap:.round))
+        }
+    }
+    private func notes(_ c:GraphicsContext,_ phase:Double) {
+        let symbols=["♪","♫","♩"]
+        for i in 0..<5 {
+            let f=fract(phase+random(i+82))
+            let x=(random(i+21)-0.5)*114+sin(f*Self.tau+Double(i))*9
+            let y = -12-f*126
+            let color=i%2==0 ? white:blue
+            c.draw(Text(symbols[i%3]).font(.system(size:13+random(i+12)*9,weight:.semibold)).foregroundColor(color.opacity(sin(f*Double.pi)*0.85)),at:CGPoint(x:x,y:y))
+        }
+    }
+    private func floatingStars(_ c:GraphicsContext,_ phase:Double) {
+        for i in 0..<14 {
+            let x=(random(i+101)-0.5)*248,y=(random(i+56)-0.5)*245+sin(phase*Self.tau+Double(i))*4
+            let r=1.5+random(i+28)*4
+            let alpha=0.35+0.6*pow(sin(phase*Self.tau+Double(i)),2)
+            let q=CGPoint(x:x,y:y)
+            if i%3==0 {
+                var path=Path()
+                for j in 0..<10 {
+                    let a=Double(j)*Double.pi/5-Double.pi/2,rr=j%2==0 ? r:r*0.4
+                    let v=CGPoint(x:x+cos(a)*rr,y:y+sin(a)*rr)
+                    if j==0{path.move(to:v)}else{path.addLine(to:v)}
+                }
+                path.closeSubpath();c.fill(path,with:.color(cream.opacity(alpha)))
+            } else {spark(c,q,r,white,alpha)}
+        }
+    }
+    private func doodle(_ source:GraphicsContext,_ phase:Double,kind:JournalSystemMotionPreset) {
+        var c=source
+        c.translateBy(x:0,y:sin(phase*Self.tau)*4)
+        let ink=Color(red:0.23,green:0.20,blue:0.19),paper=cream
+        func oval(_ x:Double,_ y:Double,_ w:Double,_ h:Double,_ color:Color) {
+            let shape=Path(ellipseIn:CGRect(x:x,y:y,width:w,height:h))
+            c.fill(shape,with:.color(color));c.stroke(shape,with:.color(ink),lineWidth:1.5)
+        }
+        func line(_ points:[CGPoint]){stroke(c,points,ink,1,1.5)}
+        if kind == .littleCat {
+            oval(-20,-11,40,32,paper)
+            var ears=Path();ears.move(to:CGPoint(x:-17,y:-10));ears.addLine(to:CGPoint(x:-18,y:-25));ears.addLine(to:CGPoint(x:-6,y:-13));ears.addLine(to:CGPoint(x:6,y:-13));ears.addLine(to:CGPoint(x:18,y:-25));ears.addLine(to:CGPoint(x:17,y:-10))
+            c.fill(ears,with:.color(paper));c.stroke(ears,with:.color(ink),lineWidth:1.5)
+            dot(c,CGPoint(x:-7,y:0),1.7,ink,1);dot(c,CGPoint(x:7,y:0),1.7,ink,1)
+            line([CGPoint(x:-3,y:5),CGPoint(x:0,y:7),CGPoint(x:3,y:5)])
+            oval(15,8,12,9,paper)
+            spark(c,CGPoint(x:30,y:-20),3.2,gold,0.9)
+        } else if kind == .littleSnowman {
+            oval(-14,0,28,29,paper);oval(-11,-18,22,22,paper)
+            dot(c,CGPoint(x:-4,y:-8),1.2,ink,1);dot(c,CGPoint(x:4,y:-8),1.2,ink,1)
+            stroke(c,[CGPoint(x:0,y:-3),CGPoint(x:6,y:-2)],light(0.92,0.51,0.26),1,2)
+            stroke(c,[CGPoint(x:-10,y:2),CGPoint(x:10,y:2),CGPoint(x:9,y:12)],light(0.78,0.34,0.30),1,3)
+            dot(c,CGPoint(x:0,y:16),1.2,ink,1)
+        } else {
+            oval(-24,5,48,19,light(0.92,0.54,0.38))
+            oval(-12,7,24,10,paper)
+            oval(-10,-15,20,22,paper)
+            line([CGPoint(x:-10,y:-4),CGPoint(x:-22,y:1),CGPoint(x:-26,y:-3)])
+            line([CGPoint(x:10,y:-4),CGPoint(x:22,y:1),CGPoint(x:26,y:-3)])
+            stroke(c,[CGPoint(x:-9,y:-8),CGPoint(x:9,y:-8)],ink,1,2)
+            dot(c,CGPoint(x:-4,y:-7),2,ink,1);dot(c,CGPoint(x:4,y:-7),2,ink,1)
+        }
+    }
     var body:some View {
         Canvas { context,size in
             let scale=min(size.width,size.height)/320
             guard scale>0 else{return}
             var c=context
             // A square hit area; only the design anchor changes for upward effects.
-            let raised=preset == .letterRain || preset == .quietSteam || preset == .christmasTrace
-            c.translateBy(x:size.width/2,y:size.height*(raised ? 0.80:0.5))
+            let raised:[JournalSystemMotionPreset]=[.letterRain,.quietSteam,.christmasTrace,.cloudSnow,.cloudDust,.colorShower,.goldTree,.silverTree,.blueDrops,.musicNotes]
+            let isRaised=raised.contains(preset)
+            c.translateBy(x:size.width/2,y:size.height*(isRaised ? 0.76:0.5))
             c.scaleBy(x:scale,y:scale)
             let t=fract(phase)
             switch preset {
@@ -161,6 +333,16 @@ struct JournalCoffeeMotionArtwork:View {
             case .refinedGoldOrbit:orbit(c,t,warm:true)
             case .quietSteam:steam(c,t)
             case .christmasTrace:tree(c,t)
+            case .cloudSnow:cloud(c,t,snow:true)
+            case .cloudDust:cloud(c,t,snow:false)
+            case .colorShower:coloredRain(c,t)
+            case .goldTree:ribbonTree(c,t,silver:false)
+            case .silverTree:ribbonTree(c,t,silver:true)
+            case .blueDrops:droplets(c,t)
+            case .rainbowGlint:prism(c,t)
+            case .musicNotes:notes(c,t)
+            case .littleStars:floatingStars(c,t)
+            case .littleCat,.littleSnowman,.littleSwimmer:doodle(c,t,kind:preset)
             default:break
             }
         }.allowsHitTesting(false)

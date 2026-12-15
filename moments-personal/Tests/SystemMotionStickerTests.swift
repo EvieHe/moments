@@ -7,7 +7,7 @@ import UIKit
 final class SystemMotionStickerTests:XCTestCase {
     func testCatalogStableIDsTimingAndLegacyRecipe() throws {
         XCTAssertEqual(JournalSystemMotionPreset.allCases.filter{!$0.isCoffeeMotion}.map(\.rawValue),["frost-tree","light-tree","mini-fireworks","gold-orbit","stardust","steam","heart","snow"])
-        XCTAssertEqual(JournalSystemMotionPreset.catalog.map(\.rawValue),["surface-orbit-v2","typography-ring-v2","letter-rain-v2","gold-orbit-v2","quiet-steam-v2","christmas-trace-v2"])
+        XCTAssertEqual(JournalSystemMotionPreset.catalog.map(\.rawValue),["surface-orbit-v2","typography-ring-v2","letter-rain-v2","gold-orbit-v2","quiet-steam-v2","christmas-trace-v2","cloud-snow-v2","cloud-dust-v2","color-shower-v2","gold-tree-v2","silver-tree-v2","blue-drops-v2","rainbow-glint-v2","music-notes-v2","little-stars-v2","little-cat-v2","little-snowman-v2","little-swimmer-v2"])
         XCTAssertEqual(JournalSystemMotionPreset.duration,3)
         XCTAssertEqual(JournalSystemMotionPreset.phase(seconds:3),0,accuracy:0.0001)
         XCTAssertEqual(JournalSystemMotionPreset.phase(seconds:1.5,speed:2),0,accuracy:0.0001)
@@ -47,7 +47,7 @@ final class SystemMotionStickerTests:XCTestCase {
         }
     }
     func testCoffeeMotionParametersAndPoster() throws {
-        XCTAssertEqual(JournalSystemMotionPreset.catalog.filter(\.supportsPerspective).count,4)
+        XCTAssertEqual(JournalSystemMotionPreset.catalog.filter(\.supportsPerspective).count,6)
         for preset in JournalSystemMotionPreset.catalog {
             var recipe=JournalDecorationMotion(systemPreset:preset)
             XCTAssertEqual(recipe.resolvedPerspective,0.36)
