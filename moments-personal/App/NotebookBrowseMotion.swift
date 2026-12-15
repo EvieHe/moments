@@ -171,6 +171,7 @@ final class NotebookReaderMotion:NSObject,ObservableObject {
         let duration:CFTimeInterval
         let motionEnabled:Bool
         let linear:Bool
+        let trace:JournalTrace.Span
         let completion:()->Void
     }
     func update(offset:CGFloat,inertia:CGFloat) {
@@ -186,12 +187,14 @@ final class NotebookReaderMotion:NSObject,ObservableObject {
     }
     /// A new drag takes over the *displayed* position, not a model target.
     func interrupt() {
-        clock?.invalidate();clock=nil;flight=nil;lastTime=nil
+        clock?.invalidate();clock=nil
+        if let flight {JournalTrace.end(flight.trace)}
+        flight=nil;lastTime=nil
     }
-    func settle(to target:CGFloat,duration:CFTimeInterval,motionEnabled:Bool,linear:Bool=false,completion:@escaping()->Void) {
+    func settle(to target:CGFloat,duration:CFTimeInterval,motionEnabled:Bool,linear:Bool=false,traceName:StaticString="NotebookReaderSettle",completion:@escaping()->Void) {
         interrupt()
         let now=CACurrentMediaTime()
-        flight=Flight(from:sample.offset,target:target,start:now,duration:max(0.01,duration),motionEnabled:motionEnabled,linear:linear,completion:completion)
+        flight=Flight(from:sample.offset,target:target,start:now,duration:max(0.01,duration),motionEnabled:motionEnabled,linear:linear,trace:JournalTrace.begin(traceName),completion:completion)
         lastTime=now
         let link=CADisplayLink(target:self,selector:#selector(tick(_:)))
         link.add(to:.main,forMode:.common);clock=link

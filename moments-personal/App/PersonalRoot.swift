@@ -3265,7 +3265,7 @@ struct PersonalRoot: View {
         guard homeNotebookFlight?.id==id else{return}
         shelfDragBase=nil
         homeNotebookFlight?.opening=target>0.5
-        shelfMotion.settle(to:target,duration:HomeVisualGeometry.notebookFlightRemainingDuration(from:shelfMotion.sample.offset,to:target),motionEnabled:false,linear:true) {
+        shelfMotion.settle(to:target,duration:HomeVisualGeometry.notebookFlightRemainingDuration(from:shelfMotion.sample.offset,to:target),motionEnabled:false,linear:true,traceName:"NotebookShelfSettle") {
             guard homeNotebookFlight?.id==id else{return}
             if target>0.5 {homeNotebookFlight=nil;shelfMotion.reset()}
             else {
@@ -3283,6 +3283,7 @@ struct PersonalRoot: View {
         guard shelfDragIntent==true else{return}
         if shelfDragBase==nil {
             if homeNotebookFlight != nil {
+                JournalTrace.event("NotebookShelfRegrab")
                 shelfMotion.interrupt()
                 shelfDragBase=NotebookBrowseGeometry.regrabBase(presentation:shelfMotion.sample.offset,translation:value.translation.height,travel:270)
             } else {
@@ -3292,6 +3293,7 @@ struct PersonalRoot: View {
                 guard key==nil || inner != nil else{return}
                 runHomeNotebookFlight(origin,page:key,opening:false,inner:inner,interactive:true)
                 guard homeNotebookFlight != nil else{return}
+                JournalTrace.event("NotebookShelfDragBegin")
                 shelfDragBase=1
             }
         }
@@ -11892,7 +11894,7 @@ struct PersonalRoot: View {
     private func animateCoverFlight(_ id:UUID,to progress:CGFloat) {
         guard coverFlight?.id==id else{return}
         let duration=0.12+0.18*Double(abs(progress-coverMotion.sample.offset))
-        coverMotion.settle(to:progress,duration:duration,motionEnabled:false) {
+        coverMotion.settle(to:progress,duration:duration,motionEnabled:false,traceName:"NotebookPaperFlight") {
             if coverFlight?.id==id {
                 coverFlight=nil;notebookReaderCollapsing=false
                 coverMotion.reset()
