@@ -103,7 +103,7 @@ final class DailyHomeRibbonSwipeTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(DailyRibbonGeometry.settleProgress(CGFloat(i)/1000),DailyRibbonGeometry.settleProgress(CGFloat(i-1)/1000))
         }
     }
-    func testCenteredPlatformLeavesSymmetricSpaceForShortDays() {
+    func testEveryRecordCanReachCenterIncludingShortDays() {
         for viewport in [CGFloat(250),320,375,430,768] {
             for density in [2.0,4.5,6.0] {
                 let inset=DailyRibbonGeometry.edgeInset
@@ -112,8 +112,14 @@ final class DailyHomeRibbonSwipeTests: XCTestCase {
                     let total=DailyRibbonGeometry.contentWidth(count:count,cellWidth:cell,spacing:10)
                     let pad=DailyRibbonGeometry.centeredInset(count:count,cellWidth:cell,spacing:10,viewport:viewport,inset:inset)
                     XCTAssertGreaterThanOrEqual(pad,inset)
-                    if total+2*inset<=viewport {XCTAssertEqual(total+2*pad,viewport,accuracy:0.0001)}
-                    else {XCTAssertEqual(pad,inset)}
+                    let extent=max(0,total+2*pad-viewport)
+                    XCTAssertEqual(pad+cell/2,viewport/2,accuracy:0.0001)
+                    XCTAssertEqual(pad+cell/2+CGFloat(count-1)*(cell+10)-extent,viewport/2,accuracy:0.0001)
+                    for index in 0..<count {
+                        let target=CGFloat(index)*(cell+10)
+                        XCTAssertEqual(DailyRibbonGeometry.snap(proposed:target,viewport:viewport,
+                            content:total+2*pad,cellWidth:cell,spacing:10,inset:pad),target,accuracy:0.0001)
+                    }
                     let first=pad+cell/2
                     let last=first+CGFloat(count-1)*(cell+10)
                     let left=DailyRibbonGeometry.neighborTranslation(direction:-1,first:first,last:last,viewport:viewport,cellWidth:cell)

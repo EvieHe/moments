@@ -286,10 +286,10 @@ struct NotebookReadPaper:View {
                 }
             }
             .journalGrade(page.pageGrade)
+            .clipShape(RoundedRectangle(cornerRadius:page.paperRatio == nil ? 0:4))
             .overlay {if page.paperRatio != nil {
-                Rectangle().strokeBorder(theme.ink.opacity(0.12),lineWidth:1).allowsHitTesting(false).accessibilityHidden(true)
+                RoundedRectangle(cornerRadius:4).strokeBorder(theme.ink.opacity(0.12),lineWidth:1).allowsHitTesting(false).accessibilityHidden(true)
             }}
-            .clipped()
     }
 }
 
@@ -397,7 +397,8 @@ struct JournalCoverFlight: View, Animatable {
         // Keep the paper layout/asset tier stable during the shared-element flight.
         let base=CGSize(width:max(1,destination.width),height:max(1,destination.height))
         let sx=rect.width/base.width,sy=rect.height/base.height
-        let radius: CGFloat = 8 * (1-q)/max(0.01,min(sx,sy))
+        let destinationRadius:CGFloat=page.paperRatio == nil ? 0:4
+        let radius: CGFloat = (8*(1-q)+destinationRadius*q)/max(0.01,min(sx,sy))
         JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true,playBackground:true,playbackSurface:.notebookPager)
             .frame(width:base.width,height:base.height)
             .modifier(NotebookPaperEdge(radius:radius,depth:1-q))

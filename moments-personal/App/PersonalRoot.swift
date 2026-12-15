@@ -1162,7 +1162,7 @@ struct PersonalRoot: View {
                             if let key=flight.page,let artwork=flight.artwork {
                                 JournalCoverPreview(day:key,page:artwork,theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
                                     .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
-                                    .clipShape(RoundedRectangle(cornerRadius:5))
+                                    .clipShape(RoundedRectangle(cornerRadius:8))
                             } else {Color.clear}
                         }
                     }
@@ -2645,7 +2645,7 @@ struct PersonalRoot: View {
             } else {
                 Button {
                     monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil
-                    monthDrag=CalendarSwipeState();month = .now;dailyRibbonAnchor=store.dailyRecords(PersonalDay.today).first?.id;dailyRibbonTailDay=nil;dailyDay=PersonalDay.today
+                    monthDrag=CalendarSwipeState();month = .now;dailyRibbonAnchor=store.dailyRibbonRecords(PersonalDay.today).first?.id;dailyRibbonTailDay=nil;dailyDay=PersonalDay.today
                 } label:{
                     Text(MomentL10n.text("Today")).font(.caption.weight(.medium))
                         .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
@@ -2709,9 +2709,8 @@ struct PersonalRoot: View {
         else { return }
         var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
         withTransaction(transaction) {
-            dailyRibbonTailDay = amount < 0 ? key : nil
-            let records=store.dailyRecords(key)
-            dailyRibbonAnchor = amount<0 ? records.last?.id:records.first?.id
+            dailyRibbonTailDay = nil
+            dailyRibbonAnchor = store.dailyRibbonRecords(key).first?.id
             dailyDay = key
             dailySelection.removeAll()
             if !PersonalDay.calendar.isDate(next, equalTo: month, toGranularity: .month) {
@@ -2721,7 +2720,7 @@ struct PersonalRoot: View {
     }
 
     private var dailyBanner: some View {
-        let records = store.dailyRecords(dailyDay)
+        let records = store.dailyRibbonRecords(dailyDay)
         return DailyHomeRibbon(day: dailyDay, store: store, records: records, enterAtEnd: dailyRibbonTailDay == dailyDay,
             showTime: false, showPlace: false, ink: homeInk,
             openCollection: { dailyRibbonFocusID=nil;openDailyCollection() },
@@ -2845,7 +2844,7 @@ struct PersonalRoot: View {
     private func notebookBanners(target:Bool=false) -> some View {
         LazyVStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("Notebooks").font(.system(size: 20, weight: .medium))
+                Text("Notebooks").font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(target ? browseInk : homeShelfInk)
                 Spacer()
                 if !target {
@@ -2901,8 +2900,12 @@ struct PersonalRoot: View {
                         }
                     }
                     .opacity(homeNotebookFlight?.origin.ref == ref ? 0 : 1)
-                Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
-                    .font(.caption2).foregroundStyle(homeShelfInk.opacity(0.85)).padding(.leading,5)
+                VStack(alignment:.leading,spacing:2) {
+                    Text(store.bookName(ref)).font(.subheadline.weight(.medium))
+                        .lineLimit(1).foregroundStyle(homeShelfInk)
+                    Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
+                        .font(.caption2).foregroundStyle(homeShelfInk.opacity(0.70))
+                }.padding(.leading,5)
             }.foregroundStyle(browseInk).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.49, maximumDistance: 8).onEnded { _ in
@@ -2928,8 +2931,6 @@ struct PersonalRoot: View {
             ZStack(alignment:.topLeading) {
                 theme.tint.opacity(0.42)
                 VStack(alignment:.leading,spacing:4) {
-                    Text(store.bookName(ref)).font(.system(size:15,weight:.semibold)).lineLimit(2)
-                        .frame(maxWidth:.infinity,alignment:.leading)
                     Spacer(minLength:6)
                     if !art.isEmpty {
                         JournalStickerStrip(items:art,store:store,contactShadow:true,stacked:true)
@@ -3179,11 +3180,14 @@ struct PersonalRoot: View {
                 var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
                 withTransaction(transaction) {
                     dailyRibbonTailDay = nil
-                    dailyRibbonAnchor = dailyMark?.id ?? store.dailyRecords(day).first?.id
+                    dailyRibbonAnchor = store.dailyRibbonRecords(day).first?.id
                     dailyDay = day
                     dailySelection.removeAll()
                 }
-
+                if dailyMark != nil {
+                    dailyRibbonFocusID=nil
+                    openDailyCollection()
+                }
             }
         } label: {
             Group {
@@ -7755,11 +7759,6 @@ struct PersonalRoot: View {
                     editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中整体","Select layout group")) {requestAutoLayout(day)}
                         .accessibilityIdentifier("editor-layout-selected")
                 }
-                // Keep the existing More menu visible when photo tools overflow the dock.
-                // Keep this ahead of the scrollable photo tool tail; Release smoke checks initial reachability.
-                if layer.isPhoto && !isTyping {
-                    StartupDeferredView {photoMoreMenu(layer,day:day,page:page)}
-                }
                 if layer.locked == true {
                     editorDockButton("lock.open", "Unlock", "Unlock") {
                         var next = layer; next.locked = false; commitEditorStyle(next, day: day)
@@ -7817,8 +7816,12 @@ struct PersonalRoot: View {
                     editorDockButton("rectangle.3.group","Layout","Layout") {requestAutoLayout(day)}
                         .accessibilityIdentifier("editor-layout-selected")
                 }
-                if !isTyping && !layer.isPhoto {
-                    StartupDeferredView {AnyView(editorDirectActions(layer,day:day,page:page))}
+                if !isTyping {
+                    if layer.isPhoto {
+                        StartupDeferredView {photoMoreMenu(layer,day:day,page:page)}
+                    } else {
+                        StartupDeferredView {AnyView(editorDirectActions(layer,day:day,page:page))}
+                    }
                 }
             } else {
                 StudioBookmarks(active:activeStudioTool,theme:theme,offPaperCount:page.offPaperMedia.count,

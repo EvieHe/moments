@@ -6475,6 +6475,15 @@ final class PersonalStore: ObservableObject {
         return dailyIndex[day] ?? []
     }
 
+    // Rail focus is independent of the calendar's authored representative and
+    // the daily collection's established storage order.
+    func dailyRibbonRecords(_ day:String)->[DailyStickerRecord] {
+        dailyRecords(day).enumerated().sorted {
+            if $0.element.recorded == $1.element.recorded {return $0.offset > $1.offset}
+            return $0.element.recorded > $1.element.recorded
+        }.map(\.element)
+    }
+
     func nearestDailyDate(_ day: String, direction: Int, today: String = PersonalDay.today) -> String? {
         guard direction == -1 || direction == 1 else { return nil }
         refreshDailyIndex()

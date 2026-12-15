@@ -209,12 +209,9 @@ struct NotebookMaterialCover: View {
                 }
             }
             .overlay {
+                if appearance.source == .solid {
                 VStack(spacing:4) {
-                    if appearance.source == .solid {Spacer(minLength:0)}
-                    Text(name)
-                        .font(.system(size:w*(appearance.source == .solid ? 0.13:0.11),weight:.medium,design:.serif))
-                        .tracking(w*0.012).lineLimit(1).minimumScaleFactor(0.45)
-                        .padding(.horizontal,w*0.11)
+                    Spacer(minLength:0)
                     Spacer(minLength:0)
                     Text(String(Calendar.current.component(.year,from:Date())))
                         .font(.system(size:max(6,w*0.065),weight:.light,design:.serif))
@@ -222,6 +219,7 @@ struct NotebookMaterialCover: View {
                 }
                 .padding(.top,h*0.12).padding(.bottom,h*0.075)
                 .foregroundStyle(appearance.ink)
+                }
             }
         }
     }

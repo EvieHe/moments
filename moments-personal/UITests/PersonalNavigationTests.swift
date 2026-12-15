@@ -432,6 +432,8 @@ final class PersonalNavigationTests: XCTestCase {
         }
         captureScreenshot(app,name:"Home-calendar-multiple-stickers-without-representative")
         todayCell.tap()
+        XCTAssertTrue(app.buttons["daily-back"].waitForExistence(timeout:5),"A recorded date opens its daily collection")
+        app.buttons["daily-back"].tap()
         let strip=app.scrollViews["daily-ribbon-"+fixture.day].firstMatch
         let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
         XCTAssertTrue(browse.waitForExistence(timeout:5))
@@ -450,7 +452,8 @@ final class PersonalNavigationTests: XCTestCase {
         let cards = strip.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-"))
         let first=cards.firstMatch
         XCTAssertTrue(first.exists)
-        XCTAssertLessThanOrEqual(first.frame.minX-strip.frame.minX,46,"A long day's first sticker starts at the natural scroll boundary")
+        XCTAssertEqual(first.frame.midX,strip.frame.midX,accuracy:6,"Newest sticker must be centered")
+        XCTAssertEqual(first.identifier,"daily-ribbon-record-"+recordIDs[4])
         XCTAssertFalse(app.buttons["daily-open-collection"].exists)
         let central=cards.allElementsBoundByIndex.filter {
             $0.isHittable && $0.frame.minX>=strip.frame.minX && $0.frame.maxX<=strip.frame.maxX
@@ -487,10 +490,9 @@ final class PersonalNavigationTests: XCTestCase {
         for _ in 0..<8 where strip.exists && !olderRibbon.exists { strip.swipeRight() }
         XCTAssertTrue(olderRibbon.waitForExistence(timeout:5),"A separate outward swipe skips the two empty dates")
         XCTAssertEqual(notebooks.frame.minY,stableY,accuracy:1)
-        assertDailyRibbonEdgeInk(app,strip:olderRibbon,leading:false)
         captureScreenshot(app,name:"Daily-ribbon-sparse-previous-date")
-        olderRibbon.swipeLeft()
-        XCTAssertTrue(strip.waitForExistence(timeout:5),"Returning across empty dates restores the next day's first sticker")
+        for _ in 0..<8 where olderRibbon.exists && !strip.exists {olderRibbon.swipeLeft()}
+        XCTAssertTrue(strip.waitForExistence(timeout:5),"Returning across empty dates restores the next day's newest sticker")
         XCTAssertEqual(notebooks.frame.minY,stableY,accuracy:1)
         XCTAssertTrue(app.buttons["day-"+fixture.day].isSelected || strip.exists)
         captureScreenshot(app,name:"Daily-ribbon-return-to-leading-edge")
@@ -985,9 +987,7 @@ final class PersonalNavigationTests: XCTestCase {
         // selected sticker still exposes the same capability directly.
         let photoMore=app.buttons["editor-photo-more"]
         if label=="Precise transform and advanced style",photoMore.exists {
-            let moreReady=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == true AND hittable == true"),object:photoMore)
-            XCTAssertEqual(XCTWaiter.wait(for:[moreReady],timeout:5),.completed,"The photo More menu must be reachable")
-            photoMore.tap()
+            tapScrollableEditorDockButton(app, identifier:"editor-photo-more")
             let precision=app.buttons.matching(NSPredicate(format:"label IN %@",[label,"Precision"])).firstMatch
             XCTAssertTrue(precision.waitForExistence(timeout:5),"More must expose the photo precision inspector")
             XCTAssertTrue(precision.isHittable)

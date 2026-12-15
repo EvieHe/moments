@@ -125,7 +125,9 @@ enum DailyRibbonGeometry {
         CGFloat(count)*cellWidth+CGFloat(max(0,count-1))*spacing
     }
     static func centeredInset(count:Int,cellWidth:CGFloat,spacing:CGFloat,viewport:CGFloat,inset:CGFloat)->CGFloat {
-        max(inset,(viewport-contentWidth(count:count,cellWidth:cellWidth,spacing:spacing))/2)
+        // The first and last real item can both reach the viewport center,
+        // even for a two-item day. Empty dates keep the separate add surface.
+        count == 0 ? inset : max(inset,(viewport-cellWidth)/2)
     }
     // The adjacent day has a real row, not a collapsed overflow stack.
     // At rest only its closest record peeks into the side gutter.
@@ -362,7 +364,7 @@ struct DailyHomeRibbon: View {
             edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgePreviewRecords=[]
             return
         }
-        if edgeDirection != direction {edgePreviewRecords=store.dailyRecords(key)}
+        if edgeDirection != direction {edgePreviewRecords=store.dailyRibbonRecords(key)}
         edgeDirection=direction
         edgeShift=reduceMotion ? 0 : -CGFloat(direction)*max(abs(nativeOffset),DailyHomeRibbonSwipe.previewOffset(distance:abs(translation),viewport:width))
         lastEdgeOffset=reduceMotion ? 0:nativeOffset
@@ -375,7 +377,7 @@ struct DailyHomeRibbon: View {
         let commit=next != nil && !touches.blocked && !pinching ? resolved:nil
         guard edgeDirection != nil || commit != nil else{clearEdge();return}
         if reduceMotion || !environmentMotionEnabled {clearEdge();if let commit {stepDay(commit)};return}
-        if let commit,edgeDirection != commit,let next {edgePreviewRecords=store.dailyRecords(next);edgeDirection=commit}
+        if let commit,edgeDirection != commit,let next {edgePreviewRecords=store.dailyRibbonRecords(next);edgeDirection=commit}
         edgeSettling=true
         let epoch=UUID();edgeEpoch=epoch
         let from=edgeShift,native=lastEdgeOffset
@@ -392,7 +394,7 @@ struct DailyHomeRibbon: View {
             var tx=Transaction(animation:nil);tx.disablesAnimations=true
             withTransaction(tx) {
                 if let commit,let next {
-                    let id=commit<0 ? edgePreviewRecords.last?.id:edgePreviewRecords.first?.id
+                    let id=edgePreviewRecords.first?.id
                     if let id {handoff=Handoff(day:next,direction:commit,records:edgePreviewRecords,target:id)}
                     stepDay(commit)
                 }
@@ -423,10 +425,8 @@ struct DailyHomeRibbon: View {
     }
     private func previewRow(_ direction:Int,values:[DailyStickerRecord],translation:CGFloat,width:CGFloat,cellWidth:CGFloat)->some View {
         let count=DailyRibbonGeometry.windowCount(viewport:width,cellWidth:cellWidth,spacing:gap,inset:inset)
-        let visible=direction<0 ? Array(values.suffix(count)):Array(values.prefix(count))
-        let total=DailyRibbonGeometry.contentWidth(count:visible.count,cellWidth:cellWidth,spacing:gap)
-        let pad=DailyRibbonGeometry.centeredInset(count:visible.count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset)
-        let leading=direction<0 && total+2*inset>width ? width-total-inset:pad
+        let visible=Array(values.prefix(count))
+        let leading=DailyRibbonGeometry.centeredInset(count:visible.count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset)
         return ZStack {
             ForEach(Array(visible.enumerated()),id:\.element.id) {index,record in
                 let center=leading+CGFloat(index)*(cellWidth+gap)+cellWidth/2+translation
@@ -439,14 +439,14 @@ struct DailyHomeRibbon: View {
         }.frame(width:width,height:rowHeight).allowsHitTesting(false).accessibilityHidden(true)
     }
     private func neighborRow(_ direction:Int,width:CGFloat,cellWidth:CGFloat)->some View {
-        let values=neighbor(direction).map{store.dailyRecords($0)} ?? []
+        let values=neighbor(direction).map{store.dailyRibbonRecords($0)} ?? []
         let count=min(values.count,DailyRibbonGeometry.windowCount(viewport:width,cellWidth:cellWidth,spacing:gap,inset:inset))
-        let total=DailyRibbonGeometry.contentWidth(count:count,cellWidth:cellWidth,spacing:gap)
         let pad=DailyRibbonGeometry.centeredInset(count:count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset)
-        let first=(direction<0 && total+2*inset>width ? width-total-inset:pad)+cellWidth/2
+        let first=pad+cellWidth/2
         let last=first+CGFloat(max(0,count-1))*(cellWidth+gap)
         let rest=DailyRibbonGeometry.neighborTranslation(direction:direction,first:first,last:last,viewport:width,cellWidth:cellWidth)
-        let extent=max(0,DailyRibbonGeometry.contentWidth(count:records.count,cellWidth:cellWidth,spacing:gap)+2*inset-width)
+        let currentPad=DailyRibbonGeometry.centeredInset(count:records.count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset)
+        let extent=max(0,DailyRibbonGeometry.contentWidth(count:records.count,cellWidth:cellWidth,spacing:gap)+2*currentPad-width)
         let progress=edgeDirection==direction ? min(1,abs(edgeShift)/max(1,width)):0
         return DailyRibbonNeighborPresentation(offset:scrollPresentation) { leading in
             let approach=direction<0 ? leading:leading+extent
@@ -460,7 +460,7 @@ struct DailyHomeRibbon: View {
             let width = max(1, geometry.size.width)
             let cellWidth = DailyRibbonGeometry.cellWidth(viewport: max(1, width - 2 * inset),
                 density: pinchDensity ?? density, spacing: gap)
-            let scrollable = CGFloat(records.count) * cellWidth + CGFloat(max(0, records.count - 1)) * gap + 2 * inset > width + 1
+            let scrollable = records.count > 1
             let rail = ribbonRail(width: width, cellWidth: cellWidth, scrollable: scrollable, geometry: geometry)
             let interactive = ribbonGestureSurface(rail, width: width, cellWidth: cellWidth)
             return ribbonLifecycle(interactive, width: width, cellWidth: cellWidth, geometry: geometry)
@@ -565,7 +565,8 @@ struct DailyHomeRibbon: View {
                     let next=min(6,max(2,pinchStart / Double(max(0.1,scale))))
                     pinchDensity=next
                     let nextWidth=DailyRibbonGeometry.cellWidth(viewport:max(1,width-2*inset),density:next,spacing:gap)
-                    let expected=max(width,CGFloat(records.count)*nextWidth+CGFloat(max(0,records.count-1))*gap+2*inset)
+                    let pad=DailyRibbonGeometry.centeredInset(count:records.count,cellWidth:nextWidth,spacing:gap,viewport:width,inset:inset)
+                    let expected=max(width,DailyRibbonGeometry.contentWidth(count:records.count,cellWidth:nextWidth,spacing:gap)+2*pad)
                     pinchAnchor.update(stride:nextWidth+gap,expected:expected,inset:DailyRibbonGeometry.centeredInset(count:records.count,cellWidth:nextWidth,spacing:gap,viewport:width,inset:inset),translation:translation.width)
                 }, ended: { _, _, cancelled in
                     if !cancelled, let next = pinchDensity { density = next }
@@ -608,8 +609,8 @@ struct DailyHomeRibbon: View {
                 let tier:JournalPreviewTier=cellWidth>=115 ? .medium:.small
                 for direction in [-1,1] {
                     guard !Task.isCancelled,let key=neighbor(direction) else{continue}
-                    let adjacent=store.dailyRecords(key)
-                    let window=direction<0 ? Array(adjacent.suffix(count)):Array(adjacent.prefix(count))
+                    let adjacent=store.dailyRibbonRecords(key)
+                    let window=Array(adjacent.prefix(count))
                     for record in window {
                         guard !Task.isCancelled else{return}
                         _=await store.thumbnail(store.dailySticker(record.asset)?.displayAsset ?? record.asset,tier:tier,prefetch:true)
@@ -643,7 +644,7 @@ struct DailyHomeRibbon: View {
             }
             .onChange(of:records.map(\.id)) {_,ids in
                 if let pending=handoff,!ids.contains(pending.target),pending.day==day {handoff=nil}
-                if let current=scrollAnchor.wrappedValue,!ids.contains(current) {scrollAnchor.wrappedValue=enterAtEnd ? ids.last:ids.first}
+                if let current=scrollAnchor.wrappedValue,!ids.contains(current) {scrollAnchor.wrappedValue=ids.first}
                 motionGeometry.eligibilityRevision=nil
                 updateMotion(motionGeometry.frames,viewport:motionGeometry.viewport)
             }
@@ -661,12 +662,11 @@ struct DailyHomeRibbon: View {
                     clearEdge();if handoff?.day != day {handoff=nil}
                     activeMotion=[];motionCandidates=[];motionGeometry.frames=[:]
                     dragging=false;pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false
-                    let count=CGFloat(records.count)
-                    scrollPresentation.reset(leading:enterAtEnd ? min(0,width-(count*cellWidth+max(0,count-1)*gap+2*inset)):0)
+                    scrollPresentation.reset(leading:0)
                     if let current=scrollAnchor.wrappedValue, records.contains(where: {$0.id==current}) {
                         scrollAnchor.wrappedValue=current
                     } else {
-                        scrollAnchor.wrappedValue=enterAtEnd ? records.last?.id:records.first?.id
+                        scrollAnchor.wrappedValue=records.first?.id
                     }
                 }
             }
@@ -679,11 +679,10 @@ struct DailyHomeRibbon: View {
             }
             .onDisappear {clearEdge();handoff=nil;dragging=false;activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false;touches.presentationBlocked=false}
             .onAppear {
-                // An explicit day selection starts at the first photo; entering
-                // from the following day starts at the last photo instead.
+                // Every newly entered day begins at its newest record.
                 // Do not jump when the existing ribbon merely reappears.
                 if let current = scrollAnchor.wrappedValue, records.contains(where: { $0.id == current }) { return }
-                scrollAnchor.wrappedValue = enterAtEnd ? records.last?.id : records.first?.id
+                scrollAnchor.wrappedValue = records.first?.id
             }
     }
     private func tile(_ record: DailyStickerRecord, width: CGFloat, viewport: CGFloat, focused: Bool) -> some View {

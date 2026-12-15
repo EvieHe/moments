@@ -970,12 +970,14 @@ struct JournalNewPageImportFlow:View {
                         .font(.caption).multilineTextAlignment(.trailing)
                 } else if purpose != .daily {targetChip}
             }
-            ScrollView {
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:dynamicTypeSize.isAccessibilitySize ? 135:91),spacing:6)],spacing:6) {
+            if creationActions.count == 1,let action=creationActions.first {
+                creationAction(action)
+            } else {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(minimum:0),spacing:8),
+                    count:dynamicTypeSize.isAccessibilitySize ? 1:2),spacing:8) {
                     ForEach(creationActions) { choice in creationAction(choice) }
-                }
-            }.scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight:dynamicTypeSize.isAccessibilitySize ? 170:102)
+                }.fixedSize(horizontal:false,vertical:true)
+            }
         }
     }
 
@@ -989,9 +991,11 @@ struct JournalNewPageImportFlow:View {
             } else {loadCreation(action)}
         } label:{
             Text(action == .template && templateFillAlbum ? studioText("使用已选素材","Use selected media"):action.title)
-                .font(.subheadline.weight(.semibold)).multilineTextAlignment(.center)
-                .frame(maxWidth:.infinity,minHeight:44).padding(.horizontal,3)
-        }.buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius:12))
+                .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+                .fixedSize(horizontal:false,vertical:true)
+                .padding(.horizontal,10).padding(.vertical,6)
+                .frame(maxWidth:.infinity,minHeight:44)
+        }.buttonStyle(.bordered).buttonBorderShape(.capsule)
             .disabled(!capacity.canContinue || permission || preparingShot || busy || finished)
             .accessibilityIdentifier("creation-use-"+action.id)
     }
