@@ -95,15 +95,20 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
             if let preset=recipe.systemPreset {
                 if !recipe.paused,let sampleTime,sampleTime.isFinite {
                     presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:sampleTime,speed:recipe.speed,duration:preset.cycleDuration))
-                } else if playing,systemAllowed,!recipe.paused,scenePhase == .active,!reducedMotion {
+                } else if !recipe.paused {
+                    let active=playing && systemAllowed && scenePhase == .active && !reducedMotion
                     if preset.usesProceduralMotion {
-                        masked(JournalCoffeeMotionPlayback(preset:preset,speed:recipe.speed,
-                            rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),
-                            perspective:recipe.resolvedPerspective,brightness:recipe.resolvedBrightness,text:recipe.resolvedRingText)
-                            .opacity(layer?.displayOpacity ?? 1))
+                        if active {
+                            masked(JournalCoffeeMotionPlayback(preset:preset,speed:recipe.speed,
+                                rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),
+                                perspective:recipe.resolvedPerspective,brightness:recipe.resolvedBrightness,text:recipe.resolvedRingText)
+                                .opacity(layer?.displayOpacity ?? 1))
+                        } else {presetArtwork(preset,phase:preset.posterPhase)}
                     } else {
+                        // Keep the same view and its last frame while eligibility
+                        // changes; no main-thread PNG decode on a scroll tick.
                         masked(JournalSystemMotionPlayback(preset:preset,speed:recipe.speed,
-                            rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),brightness:recipe.resolvedBrightness)
+                            rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),brightness:recipe.resolvedBrightness,playing:active)
                             .opacity(layer?.displayOpacity ?? 1))
                     }
                 } else {presetArtwork(preset,phase:preset.posterPhase)}
