@@ -13,13 +13,40 @@ final class JournalThumbnailLoader {
     private let cache = NSCache<NSString, UIImage>()
     // Two serial lanes: speculative warming cannot queue ahead of a visible
     // cell. Same-asset requests still share a single decode across both lanes.
-    private let queue = DispatchQueue(label: "moments.preview.decode", qos: .userInitiated)
-    private let prefetchQueue = DispatchQueue(label: "moments.preview.prefetch", qos: .utility)
+    private let queue:DispatchQueue
+    private let prefetchQueue:DispatchQueue
+    // One pending operation, claimable by either lane. Promotion of a queued
+    // prefetch never starts a second decode, and cancellation releases a
+    // waiting continuation even when its original lane has a backlog.
     private final class DecodeTicket: @unchecked Sendable {
         private let lock=NSLock()
         private var cancelled=false
-        func cancel() { lock.lock(); cancelled=true; lock.unlock() }
+        private var promoted=false
+        private var pending:(@Sendable ()->Void)?
         var isCancelled: Bool { lock.lock(); defer {lock.unlock()}; return cancelled }
+        func install(_ work:@escaping @Sendable ()->Void,initial:DispatchQueue,visible:DispatchQueue) {
+            lock.lock()
+            if cancelled {lock.unlock();work();return}
+            pending=work
+            let lane=promoted ? visible:initial
+            lock.unlock()
+            lane.async {self.run()}
+        }
+        func promote(to lane:DispatchQueue) {
+            lock.lock()
+            let enqueue = !promoted && pending != nil && !cancelled
+            promoted=true
+            lock.unlock()
+            if enqueue {lane.async {self.run()}}
+        }
+        private func run() {
+            lock.lock();let work=pending;pending=nil;lock.unlock()
+            work?()
+        }
+        func cancel() {
+            lock.lock();cancelled=true;let work=pending;pending=nil;lock.unlock()
+            work?()
+        }
     }
     private struct Request {
         let id: UUID
@@ -31,7 +58,9 @@ final class JournalThumbnailLoader {
     private(set) var decodeCount = 0
     private var generation = 0
 
-    init() {
+    init(visibleQueue:DispatchQueue=DispatchQueue(label:"moments.preview.decode",qos:.userInitiated),
+         prefetchQueue:DispatchQueue=DispatchQueue(label:"moments.preview.prefetch",qos:.utility)) {
+        self.queue=visibleQueue;self.prefetchQueue=prefetchQueue
         cache.countLimit = 180
         cache.totalCostLimit = 24 * 1024 * 1024
     }
@@ -58,13 +87,15 @@ final class JournalThumbnailLoader {
             existing.waiters.insert(waiter)
             requests[key]=existing
             request=existing
+            if !prefetch {existing.ticket.promote(to:queue)}
         } else {
             let id=UUID(), ticket=DecodeTicket(), lane=prefetch ? prefetchQueue:queue
+            let visibleLane=queue
             decodeCount += 1
             let task=Task<UIImage?,Never> {
                 guard !Task.isCancelled else {return nil}
                 let decoded:CGImage?=await withCheckedContinuation { continuation in
-                    lane.async {
+                    ticket.install({
                         guard !ticket.isCancelled else {continuation.resume(returning:nil);return}
                         let span=JournalTrace.begin("ThumbnailDecode")
                         defer {JournalTrace.end(span)}
@@ -79,7 +110,7 @@ final class JournalThumbnailLoader {
                             ] as CFDictionary)
                         }
                         continuation.resume(returning:ticket.isCancelled ? nil:image)
-                    }
+                    },initial:lane,visible:visibleLane)
                 }
                 guard !Task.isCancelled,let decoded else{return nil}
                 return UIImage(cgImage:decoded)
@@ -182,6 +213,7 @@ struct JournalPaperMedia<Content: View>: View {
 
     var body: some View {
         let visible=cachedImage ?? (loadedAsset == key ? loaded:nil)
+            ?? (loadedKey == requestID ? nil:store.cachedThumbnail(key,tier:.small))
         // A still-loading resource is transparent; an actual failed decode
         // may show the existing missing-media affordance. A tier change
         // keeps only the previous image of this exact asset, never another

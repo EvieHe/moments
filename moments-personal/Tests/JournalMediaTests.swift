@@ -441,6 +441,35 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertNil(loader.cached(url, tier: .small))
     }
 
+    func testVisibleThumbnailPromotesQueuedPrefetchWithoutSecondDecode() async throws {
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:url)}
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        let source=UIGraphicsImageRenderer(size:CGSize(width:320,height:160),format:format).image {ctx in
+            UIColor.red.setFill();ctx.fill(CGRect(x:0,y:0,width:320,height:160))
+        }
+        try XCTUnwrap(source.pngData()).write(to:url)
+        let background=DispatchQueue(label:"moments.test.suspended.prefetch")
+        background.suspend()
+        let loader=JournalThumbnailLoader(prefetchQueue:background)
+        let warming=Task {@MainActor in await loader.image(url,tier:.small,prefetch:true)}
+        for _ in 0..<100 where loader.decodeCount==0 {await Task.yield()}
+        XCTAssertEqual(loader.decodeCount,1)
+        let shown=expectation(description:"visible request must finish while prefetch lane is suspended")
+        let visible=Task {@MainActor in
+            let result=await loader.image(url,tier:.small)
+            shown.fulfill()
+            return result
+        }
+        await fulfillment(of:[shown],timeout:3)
+        background.resume()
+        let first=await warming.value,second=await visible.value
+        XCTAssertNotNil(first)
+        XCTAssertTrue(first === second)
+        XCTAssertEqual(second?.cgImage?.width,160)
+        XCTAssertEqual(loader.decodeCount,1)
+    }
+
     func testPageIndexRefreshesAfterAppendAndArchive() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}

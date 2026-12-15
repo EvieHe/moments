@@ -2663,6 +2663,10 @@ final class PersonalStore: ObservableObject {
             return image
         }
         if let cached = cachedThumbnail(key, tier: tier) { return cached }
+        // Editor entry can reuse a resident higher-resolution decode of the
+        // same immutable asset; do not enqueue a redundant decode merely to
+        // shrink a texture that is already visible and resident.
+        if tier == .medium,let cached=cachedPaperImage(key) {return cached}
         return await thumbnail(key, tier: tier)
     }
 
@@ -3914,6 +3918,14 @@ final class PersonalStore: ObservableObject {
     private func withDurableLayoutFiles(_ staged:StagedLayoutMedia?,operation:() throws -> Void) throws {
         guard let staged, !staged.transientStills.isEmpty else {try operation();return}
         try withDurableMediaFiles(stills:staged.transientStills,movies:staged.transientMovies,recoverableImport:true,operation:operation)
+        // Stage previews were decoded at the normal 1600px detail tier.
+        // Admit only after the durable transaction returns successfully.
+        // No second copy or cache entry for a rolled-back import.
+        for (key,image) in staged.transientPreviews {
+            if let url=thumbnailURL(key),cachedPaperImage(key)==nil {
+                thumbnailLoader.prime(image,at:url,tier:.detail)
+            }
+        }
     }
 
     /// A sidecar is written before new content-addressed files. If killed
