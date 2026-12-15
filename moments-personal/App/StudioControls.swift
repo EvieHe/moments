@@ -686,6 +686,21 @@ struct StudioTemplateArt<Media:View>:View {
                 }
             }
             .overlay {
+                if recipe.cafeLife == .betweenShowers {
+                    GeometryReader { proxy in
+                        let unit=proxy.size.width/paper.width
+                        let id=PersonalPage.stableID("studio-foreground-cafe-rain-map-art-0")
+                        if let raw=recipe.generatedForeground(in:paper).first(where:{$0.id == id}),let layer=try? (recipe.initialTransform ?? StudioInstanceTransform()).applying(to:raw),let value=layer.decoration {
+                            let size=layer.logicalSize()
+                            JournalDecorationArt(value:value,unit:unit*layer.displayScale)
+                                .frame(width:size.width*unit,height:size.height*unit)
+                                .opacity(layer.displayOpacity).rotationEffect(.degrees(layer.angle))
+                                .position(x:layer.at.x*340*unit,y:layer.at.y*340*unit)
+                        }
+                    }.allowsHitTesting(false)
+                }
+            }
+            .overlay {
                 GeometryReader { proxy in
                     let transform=recipe.initialTransform ?? StudioInstanceTransform()
                     let fits=recipe.calendarDefinition.map{$0.slots(in:paper)?.count==recipe.capacity} ?? true
@@ -726,7 +741,7 @@ struct StudioTemplateArt<Media:View>:View {
                 if recipe.winterLife != nil || recipe.cafeLife != nil {
                     GeometryReader { proxy in
                         let unit=proxy.size.width/paper.width
-                        let layers=recipe.generatedForeground(in:paper).filter(\.isDecoration).compactMap { layer in
+                        let layers=recipe.generatedForeground(in:paper).filter{$0.isDecoration && $0.id != PersonalPage.stableID("studio-foreground-cafe-rain-map-art-0")}.compactMap { layer in
                             guard let transform=recipe.initialTransform else{return layer}
                             return try? transform.applying(to:layer)
                         }

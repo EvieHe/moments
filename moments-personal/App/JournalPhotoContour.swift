@@ -187,7 +187,10 @@ struct JournalContourCropArtwork:View {
             photo.offset(x:-source.x*width,y:-source.y*height)
                 .frame(width:frame.width,height:frame.height,alignment:.topLeading)
                 .clipped()
-                .clipShape(JournalEditorPhotoMask(shape:shape,fraction:fraction,contour:contour))
+                .mask {
+                    if contour.kind == .rainPair {JournalRainPairMask(positive:false).fill(.white,style:FillStyle(eoFill:true))}
+                    else {JournalEditorPhotoMask(shape:shape,fraction:fraction,contour:contour).fill(.white)}
+                }
                 .position(x:frame.midX,y:frame.midY)
         }.frame(width:size.width,height:size.height).clipped()
     }

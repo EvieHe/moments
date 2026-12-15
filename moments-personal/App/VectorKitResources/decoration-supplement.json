@@ -1386,6 +1386,24 @@
       "height": 76,
       "sha256": "bacbeecc35f9538e60c6a5d863022b6c62383edf84b5e11e9a83afb869681ad7",
       "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-brown-a",
+      "name": "Brown chalk star A",
+      "category": "ins",
+      "width": 86,
+      "height": 85,
+      "sha256": "3fa8eb1ef3d14a99d4f8e59b57df3f1ac2913d164cb7b9b1b5dea0639ec6ea8f",
+      "source": "Recolored Moments V4 original generated chalk alpha"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-brown-c",
+      "name": "Brown chalk star C",
+      "category": "ins",
+      "width": 72,
+      "height": 76,
+      "sha256": "dec5a7fd1156ee8a6eaddb2390168f345b5a4a775514eb8782de7d850182d390",
+      "source": "Recolored Moments V4 original generated chalk alpha"
     }
   ]
 }

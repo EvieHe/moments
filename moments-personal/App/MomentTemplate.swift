@@ -169,13 +169,13 @@ enum CafeLifeTemplate:String,Codable,CaseIterable {
     }
     var artwork:[Artwork] {
         switch self {
-        case .warmPause:return [.init(id:"ds2-ins-cafe-chalk-star-a",x:48.5,y:18.625,w:7,h:5.25,subtle:false,brown:true),.init(id:"ds2-ins-cafe-chalk-star-c",x:56.9,y:20.425,w:3.8,h:2.85,subtle:false,brown:true)]
+        case .warmPause:return [.init(id:"ds2-ins-cafe-chalk-star-brown-a",x:48.5,y:18.625,w:7,h:5.25,subtle:false,brown:true),.init(id:"ds2-ins-cafe-chalk-star-brown-c",x:56.9,y:20.425,w:3.8,h:2.85,subtle:false,brown:true)]
         case .betweenShowers:return [.init(id:"ds2-ins-cafe-chalk-route",x:40.5,y:50,w:61,h:100,subtle:false,brown:false),.init(id:"ds2-ins-cafe-chalk-raindrops",x:13,y:53,w:10,h:8,subtle:false,brown:false),.init(id:"ds2-ins-cafe-chalk-star-blue",x:62.6,y:28.2,w:3.2,h:2.4,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-blue",x:86.75,y:57.3125,w:3.5,h:2.625,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-a",x:40.5,y:64.125,w:3,h:2.25,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-blue",x:70.4,y:79.05,w:2.8,h:2.1,subtle:true,brown:false)]
         case .moonNotes:return [.init(id:"ds2-ins-cafe-chalk-frame-a",x:50,y:50,w:84,h:86,subtle:false,brown:false),.init(id:"ds2-ins-cafe-chalk-frame-b",x:51,y:50,w:74,h:76,subtle:false,brown:false),.init(id:"ds2-ins-cafe-chalk-clock",x:50.5,y:47,w:39,h:30,subtle:false,brown:false),.init(id:"ds2-ins-cafe-chalk-star-a",x:17.5,y:10.875,w:5,h:3.75,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-b",x:77.6,y:14.95,w:5.2,h:3.9,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-c",x:90.1,y:43.575,w:4.2,h:3.15,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-b",x:13.25,y:66.6875,w:4.5,h:3.375,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-a",x:34.5,y:88.875,w:5,h:3.75,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-c",x:76.25,y:85.6875,w:4.5,h:3.375,subtle:true,brown:false)]
         default:return []
         }
     }
-    static let assetIDs=["ds2-ins-cafe-chalk-clock","ds2-ins-cafe-chalk-frame-a","ds2-ins-cafe-chalk-frame-b","ds2-ins-cafe-chalk-raindrops","ds2-ins-cafe-chalk-route","ds2-ins-cafe-chalk-star-a","ds2-ins-cafe-chalk-star-b","ds2-ins-cafe-chalk-star-blue","ds2-ins-cafe-chalk-star-c"]
+    static let assetIDs=["ds2-ins-cafe-chalk-clock","ds2-ins-cafe-chalk-frame-a","ds2-ins-cafe-chalk-frame-b","ds2-ins-cafe-chalk-raindrops","ds2-ins-cafe-chalk-route","ds2-ins-cafe-chalk-star-a","ds2-ins-cafe-chalk-star-b","ds2-ins-cafe-chalk-star-blue","ds2-ins-cafe-chalk-star-c","ds2-ins-cafe-chalk-star-brown-a","ds2-ins-cafe-chalk-star-brown-c"]
     static let assetsReady:Bool = {
         allCases.allSatisfy{UIImage(named:$0.posterName) != nil} &&
         assetIDs.allSatisfy { id in
@@ -186,8 +186,7 @@ enum CafeLifeTemplate:String,Codable,CaseIterable {
     /// Stable semantic roles are portable across save/reopen and template reuse.
     var roleNames:[String] {
         labels.indices.map{"cafe-"+rawValue+"-label-"+String($0)} +
-        artwork.indices.map{"cafe-"+rawValue+"-art-"+String($0)} +
-        (self == .afterglow ? ["cafe-afterglow-cell"]:[])
+        artwork.indices.map{"cafe-"+rawValue+"-art-"+String($0)}
     }
 }
 
@@ -655,6 +654,9 @@ struct MomentTemplate: Codable, Equatable {
         next.items.append(contentsOf:try generatedForeground(in:ratio.extent).filter{!existing.contains($0.id)}.map{
             try (initialTransform ?? StudioInstanceTransform()).applying(to:$0)
         })
+        if cafeLife == .betweenShowers, let i=next.items.firstIndex(where:{$0.id == PersonalPage.stableID("studio-foreground-cafe-rain-map-art-0") && $0.locked != true}) {
+            let route=next.items.remove(at:i);next.items.insert(route,at:0)
+        }
         next.lamplightGridManaged = kind == .lamp ? true : nil
         if kind == .lamp {
             var authoredGrid = next.items.first(where: { $0.isLamplightGrid && $0.locked != true })
@@ -865,14 +867,6 @@ extension MomentTemplate {
                 if art.subtle {var motion=JournalDecorationMotion(effect:.sparkle);motion.subtleShimmer=true;item.decorationMotion=motion}
                 item.studioOrnament=true;item.studioInstanceMember=true
                 result.append(item)
-            }
-            if cafe == .afterglow {
-                let p=center(50,27.5)
-                var tile=PersonalLayer(sticker:"",at:LayerPoint(x:p.x/340,y:p.y/340),kind:.decoration)
-                tile.id=PersonalPage.stableID("studio-foreground-cafe-afterglow-cell")
-                var shape=JournalDecoration(kind:.rectangle,width:paper.width*0.20,height:paper.height*0.15,stroke:0.5,color:JournalRGB(r:0.85,g:0.48,b:0.216))
-                shape.filled=true;tile.decoration=shape;tile.studioOrnament=true;tile.studioInstanceMember=true
-                result.insert(tile,at:0)
             }
             return resolvedForeground(result)
         }
@@ -1102,11 +1096,12 @@ struct StudioArtwork: View, Animatable {
                     context.stroke(line,with:.color(recipe.kind == .coast ? Color(red:0.24,green:0.21,blue:0.18) : .white),style:StrokeStyle(lineWidth:5,lineCap:.round,lineJoin:.round))
                 }
             } else {
-                if let color=recipe.color {context.fill(Path(paper),with:.color(color.color));return}
                 if recipe.cafeLife == .afterglow {
                     context.fill(Path(paper),with:.linearGradient(Gradient(colors:[Color(red:0.914,green:0.682,blue:0.576),Color(red:0.851,green:0.529,blue:0.349),Color(red:0.616,green:0.318,blue:0.220),Color(red:0.314,green:0.231,blue:0.204)]),startPoint:.zero,endPoint:CGPoint(x:0,y:1720)))
+                    context.fill(Path(CGRect(x:516,y:344,width:258,height:258)),with:.color(Color(red:0.85,green:0.48,blue:0.216)))
                     return
                 }
+                if let color=recipe.color {context.fill(Path(paper),with:.color(color.color));return}
                 if let winter=recipe.winterLife {
                     func tone(_ r:Double,_ g:Double,_ b:Double)->Color {Color(red:r/255,green:g/255,blue:b/255)}
                     let base:Color

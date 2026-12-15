@@ -4395,6 +4395,9 @@ final class PersonalStore: ObservableObject {
         let restored=selected.filter{!originalIDs.contains($0.id)}.compactMap{byID[$0.id]}
         let ornaments=next.items.filter{!originalIDs.contains($0.id)}
         next.items=next.items.filter(\.isLamplightGrid) + (paperItems+restored+ornaments).filter { !$0.isLamplightGrid }
+        if let i=next.items.firstIndex(where:{$0.id == PersonalPage.stableID("studio-foreground-cafe-rain-map-art-0") && $0.locked != true}) {
+            let route=next.items.remove(at:i);next.items.insert(route,at:0)
+        }
         let retainedShelf=source.offPaperMedia.filter{!candidateIDs.contains($0.id)}
         // A first-time overflow has no slot identity yet, but still belongs
         // to the explicitly selected template media scope. Without this bit,
