@@ -2793,6 +2793,22 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(reopened.displayPage(day).items,[original])
     }
 
+    func testPageEditJournalRejectsAnExternallyReplacedCheckpoint() throws {
+        let root=directory(),day=PersonalDay.today
+        defer{try? FileManager.default.removeItem(at:root)}
+        let originalStore=PersonalStore(root:root)
+        let original=try originalStore.place(png(.red),original:nil,day:day,at:.center).layer
+        let replacement=PersonalStore(root:root)
+        try replacement.theme(.moss)
+        var moved=original;moved.at=LayerPoint(x:0.4,y:0.6)
+        let revision=originalStore.manifestRevision
+        XCTAssertThrowsError(try originalStore.update(moved,day:day,expected:original))
+        XCTAssertEqual(originalStore.manifestRevision,revision)
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.notebook.theme,.moss)
+        XCTAssertEqual(reopened.displayPage(day).items,[original])
+    }
+
     func testPageEditJournalFailureDoesNotAcknowledgeOrChangeHistory() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

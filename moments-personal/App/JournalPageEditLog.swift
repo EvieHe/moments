@@ -63,3 +63,21 @@ struct JournalPageEditLog:Codable {
         }
     }
 }
+
+/// Atomic replacement changes the underlying file identity. Verify the
+/// checkpoint before acknowledging a delta or promoting a prepared snapshot.
+struct JournalCheckpointStamp:Equatable {
+    let inode:UInt64
+    let device:UInt64
+    let bytes:UInt64
+    let modified:Date
+    static func read(_ url:URL)throws->Self {
+        let a=try FileManager.default.attributesOfItem(atPath:url.path)
+        guard a[.type] as? FileAttributeType == .typeRegular,
+              let inode=a[.systemFileNumber] as? NSNumber,
+              let bytes=a[.size] as? NSNumber,
+              let modified=a[.modificationDate] as? Date else{throw PersonalStorageError.invalid}
+        return .init(inode:inode.uint64Value,device:(a[.systemNumber] as? NSNumber)?.uint64Value ?? 0,
+                     bytes:bytes.uint64Value,modified:modified)
+    }
+}

@@ -1302,6 +1302,7 @@ final class PersonalStore: ObservableObject {
     private(set) var contentRevision:UInt64=0
     private(set) var previewCacheEpoch:UInt64=0
     private var diskCheckpointID:UUID?
+    private var diskCheckpointStamp:JournalCheckpointStamp?
     private var pageJournal:JournalPageEditLog?
     private var pageJournalBytes:Data?
     private var checkpointTask:Task<Void,Never>?
@@ -1521,6 +1522,7 @@ final class PersonalStore: ObservableObject {
                 }
                 notebook = hydrateLegacyPhotoGeometry(decoded)
                 diskCheckpointID=checkpoint
+                diskCheckpointStamp=try JournalCheckpointStamp.read(manifest)
                 pageJournal=recovered
                 pageJournalBytes=try recovered.map{_ in try Data(contentsOf:pageJournalURL)}
             } else if FileManager.default.fileExists(atPath:pageJournalURL.path) {
@@ -2050,7 +2052,9 @@ final class PersonalStore: ObservableObject {
         try data.write(to:manifest,options:.atomic)
         // Atomic checkpoint replacement precedes journal cleanup. A crash
         // between them leaves a harmless log for an older checkpoint.
-        diskCheckpointID=id;pageJournal=nil;pageJournalBytes=nil
+        diskCheckpointStamp=try? JournalCheckpointStamp.read(manifest)
+        diskCheckpointID=diskCheckpointStamp == nil ? nil:id
+        pageJournal=nil;pageJournalBytes=nil
         try? FileManager.default.removeItem(at:pageJournalURL)
     }
 
@@ -2066,7 +2070,7 @@ final class PersonalStore: ObservableObject {
         // A journal must never acknowledge an edit over a missing/blocked
         // base manifest. Preserve the existing storage failure contract.
         if diskCheckpointID != nil {
-            guard (try? manifest.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true else{
+            guard let stamp=diskCheckpointStamp,(try? JournalCheckpointStamp.read(manifest))==stamp else{
                 throw PersonalStorageError.unavailable
             }
         }
@@ -2089,7 +2093,7 @@ final class PersonalStore: ObservableObject {
         var projected=notebook
         projected.books=value.books;projected.diaryLastPage=value.diaryLastPage
         guard projected==value,let id=diskCheckpointID else{try persist(value);return}
-        guard (try? manifest.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true else{throw PersonalStorageError.unavailable}
+        guard let stamp=diskCheckpointStamp,(try? JournalCheckpointStamp.read(manifest))==stamp else{throw PersonalStorageError.unavailable}
         if let bytes=pageJournalBytes {
             guard (try? Data(contentsOf:pageJournalURL))==bytes else{throw PersonalStorageError.unavailable}
         }
@@ -2126,7 +2130,7 @@ final class PersonalStore: ObservableObject {
         checkpointTask=Task { @MainActor [weak self] in
             do {try await Task.sleep(for:.seconds(2))} catch{return}
             guard let self,self.checkpointToken==token,self.pageJournal != nil,self.openingError==nil,
-                  let journalBytes=self.pageJournalBytes else{return}
+                  let journalBytes=self.pageJournalBytes,let stamp=self.diskCheckpointStamp else{return}
             let revision=self.manifestRevision
             let id=UUID()
             var disk=self.notebook;disk.localCheckpointID=id
@@ -2146,10 +2150,12 @@ final class PersonalStore: ObservableObject {
                 try Task.checkCancellation()
                 guard self.checkpointToken==token,self.manifestRevision==revision,self.pageJournal != nil,
                       (try? Data(contentsOf:self.pageJournalURL))==journalBytes,
-                      (try? self.manifest.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile)==true else{return}
+                      (try? JournalCheckpointStamp.read(self.manifest))==stamp else{return}
                 let status=temp.path.withCString {src in self.manifest.path.withCString {dst in Darwin.rename(src,dst)}}
                 guard status==0 else{throw PersonalStorageError.unavailable}
-                self.diskCheckpointID=id;self.pageJournal=nil;self.pageJournalBytes=nil
+                self.diskCheckpointStamp=try? JournalCheckpointStamp.read(self.manifest)
+                self.diskCheckpointID=self.diskCheckpointStamp == nil ? nil:id
+                self.pageJournal=nil;self.pageJournalBytes=nil
                 try? FileManager.default.removeItem(at:self.pageJournalURL)
                 self.checkpointToken=nil;self.checkpointTask=nil
             } catch {
