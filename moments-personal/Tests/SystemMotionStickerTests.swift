@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import UIKit
 @testable import MomentsPersonal
 
 @MainActor
@@ -22,7 +23,19 @@ final class SystemMotionStickerTests:XCTestCase {
             XCTAssertTrue(VectorKitBundle.valid(preset.placement(day:"2026-12-15")))
             let renderer=ImageRenderer(content:JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase).frame(width:160,height:160))
             renderer.scale=1
-            XCTAssertNotNil(renderer.uiImage,preset.rawValue)
+            let poster=try XCTUnwrap(renderer.uiImage,preset.rawValue)
+            let raster=try XCTUnwrap(poster.cgImage,preset.rawValue)
+            var rgba=[UInt8](repeating:0,count:raster.width*raster.height*4)
+            let drawn=rgba.withUnsafeMutableBytes { bytes -> Bool in
+                guard let ctx=CGContext(data:bytes.baseAddress,width:raster.width,height:raster.height,bitsPerComponent:8,bytesPerRow:raster.width*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else{return false}
+                ctx.draw(raster,in:CGRect(x:0,y:0,width:raster.width,height:raster.height));return true
+            }
+            XCTAssertTrue(drawn,preset.rawValue)
+            let alpha=stride(from:3,to:rgba.count,by:4).map{rgba[$0]}
+            XCTAssertTrue(alpha.contains(0),preset.rawValue+" transparent background")
+            XCTAssertTrue(alpha.contains(where:{$0>32}),preset.rawValue+" nonempty poster")
+            let other=ImageRenderer(content:JournalSystemMotionArtwork(preset:preset,phase:0.25).frame(width:160,height:160));other.scale=1
+            XCTAssertNotEqual(poster.pngData(),other.uiImage?.pngData(),preset.rawValue+" changes with time")
         }
     }
     func testPlacementDoesNotCreateCollectionOrDailyRecordAndReopens() throws {
@@ -37,6 +50,7 @@ final class SystemMotionStickerTests:XCTestCase {
         XCTAssertEqual(store.notebook.stickers.keys.sorted(),personal.keys.sorted())
         XCTAssertEqual(store.notebook.dailyStickers?.count,daily?.count)
         XCTAssertTrue(first.isDecoration);XCTAssertFalse(first.hasMedia)
+        XCTAssertFalse(first.supportsDecorationRatio)
         let reopened=PersonalStore(root:root)
         XCTAssertEqual(reopened.page(day).items.first(where:{$0.id==first.id})?.decorationMotion?.systemPreset,preset)
         XCTAssertEqual(reopened.page(day).items.first(where:{$0.id==second.id})?.decorationMotion?.systemPreset,preset)

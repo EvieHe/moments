@@ -19,6 +19,8 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
     @ViewBuilder let artwork:()->Artwork
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.journalMotionLoad) private var motionLoad
+    private var presetInterval:Double {1.0/Double(max(8,min(20,32/max(1,motionLoad))))}
 
     @ViewBuilder private func masked<V:View>(_ value:V)->some View {
         if let layer {value.modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheMask))}
@@ -51,7 +53,7 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
             if !recipe.paused,let sampleTime,sampleTime.isFinite {
                 presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:sampleTime,speed:recipe.speed))
             } else if playing,!recipe.paused,scenePhase == .active,!reducedMotion {
-                TimelineView(.animation(minimumInterval:1.0/20)) { context in
+                TimelineView(.animation(minimumInterval:presetInterval)) { context in
                     presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:context.date.timeIntervalSinceReferenceDate,speed:recipe.speed))
                 }
             } else {presetArtwork(preset,phase:preset.posterPhase)}

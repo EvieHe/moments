@@ -255,7 +255,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var isPhoto: Bool { objectKind == .photo }
     var isDecoration: Bool { objectKind == .decoration }
     var supportsDecorationRatio:Bool {
-        guard let value=decoration,isDecoration else{return false}
+        guard decorationMotion?.systemPreset == nil,let value=decoration,isDecoration else{return false}
         if !value.isKitArtwork {return true}
         guard let spec=value.kitComponentSpec,spec.textKind=="text",spec.multiFields==nil else{return false}
         switch spec.family {case .box,.pill,.ellipse,.smallEllipse:return true;default:return false}

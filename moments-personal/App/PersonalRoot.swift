@@ -5332,7 +5332,7 @@ struct PersonalRoot: View {
             let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
             let rendered=editing || page.fixedBounds == nil ? page.items :
                 JournalStaticCanvas.visibleItems(page.items,board:board,height:size.height)
-            let motionLoad=editing ? 1:rendered.filter(JournalPlaybackBudget.playsInReader).count +
+            let motionLoad=editing ? 1:rendered.filter { JournalPlaybackBudget.playsInReader($0) || ($0.decorationMotion?.systemPreset != nil && $0.decorationMotion?.paused == false) }.count +
                 (page.paperBackground?.movie == nil ? 0:1)
             ZStack {
               ZStack {
@@ -5910,7 +5910,7 @@ struct PersonalRoot: View {
         if comparingPhotoID==layer.id && layer.isPhoto {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
-        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && selection==layer.id && editorSession.editorInspector?.isErase == true)
+        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:editorSession.editorInspector?.isErase != true && (motionPreviewLayerID==layer.id || (layer.decorationMotion?.systemPreset != nil && chosen && !palette)) && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && selection==layer.id && editorSession.editorInspector?.isErase == true)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
             // Movie/cutout renderers are intentionally non-interactive. A stable
@@ -6002,7 +6002,7 @@ struct PersonalRoot: View {
                 }
             }
             .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto)))
-        let accessible = AnyView(observed.accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : layer.isDecoration ? "Decoration \(layer.decoration?.kind.rawValue ?? "")" : (layer.content ?? "Text"))
+        let accessible = AnyView(observed.accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : layer.isDecoration ? (layer.decorationMotion?.systemPreset?.name ?? "Decoration \(layer.decoration?.kind.rawValue ?? "")") : (layer.content ?? "Text"))
             .accessibilityIdentifier(layer.isPrimary ? "journal-text" : "paper-object-\(layer.id.uuidString)")
             .accessibilityValue(layer.isText ? (layer.content ?? "") : "")
             .accessibilityAddTraits(layer.isText ? [] : .isButton))
