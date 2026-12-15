@@ -470,7 +470,20 @@ struct PersonalRoot: View {
         let multiIDs:Set<UUID>
     }
     @EditorHeapState private var arrangementGesture:ArrangementGesture? = nil
-    @EditorHeapState private var multiTransformPreview:PersonalPage? = nil
+    @EditorHeapState private var legacyMultiTransformPreview:PersonalPage? = nil
+    @State private var realtimePreview=EditorRealtimePreview()
+    private var multiTransformPreview:PersonalPage? {
+        get {realtimePreview.group ?? legacyMultiTransformPreview}
+        nonmutating set {
+            if let page=newValue,page.fixedBounds != nil,case .paper(let day)=capture.route {
+                if legacyMultiTransformPreview != nil {legacyMultiTransformPreview=nil}
+                realtimePreview.setGroup(page,day:day)
+            } else {
+                realtimePreview.clearGroup()
+                if legacyMultiTransformPreview != newValue {legacyMultiTransformPreview=newValue}
+            }
+        }
+    }
     @GestureState private var arrangementHandleActive=false
     private struct CalendarDraft {let day:String;let source:PersonalPage;let recipe:JournalCalendarRecipe;let autoFill:Bool;let proposed:PersonalPage;let rebuilding:Bool;let draftID:UUID;let assignments:[String:UUID];var overflowIDs:Set<UUID>=[]}
     @EditorHeapState private var calendarDraft:CalendarDraft? = nil
@@ -566,7 +579,19 @@ struct PersonalRoot: View {
         }
     }
     @EditorHeapState private var paperPairSession:PaperPairSession? = nil
-    @EditorHeapState private var paperPairPreview:PersonalPage? = nil
+    @EditorHeapState private var legacyPaperPairPreview:PersonalPage? = nil
+    private var paperPairPreview:PersonalPage? {
+        get {realtimePreview.pair ?? legacyPaperPairPreview}
+        nonmutating set {
+            if let page=newValue,page.fixedBounds != nil,case .paper(let day)=capture.route {
+                if legacyPaperPairPreview != nil {legacyPaperPairPreview=nil}
+                realtimePreview.setPair(page,day:day)
+            } else {
+                realtimePreview.clearPair()
+                if legacyPaperPairPreview != newValue {legacyPaperPairPreview=newValue}
+            }
+        }
+    }
     @State private var selectionModeBeforeTouch:DirectLayoutSelection = .none
     @State private var studioGroupBeforeTouch=false
     private func cancelPaperPair() {
@@ -586,7 +611,19 @@ struct PersonalRoot: View {
     @EditorHeapState private var textEditCheckpoint:PersonalStore.TextSessionCheckpoint? = nil
     @State private var objectAnchor: CGPoint?
     @State private var objectDrag = CGSize.zero
-    @EditorHeapState private var widthProposal: PersonalLayer? = nil
+    @EditorHeapState private var legacyWidthProposal:PersonalLayer? = nil
+    private var widthProposal:PersonalLayer? {
+        get {realtimePreview.width ?? legacyWidthProposal}
+        nonmutating set {
+            if let layer=newValue,case .paper(let day)=capture.route,store.displayPage(day).fixedBounds != nil {
+                if legacyWidthProposal != nil {legacyWidthProposal=nil}
+                realtimePreview.setWidth(layer,day:day)
+            } else {
+                realtimePreview.clearWidth()
+                if legacyWidthProposal != newValue {legacyWidthProposal=newValue}
+            }
+        }
+    }
     @EditorHeapState private var widthOriginal: PersonalLayer? = nil
     @State private var tab: Tab = .time
     @State private var activeBook: NotebookRef?
@@ -1282,7 +1319,7 @@ struct PersonalRoot: View {
             cancelPageStyle()
             comparingPhotoID=nil
             refineLayer=nil;refineDay=nil;dynamicStickerDay=nil;dynamicStickerDestination=nil;dynamicStickerSources=[];dynamicStickerOpen=false;livePhotoImportOpen=false
-            editorSession.reset()
+            realtimePreview.clearAll();editorSession.reset()
             directLayoutGroupSelection=nil;directLayoutScrollByGroup.removeAll();templateGroupSelected=false
             discardArrangementDraft()
             revealReplay=nil
@@ -4336,7 +4373,7 @@ struct PersonalRoot: View {
     private func paper(_ day: String) -> AnyView {
         let stagedSource = editorSession.editorInspector == .pageLayout ? layoutBaseline(day) : store.displayPage(day)
         let failedPreview=pendingDirectSave.flatMap{ $0.day==day && $0.revision==store.manifestRevision && $0.source==store.displayPage(day) ? $0.preview:nil }
-        var page=failedPreview ?? paperPairPreview ?? directParameterPreview ?? multiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? stagedSource
+        var page=failedPreview ?? legacyPaperPairPreview ?? directParameterPreview ?? legacyMultiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? stagedSource
         if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
         if let original = inlineText {
@@ -4354,7 +4391,7 @@ struct PersonalRoot: View {
            let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
-        if let proposal = widthProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
+        if let proposal = legacyWidthProposal, let index = page.items.firstIndex(where: { $0.id == proposal.id }) {
             page.items[index] = proposal
         }
         if editorSession.editorInspector?.isErase == true,let id=comparingEraserID,id==selection,
@@ -4483,7 +4520,7 @@ struct PersonalRoot: View {
                 cancelPaperPair();templateGroupSelected=false
                 paperMultiSelection=nil;paperMultiPrevious=nil
                 cancelPageStyle()
-                editorSession.reset()
+                realtimePreview.clearAll();editorSession.reset()
                 if page.paperRatio == nil {
                     // Legacy unbounded pages have a different reader basis.
                     boardFitting = true
@@ -5450,7 +5487,12 @@ struct PersonalRoot: View {
                     Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
                 }
                 if editing || page.hasContent || PageRef.isCustom(day) || capture.held != nil {
-                    canvas(day, page: page, board: board).id("sticker-canvas")
+                    if editing,page.fixedBounds != nil {
+                        EditorRealtimePageSurface(presentation:realtimePreview,day:day,base:page,
+                            allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil) { preview in
+                            canvas(day,page:preview,board:board)
+                        }.id("sticker-canvas")
+                    } else {canvas(day,page:page,board:board).id("sticker-canvas")}
                     Color.clear.frame(height: 1).padding(.top, -12)
                         .id("paper-content-end")
                         .accessibilityHidden(true)
@@ -5634,7 +5676,10 @@ struct PersonalRoot: View {
 
     private func updatePaperPair(_ day:String,scale:CGFloat,translation:CGSize,rotation:Double) {
         guard let session=paperPairSession,session.day==day,paperPinching,capture.route == .paper(day) else{return}
-        guard session.revision==store.manifestRevision,session.source==(session.draftGeometry ? studioWorkspacePage(day):store.displayPage(day)) else{cancelPaperPair();return}
+        // A persisted revision and the frozen source are checked again at
+        // commit; only unsaved studio drafts need a full equality check per sample.
+        guard session.revision==store.manifestRevision,
+              !session.draftGeometry || session.source==studioWorkspacePage(day) else{cancelPaperPair();return}
         if let id=session.slotCropID {
             if let page=try? JournalDirectLayout.slotCrop(session.source,id:id,anchor:session.anchor,zoom:Double(scale),translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit)) {
                 var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
@@ -7911,6 +7956,7 @@ struct PersonalRoot: View {
     }
 
     private func beginEditorCrop(_ layer: PersonalLayer, day: String,keepingFrame:Bool=false) {
+        realtimePreview.clearCrop()
         guard layer.isPhoto,!layer.isEmptyPhotoFrame,layer.locked != true,
               commitEditorProposal(day),finishInline(day),
               capture.route == .paper(day),store.displayPage(day).items.contains(layer) else{return}
@@ -7934,11 +7980,17 @@ struct PersonalRoot: View {
     }
 
     private func cancelEditorCrop() {
+        realtimePreview.clearCrop()
         editorSession.cancelCrop()
     }
 
     @discardableResult
     private func commitEditorCrop(_ day: String,close:Bool=true) -> Bool {
+        if let sample=realtimePreview.crop, sample.day==day, sample.layer.id==editorSession.cropOriginal?.id {
+            editorSession.cropDraft=sample.layer
+            editorSession.cropDisplayWindow=sample.window
+        }
+        realtimePreview.clearCrop()
         guard var draft = editorSession.cropDraft else { return true }
         guard capture.route == .paper(day),editorSession.cropDay==day,let baseline=editorSession.cropOriginal,
               store.displayPage(day).items.first(where:{$0.id==draft.id})==baseline else {
@@ -8028,11 +8080,17 @@ struct PersonalRoot: View {
     }
 
     private func editorCropSurface(_ layer: PersonalLayer, image: UIImage, board: PaperBoardGeometry,grade:ArtStudioColorGrade?=nil) -> some View {
+        EditorRealtimeCropSurface(presentation:realtimePreview,day:editorSession.cropDay,layer:layer) { candidate,window in
+            editorCropArtworkSurface(candidate,image:image,board:board,grade:grade,liveWindow:window)
+        }
+    }
+
+    private func editorCropArtworkSurface(_ layer:PersonalLayer,image:UIImage,board:PaperBoardGeometry,grade:ArtStudioColorGrade?,liveWindow:PhotoCrop?) -> some View {
         let original = editorSession.cropOriginal ?? layer
         let source = layer.normalizedCrop
         let imageAspect: Double = Double(image.size.width / max(1, image.size.height))
         let sourceAspect: Double = layer.photoAspect ?? imageAspect
-        let window = editorSession.cropDisplayWindow ?? EditorV3Geometry.cropDisplayWindow(source, sourceAspect: sourceAspect)
+        let window = liveWindow ?? editorSession.cropDisplayWindow ?? EditorV3Geometry.cropDisplayWindow(source, sourceAspect: sourceAspect)
         // Derive the crop workspace from the original artwork at its current
         // paper scale. Opening a drawer cannot enlarge the source photograph.
         let originalCrop = original.effectivePhotoCrop
@@ -8085,6 +8143,7 @@ struct PersonalRoot: View {
                         // A cancelled recognizer must not leave an uncommitted
                         // crop that later gets saved by closing the drawer.
                         if !cropGestureActive,editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed {
+                            realtimePreview.clearCrop()
                             editorSession.cropDraft=editorSession.cropInitialDraft
                             if let initial=editorSession.cropInitialDraft {
                                 editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(initial.normalizedCrop,sourceAspect:initial.photoAspect ?? 1)
@@ -8126,7 +8185,9 @@ struct PersonalRoot: View {
         var next = start
         next.crop = EditorV3Geometry.focusedCrop(start.normalizedCrop, dx: dx, dy: dy, zoom: zoom,
                                                  anchor: CGPoint(x: focus.x, y: focus.y))
-        editorSession.cropDraft = next
+        if let day=editorSession.cropDay {
+            realtimePreview.setCrop(.init(day:day,layer:next,window:editorSession.cropDisplayWindow))
+        }
     }
 
     private func cropGuideGrid(frame: CGRect) -> some View {
@@ -8201,8 +8262,9 @@ struct PersonalRoot: View {
             guard PaperBoardGeometry.validAuthoredPlacement(next,in:bounds) else{return}
             next=PaperBoardGeometry.authoredPlacement(next,in:bounds)
         }
-        editorSession.cropDraft = next
-        editorSession.cropDisplayWindow = result.window
+        if let day=editorSession.cropDay {
+            realtimePreview.setCrop(.init(day:day,layer:next,window:result.window))
+        }
     }
 
     @inline(never)
