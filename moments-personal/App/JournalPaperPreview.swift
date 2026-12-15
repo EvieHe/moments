@@ -82,6 +82,8 @@ struct JournalStaticCanvas: View {
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     var sampleTime:Double?=nil
     @Environment(\.notebookStickerMotion) private var notebookStickerMotion
+    @Environment(\.notebookArrivalTime) private var notebookArrivalTime
+    @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -143,7 +145,7 @@ struct JournalStaticCanvas: View {
                               dynamicStore:active ? store:nil,playDecoration:(playAuthoredEffects ?? playForeground) && item.motionPaused != true,decorationSampleTime:sampleTime)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
-            .modifier(StudioSample(seconds:item.isDecoration ? nil:sampleTime,recipe:page.revealRecipe,order:order))
+            .modifier(StudioSample(seconds:item.isDecoration ? nil:(sampleTime ?? notebookArrivalTime),recipe:page.revealRecipe,order:order))
             .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
             .rotationEffect(.degrees(notebookStickerMotion.rotation(item,order:order)))
             .offset(notebookStickerMotion.offset(item,order:order))
@@ -213,6 +215,7 @@ struct JournalCoverPreview: View {
             .clipped()
             }
         }
+        .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:effects && fullPage))
         .accessibilityHidden(true)
     }
 }
