@@ -882,6 +882,7 @@ struct JournalDynamicStickerFrame:View {
     let still:UIImage
     let layer:PersonalLayer
     let unit:CGFloat
+    var playing=true
     @State private var frame:UIImage?
     @State private var frameKey:String?
     @Environment(\.scenePhase) private var scenePhase
@@ -901,11 +902,14 @@ struct JournalDynamicStickerFrame:View {
     }
     var body:some View {
         let tier=JournalDynamicPlayback.tier(logical:layer.logicalSize(),unit:unit,displayScale:displayScale)
-        let playback=Playback(motion:motion,tier:tier,active:scenePhase == .active && !reducedMotion,sampleRate:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:motion.fps))
+        let playback=Playback(motion:motion,tier:tier,active:playing && scenePhase == .active && !reducedMotion,sampleRate:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:motion.fps))
         let retained=continuityKey.flatMap { notebookPlayback?.continuity.lastFrame($0) }
         let candidateKey=frameKey ?? retained?.key
         let candidate=frame ?? retained?.image
-        let showingFrame=playback.active && candidate != nil && motion.frames.contains(candidateKey ?? "")
+        // When a visible sheet exits the decoder budget, hold its cached
+        // presentation instead of visibly jumping back to its poster.
+        let canHold=notebookPlayback != nil && scenePhase == .active && !reducedMotion
+        let showingFrame=(playback.active || canHold) && candidate != nil && motion.frames.contains(candidateKey ?? "")
         let image=showingFrame ? (candidate ?? still):still
         let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
         let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:(showingFrame ? (candidateKey ?? layer.sticker):layer.sticker)+String(describing:layer.templateStickerTrim))
