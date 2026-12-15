@@ -44,7 +44,7 @@ final class TouchRecording: NSObject, ObservableObject {
         guard enabled, event.type == .touches, window.windowLevel == .normal,
               window.rootViewController != nil, window.windowScene?.activationState == .foregroundActive,
               let touches = event.allTouches else { return }
-        let local = touches.filter { $0.window === window && $0.type == .direct }
+        let local = Array(touches.filter { $0.window === window && $0.type == .direct })
         guard !local.isEmpty else { return }
         let overlay: TouchRecordingOverlay
         if let current = overlays.object(forKey: window) {
@@ -86,12 +86,16 @@ struct TouchRecordingSetting: View {
 
 @MainActor
 private final class TouchRecordingOverlay: UIView {
+    @MainActor
     private final class Marker {
         let group = CALayer()
         let trail = CAShapeLayer()
         let dot = CAShapeLayer()
         var points: [CGPoint] = []
-        init() {
+        init(bounds: CGRect) {
+            group.frame = bounds
+            trail.frame = group.bounds
+            dot.frame = group.bounds
             group.addSublayer(trail)
             group.addSublayer(dot)
             trail.fillColor = UIColor.clear.cgColor
@@ -171,7 +175,7 @@ private final class TouchRecordingOverlay: UIView {
             switch touch.phase {
             case .began:
                 guard active.count < 10, active[key] == nil else { continue }
-                let marker = Marker()
+                let marker = Marker(bounds: bounds)
                 marker.move(to: point, reduceMotion: reduced)
                 layer.addSublayer(marker.group)
                 active[key] = marker
