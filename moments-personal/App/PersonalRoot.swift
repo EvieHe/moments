@@ -2606,7 +2606,7 @@ struct PersonalRoot: View {
                                         if preview == nil && !target && date == month && !monthSettling { markStartupCalendarMounted() }
                                     }
                                 } else {
-                                    Color.clear.frame(maxWidth:.infinity).frame(height:target ? 63:homeCalendarCellHeight)
+                                    Color.clear.frame(maxWidth:.infinity).frame(height:target ? 63:(preview != nil ? 36:homeCalendarCellHeight))
                                         .accessibilityHidden(true)
                                 }
                             }
@@ -3115,7 +3115,7 @@ struct PersonalRoot: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                    .frame(maxWidth:.infinity,minHeight:target ? 63:homeCalendarCellHeight,maxHeight:target ? 63:homeCalendarCellHeight)
+                    .frame(maxWidth:.infinity,minHeight:target ? 63:(preview != nil ? 36:homeCalendarCellHeight),maxHeight:target ? 63:(preview != nil ? 36:homeCalendarCellHeight))
                     .background(homeDateCellFill(day, target: target, hovering: hovering, appearance: appearance,palette:palette), in: target ? HomeDayShape.rounded.shape : appearance.dayShape.shape)
                     .overlay {
                         if !target && appearance.dayShape == .square {
@@ -3875,6 +3875,7 @@ struct PersonalRoot: View {
     private func collectionTab(_ id: UUID?, name: String, samples: [PersonalSticker], inTray: Bool,target:Bool=false) -> some View {
         let requested = target ? targetCollectionID : inTray ? trayCollectionID : collectionID
         let active = validCollectionScope(requested)
+        let palette = !inTray && !target ? spacePalette:nil
         return Button {
             if target { capture.activateTarget(.collection(id));return }
             if inTray { trayCollectionID = id; trayAnchor = nil }
@@ -3895,10 +3896,10 @@ struct PersonalRoot: View {
                     }.accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(browseInk)
+            .foregroundStyle(palette?.ink.color ?? browseInk)
             .padding(.horizontal, 14)
             .frame(height: 46)
-            .background(target && capture.hoveredAction == .collection(id) ? theme.tint.opacity(0.65) : active == id ? browseTile : Color.white,in:Capsule())
+            .background(target && capture.hoveredAction == .collection(id) ? theme.tint.opacity(0.65) : active == id ? (palette?.tint.color ?? browseTile) : (palette?.control.color ?? Color.white),in:Capsule())
             .overlay(alignment:.bottom) {
                 if target && capture.hoveredAction == .collection(id) {
                     HoverProgress(tint:theme.ink,duration:PersonalCapture.hoverDuration,reduceMotion:reduceMotion).id(id)

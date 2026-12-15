@@ -109,7 +109,7 @@ extension PersonalNotebook {
     var spaceThemes: [SpaceThemeRecord] { BuiltInSpaceThemes.all+(savedSpaceThemes ?? []) }
     var selectedSpaceTheme: SpaceThemeRecord? { spaceThemes.first{$0.id==activeSpaceThemeID} }
     var spaceThemeDirty: Bool {
-        if let baseline=spaceThemeBaseline {return currentSpaceTheme != baseline}
+        if activeSpaceThemeID != nil,let baseline=spaceThemeBaseline {return currentSpaceTheme != baseline}
         return spacePalette != nil || SpaceHome(homeAppearance ?? HomeAppearance()) != SpaceHome(HomeAppearance()) ||
             SpaceBackground(libraryAppearance ?? HomeAppearance()) != SpaceBackground(HomeAppearance())
     }

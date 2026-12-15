@@ -70,7 +70,10 @@ struct AppearanceScenePicker:View {
     let disabled:Bool
     let pendingID:String?
     var selectedID:String?=nil
+    var title:String?=nil
     let selected:(AppearanceScene)->Void
+    @State private var expanded=false
+    @State private var category:String?
     private var groups:[String] {
         AppearanceScene.all.reduce(into:[String]()) { result,scene in
             if !result.contains(scene.groupZH) {result.append(scene.groupZH)}
@@ -78,9 +81,29 @@ struct AppearanceScenePicker:View {
     }
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
-            ForEach(groups,id:\.self) {group in
-                let scenes=AppearanceScene.all.filter{$0.groupZH==group}
-                Text(scenes.first?.group ?? group).font(.caption).foregroundStyle(.secondary)
+            Button {
+                expanded.toggle()
+            } label:{
+                HStack {
+                    Text(title ?? studioText("实景背景","Real scenery")).font(.headline)
+                    Spacer()
+                    Image(systemName:expanded ? "chevron.up":"chevron.down").font(.caption)
+                }.foregroundStyle(.primary)
+            }.buttonStyle(.plain).accessibilityIdentifier("appearance-scenes")
+            if expanded {
+                let active=category ?? AppearanceScene.all.first(where:{$0.id==selectedID})?.groupZH ?? groups.first
+                ScrollView(.horizontal) {
+                    HStack(spacing:8) {
+                        ForEach(groups,id:\.self) {group in
+                            Button {category=group} label:{
+                                Text(AppearanceScene.all.first(where:{$0.groupZH==group})?.group ?? group)
+                                    .font(.caption).padding(.horizontal,12).padding(.vertical,8)
+                                    .background(Color.secondary.opacity(active==group ? 0.18:0.06),in:Capsule())
+                            }.buttonStyle(.plain).accessibilityAddTraits(active==group ? .isSelected:[])
+                        }
+                    }
+                }.scrollIndicators(.hidden)
+                let scenes=AppearanceScene.all.filter{$0.groupZH==active}
                 ScrollView(.horizontal) {
                     HStack(alignment:.top,spacing:9) {
                         ForEach(scenes) {scene in

@@ -1651,7 +1651,7 @@ final class PersonalStore: ObservableObject {
         }
         let key=PageRef.notebook(bookID:book.id,pageID:UUID()).key
         var page=PersonalPage(finish:book.finish)
-        Self.applyCreationColor(&page,in:notebook)
+        if template==nil {Self.applyCreationColor(&page,in:notebook)}
         page.paperRatio=book.fixedPaperRatio
         if let template {page=try studioProposal(template,source:page)}
         let draft=NewPageDraft(key:key,ref:ref,day:day,newBook:newBook,page:page)

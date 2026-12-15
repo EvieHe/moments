@@ -298,10 +298,20 @@ struct SavedAppearancePhotoStrip:View {
     let store:PersonalStore
     let selected:PaperBackgroundAsset?
     let disabled:Bool
+    var upload:Binding<PhotosPickerItem?>?=nil
     let choose:(PaperBackgroundAsset)->Void
     var body:some View {
         ScrollView(.horizontal) {
             LazyHStack(spacing:10) {
+                if let upload {
+                    PhotosPicker(selection:upload,matching:.images) {
+                        Image(systemName:"plus").font(.title2.weight(.light))
+                            .frame(width:70,height:88)
+                            .background(Color.secondary.opacity(0.08),in:RoundedRectangle(cornerRadius:9))
+                    }.buttonStyle(.plain).disabled(disabled)
+                        .accessibilityLabel(studioText("选择照片","Choose photo"))
+                        .accessibilityIdentifier("appearance-upload")
+                }
                 ForEach(store.reusableAppearancePhotos) {asset in
                     Button {choose(asset)} label:{
                         ZStack(alignment:.topTrailing) {
@@ -404,10 +414,11 @@ struct NotebookCoverAppearanceEditor: View {
                 switch pane {
                 case .background:backgroundControls
                 case .material:
-                    AppearanceMaterialControls(material:Binding(get:{draft.material},set:{value in
-                        draft.material=value
-                        if value != nil && draft.source == .automatic {draft.source = .solid}
-                    })).disabled(busy)
+                    if draft.source == .automatic {
+                        Button(studioText("选择封面","Choose cover")) {pane = .background}
+                    } else {
+                        AppearanceMaterialControls(material:$draft.material).disabled(busy)
+                    }
                 case .classic:classicControls
                 }
                 if let error {Text(error).font(.caption).foregroundStyle(.red)}
@@ -473,19 +484,13 @@ struct NotebookCoverAppearanceEditor: View {
                 }
             }.pickerStyle(.segmented)
             if draft.source == .solid || draft.source == .framed {AppearanceColorControls(color:$draft.color)}
-            if !store.reusableAppearancePhotos.isEmpty {
-                Text(studioText("我的背景","My backgrounds")).font(.headline)
-                SavedAppearancePhotoStrip(store:store,selected:draft.source == .photo || draft.source == .framed ? draft.photo:nil,disabled:busy) {asset in
-                    draft.photo=asset
-                    draft.source=draft.source == .framed ? .framed:.photo
-                }
-            }
-            PhotosPicker(selection:$photoItem,matching:.images) {
-                Label(studioText("选择封面照片","Choose cover photo"),systemImage:"photo")
+            Text(studioText("我的背景","My backgrounds")).font(.headline)
+            SavedAppearancePhotoStrip(store:store,selected:draft.source == .photo || draft.source == .framed ? draft.photo:nil,disabled:busy,upload:$photoItem) {asset in
+                draft.photo=asset
+                draft.source=draft.source == .framed ? .framed:.photo
             }
             if importing {ProgressView()}
-            Text(studioText("实景封面","Photo covers")).font(.headline)
-            AppearanceScenePicker(disabled:busy,pendingID:pendingScene?.id) {pendingScene=$0}
+            AppearanceScenePicker(disabled:busy,pendingID:pendingScene?.id,title:studioText("实景封面","Photo covers")) {pendingScene=$0}
         }.disabled(busy)
     }
     private var classicControls:some View {

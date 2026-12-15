@@ -318,7 +318,7 @@ struct SpaceThemeEditor:View {
                     }
                 }
                 Button(studioText("恢复本分类","Reset section")) {resetSection()}
-                    .disabled(draft==baseline || busy)
+                    .disabled(!sectionChanged || busy)
                 if let error {Text(error).font(.caption).foregroundStyle(.red)}
             }.id(scope.rawValue+"."+pane.rawValue)
         })
@@ -345,6 +345,12 @@ struct SpaceThemeEditor:View {
             ToolbarItem(placement:.topBarTrailing) {
                 Menu {
                     Button(studioText("恢复当前主题","Reset theme")) {draft=baseline;syncMode()}
+                    if scope != .colors {
+                        Button(studioText("恢复本页面","Reset page")) {
+                            if scope == .home {draft.home=baseline.home} else {draft.library=baseline.library}
+                            syncMode()
+                        }
+                    }
                 } label:{Image(systemName:"ellipsis.circle")}
                 .disabled(busy)
             }
@@ -407,26 +413,21 @@ struct SpaceThemeEditor:View {
             if mode == .color {
                 AppearanceColorControls(color:backgroundBinding(\.color))
             }
-            if mode == .photo {
-                if !store.reusableAppearancePhotos.isEmpty {
-                    Text(studioText("我的背景","My backgrounds")).font(.headline)
-                    SavedAppearancePhotoStrip(store:store,selected:surface.source == .photo ? surface.photo:nil,disabled:busy) {asset in
-                        var next=surface;next.photo=asset;next.sceneID=nil;next.source = .photo;setSurface(next);error=nil
-                    }
-                }
-                PhotosPicker(selection:$photoItem,matching:.images) {
-                    Label(studioText("选择照片","Choose photo"),systemImage:"photo")
-                }.disabled(busy)
-                if importing {ProgressView()}
-                if surface.source == .photo {
-                    LabeledContent(studioText("柔焦","Soft focus")) {
-                        Slider(value:backgroundBinding(\.blur),in:0...100)
-                    }
-                }
-                Text(studioText("实景背景","Real scenery")).font(.headline)
-                AppearanceScenePicker(disabled:busy,pendingID:pendingScene?.id,
-                                      selectedID:surface.source == .photo ? surface.sceneID:nil) {pendingScene=$0}
+            Text(studioText("我的背景","My backgrounds")).font(.headline)
+            SavedAppearancePhotoStrip(store:store,selected:surface.source == .photo ? surface.photo:nil,disabled:busy,upload:$photoItem) {asset in
+                var next=surface
+                if next.photo != asset {next.sceneID=nil}
+                next.photo=asset;next.source = .photo
+                setSurface(next);mode = .photo;error=nil
             }
+            if importing {ProgressView()}
+            if surface.source == .photo {
+                LabeledContent(studioText("柔焦","Soft focus")) {
+                    Slider(value:backgroundBinding(\.blur),in:0...100)
+                }
+            }
+            AppearanceScenePicker(disabled:busy,pendingID:pendingScene?.id,
+                                  selectedID:surface.source == .photo ? surface.sceneID:nil) {pendingScene=$0}
         }.disabled(busy)
     }
     private var materialControls:some View {
@@ -484,6 +485,18 @@ struct SpaceThemeEditor:View {
         case .photo:if value.photo != nil {value.source = .photo}
         }
         setSurface(value)
+    }
+    private var sectionChanged:Bool {
+        if scope == .colors {return draft.palette != baseline.palette}
+        switch pane {
+        case .background:
+            var current=surface;current.material=originalSurface.material
+            return current != originalSurface
+        case .material:return surface.material != originalSurface.material
+        case .calendar:
+            return draft.home.calendar != baseline.home.calendar || draft.home.panel != baseline.home.panel ||
+                draft.home.cell != baseline.home.cell || draft.home.shape != baseline.home.shape
+        }
     }
     private func resetSection() {
         if scope == .colors {draft.palette=baseline.palette;return}
