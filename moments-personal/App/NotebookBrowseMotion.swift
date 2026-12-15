@@ -7,7 +7,7 @@ enum NotebookBrowseGeometry {
     static func stride(_ width: CGFloat) -> CGFloat { max(1, width * 0.53) }
     static func paperSize(in viewport: CGSize, extent: CGSize) -> CGSize {
         let ratio = max(0.01, extent.width / max(1, extent.height))
-        let w = min(max(1, viewport.width * 0.90), max(1, viewport.height - 16) * ratio)
+        let w = min(max(1, viewport.width * 0.698), max(1, viewport.height - 16) * ratio)
         return CGSize(width: w, height: w / ratio)
     }
     struct Projection {
@@ -20,14 +20,18 @@ enum NotebookBrowseGeometry {
     static func projection(distance d: CGFloat, width: CGFloat, reduced: Bool,
                            focusWidth:CGFloat?=nil,pageWidth:CGFloat?=nil) -> Projection {
         let a = abs(d), sign: CGFloat = d < 0 ? -1 : 1
-        let e = sin(min(a, 1) * .pi / 2)
-        let targetStride=max(width*0.405,((focusWidth ?? width*0.9)+(pageWidth ?? width*0.9)*0.64)/2+6)
-        let target = sign * (targetStride * e + max(0, a - 1) * width * 0.126)
-        let edge=min(1,max(0,(4.7-a)/0.65))
-        let fade=max(0,1-0.10*e-0.11*max(0,a-1))*edge
+        let u = min(a, 1)
+        let e = sin(u * .pi / 2)
+        // The HTML reference uses a 49.3%-width side spacing with a
+        // continuous sine shoulder. Preserve a separation floor for mixed
+        // legacy page widths so that the central page remains unobstructed.
+        let targetStride = max(width * 0.493, ((focusWidth ?? width * 0.698) + (pageWidth ?? width * 0.698) * 0.64) / 2 + 6)
+        let target = sign * (targetStride * (u + 0.17 * sin(.pi * u)) + max(0, a - 1) * width * 0.185)
+        let edge = min(1, max(0, 3.05 - a))
+        let fade = (1 - 0.10 * e) * edge
         return Projection(offset: reduced ? 0 : target - d * stride(width),
-                          degrees: reduced ? 0 : Double(-sign * 36 * e),
-                          scale: reduced ? 1 : 1 - 0.09 * e,
+                          degrees: reduced ? 0 : Double(-sign * 51 * e),
+                          scale: reduced ? 1 : 1 - 0.085 * e,
                           opacity: reduced ? Double(edge) : Double(fade),
                           depth: -Double(a))
     }
@@ -154,7 +158,7 @@ struct NotebookPagerArtwork<Content:View>: View {
         self.paperSize=paperSize;self.content=content
     }
     private var focusWidth:CGFloat {
-        guard !keys.isEmpty else{return viewport.width*0.9}
+        guard !keys.isEmpty else{return viewport.width*0.698}
         let p=min(CGFloat(keys.count-1),max(0,motion.sample.position))
         let lo=Int(floor(p)),hi=min(keys.count-1,lo+1)
         let q=p-CGFloat(lo)
