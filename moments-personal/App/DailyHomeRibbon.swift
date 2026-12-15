@@ -451,7 +451,7 @@ struct DailyHomeRibbon: View {
         return DailyRibbonNeighborPresentation(offset:scrollPresentation) { leading in
             let approach=direction<0 ? leading:leading+extent
             let translation=edgeDirection==direction ? rest*(1-progress) : rest+approach+edgeShift
-            previewRow(direction,values:values,translation:translation,width:width,cellWidth:cellWidth)
+            return previewRow(direction,values:values,translation:translation,width:width,cellWidth:cellWidth)
                 .opacity(handoff?.day==day ? 0:1)
         }
     }
