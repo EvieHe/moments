@@ -98,8 +98,31 @@ final class SystemMotionStickerTests:XCTestCase {
         try restored.restore(backup)
         XCTAssertEqual(restored.page(day).items.first(where:{$0.id==first.id})?.decorationMotion,recipe)
         XCTAssertTrue(restored.notebook.requiresSystemMotionReader)
+        XCTAssertTrue(restored.notebook.requiresCoffeeMotionReader)
         XCTAssertEqual(restored.notebook.stickers.keys.sorted(),personal.keys.sorted())
         XCTAssertEqual(restored.notebook.dailyStickers?.count,daily?.count)
+    }
+    func testCoffeeMotionExchangeVersionsAndUnicode() throws {
+        let legacy=JournalDecorationMotion(systemPreset:.frostTree)
+        let current=JournalDecorationMotion(systemPreset:.surfaceOrbit)
+        XCTAssertFalse(legacy.requiresCoffeeMotionReader)
+        XCTAssertTrue(current.requiresCoffeeMotionReader)
+        XCTAssertEqual(MomentsSchema.backupVersion(capture:false,composition:false,v31:false,editor:true,systemMotion:true,coffeeMotion:true),12)
+        XCTAssertFalse(MomentsSchema.acceptsBackup(11,capture:false,composition:false,editor:true,systemMotion:true,coffeeMotion:true))
+        XCTAssertTrue(MomentsSchema.acceptsBackup(12,capture:false,composition:false,editor:true,systemMotion:true,coffeeMotion:true))
+        XCTAssertEqual(MomentsSchema.archiveVersion(capture:false,composition:false,v31:false,editor:true,systemMotion:true,coffeeMotion:true),13)
+        XCTAssertFalse(MomentsSchema.acceptsArchive(12,capture:false,composition:false,editor:true,systemMotion:true,coffeeMotion:true))
+        XCTAssertTrue(MomentsSchema.acceptsArchive(13,capture:false,composition:false,editor:true,systemMotion:true,coffeeMotion:true))
+        XCTAssertEqual(MomentsSchema.workVersion(extendedPage:true,editor:true,systemMotion:true,coffeeMotion:true),7)
+        XCTAssertFalse(MomentsSchema.acceptsWork(6,minimumReader:6,extendedPage:true,editor:true,systemMotion:true,coffeeMotion:true))
+        XCTAssertTrue(MomentsSchema.acceptsWork(7,minimumReader:7,extendedPage:true,editor:true,systemMotion:true,coffeeMotion:true))
+        let family="👨‍👩‍👧‍👦"
+        let bounded=JournalDecorationMotion.boundedRingText(String(repeating:family,count:64))
+        XCTAssertLessThanOrEqual(bounded.utf8.count,256)
+        XCTAssertTrue(bounded.allSatisfy{String($0)==family})
+        XCTAssertEqual(JournalDecorationMotion.boundedRingText(String(repeating:"A",count:100)).count,64)
+        var recipe=current;recipe.ringText=bounded
+        XCTAssertTrue(recipe.valid)
     }
     func testUnknownPresetRoundTripAndReaderGates() throws {
         let data=Data(#"{"effect":"Sparkle","speed":1,"paused":false,"systemPreset":"future-nebula-v2"}"#.utf8)

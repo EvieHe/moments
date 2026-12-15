@@ -15,6 +15,20 @@ struct JournalDecorationMotion:Codable,Equatable {
     var resolvedRingText:String {ringText?.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty == false ? (ringText ?? ""):"HAVE A NICE DAY"}
     var systemPreset:JournalSystemMotionPreset? {systemPresetID.flatMap(JournalSystemMotionPreset.init(rawValue:))}
     var isSystemPreset:Bool {systemPresetID != nil}
+    // Only new authored content raises the exchange reader requirement.
+    // Unknown IDs from older files remain preserved without reclassifying them.
+    var requiresCoffeeMotionReader:Bool {
+        isSystemPreset && (systemPreset?.isCoffeeMotion == true || perspective != nil || brightness != nil || ringText != nil)
+    }
+    static func boundedRingText(_ input:String)->String {
+        var result="",bytes=0,count=0
+        for character in input {
+            let length=String(character).utf8.count
+            guard count<64,bytes+length<=256 else{break}
+            result.append(character);count+=1;bytes+=length
+        }
+        return result
+    }
     var cycleDuration:Double {isSystemPreset ? JournalSystemMotionPreset.duration:2.5}
     var valid:Bool {
         speed.isFinite && (0.5...2).contains(speed) &&

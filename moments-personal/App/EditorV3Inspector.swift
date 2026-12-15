@@ -749,7 +749,7 @@ struct EditorV3Inspector: View {
                                 }
                                 activeSlider=key
                                 var next=layer
-                                next.decorationMotion?.ringText=String(value.prefix(64))
+                                next.decorationMotion?.ringText=JournalDecorationMotion.boundedRingText(value)
                                 preview(next)
                                 scheduleSliderCommit(key)
                             })).font(.caption).textFieldStyle(.roundedBorder)
