@@ -4,7 +4,24 @@ import Foundation
 /// Presentation only: does not change date or notebook identity.
 enum HomeVisualGeometry {
     /// One shared duration for both directions; geometry remains reversible.
-    static let notebookFlightDuration: Double = 0.56
+    static let notebookFlightDuration: Double = 0.44
+
+    struct ShelfPose {
+        var scale:CGFloat
+        var lift:CGFloat
+        var opacity:Double
+
+        func frame(_ bounds:CGRect)->CGRect {
+            let width=bounds.width*scale
+            return CGRect(x:bounds.midX-width/2,y:bounds.minY+lift,width:width,height:bounds.height*scale)
+        }
+    }
+
+    /// A common top anchor for the scrolling cover and its detached flight.
+    static func shelfPose(top:CGFloat,height:CGFloat,enabled:Bool)->ShelfPose {
+        let t:CGFloat = enabled && height>1 ? phase(top/height,from:0.57,to:1) : 0
+        return ShelfPose(scale:1-0.055*t,lift:16*t,opacity:Double(1-0.22*t))
+    }
 
     /// Only an unoccupied visible region may dismiss the browse/read surface.
     static func isBlank(_ point: CGPoint, viewport: CGRect, occupied: [CGRect], tolerance: CGFloat = 6) -> Bool {

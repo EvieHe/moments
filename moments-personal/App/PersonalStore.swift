@@ -3578,6 +3578,14 @@ final class PersonalStore: ObservableObject {
     private func withDurableLayoutFiles(_ staged:StagedLayoutMedia?,operation:() throws -> Void) throws {
         guard let staged, !staged.transientStills.isEmpty else {try operation();return}
         try withDurableMediaFiles(stills:staged.transientStills,movies:staged.transientMovies,recoverableImport:true,operation:operation)
+        // The stage already decoded these exact originals at detail size.
+        // Hand them to the bounded paper cache only after the manifest commits.
+        // A failed attempt must leave no visible image for a rolled-back file.
+        for (key,image) in staged.transientPreviews {
+            if let url=thumbnailURL(key),thumbnailLoader.cached(url,tier:.detail)==nil {
+                thumbnailLoader.prime(image,at:url,tier:.detail)
+            }
+        }
     }
 
     /// A sidecar is written before new content-addressed files. If killed

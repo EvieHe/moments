@@ -687,7 +687,7 @@ struct PersonalRoot: View {
     }
     private struct HomeNotebookFlight {
         let id = UUID()
-        let origin: HomeNotebookOrigin
+        var origin: HomeNotebookOrigin
         let page: String?
         var innerRect: CGRect?
         let opening: Bool
@@ -1095,7 +1095,7 @@ struct PersonalRoot: View {
                         notebookCoverArt(flight.origin.ref)
                     } paper: {
                         if let key=flight.page, store.canOpen(key) {
-                            JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
+                            JournalCoverPreview(day:key,page:store.displayPage(key),theme:theme,store:store,fullPage:true,revealPhase:.immediate,playBackground:true,playbackSurface:.notebookPager)
                                 .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
                                 .clipShape(RoundedRectangle(cornerRadius:5))
                         } else { Color.clear }
@@ -2793,7 +2793,8 @@ struct PersonalRoot: View {
                 VStack(spacing: 5) {
                     MomentIcon("plus", size: 23)
                     Text("New notebook").font(.system(size: 13, weight: .medium))
-                }.foregroundStyle(browseInk.opacity(0.76))
+                }.foregroundStyle(homeShelfInk)
+                    .shadow(color:homeAppearance.source == .photo ? .white.opacity(0.95) : .clear,radius:2)
                     .frame(maxWidth: .infinity, minHeight: 64).contentShape(Rectangle())
             }.buttonStyle(.plain).contentShape(Rectangle()).accessibilityIdentifier("notebook-create-footer")
                 .padding(.bottom,32)
@@ -2812,12 +2813,17 @@ struct PersonalRoot: View {
                     .modifier(HomeShelfPerspective(enabled:homeMotionEnabled && capture.held == nil,viewport:dailyRibbonHostViewport))
                     .background {
                         GeometryReader { g in
-                            Color.clear.preference(key:HomeNotebookCoverFrames.self,value:[ref.id:g.frame(in:.named("personalCapture"))])
+                            let pose=HomeVisualGeometry.shelfPose(top:g.frame(in:.global).minY-dailyRibbonHostViewport.minY,
+                                height:dailyRibbonHostViewport.height,enabled:homeMotionEnabled && capture.held == nil)
+                            Color.clear.preference(key:HomeNotebookCoverFrames.self,value:[ref.id:pose.frame(g.frame(in:.named("personalCapture")))])
                         }
                     }
                     .opacity(homeNotebookFlight?.origin.ref == ref ? 0 : 1)
                 Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
-                    .font(.caption2).foregroundStyle(homeShelfInk.opacity(0.85)).padding(.leading,5)
+                    .font(.caption.weight(.medium)).monospacedDigit()
+                    .foregroundStyle(homeShelfInk)
+                    .shadow(color:homeAppearance.source == .photo ? .white.opacity(0.95) : .clear,radius:2)
+                    .padding(.leading,5)
             }.foregroundStyle(browseInk).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.49, maximumDistance: 8).onEnded { _ in
@@ -2841,14 +2847,15 @@ struct PersonalRoot: View {
         let note=art.isEmpty ? keys.lazy.map{store.displayPage($0).allText}.first{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}:nil
         return AnyView(NotebookBindingSurface { size in
             ZStack(alignment:.topLeading) {
-                theme.tint.opacity(0.42)
+                LinearGradient(colors:[Color(red:0.995,green:0.983,blue:0.952),theme.tint],
+                               startPoint:.topLeading,endPoint:.bottomTrailing)
                 VStack(alignment:.leading,spacing:4) {
-                    Text(store.bookName(ref)).font(.system(size:15,weight:.semibold)).lineLimit(2)
+                    Text(store.bookName(ref)).font(.system(.headline,design:.serif).weight(.medium)).lineLimit(2)
                         .frame(maxWidth:.infinity,alignment:.leading)
                     Spacer(minLength:6)
                     if !art.isEmpty {
                         JournalStickerStrip(items:art,store:store,contactShadow:true,stacked:true)
-                            .frame(maxWidth:.infinity).frame(height:size.height*0.47)
+                            .frame(maxWidth:.infinity).frame(height:size.height*0.51)
                     } else if let note {
                         Text(note).font(.caption).lineLimit(3).foregroundStyle(browseInk.opacity(0.7))
                     }
@@ -3230,7 +3237,7 @@ struct PersonalRoot: View {
                 // The previous home position is provisional until the
                 // existing scroll-memory restoration has remounted its tile.
                 var actual:CGRect?
-                for _ in 0..<8 {
+                for _ in 0..<2 {
                     if let rect=homeNotebookFrames[origin.ref.id],
                        abs(rect.midX-origin.rect.midX)<8,abs(rect.midY-origin.rect.midY)<8 {
                         actual=rect;break
@@ -3238,7 +3245,9 @@ struct PersonalRoot: View {
                     try? await Task.sleep(for:.milliseconds(16))
                     guard homeNotebookFlight?.id==flight.id else{return}
                 }
-                if actual==nil {
+                if let actual {
+                    homeNotebookFlight?.origin=HomeNotebookOrigin(ref:origin.ref,rect:actual)
+                } else {
                     // Never fly to a stale or offscreen cover.
                     withAnimation(.easeOut(duration:0.14)) { completeHomeNotebookClose() }
                     return

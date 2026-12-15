@@ -9,6 +9,7 @@ final class HomeScrollMotion: ObservableObject {
     private weak var scroll: UIScrollView?
     private var observation: NSKeyValueObservation?
     private var previous: CGFloat?
+    private var travel: CGFloat = 0
 
     func connect(_ view: UIScrollView) {
         guard scroll !== view || observation == nil else { return }
@@ -17,7 +18,9 @@ final class HomeScrollMotion: ObservableObject {
         observation = view.observe(\.contentOffset, options: [.initial, .new]) { [weak self, weak view] _, _ in
             guard let view else { return }
             MainActor.assumeIsolated {
-                self?.sample(max(0, view.contentOffset.y + view.adjustedContentInset.top))
+                let top=view.adjustedContentInset.top
+                let end=max(0,view.contentSize.height-view.bounds.height+top+view.adjustedContentInset.bottom)
+                self?.sample(min(end,max(0,view.contentOffset.y+top)))
             }
         }
     }
@@ -27,16 +30,25 @@ final class HomeScrollMotion: ObservableObject {
         observation = nil
         scroll = nil
         previous = nil
+        travel = 0
     }
 
     private func sample(_ next: CGFloat) {
         guard next.isFinite else { return }
         let last = previous ?? next
         previous = next
-        if next < 32 || next < last - 1 {
-            if dockHidden { dockHidden = false }
-        } else if next > 64 && next > last + 1 {
-            if !dockHidden { dockHidden = true }
+        // Accumulate actual travel, not velocity per display frame. A small
+        // hand correction or one bounce should not reverse the whole dock.
+        let delta=next-last
+        if next < 32 {
+            travel=0
+            if dockHidden { dockHidden=false }
+        } else if dockHidden {
+            travel=min(0,travel+delta)
+            if travel <= -9 {dockHidden=false;travel=0}
+        } else {
+            travel=max(0,travel+delta)
+            if next>64 && travel>=18 {dockHidden=true;travel=0}
         }
     }
 }
@@ -47,11 +59,12 @@ struct HomeDirectionalDock: ViewModifier {
     func body(content: Content) -> some View {
         let hidden = enabled && motion.dockHidden
         content
-            .offset(y: hidden ? 115 : 0)
+            .scaleEffect(hidden ? 0.96 : 1,anchor:.bottom)
+            .offset(y: hidden ? 96 : 0)
             .opacity(hidden ? 0 : 1)
             .allowsHitTesting(!hidden)
             .accessibilityHidden(hidden)
-            .animation(.timingCurve(0.2, 0.76, 0.22, 1, duration: 0.26), value: hidden)
+            .animation(enabled ? .timingCurve(0.2,0.76,0.22,1,duration:hidden ? 0.20:0.28) : nil,value:hidden)
     }
 }
 
@@ -63,14 +76,12 @@ struct HomeShelfPerspective: ViewModifier {
     let viewport: CGRect
     func body(content: Content) -> some View {
         content.visualEffect { surface, proxy in
-            let height = max(1, viewport.height)
-            let top = proxy.frame(in: .global).minY - viewport.minY
-            let raw = enabled && !viewport.isEmpty ? min(1,max(0,(top-height*0.58)/(height*0.42))) : 0
-            let f = raw * raw * (3 - 2 * raw)
+            let pose=HomeVisualGeometry.shelfPose(top:proxy.frame(in:.global).minY-viewport.minY,
+                                                  height:viewport.height,enabled:enabled)
             return surface
-                .scaleEffect(1-f*0.045,anchor:.top)
-                .offset(y:12*f)
-                .opacity(Double(1-0.30*f))
+                .scaleEffect(pose.scale,anchor:.top)
+                .offset(y:pose.lift)
+                .opacity(pose.opacity)
         }
     }
 }

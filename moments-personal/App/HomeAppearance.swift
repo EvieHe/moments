@@ -119,7 +119,7 @@ struct NotebookBindingSurface<Front:View>:View {
     init(@ViewBuilder front:@escaping (CGSize)->Front) {self.front=front}
     var body:some View {
         GeometryReader { geometry in
-            let thickness=min(7,max(3,geometry.size.width*0.035))
+            let thickness=min(5,max(2.5,geometry.size.width*0.024))
             let size=CGSize(width:max(1,geometry.size.width-thickness-2),
                             height:max(1,geometry.size.height-thickness-2))
             let radius=min(15,max(8,size.width*0.075))
@@ -127,9 +127,10 @@ struct NotebookBindingSurface<Front:View>:View {
             ZStack(alignment:.topLeading) {
                 // Rounded back board and a slightly recessed cream page
                 // block: depth comes from physical edges, not a heavy card.
-                shell.fill(Color(red:0.40,green:0.37,blue:0.32).opacity(0.58))
+                shell.fill(Color(red:0.43,green:0.40,blue:0.34).opacity(0.50))
                     .frame(width:size.width,height:size.height)
-                    .offset(x:thickness,y:thickness+1)
+                    .shadow(color:Color(red:0.13,green:0.12,blue:0.09).opacity(0.24),radius:6,x:0,y:5)
+                    .offset(x:thickness,y:thickness+0.5)
                 shell.fill(LinearGradient(colors:[
                     Color(red:0.98,green:0.96,blue:0.90),
                     Color(red:0.84,green:0.80,blue:0.71),
@@ -143,8 +144,14 @@ struct NotebookBindingSurface<Front:View>:View {
                 front(size)
                     .frame(width:size.width,height:size.height)
                     .overlay(alignment:.leading) {
-                        LinearGradient(colors:[.black.opacity(0.23),.white.opacity(0.12),.clear,.black.opacity(0.12),.clear],
-                                       startPoint:.leading,endPoint:.trailing)
+                        LinearGradient(stops:[
+                            .init(color:.black.opacity(0.14),location:0),
+                            .init(color:.white.opacity(0.24),location:0.24),
+                            .init(color:.clear,location:0.56),
+                            .init(color:.black.opacity(0.105),location:0.68),
+                            .init(color:.white.opacity(0.26),location:0.75),
+                            .init(color:.clear,location:1)
+                        ],startPoint:.leading,endPoint:.trailing)
                             .frame(width:max(8,size.width*0.10))
                             .allowsHitTesting(false)
                     }
@@ -156,7 +163,7 @@ struct NotebookBindingSurface<Front:View>:View {
                     .clipShape(shell)
             }
             .frame(width:geometry.size.width,height:geometry.size.height,alignment:.topLeading)
-            .shadow(color:.black.opacity(0.18),radius:8,x:2,y:7)
+
         }.aspectRatio(3.0/4.0,contentMode:.fit)
     }
 }

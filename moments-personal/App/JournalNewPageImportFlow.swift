@@ -789,7 +789,7 @@ struct JournalNewPageImportFlow:View {
                 Text(count>=itemLimit ? MomentL10n.text("Selection is full."):MomentL10n.format("Up to %lld items",Int64(itemLimit)))
                     .font(.caption).foregroundStyle(.secondary)
             }
-        }.fixedSize(horizontal:true,vertical:false)
+        }.fixedSize(horizontal:!inCreation || !dynamicTypeSize.isAccessibilitySize,vertical:true)
     }
     private var nextButton:some View {
         Button {
@@ -967,15 +967,17 @@ struct JournalNewPageImportFlow:View {
 
     private var creationSelectionBar:some View {
         VStack(spacing:6) {
-            HStack(alignment:.center) {
+            let stacked=dynamicTypeSize.isAccessibilitySize
+            let summaryLayout=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) : AnyLayout(HStackLayout(alignment:.center,spacing:4))
+            summaryLayout {
                 selectionSummary
-                Spacer(minLength:4)
+                if !stacked {Spacer(minLength:4)}
                 if collectionMode {
                     Label(request.collectionScope.flatMap{id in store.collections.first{$0.id==id}?.name} ??
                           studioText("贴纸列表","Sticker library"),systemImage:"square.stack")
-                        .font(.caption).multilineTextAlignment(.trailing)
+                        .font(.caption).multilineTextAlignment(stacked ? .leading:.trailing)
                 } else if purpose != .daily {targetChip}
-            }
+            }.frame(maxWidth:.infinity,alignment:.leading)
             if creationActions.count==1,let only=creationActions.first {
                 creationAction(only)
             } else {

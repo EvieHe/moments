@@ -254,6 +254,38 @@ final class PersonalNavigationTests: XCTestCase {
 
 
     @MainActor
+    private func assertSinglePickerAction(_ app:XCUIApplication,_ action:String) {
+        let button=app.buttons["creation-use-"+action]
+        XCTAssertTrue(button.waitForExistence(timeout:8),action)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","creation-use-")).count,1)
+        XCTAssertFalse(button.isEnabled,"No image has been selected")
+        XCTAssertGreaterThan(button.frame.width,app.frame.width*0.70)
+        XCTAssertGreaterThanOrEqual(button.frame.height,44)
+        XCTAssertTrue(app.frame.insetBy(dx:-1,dy:-1).contains(button.frame))
+        XCTAssertTrue(app.buttons["import-back"].exists)
+        XCTAssertTrue(app.buttons["import-camera"].exists)
+        XCTAssertFalse(app.buttons["import-close"].exists)
+    }
+
+    @MainActor
+    func testDailyPickerSingleActionAtAccessibilitySize() {
+        let app=XCUIApplication()
+        app.launchEnvironment["MOMENTS_UI_RUN"]=UUID().uuidString
+        app.launchArguments=["-UIPreferredContentSizeCategoryName",UIContentSizeCategory.accessibilityMedium.rawValue]
+        app.launch()
+        revealDailyAction(app,"daily-add-empty")
+        let daily=app.buttons["creation-daily"]
+        XCTAssertTrue(daily.waitForExistence(timeout:8));daily.tap()
+        assertSinglePickerAction(app,"daily")
+        captureScreenshot(app,name:"Daily-record-accessibility")
+        app.buttons["import-back"].tap()
+        XCTAssertTrue(daily.waitForExistence(timeout:5))
+        app.buttons["import-cancel"].tap()
+        XCTAssertTrue(app.buttons["daily-add-empty"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+    }
+
+    @MainActor
     func testTemplatePhotoPreviewOpensPopulatedEditor() throws {
         let app=app(run:UUID().uuidString)
         for id in ["write-today","creation-journal","creation-template","creation-template-summer","creation-fill-photos"] {
@@ -262,9 +294,7 @@ final class PersonalNavigationTests: XCTestCase {
             button.tap()
         }
         let use=app.buttons["creation-use-template"]
-        XCTAssertTrue(use.waitForExistence(timeout:8))
-        XCTAssertGreaterThan(use.frame.width,app.frame.width*0.70)
-        XCTAssertGreaterThanOrEqual(use.frame.height,44)
+        assertSinglePickerAction(app,"template")
         let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
         XCTAssertTrue(grid.waitForExistence(timeout:10))
         let tile=grid.images.matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@","Photo,","Image,")).firstMatch
@@ -931,11 +961,19 @@ final class PersonalNavigationTests: XCTestCase {
         let plus=app.buttons["library-import-photos"]
         XCTAssertTrue(plus.waitForExistence(timeout:5));plus.tap()
         // Real system PhotosPicker surface, not an injected test import.
-        let source=app.buttons["creation-album"]
-        XCTAssertTrue(source.waitForExistence(timeout:8));source.tap()
-        let back=app.buttons["import-back"]
-        XCTAssertTrue(back.waitForExistence(timeout:8),"System photo picker must present")
-        back.tap()
+        for (sourceID,action) in [("album","collect"),("transparent","readySticker")] {
+            let source=app.buttons["creation-"+sourceID]
+            XCTAssertTrue(source.waitForExistence(timeout:8))
+            XCTAssertTrue(app.buttons["import-cancel"].exists)
+            XCTAssertFalse(app.buttons["import-close"].exists)
+            source.tap()
+            let back=app.buttons["import-back"]
+            XCTAssertTrue(back.waitForExistence(timeout:8),"System photo picker must present")
+            assertSinglePickerAction(app,action)
+            captureScreenshot(app,name:"Library-picker-"+action)
+            back.tap()
+        }
+        XCTAssertTrue(app.buttons["import-cancel"].waitForExistence(timeout:5))
         app.buttons["import-cancel"].tap()
         XCTAssertTrue(plus.waitForExistence(timeout:5))
         XCTAssertTrue(category.isSelected)

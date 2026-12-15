@@ -1005,6 +1005,35 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(archiveStore.displayPage(day),expanded,"A stale preview must not change the newer page")
     }
 
+    func testHomeFocusLeavesClearSpaceAndCoverUsesVisibleFrame() {
+        for width in [CGFloat(280),340,365,394,430] {
+            for density in [2.0,3.0,4.5,6.0] {
+                for gap in [CGFloat(4),10,20] {
+                    let cell=DailyRibbonGeometry.cellWidth(viewport:width-72,density:density,spacing:gap)
+                    let height=DailyRibbonGeometry.rowHeight(viewport:width,density:density,spacing:gap,inset:36)
+                    func scale(_ x:CGFloat)->CGFloat {
+                        DailyRibbonGeometry.focusedPose(center:width/2+x,viewport:width,cell:cell,gap:gap,height:height).scale
+                    }
+                    XCTAssertGreaterThan(scale(0),1)
+                    XCTAssertLessThanOrEqual(scale(0)*cell,height-8)
+                    for step in 0...20 {
+                        let x=(cell+gap)*CGFloat(step)/20
+                        XCTAssertEqual(scale(x),scale(-x),accuracy:0.0001)
+                        XCTAssertLessThan((scale(x)+scale(x-cell-gap))*cell/2,cell+gap)
+                    }
+                }
+            }
+        }
+        let frame=CGRect(x:14,y:600,width:174,height:232)
+        let pose=HomeVisualGeometry.shelfPose(top:600,height:820,enabled:true)
+        XCTAssertEqual(pose.frame(frame).midX,frame.midX,accuracy:0.01)
+        XCTAssertEqual(pose.frame(frame).minY,frame.minY+pose.lift,accuracy:0.01)
+        XCTAssertEqual(HomeVisualGeometry.shelfPose(top:600,height:820,enabled:false).frame(frame),frame)
+        XCTAssertEqual(DailyRibbonGeometry.visibleLeading(-500,extent:1500,cell:100),
+                       DailyRibbonGeometry.visibleLeading(-600,extent:1500,cell:100))
+        XCTAssertEqual(DailyRibbonGeometry.visibleLeading(-1495,extent:1500,cell:100),-1495)
+    }
+
     func testEmptySummerFirstFillRetriesFourOriginalsAndReopensInOrder() throws {
         let root=directory(),fm=FileManager.default
         defer {try? fm.removeItem(at:root)}
@@ -1019,6 +1048,8 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook,before)
         XCTAssertEqual(store.studioVacantSlots(in:original).count,4)
 
+        let revision=store.manifestRevision
+        let marker=root.appendingPathComponent("PendingImportedMedia.json")
         let blocked=root.appendingPathComponent("Notebook.json",isDirectory:true)
         try fm.createDirectory(at:blocked,withIntermediateDirectories:false)
         try Data([1]).write(to:blocked.appendingPathComponent("block-write"))
@@ -1026,14 +1057,22 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.notebook,before)
         XCTAssertTrue(store.isCreationDraft(key))
         XCTAssertFalse(store.canUndoEdit)
-        XCTAssertTrue(hashes.allSatisfy{store.bytes($0)==nil})
+        XCTAssertEqual(store.manifestRevision,revision)
+        XCTAssertFalse(fm.fileExists(atPath:marker.path))
+        XCTAssertTrue(hashes.allSatisfy{store.bytes($0)==nil && store.cachedThumbnail($0,tier:.detail)==nil})
         try fm.removeItem(at:blocked)
 
         let filled=try store.fillStudioFromStage(stage,day:key)
         XCTAssertEqual(filled.map(\.sticker),hashes)
         XCTAssertEqual(filled.map(\.id),stage.source.items.suffix(4).map(\.id))
         XCTAssertFalse(store.isCreationDraft(key))
+        XCTAssertEqual(store.manifestRevision,revision+1)
+        XCTAssertFalse(fm.fileExists(atPath:marker.path))
+        XCTAssertTrue(hashes.allSatisfy{store.cachedThumbnail($0,tier:.detail) != nil})
+        let committed=store.displayPage(key)
+        XCTAssertEqual(PersonalStore(root:root).notebook.pages[key],committed)
         XCTAssertThrowsError(try store.fillStudioFromStage(stage,day:key))
+        XCTAssertEqual(store.manifestRevision,revision+1)
         try store.undoEdit()
         XCTAssertEqual(store.displayPage(key),original)
         XCTAssertFalse(store.canUndoEdit)
@@ -1041,7 +1080,8 @@ final class PersonalStoreTests: XCTestCase {
         let reopened=PersonalStore(root:root)
         XCTAssertTrue(reopened.canOpen(key))
         let page=reopened.displayPage(key)
-        XCTAssertEqual(page.studio,recipe)
+        XCTAssertEqual(page.studio,original.studio)
+        XCTAssertEqual(page,committed)
         XCTAssertTrue(reopened.studioVacantSlots(in:page).isEmpty)
         let photos=page.items.filter{$0.isPhoto}.sorted{($0.studioSlotIndex ?? -1)<($1.studioSlotIndex ?? -1)}
         XCTAssertEqual(photos.map(\.sticker),hashes)
