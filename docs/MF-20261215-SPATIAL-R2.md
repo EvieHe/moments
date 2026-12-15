@@ -19,3 +19,6 @@
 主开发分支 41cb02a：首屏按 viewport 最小高度留白、原生 scrollTransition 以 smoothstep 驱动书架轻缩放/渐显/12pt位移，日历底板/单元透明度与三种形状 AppStorage，设置预览复用实际 calendarGrid；50afeea：方格无间距分隔、目标网格不变。93f0a6e：跨日期邻居在手势中缓存（含无邻居），最近日期单次扫描不分配中间数组，释放时重新核对；保留原跨日提交/取消语义。Linux Swift 等价算法与曲线实际运行 5,516 个采样通过，不是 iOS 编译或真机验证。
 
 重要集成差异：录屏中的背景、材质、玻璃 dock 等实现实际位于尚未合入的 feat/home-materials-motion @ 956f7b55（与当时 integration 相比 ahead 75/behind 12，含 PersonalRoot/PersonalStore/DailyHomeRibbon 同文件并行修改）。该分支已有 HomeAppearance、HomeScrollMotion、HomeShelfPerspective、背景资产与设置编辑器。合入时必须保留其业务、安全、材质及背景资产持久化，在现有 HomeAppearance 增加 S03 参数（迁移/兼容本检查点 AppStorage，避免双配置），用统一滚动景深替换重复入场，不同时挂载两种 shelf modifier；S04 缓存需在合并后的轨道保留并回归。S02/S05/S07 及每日贴纸放大、全路径真实性能、设置预览最终统一尚未闭环。不得盲合覆盖其他 Agent 或将检查点当成已交付。当前未触发独立 CI/TestFlight，由协调者统一冻结与验证；Xcode SDK 不可用，原生编译及产品符合度无实证。
+
+## R3 决策：减法式重构
+2026-12-15 用户批准在 feat/home-materials-motion 原分支继续，暂不合并。以 956f7b5 为实施基线，原主分支三次检查点在最终集成时去重。保留 NotebookBindingSurface、共享开合/翻阅、原生玻璃 dock、资产事务及既有入口；取消日期代表独立飞行动画和多轨首页入场、背景滚动视差及日历旋转，保留原生连续滚动和书架轻景深。背景改轻遮罩、固定柔焦，不随滚动或开合逐帧变模糊。外观模型向后兼容可选日历参数；保留旧样式默认。共享背景历史按内容哈希去重、同一事务存储、纳入备份/清理/校验/undo-redo；首页与贴纸页选择独立，不改变编辑器或目标选择。预览复用同一背景及日历渲染、实际日期素材；不执行点击/捕获/启动副作用。真机 profiling 与全量 CI 是最终集成前门槛，当前不发布。
