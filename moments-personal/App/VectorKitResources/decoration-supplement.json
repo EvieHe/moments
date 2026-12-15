@@ -1404,6 +1404,51 @@
       "height": 76,
       "sha256": "dec5a7fd1156ee8a6eaddb2390168f345b5a4a775514eb8782de7d850182d390",
       "source": "Recolored Moments V4 original generated chalk alpha"
+    },
+    {
+      "id": "ds2-paper-pet-lime-burst",
+      "name": "Lime burst",
+      "category": "paper",
+      "width": 540,
+      "height": 720,
+      "sha256": "c81fb12987a1c585b4f837a3cc5b83a1165bf392a1fe4ab74f57876e7580906f",
+      "source": "Original geometric artwork derived from R4 layout, no reference pixels"
+    },
+    {
+      "id": "ds2-paper-pet-cream-burst",
+      "name": "Cream burst",
+      "category": "paper",
+      "width": 540,
+      "height": 720,
+      "sha256": "faf9f3ebee1a372bdb345bcb850731b7929a51c53c1f21a430347806c23baa55",
+      "source": "Original geometric artwork derived from R4 layout, no reference pixels"
+    },
+    {
+      "id": "ds2-paper-pet-pink-grid",
+      "name": "Pink gingham",
+      "category": "paper",
+      "width": 540,
+      "height": 720,
+      "sha256": "176f884a90c40c696539e64910c62c9692fdd1fb671a1438f54dc8667e4e031b",
+      "source": "Original geometric artwork derived from R4 layout, no reference pixels"
+    },
+    {
+      "id": "ds2-paper-pet-busy-face",
+      "name": "Irregular clock paper",
+      "width": 192,
+      "height": 256,
+      "sha256": "45b837a7b8c0cabf75ee2b5a9b59a305c66d4026c1ed6d97622c251b036271b6",
+      "category": "paper",
+      "source": "Silhouette extracted from user-approved original AI-assisted composition; independent flat-color alpha asset"
+    },
+    {
+      "id": "ds2-paper-pet-busy-hand",
+      "name": "Clock hand",
+      "width": 24,
+      "height": 96,
+      "sha256": "a05815bb2f5e5d7f14931aa8c01e26d152ca9d08c361ad395671c5a1d54592f4",
+      "category": "paper",
+      "source": "Original geometric clock hand, independent alpha asset"
     }
   ]
 }
