@@ -1,4 +1,5 @@
 import CryptoKit
+import Combine
 import Darwin
 import Foundation
 import SwiftUI
@@ -1296,7 +1297,15 @@ final class PersonalStore: ObservableObject {
         } else { pendingPlacement = value }
     }
 
-    @Published private(set) var notebook = PersonalNotebook()
+    // Canonical value, not a second document. A durable navigation anchor
+    // does not affect content, so it must not invalidate every store observer.
+    // Content mutations retain the existing will-change notification contract.
+    private var suppressNotebookPublication=false
+    private(set) var notebook = PersonalNotebook() {
+        willSet {
+            if !suppressNotebookPublication {objectWillChange.send()}
+        }
+    }
     private(set) var manifestRevision:UInt64=0
     // Navigation anchor persistence is not a visual document revision.
     private(set) var contentRevision:UInt64=0
@@ -2207,7 +2216,13 @@ final class PersonalStore: ObservableObject {
             redoHistory.removeAll()
             lastDraftDay = draftDay
         }
-        notebook = next
+        if navigationOnly {
+            suppressNotebookPublication=true
+            notebook=next
+            suppressNotebookPublication=false
+        } else {
+            notebook=next
+        }
         manifestRevision &+= 1
         if !navigationOnly {contentRevision &+= 1}
         publishHistory()

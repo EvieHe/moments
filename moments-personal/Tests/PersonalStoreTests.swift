@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 import UIKit
 @testable import MomentsPersonal
 
@@ -2759,15 +2760,23 @@ final class PersonalStoreTests: XCTestCase {
         let first=try store.createBook(name:"Travel",finish:.fine)
         let ref=store.bookRef(first)
         _=try store.appendBookPage(ref)
-        let revision=store.contentRevision
+        let revision=store.contentRevision,manifestRevision=store.manifestRevision
+        var publications=0
+        let subscription=store.objectWillChange.sink{publications+=1}
+        defer {subscription.cancel()}
         let manifest=root.appendingPathComponent("Notebook.json")
         let bytes=try Data(contentsOf:manifest)
         try store.rememberPage(first)
+        XCTAssertEqual(publications,0,"Navigation is durable but not a document redraw")
+        XCTAssertEqual(store.manifestRevision,manifestRevision+1)
         XCTAssertEqual(store.contentRevision,revision)
+        XCTAssertEqual(store.lastPage(ref),first)
         XCTAssertEqual(try Data(contentsOf:manifest),bytes)
         let journal=try JSONDecoder().decode(JournalPageEditLog.self,from:Data(contentsOf:root.appendingPathComponent("NotebookPageEdits.json")))
         XCTAssertTrue(journal.pages.isEmpty)
         XCTAssertEqual(PersonalStore(root:root).lastPage(ref),first)
+        try store.theme(.rose)
+        XCTAssertGreaterThan(publications,0,"Real document changes still invalidate observers")
     }
 
     func testPageEditJournalReplaysAndOldCheckpointCannotResurrectUndo() throws {
