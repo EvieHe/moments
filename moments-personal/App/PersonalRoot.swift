@@ -926,7 +926,7 @@ struct PersonalRoot: View {
     private var homeInk: Color { spacePalette?.foreground(for:homeAppearance) ?? (homeAppearance.source == .original ? browseInk : homeAppearance.ink) }
     private var homeShelfInk: Color { homeInk }
     private var libraryInk:Color {spacePalette?.foreground(for:libraryAppearance) ?? libraryAppearance.ink}
-    private var spaceDockInk:Color {spacePalette?.ink.color ?? browseInk}
+    private var spaceDockInk:Color {MomentGlassChrome.ink}
     private let calendarBanner = Color(red: 242.0/255, green: 240.0/255, blue: 236.0/255)
 
     var body: some View {
@@ -1168,7 +1168,7 @@ struct PersonalRoot: View {
                             if let key=flight.page,let artwork=flight.artwork {
                                 JournalCoverPreview(day:key,page:artwork,theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
                                     .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
-                                    .modifier(NotebookPaperEdge(radius:8))
+                                    .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.cardCornerRadius(width:inner.width)))
                             } else {Color.clear}
                         }
                     }
@@ -2328,8 +2328,8 @@ struct PersonalRoot: View {
                     .foregroundStyle(spaceDockInk)
                     .frame(width: 54, height: 54)
                     .background {
-                        if reduceTransparency {Circle().fill(spacePalette?.control.color ?? ivory)}
-                        else {Circle().fill(.regularMaterial).overlay {Circle().fill((spacePalette?.control.color ?? .clear).opacity(0.14)).allowsHitTesting(false)}}
+                        if reduceTransparency {Circle().fill(MomentGlassChrome.backing)}
+                        else {Circle().fill(.regularMaterial).overlay {Circle().fill(MomentGlassChrome.backing.opacity(0.60)).allowsHitTesting(false)}}
                     }
                     .overlay {Circle().strokeBorder(.white.opacity(0.65),lineWidth:1)}
             }
@@ -2342,8 +2342,8 @@ struct PersonalRoot: View {
         .padding(.horizontal,8)
         .padding(.vertical,6)
         .background {
-            if reduceTransparency {Capsule().fill(spacePalette?.control.color ?? ivory)}
-            else {Capsule().fill(.ultraThinMaterial).overlay {Capsule().fill((spacePalette?.control.color ?? .clear).opacity(0.14)).allowsHitTesting(false)}}
+            if reduceTransparency {Capsule().fill(MomentGlassChrome.backing)}
+            else {Capsule().fill(.ultraThinMaterial).overlay {Capsule().fill(MomentGlassChrome.backing.opacity(0.62)).allowsHitTesting(false)}}
         }
         .overlay {Capsule().strokeBorder(.white.opacity(0.62),lineWidth:1).allowsHitTesting(false)}
         .shadow(color:.black.opacity(0.10),radius:12,x:0,y:5)
@@ -2376,7 +2376,7 @@ struct PersonalRoot: View {
             withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
         } label: {
             MomentIcon(item.icon, selected: tab == item, size: 26)
-                .foregroundStyle(tab == item ? (spacePalette?.accent.color ?? spaceDockInk) : spaceDockInk.opacity(0.43))
+                .foregroundStyle(spaceDockInk)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background {
                     if tab == item {
@@ -3837,7 +3837,7 @@ struct PersonalRoot: View {
                 }
             }
             .frame(width:plan.size.width,height:plan.size.height)
-            .modifier(NotebookPaperEdge(radius:8))
+            .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.cardCornerRadius(width:plan.size.width)))
         }
         .buttonStyle(CalendarTapOnlyStyle())
         .accessibilityLabel(plan.accessibilityTitle)
@@ -4055,7 +4055,7 @@ struct PersonalRoot: View {
                     }.accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(palette?.ink.color ?? browseInk)
+            .foregroundStyle(MomentGlassChrome.ink)
             .padding(.horizontal, 14)
             .frame(height: 46)
             .background {

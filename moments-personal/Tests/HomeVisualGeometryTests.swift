@@ -24,7 +24,7 @@ final class HomeVisualGeometryTests: XCTestCase {
         XCTAssertEqual(start.coverOpacity, 1)
         XCTAssertEqual(start.paperOpacity, 0)
         XCTAssertEqual(end.travel, 1)
-        XCTAssertEqual(end.angle, -148)
+        XCTAssertEqual(end.angle, -12)
         XCTAssertEqual(end.coverOpacity, 0)
         XCTAssertEqual(end.paperOpacity, 1)
         XCTAssertEqual(end.lift, 0, accuracy: 0.0001)
@@ -35,19 +35,34 @@ final class HomeVisualGeometryTests: XCTestCase {
             XCTAssertLessThanOrEqual(pose.angle, previous.angle)
             XCTAssertGreaterThanOrEqual(pose.paperOpacity, previous.paperOpacity)
             XCTAssertLessThanOrEqual(pose.coverOpacity, previous.coverOpacity)
-            XCTAssertGreaterThanOrEqual(pose.lift, -18.001)
-            XCTAssertLessThanOrEqual(abs(pose.tilt), 2.001)
+            XCTAssertGreaterThanOrEqual(pose.lift, -10.001)
+            XCTAssertLessThanOrEqual(abs(pose.tilt), 1.001)
+            XCTAssertGreaterThanOrEqual(pose.paperOpacity+pose.coverOpacity,0.999)
+            XCTAssertLessThanOrEqual(abs(pose.angle),12.001)
             previous = pose
         }
     }
 
-    func testCoverArcScalesWithViewportAndPreservesBackFace() {
+    func testCoverArcScalesWithViewportAndNeverTurnsEdgeOn() {
         let progress: CGFloat = 0.385
         let reference = HomeVisualGeometry.coverFlight(progress, referenceWidth: 403)
         let narrow = HomeVisualGeometry.coverFlight(progress, referenceWidth: 320)
-        XCTAssertEqual(reference.lift, -18, accuracy: 0.0001)
-        XCTAssertEqual(narrow.lift, -18 * 320 / 403, accuracy: 0.0001)
+        XCTAssertEqual(reference.lift, -10, accuracy: 0.0001)
+        XCTAssertEqual(narrow.lift, -10 * 320 / 403, accuracy: 0.0001)
         XCTAssertEqual(HomeVisualGeometry.coverFlight(0.85, referenceWidth: 403).coverOpacity, 0)
+    }
+
+    func testSharedNativeCardRadiusIsFiniteAndProportional() {
+        XCTAssertEqual(HomeVisualGeometry.cardCornerRadius(width:160),20)
+        XCTAssertEqual(HomeVisualGeometry.cardCornerRadius(width:300),30)
+        XCTAssertEqual(HomeVisualGeometry.cardCornerRadius(width:390),30)
+        XCTAssertEqual(HomeVisualGeometry.cardCornerRadius(width:0),0)
+        XCTAssertEqual(HomeVisualGeometry.cardCornerRadius(width:.infinity),0)
+        for width in stride(from:CGFloat(1),through:1000,by:1) {
+            let radius=HomeVisualGeometry.cardCornerRadius(width:width)
+            XCTAssertGreaterThan(radius,0)
+            XCTAssertLessThanOrEqual(radius,min(30,width/2))
+        }
     }
 
     func testReferenceBrowseProjectionAndReduceMotion() {
@@ -56,9 +71,9 @@ final class HomeVisualGeometryTests: XCTestCase {
         let left = NotebookBrowseGeometry.projection(distance: -1, width: width, reduced: false)
         let right = NotebookBrowseGeometry.projection(distance: 1, width: width, reduced: false)
         XCTAssertEqual(center.scale, 1)
-        XCTAssertEqual(left.degrees, 51, accuracy: 0.001)
-        XCTAssertEqual(right.degrees, -51, accuracy: 0.001)
-        XCTAssertEqual(right.scale, 0.915, accuracy: 0.001)
+        XCTAssertEqual(left.degrees, 20, accuracy: 0.001)
+        XCTAssertEqual(right.degrees, -20, accuracy: 0.001)
+        XCTAssertEqual(right.scale, 0.87, accuracy: 0.001)
         XCTAssertEqual(left.offset, -right.offset, accuracy: 0.001)
         XCTAssertEqual(NotebookBrowseGeometry.projection(distance: 3.1, width: width, reduced: false).opacity, 0)
         let reduced = NotebookBrowseGeometry.projection(distance: 1, width: width, reduced: true)

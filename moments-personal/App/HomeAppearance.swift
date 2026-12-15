@@ -117,52 +117,29 @@ struct HomeAppearanceSurface: View {
     }
 }
 
-/// A single physical binding for automatic, material, photo and framed
-/// covers. Front artwork is independent of the book's page block, spine,
-/// corner geometry and contact shadow; the flight uses this same surface.
+/// A thin, continuous native-style card shell shared by automatic and
+/// user-authored covers. User-selected artwork/material remains independent
+/// of the chrome; no simulated spine, stacked boards or cream page block.
 struct NotebookBindingSurface<Front:View>:View {
     let front:(CGSize)->Front
     init(@ViewBuilder front:@escaping (CGSize)->Front) {self.front=front}
     var body:some View {
         GeometryReader { geometry in
-            let thickness=min(7,max(3,geometry.size.width*0.035))
-            let size=CGSize(width:max(1,geometry.size.width-thickness-2),
-                            height:max(1,geometry.size.height-thickness-2))
-            let radius=min(15,max(8,size.width*0.075))
+            let size=CGSize(width:max(1,geometry.size.width),height:max(1,geometry.size.height))
+            let radius=HomeVisualGeometry.cardCornerRadius(width:size.width)
             let shell=RoundedRectangle(cornerRadius:radius,style:.continuous)
-            ZStack(alignment:.topLeading) {
-                // Rounded back board and a slightly recessed cream page
-                // block: depth comes from physical edges, not a heavy card.
-                shell.fill(Color(red:0.40,green:0.37,blue:0.32).opacity(0.58))
-                    .frame(width:size.width,height:size.height)
-                    .offset(x:thickness,y:thickness+1)
-                shell.fill(LinearGradient(colors:[
-                    Color(red:0.98,green:0.96,blue:0.90),
-                    Color(red:0.84,green:0.80,blue:0.71),
-                    Color(red:0.97,green:0.94,blue:0.86)
-                ],startPoint:.top,endPoint:.bottom))
-                    .overlay {
-                        shell.strokeBorder(Color.black.opacity(0.09),lineWidth:0.6)
-                    }
-                    .frame(width:size.width-1,height:size.height-1)
-                    .offset(x:thickness*0.78,y:thickness*0.70)
-                front(size)
-                    .frame(width:size.width,height:size.height)
-                    .overlay(alignment:.leading) {
-                        LinearGradient(colors:[.black.opacity(0.23),.white.opacity(0.12),.clear,.black.opacity(0.12),.clear],
-                                       startPoint:.leading,endPoint:.trailing)
-                            .frame(width:max(8,size.width*0.10))
-                            .allowsHitTesting(false)
-                    }
-                    .overlay {
-                        shell.strokeBorder(LinearGradient(colors:[.white.opacity(0.36),.clear,.black.opacity(0.20)],
-                                                          startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:0.8)
-                            .allowsHitTesting(false)
-                    }
-                    .clipShape(shell)
-            }
-            .frame(width:geometry.size.width,height:geometry.size.height,alignment:.topLeading)
-            .shadow(color:.black.opacity(0.18),radius:8,x:2,y:7)
+            front(size)
+                .frame(width:size.width,height:size.height)
+                .clipShape(shell)
+                .overlay {
+                    shell.strokeBorder(Color.white.opacity(0.46),lineWidth:0.7)
+                        .allowsHitTesting(false)
+                }
+                .background {
+                    shell.fill(Color.white)
+                        .shadow(color:.black.opacity(0.10),radius:9,x:0,y:4)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
         }.aspectRatio(3.0/4.0,contentMode:.fit)
     }
 }
@@ -531,6 +508,14 @@ enum MomentSpaceTypography {
     static let metadata=Font.caption2
 }
 
+/// Glass is an interactive background, never a tint/opacity on the label
+/// or sticker artwork. A light local backing makes the dark ink independent
+/// of pastel themes and arbitrary photographic backgrounds.
+enum MomentGlassChrome {
+    static let ink=Color(red:36/255,green:41/255,blue:39/255)
+    static let backing=Color.white
+}
+
 struct MomentGlassCapsule:View {
     let active:Bool
     let tint:Color
@@ -538,14 +523,12 @@ struct MomentGlassCapsule:View {
     let reducedTransparency:Bool
     var body:some View {
         Capsule()
-            .fill(reducedTransparency ? control:Color.clear)
+            .fill(MomentGlassChrome.backing.opacity(reducedTransparency ? 1:0.62))
             .background {
                 if !reducedTransparency {Capsule().fill(.ultraThinMaterial)}
             }
-            .overlay {
-                Capsule().fill(active ? tint.opacity(reducedTransparency ? 0.8:0.40):control.opacity(0.10))
-            }
-            .overlay {Capsule().strokeBorder(.white.opacity(reducedTransparency ? 0:0.55),lineWidth:0.75)}
+            .overlay {Capsule().fill(active ? tint.opacity(0.16):Color.clear)}
+            .overlay {Capsule().strokeBorder(.white.opacity(0.72),lineWidth:0.75)}
             .allowsHitTesting(false)
     }
 }
@@ -564,6 +547,7 @@ struct MomentGlassSelectionGroup<Content:View>:View {
     @ViewBuilder var body:some View {
         if #available(iOS 26.0,*),nativeGlass {
             GlassEffectContainer(spacing:8) {content(selection)}
+                .environment(\.colorScheme,.light)
         } else {
             content(selection)
         }
@@ -576,12 +560,14 @@ struct MomentGlassSelectionIndicator:View {
     let nativeGlass:Bool
     @ViewBuilder var body:some View {
         if #available(iOS 26.0,*),nativeGlass {
-            Capsule().fill(.clear)
-                .glassEffect(.regular.tint(tint.opacity(0.32)).interactive(),in:Capsule())
+            Capsule().fill(MomentGlassChrome.backing.opacity(0.35))
+                .glassEffect(.regular.tint(.white.opacity(0.24)).interactive(),in:Capsule())
                 .glassEffectID("moment-selection",in:namespace)
                 .allowsHitTesting(false)
         } else {
-            Capsule().fill(tint.opacity(0.22))
+            Capsule().fill(MomentGlassChrome.backing)
+                .overlay {Capsule().fill(tint.opacity(0.12))}
+                .overlay {Capsule().strokeBorder(MomentGlassChrome.ink.opacity(0.13),lineWidth:0.7)}
                 .matchedGeometryEffect(id:"moment-selection",in:namespace)
                 .allowsHitTesting(false)
         }
@@ -606,25 +592,20 @@ struct NotebookEditorialCover:View {
         NotebookBindingSurface { size in
             let w=size.width,h=size.height
             ZStack {
-                color.color
-                RoundedRectangle(cornerRadius:max(2,w*0.022))
-                    .strokeBorder(ink.opacity(0.23),lineWidth:0.65)
-                    .padding(w*0.095)
+                Color.white
+                color.color.opacity(0.30)
                 if let hero=items.first {
                     if hero.isPhoto {
                         JournalThumbnail(store:store,key:hero.sticker,tier:.medium,showProgress:false) { image in
                             Image(uiImage:image).resizable().scaledToFill()
                         }
-                        .frame(width:w*0.70,height:h*0.49)
-                        .clipped()
-                        .padding(4)
-                        .background(Color.white.opacity(0.85))
-                        .overlay {Rectangle().strokeBorder(ink.opacity(0.18),lineWidth:0.5)}
-                        .offset(x:w*0.025,y:-h*0.025)
+                        .frame(width:w*0.74,height:h*0.53)
+                        .clipShape(RoundedRectangle(cornerRadius:HomeVisualGeometry.cardCornerRadius(width:w*0.74)*0.65,style:.continuous))
+                        .offset(y:-h*0.02)
                     } else {
                         JournalStickerStrip(items:[hero],store:store,contactShadow:false)
                             .frame(width:w*0.75,height:h*0.55)
-                            .offset(x:w*0.025,y:-h*0.025)
+                            .offset(y:-h*0.02)
                     }
                 } else if let note,!note.isEmpty {
                     Text(note).font(.system(size:max(8,w*0.075),weight:.regular,design:.serif))
@@ -633,11 +614,7 @@ struct NotebookEditorialCover:View {
                         .frame(width:w*0.67)
                 }
             }
-            .overlay(alignment:.bottom) {
-                Capsule().fill(ink.opacity(0.32))
-                    .frame(width:w*0.16,height:0.75)
-                    .padding(.bottom,h*0.16)
-            }
+            // No mock embossing or printed decoration; real media leads.
         }
         .accessibilityHidden(true)
     }

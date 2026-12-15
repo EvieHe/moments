@@ -496,7 +496,7 @@ struct NotebookProjectedCard:ViewModifier {
         let distance=CGFloat(index)-position
         let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:reduced,
             focusWidth:focus,pageWidth:pageWidth,reveal:HomeVisualGeometry.readerChrome(shelfFlightActive ? shelfMotion.sample.offset:opening))
-        content.modifier(NotebookPageLighting(projection:p))
+        content.modifier(NotebookPageLighting(projection:p,radius:HomeVisualGeometry.cardCornerRadius(width:pageWidth)))
             .opacity(p.opacity)
             .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width),y:viewport.height/2)
             .offset(x:p.offset)
@@ -506,25 +506,22 @@ struct NotebookProjectedCard:ViewModifier {
     }
 }
 
-/// A thin paper edge, not a white picture frame. The shadow belongs to
-/// the physical sheet and disappears as the reader becomes immersive.
+/// One soft card silhouette. The artwork itself retains its original
+/// material, color, motion, layout and export; only browse chrome changes.
 struct NotebookPaperEdge:ViewModifier {
     let radius:CGFloat
     var depth:CGFloat=1
     func body(content:Content)->some View {
         let d=Double(min(1,max(0,depth)))
-        content.clipShape(RoundedRectangle(cornerRadius:radius))
+        let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
+        content.clipShape(shape)
             .overlay {
-                RoundedRectangle(cornerRadius:radius).strokeBorder(
-                    LinearGradient(colors:[.white.opacity(0.20*d),.black.opacity(0.07*d)],startPoint:.topLeading,endPoint:.bottomTrailing),
-                    lineWidth:0.5).allowsHitTesting(false)
+                shape.strokeBorder(Color.white.opacity(0.42),lineWidth:0.7).allowsHitTesting(false)
             }
-            // Compute contact/depth shadows from a known rounded paper
-            // silhouette, not the entire media hierarchy's alpha texture.
+            // One composited shadow, no simulated stacked paper edges.
             .background {
-                RoundedRectangle(cornerRadius:radius).fill(.white)
-                    .shadow(color:.black.opacity(0.075*d),radius:2,y:1)
-                    .shadow(color:.black.opacity(0.12*d),radius:10,y:5)
+                shape.fill(.white)
+                    .shadow(color:.black.opacity(0.10*d),radius:9,y:4)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
     }
@@ -534,12 +531,13 @@ struct NotebookPaperEdge:ViewModifier {
 /// zoom; no gradient or perspective discontinuity on route handoff.
 struct NotebookPageLighting:ViewModifier {
     let projection:NotebookBrowseGeometry.Projection
+    let radius:CGFloat
     func body(content:Content)->some View {
         content
             .overlay {
-                LinearGradient(colors:[.black.opacity(0.13),.clear,.black.opacity(0.07)],startPoint:.leading,endPoint:.trailing)
-                    .opacity(Double(projection.light)*0.79)
-                    .clipShape(RoundedRectangle(cornerRadius:8))
+                LinearGradient(colors:[.black.opacity(0.055),.clear,.black.opacity(0.025)],startPoint:.leading,endPoint:.trailing)
+                    .opacity(Double(projection.light))
+                    .clipShape(RoundedRectangle(cornerRadius:radius,style:.continuous))
                     .allowsHitTesting(false)
             }
             .scaleEffect(projection.scale*projection.perspectiveScale)
@@ -575,10 +573,11 @@ struct NotebookNeighborZoom<Content:View>:View,Animatable {
         let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:false,
                                                  focusWidth:centerWidth,pageWidth:width,reading:q)
         let centerY=viewport.midY+(readerRect.midY-viewport.midY)*q
+        let radius=HomeVisualGeometry.cardCornerRadius(width:width)/max(0.01,width/finalWidth)
         content.frame(width:finalWidth,height:finalWidth/ratio)
-            .modifier(NotebookPaperEdge(radius:8/max(0.01,width/finalWidth),depth:1-q))
+            .modifier(NotebookPaperEdge(radius:radius,depth:1-q))
+            .modifier(NotebookPageLighting(projection:p,radius:radius))
             .scaleEffect(width/max(1,finalWidth))
-            .modifier(NotebookPageLighting(projection:p))
             .position(x:viewport.midX+distance*NotebookBrowseGeometry.stride(viewport.width),y:viewport.midY)
             .offset(x:p.offset,y:centerY-viewport.midY)
             .opacity(p.opacity*Double(1-q*q))
@@ -635,10 +634,10 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
                 .offset(x:paperRect.midX-inner.midX,y:paperRect.midY-inner.midY)
                 .opacity(pose.paperOpacity)
             cover.frame(width:max(1,source.width),height:max(1,source.height))
-                .rotation3DEffect(.degrees(pose.angle),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.5)
+                .rotation3DEffect(.degrees(pose.angle),axis:(x:0,y:1,z:0),anchor:.center,perspective:0.5)
                 .scaleEffect(x:rect.width/max(1,source.width),y:rect.height/max(1,source.height))
                 .rotationEffect(.degrees(pose.tilt))
-                .colorMultiply(Color(white:1-0.35*abs(pose.angle)/148))
+                .colorMultiply(Color(white:1-0.035*abs(pose.angle)/12))
                 .opacity(pose.coverOpacity)
                 .position(x:source.midX,y:source.midY)
                 .offset(x:rect.midX-source.midX,y:rect.midY-source.midY)

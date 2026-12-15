@@ -286,9 +286,10 @@ struct NotebookReadPaper:View {
                 }
             }
             .journalGrade(page.pageGrade)
-            .clipShape(RoundedRectangle(cornerRadius:page.paperRatio == nil ? 0:4))
+            .clipShape(RoundedRectangle(cornerRadius:page.paperRatio == nil ? 0:HomeVisualGeometry.cardCornerRadius(width:board.size.width),style:.continuous))
             .overlay {if page.paperRatio != nil {
-                RoundedRectangle(cornerRadius:4).strokeBorder(theme.ink.opacity(0.12),lineWidth:1).allowsHitTesting(false).accessibilityHidden(true)
+                RoundedRectangle(cornerRadius:HomeVisualGeometry.cardCornerRadius(width:board.size.width),style:.continuous)
+                    .strokeBorder(Color.white.opacity(0.42),lineWidth:0.7).allowsHitTesting(false).accessibilityHidden(true)
             }}
     }
 }
@@ -398,8 +399,9 @@ struct JournalCoverFlight: View, Animatable {
         // Keep the paper layout/asset tier stable during the shared-element flight.
         let base=CGSize(width:max(1,destination.width),height:max(1,destination.height))
         let sx=rect.width/base.width,sy=rect.height/base.height
-        let destinationRadius:CGFloat=page.paperRatio == nil ? 0:4
-        let radius: CGFloat = (8*(1-q)+destinationRadius*q)/max(0.01,min(sx,sy))
+        let sourceRadius=HomeVisualGeometry.cardCornerRadius(width:source.width)
+        let destinationRadius:CGFloat=page.paperRatio == nil ? 0:HomeVisualGeometry.cardCornerRadius(width:destination.width)
+        let radius: CGFloat = (sourceRadius*(1-q)+destinationRadius*q)/max(0.01,min(sx,sy))
         JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true,playBackground:true,playbackSurface:.notebookPager)
             .frame(width:base.width,height:base.height)
             .modifier(NotebookPaperEdge(radius:radius,depth:1-q))

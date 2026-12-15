@@ -1205,7 +1205,7 @@ struct EditorInkTabs<Value: Hashable>: View {
                             .accessibilityAddTraits(active ? .isSelected : [])
                         }
                     }
-                    .foregroundStyle(ink)
+                    .foregroundStyle(MomentGlassChrome.ink)
                     .animation(JournalMotion.local(reduced: reduceMotion), value: selection)
                 }
             }

@@ -65,6 +65,13 @@ enum HomeVisualGeometry {
         return CGFloat(cubic((lo+hi)/2,0.76,1))
     }
 
+    /// One continuous card silhouette for shelf, pager and fixed reader.
+    /// The width is in screen points, not logical artwork coordinates.
+    static func cardCornerRadius(width:CGFloat)->CGFloat {
+        guard width.isFinite,width>0 else{return 0}
+        return min(width/2,min(30,max(12,width*0.125)))
+    }
+
     struct CoverFlight {
         let travel: CGFloat
         let angle: Double
@@ -76,17 +83,16 @@ enum HomeVisualGeometry {
 
     static func coverFlight(_ progress: CGFloat, referenceWidth: CGFloat) -> CoverFlight {
         let travel = phase(progress, from: 0, to: 0.77)
-        // Travel and the hinge start overlapping early rather than
-        // making the book first enlarge and only then open.
+        // A shallow, reversible card lift rather than a physical book hinge.
+        // Inner artwork is already visible before the cover fades, so there
+        // is no edge-on flash or gap. One progress value still owns both.
         let turn = phase(progress, from: 0.16, to: 0.89)
         let arc = sin(travel * .pi)
         return CoverFlight(travel: travel,
-                           angle: -148 * Double(turn),
-                           paperOpacity: Double(phase(progress, from: 0.22, to: 0.84)),
-                           // SwiftUI rotation3DEffect does not hide the back face.
-                           // Remove it as it passes edge-on, not at an arbitrary end frame.
-                           coverOpacity: Double(1 - phase(turn, from: 89.0 / 148, to: 91.0 / 148)),
-                           lift: -CGFloat(18) * max(CGFloat(0), referenceWidth) / CGFloat(403) * arc,
-                           tilt: -2 * Double(arc))
+                           angle: -12 * Double(turn),
+                           paperOpacity: Double(phase(progress, from: 0.14, to: 0.66)),
+                           coverOpacity: Double(1 - phase(progress, from: 0.30, to: 0.84)),
+                           lift: -CGFloat(10) * max(CGFloat(0), referenceWidth) / CGFloat(403) * arc,
+                           tilt: -1 * Double(arc))
     }
 }
