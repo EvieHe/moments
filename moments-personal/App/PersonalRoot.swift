@@ -1701,6 +1701,9 @@ struct PersonalRoot: View {
         .startupBoundSheet(isPresented: $settings,onDismiss:{
             if receiveAfterSettings { receiveAfterSettings=false;workReceive=true }
         }) { settingsView }
+        .startupBoundSheet(item: $coverAppearanceRef) { ref in
+            NotebookCoverAppearanceEditor(store: store, ref: ref)
+        }
         .startupBoundSheet(item:$stickerTarget) {target in
             PlacementStickerPicker(store:store) {key in
                 guard capture.route == .paper(target.day),editing else{return}
@@ -2396,9 +2399,13 @@ struct PersonalRoot: View {
         )
     }
 
+    private var homeCalendarCellHeight: CGFloat {
+        max(44, (monthPanelWidth + 28) * 0.126)
+    }
+
     private func homeCalendarGridHeight(rows: Int) -> CGFloat {
-        // 22pt weekday line, 5pt gap, 50pt cells, 5pt row gaps, 8pt outer padding.
-        22 + 5 + CGFloat(rows) * 50 + CGFloat(max(0, rows - 1)) * 5 + 16
+        // Match the live grid's row height, including small-screen adaptation.
+        22 + 5 + CGFloat(rows) * homeCalendarCellHeight + CGFloat(max(0, rows - 1)) * 5 + 16
     }
 
     private func settleMonth(_ direction:Int) {
@@ -2514,7 +2521,7 @@ struct PersonalRoot: View {
                                         if !target && date == month && !monthSettling { markStartupCalendarMounted() }
                                     }
                                 } else {
-                                    Color.clear.frame(maxWidth:.infinity).frame(height:target ? 63:50)
+                                    Color.clear.frame(maxWidth:.infinity).frame(height:target ? 63:homeCalendarCellHeight)
                                         .accessibilityHidden(true)
                                 }
                             }
@@ -2711,7 +2718,10 @@ struct PersonalRoot: View {
 
     private func notebookCoverTile(_ ref:NotebookRef)->some View {
         let keys=store.pageKeys(ref)
-        return Button {enterBook(ref,source:homeNotebookFrames[ref.id])} label:{
+        return Button {
+            guard coverAppearanceRef == nil else { return }
+            enterBook(ref,source:homeNotebookFrames[ref.id])
+        } label:{
             VStack(alignment:.leading,spacing:5) {
                 notebookCoverArt(ref)
                     .background {
@@ -2724,6 +2734,14 @@ struct PersonalRoot: View {
                     .font(.caption2).foregroundStyle(homeShelfInk.opacity(0.85)).padding(.leading,5)
             }.foregroundStyle(browseInk).contentShape(Rectangle())
         }.buttonStyle(.plain)
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.49, maximumDistance: 8).onEnded { _ in
+                guard activeBook == nil, capture.held == nil, homeNotebookFlight == nil, coverAppearanceRef == nil else { return }
+                coverAppearanceRef = ref
+            })
+            .accessibilityAction(named: Text(studioText("更换封面", "Change cover"))) {
+                guard activeBook == nil, capture.held == nil else { return }
+                coverAppearanceRef = ref
+            }
             .accessibilityIdentifier("notebook-"+ref.id)
             .accessibilityLabel(MomentL10n.format("%@, %lld pages",store.bookName(ref),Int64(keys.count)))
     }
@@ -3012,7 +3030,7 @@ struct PersonalRoot: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                    .frame(maxWidth:.infinity,minHeight:target ? 63:50,maxHeight:target ? 63:50)
+                    .frame(maxWidth:.infinity,minHeight:target ? 63:homeCalendarCellHeight,maxHeight:target ? 63:homeCalendarCellHeight)
                     .background(homeDateCellFill(day, target: target, hovering: hovering), in: RoundedRectangle(cornerRadius: 11))
                     .overlay(alignment: .bottom) {
                         if !target && homeAppearance.calendar == .lines {
@@ -3202,9 +3220,6 @@ struct PersonalRoot: View {
                 }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
             }.foregroundStyle(Color.white).padding(.horizontal, 20).padding(.bottom, 8)
         }.foregroundStyle(.white)
-        .sheet(item: $coverAppearanceRef) { ref in
-            NotebookCoverAppearanceEditor(store: store, ref: ref)
-        }
         .task(id:currentCover) {
             guard let key=currentCover else {return}
             await store.prefetchBookCovers(bookKeys,around:key)
@@ -3260,7 +3275,7 @@ struct PersonalRoot: View {
                                 }
                             }.scrollTargetLayout()
                                 .overlay(alignment:.topLeading) {
-                                    NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:reduceMotion,
+                                    NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:!homeMotionEnabled,
                                         paperSize:{ key in
                                             let extent=store.displayPage(key).compositionExtent()
                                             return NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height))
@@ -3269,7 +3284,7 @@ struct PersonalRoot: View {
                                                 guard !bookTouches.blocked, !bookMorphing, !notebookPagerMotion.sample.moving,
                                                       coverFlight == nil, homeNotebookFlight == nil else { return }
                                                 if currentCover != key || abs(notebookPagerMotion.sample.position-CGFloat(index))>0.12 {
-                                                    withAnimation(reduceMotion ? nil:.timingCurve(0.2, 0.76, 0.22, 1, duration:0.44)) {
+                                                    withAnimation(homeMotionEnabled ? .timingCurve(0.2, 0.76, 0.22, 1, duration:0.44) : nil) {
                                                         currentCover=key
                                                         proxy.scrollTo(key,anchor:.center)
                                                     }
@@ -3283,7 +3298,7 @@ struct PersonalRoot: View {
                                 }
                                 .background {
                                     CaptureScrollProbe(tracksLayout:true) { scroll in
-                                        notebookPagerMotion.connect(scroll,stride:stride,reduced:reduceMotion)
+                                        notebookPagerMotion.connect(scroll,stride:stride,reduced:!homeMotionEnabled)
                                     }
                                 }
                         }
@@ -4324,7 +4339,7 @@ struct PersonalRoot: View {
         guard !readerTurnSettling else {return}
         guard let turn=readerTurn,turn.source==day else {resetReaderTurn();return}
         let advance=commit && canTurnReaderPage(day) && store.canOpen(turn.destination)
-        if reduceMotion {resetReaderTurn();if advance {open(turn.destination,edit:false)};return}
+        if reduceMotion || (notebookReaderSession && !homeMotionEnabled) {resetReaderTurn();if advance {open(turn.destination,edit:false)};return}
         let token=UUID();readerTurnToken=token;readerTurnSettling=true
         withAnimation(.timingCurve(0.2, 0.76, 0.22, 1, duration:notebookReaderSession ? 0.44 : 0.22),completionCriteria:.logicallyComplete) {
             readerTurnOffset=advance ? -CGFloat(turn.direction)*turn.width : 0
@@ -11409,7 +11424,7 @@ struct PersonalRoot: View {
         let source = capture.frames[.cover(day)]
         let viewport = capture.frames[.coverViewport]
         let origin: CoverOrigin?
-        if !reduceMotion, let source, let viewport, JournalMotion.usableCover(source, viewport: viewport) {
+        if homeMotionEnabled, let source, let viewport, JournalMotion.usableCover(source, viewport: viewport) {
             origin = CoverOrigin(day: day, rect: source, viewport: viewport)
         } else { origin = nil }
         // Existing unfinished drafts keep their established recovery route.
@@ -11425,7 +11440,7 @@ struct PersonalRoot: View {
     }
 
     private func startCoverFlight(_ origin: CoverOrigin, opening: Bool, readerRect: CGRect? = nil) {
-        guard !reduceMotion, capture.held == nil, opening || readerRect != nil else { coverFlight = nil; return }
+        guard homeMotionEnabled, capture.held == nil, opening || readerRect != nil else { coverFlight = nil; return }
         let flight = CoverFlight(origin: origin, page: store.displayPage(origin.day), theme: theme,readerRect:readerRect ?? origin.rect)
         coverProgress = opening ? 0 : 1
         coverFlight = flight
@@ -11484,7 +11499,7 @@ struct PersonalRoot: View {
     }
 
     private func updateNotebookReaderCollapse(_ day:String,value:DragGesture.Value)->Bool {
-        guard notebookReaderSession,!reduceMotion,bookDensity==1 else{return false}
+        guard notebookReaderSession,homeMotionEnabled,bookDensity==1 else{return false}
         if !notebookReaderCollapsing {
             guard readerPageIntent==nil, -value.translation.height>abs(value.translation.width)*1.4,
                   let origin=notebookReaderOrigin(day),let rect=capture.frames[.paper(day)],rect.width>1,rect.height>1 else{return false}
