@@ -549,3 +549,96 @@ struct MomentGlassCapsule:View {
             .allowsHitTesting(false)
     }
 }
+
+// Native glass selection for custom navigation that cannot be replaced by a
+// segmented Picker (variable-width collection labels and drag destinations).
+// A namespace is owned by each mounted group; only one indicator is active.
+// Standard bounded choices should continue to use Picker(.segmented).
+struct MomentGlassSelectionGroup<Content:View>:View {
+    let nativeGlass:Bool
+    let content:(Namespace.ID)->Content
+    @Namespace private var selection
+    init(nativeGlass:Bool,@ViewBuilder content:@escaping (Namespace.ID)->Content) {
+        self.nativeGlass=nativeGlass;self.content=content
+    }
+    @ViewBuilder var body:some View {
+        if #available(iOS 26.0,*),nativeGlass {
+            GlassEffectContainer(spacing:8) {content(selection)}
+        } else {
+            content(selection)
+        }
+    }
+}
+
+struct MomentGlassSelectionIndicator:View {
+    let tint:Color
+    let namespace:Namespace.ID
+    let nativeGlass:Bool
+    @ViewBuilder var body:some View {
+        if #available(iOS 26.0,*),nativeGlass {
+            Capsule().fill(.clear)
+                .glassEffect(.regular.tint(tint.opacity(0.32)).interactive(),in:Capsule())
+                .glassEffectID("moment-selection",in:namespace)
+                .allowsHitTesting(false)
+        } else {
+            Capsule().fill(tint.opacity(0.22))
+                .matchedGeometryEffect(id:"moment-selection",in:namespace)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// Automatic covers are editorial compositions of real saved media, not
+/// another collage of four equally prominent stickers. The palette and layout
+/// are stable across launches and are shared by shelf and opening flight.
+struct NotebookEditorialCover:View {
+    let identity:String
+    let items:[PersonalLayer]
+    let note:String?
+    let store:PersonalStore
+    private var paletteIndex:Int {
+        identity.utf8.reduce(0) { ($0*31+Int($1))%6 }
+    }
+    var body:some View {
+        let palette=HomeAppearancePalette.colors
+        let color=palette[paletteIndex]
+        let ink=Color(red:0.26,green:0.23,blue:0.19)
+        NotebookBindingSurface { size in
+            let w=size.width,h=size.height
+            ZStack {
+                color.color
+                RoundedRectangle(cornerRadius:max(2,w*0.022))
+                    .strokeBorder(ink.opacity(0.23),lineWidth:0.65)
+                    .padding(w*0.095)
+                if let hero=items.first {
+                    if hero.isPhoto {
+                        JournalThumbnail(store:store,key:hero.sticker,tier:.medium,showProgress:false) { image in
+                            Image(uiImage:image).resizable().scaledToFill()
+                        }
+                        .frame(width:w*0.70,height:h*0.49)
+                        .clipped()
+                        .padding(4)
+                        .background(Color.white.opacity(0.85))
+                        .overlay {Rectangle().strokeBorder(ink.opacity(0.18),lineWidth:0.5)}
+                        .offset(x:w*0.025,y:-h*0.025)
+                    } else {
+                        JournalStickerStrip(items:[hero],store:store,contactShadow:false)
+                            .frame(width:w*0.75,height:h*0.55)
+                            .offset(x:w*0.025,y:-h*0.025)
+                    }
+                } else if let note,!note.isEmpty {
+                    Text(note).font(.system(size:max(8,w*0.075),weight:.regular,design:.serif))
+                        .lineLimit(4).multilineTextAlignment(.center)
+                        .foregroundStyle(ink.opacity(0.78))
+                        .frame(width:w*0.67)
+                }
+            }
+            .overlay(alignment:.bottom) {
+                Capsule().fill(ink.opacity(0.32))
+                    .frame(width:w*0.16,height:0.75)
+                    .padding(.bottom,h*0.16)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}

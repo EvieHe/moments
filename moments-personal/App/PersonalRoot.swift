@@ -547,6 +547,7 @@ struct PersonalRoot: View {
     @State private var libraryArtRequest: LibraryStickerArtRequest?
     @State private var batchOutlineRequest:BatchStickerOutlineRequest?
     @GestureState private var cropGestureActive = false
+    @State private var cropGestureGeneration=UUID()
     @GestureState private var trayTranslation: CGFloat = 0
     @State private var paperZoom: CGFloat = 1
     @State private var paperViewDay: String?
@@ -726,7 +727,6 @@ struct PersonalRoot: View {
     @State private var shelfDragIntent:Bool?=nil
     @GestureState private var shelfDragActive=false
     @State private var homeScrollMotion = HomeScrollMotion()
-    @Namespace private var dockGlassSelection
     @State private var coverAppearanceRef: NotebookRef?
     private struct HomeNotebookOrigin {
         let ref: NotebookRef
@@ -2320,8 +2320,9 @@ struct PersonalRoot: View {
     }
 
     private var navigation: AnyView {
-        let bar = HStack(spacing: 8) {
-            navigationItem(.time)
+        let bar = MomentGlassSelectionGroup(nativeGlass:!reduceTransparency) { namespace in
+            HStack(spacing: 8) {
+            navigationItem(.time,namespace:namespace)
             Button { beginGlobalCapture() } label: {
                 MomentIcon("plus", size: 24)
                     .foregroundStyle(spaceDockInk)
@@ -2335,7 +2336,8 @@ struct PersonalRoot: View {
             .buttonStyle(GlassDockPressStyle(reduced:reduceMotion))
             .accessibilityLabel(studioText("创作","Create"))
             .accessibilityIdentifier("write-today")
-            navigationItem(.library)
+            navigationItem(.library,namespace:namespace)
+            }
         }
         .padding(.horizontal,8)
         .padding(.vertical,6)
@@ -2366,7 +2368,7 @@ struct PersonalRoot: View {
         #endif
     }
 
-    private func navigationItem(_ item: Tab) -> AnyView {
+    private func navigationItem(_ item: Tab,namespace:Namespace.ID) -> AnyView {
         AnyView(Button {
             closeLibraryMenu()
             if tab == .time && item != .time { calendarScrollMemory.remember() }
@@ -2378,8 +2380,8 @@ struct PersonalRoot: View {
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background {
                     if tab == item {
-                        Capsule().fill((spacePalette?.accent.color ?? spaceDockInk).opacity(0.10))
-                            .matchedGeometryEffect(id:"dock-selection",in:dockGlassSelection)
+                        MomentGlassSelectionIndicator(tint:spacePalette?.accent.color ?? spaceDockInk,
+                            namespace:namespace,nativeGlass:!reduceTransparency)
                     }
                 }
                 .contentShape(Rectangle())
@@ -2934,21 +2936,7 @@ struct PersonalRoot: View {
         let keys=store.pageKeys(ref)
         let art=notebookArt(ref == .diary ? keys:Array(keys.reversed()))
         let note=art.isEmpty ? keys.lazy.map{store.displayPage($0).allText}.first{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}:nil
-        return AnyView(NotebookBindingSurface { size in
-            ZStack(alignment:.topLeading) {
-                theme.tint.opacity(0.42)
-                VStack(alignment:.leading,spacing:4) {
-                    Spacer(minLength:6)
-                    if !art.isEmpty {
-                        JournalStickerStrip(items:art,store:store,contactShadow:true,stacked:true)
-                            .frame(maxWidth:.infinity).frame(height:size.height*0.47)
-                    } else if let note {
-                        Text(note).font(.caption).lineLimit(3).foregroundStyle(browseInk.opacity(0.7))
-                    }
-                    Spacer(minLength:6)
-                }.padding(14).padding(.leading,4)
-            }
-        }.foregroundStyle(browseInk))
+        return AnyView(NotebookEditorialCover(identity:ref.id,items:art,note:note,store:store))
     }
 
     private func notebookBanner(_ ref: NotebookRef,target:Bool=false) -> some View {
@@ -3994,13 +3982,14 @@ struct PersonalRoot: View {
 
     private func collectionTabs(inTray: Bool,target:Bool=false) -> some View {
         ScrollView(.horizontal) {
+            MomentGlassSelectionGroup(nativeGlass:!reduceTransparency && !target && !inTray) { namespace in
             HStack(spacing: 8) {
-                collectionTab(nil, name: MomentL10n.text("All"), samples: [], inTray: inTray,target:target)
-                collectionTab(StickerLibraryScope.defaultID,name:MomentL10n.text("Default"),samples:[],inTray:inTray,target:target)
+                collectionTab(nil, name: MomentL10n.text("All"), samples: [], inTray: inTray,target:target,namespace:namespace)
+                collectionTab(StickerLibraryScope.defaultID,name:MomentL10n.text("Default"),samples:[],inTray:inTray,target:target,namespace:namespace)
                 ForEach(store.collections) { group in
                     let samples = Array(store.notebook.stickers.values.filter { $0.collectionID == group.id }
                         .sorted { $0.created > $1.created }.prefix(3))
-                    collectionTab(group.id, name: group.name, samples: samples, inTray: inTray,target:target)
+                    collectionTab(group.id, name: group.name, samples: samples, inTray: inTray,target:target,namespace:namespace)
                 }
                 if !inTray && !target {
                     Button {
@@ -4013,6 +4002,7 @@ struct PersonalRoot: View {
                 }
             }
             .padding(.horizontal, 20)
+            }
         }
         .scrollIndicators(.hidden)
         .modifier(ConditionalRegion(region:target ? .targetCollectionViewport:nil))
@@ -4041,7 +4031,7 @@ struct PersonalRoot: View {
         } message: { Text("Your stickers and journals will stay.") }
     }
 
-    private func collectionTab(_ id: UUID?, name: String, samples: [PersonalSticker], inTray: Bool,target:Bool=false) -> some View {
+    private func collectionTab(_ id: UUID?, name: String, samples: [PersonalSticker], inTray: Bool,target:Bool=false,namespace:Namespace.ID) -> some View {
         let requested = target ? targetCollectionID : inTray ? trayCollectionID : collectionID
         let active = validCollectionScope(requested)
         let palette = !inTray && !target ? spacePalette:nil
@@ -4069,8 +4059,12 @@ struct PersonalRoot: View {
             .padding(.horizontal, 14)
             .frame(height: 46)
             .background {
-                MomentGlassCapsule(active:active==id,tint:palette?.tint.color ?? theme.tint,
+                MomentGlassCapsule(active:target && active==id,tint:palette?.tint.color ?? theme.tint,
                     control:palette?.control.color ?? ivory,reducedTransparency:reduceTransparency || target || inTray)
+                if !target && active==id {
+                    MomentGlassSelectionIndicator(tint:palette?.tint.color ?? theme.tint,
+                        namespace:namespace,nativeGlass:!reduceTransparency && !inTray)
+                }
                 if target && capture.hoveredAction == .collection(id) {Capsule().fill(theme.tint.opacity(0.65))}
             }
             .overlay(alignment:.bottom) {
@@ -8221,6 +8215,7 @@ struct PersonalRoot: View {
     }
 
     private func clearCropGuides() {
+        cropGestureGeneration=UUID()
         activeCropResizeHandle=nil;cornerAlignmentGuides=nil
         objectDragPresentation.reset()
     }
@@ -8411,11 +8406,14 @@ struct PersonalRoot: View {
             .accessibilityIdentifier("editor-crop-surface")
             .onChange(of: cropGestureActive) { was, active in
                 if was && !active {
+                    let generation=cropGestureGeneration
+                    let session=editorSession.inspectorReveal
                     Task { @MainActor in
                         await Task.yield()
                         // A cancelled recognizer must not leave an uncommitted
                         // crop that later gets saved by closing the drawer.
-                        if !cropGestureActive,editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed {
+                        if generation==cropGestureGeneration,session==editorSession.inspectorReveal,
+                           !cropGestureActive,editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed {
                             realtimePreview.clearCrop()
                             editorSession.cropDraft=editorSession.cropInitialDraft
                             if let initial=editorSession.cropInitialDraft {
@@ -8457,7 +8455,10 @@ struct PersonalRoot: View {
         guard let day=editorSession.cropDay,capture.route == .paper(day),!editorSession.cropSaveFailed,
               activeCropResizeHandle==nil,delta.width.isFinite,delta.height.isFinite,focus.x.isFinite,focus.y.isFinite,zoom.isFinite,zoom>0,
               frame.width.isFinite,frame.height.isFinite,frame.width>0,frame.height>0,angle.isFinite else{return}
-        if editorSession.cropGestureStart == nil { editorSession.cropGestureStart = editorSession.cropDraft }
+        if editorSession.cropGestureStart == nil {
+            cropGestureGeneration=UUID()
+            editorSession.cropGestureStart = editorSession.cropDraft
+        }
         guard let start = editorSession.cropGestureStart else { return }
         let tx = Double(delta.width), ty = Double(delta.height)
         let dx: Double = (tx * cos(angle) + ty * sin(angle)) / max(1, Double(frame.width))
@@ -8526,6 +8527,7 @@ struct PersonalRoot: View {
               delta.width.isFinite,delta.height.isFinite,full.width.isFinite,full.height.isFinite,
               full.width>0,full.height>0,angle.isFinite else{return}
         if editorSession.cropGestureStart==nil {
+            cropGestureGeneration=UUID()
             editorSession.cropGestureStart=editorSession.cropDraft
             editorSession.cropGestureWindow=editorSession.cropDisplayWindow
             activeCropResizeHandle=handle
