@@ -5332,7 +5332,9 @@ struct PersonalRoot: View {
             let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
             let rendered=editing || page.fixedBounds == nil ? page.items :
                 JournalStaticCanvas.visibleItems(page.items,board:board,height:size.height)
-            let motionLoad=editing ? 1:rendered.filter { JournalPlaybackBudget.playsInReader($0) || ($0.decorationMotion?.systemPreset != nil && $0.decorationMotion?.paused == false) }.count +
+            let systemCandidates=rendered.filter{$0.decorationMotion?.systemPreset != nil && $0.decorationMotion?.paused == false}
+            let activeSystemIDs=Set((editing ? systemCandidates.filter{$0.id==selection || $0.id==motionPreviewLayerID}:Array(systemCandidates.prefix(8))).map(\.id))
+            let motionLoad=editing ? 1:rendered.filter { JournalPlaybackBudget.playsInReader($0) || activeSystemIDs.contains($0.id) }.count +
                 (page.paperBackground?.movie == nil ? 0:1)
             ZStack {
               ZStack {
@@ -5461,6 +5463,7 @@ struct PersonalRoot: View {
                 }
             }
             .environment(\.journalMotionLoad,motionLoad)
+            .environment(\.journalSystemMotionIDs,activeSystemIDs)
         }
         .frame(width: board.size.width, height: board.size.height)
         .background {
@@ -7224,10 +7227,10 @@ struct PersonalRoot: View {
                 } else if layer.isDecoration {
                     editorSectionButton(.decorStyle,icon:"paintbrush",label:"Style",day:day)
                     if layer.supportsEraser {editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)}
-                    if layer.decorationMotion?.systemPreset == nil && layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {
+                    if layer.decorationMotion?.isSystemPreset != true && layer.decoration?.isKitComponentFixedColor != true && (layer.decoration?.isKitVector != true || layer.decoration?.canTintKit == true) {
                         editorSectionButton(.color,icon:"paintpalette",label:"Color",day:day)
                     }
-                    if layer.decorationMotion?.systemPreset == nil && layer.decoration?.isKitArtwork != true {
+                    if layer.decorationMotion?.isSystemPreset != true && layer.decoration?.isKitArtwork != true {
                         editorSectionButton(.decorStroke,icon:"lineweight",label:"Stroke",day:day)
                     }
                     editorSectionButton(.decorSize,icon:"arrow.up.left.and.arrow.down.right",label:"Size",day:day)
@@ -7780,7 +7783,8 @@ struct PersonalRoot: View {
                                     } else if layer.isDecoration, let decor=layer.decoration {
                                         if let preset=layer.decorationMotion?.systemPreset {
                                             JournalSystemMotionPreview(preset:preset,animate:false).frame(width:44,height:36)
-                                        } else {JournalDecorationArt(value:decor,unit:0.35).frame(width:44,height:36)}
+                                        } else if layer.decorationMotion?.isSystemPreset == true {JournalSystemMotionMissing().frame(width:44,height:36)}
+                                        else {JournalDecorationArt(value:decor,unit:0.35).frame(width:44,height:36)}
                                     } else {
                                         JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) { image in
                                             let size=layer.logicalSize(aspect:image.size.width/max(1,image.size.height))
@@ -7890,7 +7894,8 @@ struct PersonalRoot: View {
                                 } else if let decoration=layer.decoration,layer.isDecoration {
                                     if let preset=layer.decorationMotion?.systemPreset {
                                         JournalSystemMotionPreview(preset:preset,animate:false)
-                                    } else {JournalDecorationArt(value:decoration,unit:0.3)}
+                                    } else if layer.decorationMotion?.isSystemPreset == true {JournalSystemMotionMissing()}
+                                    else {JournalDecorationArt(value:decoration,unit:0.3)}
                                 } else {Image(systemName:"square.on.circle")}
                             }.frame(width:42,height:42).padding(3)
                                 .overlay(alignment:.topTrailing) {
@@ -10905,7 +10910,7 @@ struct PersonalRoot: View {
             } else {
                 decorInsertedSelection=stay ? object.id:nil
                 if !stay {editorSession.editorInspector=nil}
-                if motion?.systemPreset==nil && (!stay || store.displayPage(day).fixedBounds==nil) {revealPaperEnd=UUID()}
+                if motion?.isSystemPreset != true && (!stay || store.displayPage(day).fixedBounds==nil) {revealPaperEnd=UUID()}
             }
             return true
         } catch {show(error.localizedDescription);return false}

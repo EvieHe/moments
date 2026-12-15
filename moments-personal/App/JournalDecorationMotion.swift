@@ -5,9 +5,19 @@ struct JournalDecorationMotion:Codable,Equatable {
     var effect:Effect = .sparkle
     var speed:Double=1
     var paused=false
-    var systemPreset:JournalSystemMotionPreset?=nil
-    var cycleDuration:Double {systemPreset == nil ? 2.5:JournalSystemMotionPreset.duration}
-    var valid:Bool{speed.isFinite && (0.5...2).contains(speed)}
+    // Keep future catalog IDs intact through local reopen and exchange.
+    var systemPresetID:String?=nil
+    var systemPreset:JournalSystemMotionPreset? {systemPresetID.flatMap(JournalSystemMotionPreset.init(rawValue:))}
+    var isSystemPreset:Bool {systemPresetID != nil}
+    var cycleDuration:Double {isSystemPreset ? JournalSystemMotionPreset.duration:2.5}
+    var valid:Bool {
+        speed.isFinite && (0.5...2).contains(speed) &&
+        (systemPresetID.map{!$0.isEmpty && $0.utf8.count<=128 && $0.utf8.allSatisfy{(48...57).contains($0)||(65...90).contains($0)||(97...122).contains($0)||$0==45||$0==95}} ?? true)
+    }
+    init(effect:Effect = .sparkle,speed:Double=1,paused:Bool=false,systemPreset:JournalSystemMotionPreset?=nil) {
+        self.effect=effect;self.speed=speed;self.paused=paused;systemPresetID=systemPreset?.rawValue
+    }
+    private enum CodingKeys:String,CodingKey {case effect,speed,paused;case systemPresetID="systemPreset"}
 }
 struct JournalAnimatedDecoration<Artwork:View>:View {
     let recipe:JournalDecorationMotion?
@@ -20,7 +30,11 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.journalMotionLoad) private var motionLoad
-    private var presetInterval:Double {1.0/Double(max(8,min(20,32/max(1,motionLoad))))}
+    @Environment(\.journalSystemMotionIDs) private var activeIDs
+    private var systemAllowed:Bool {
+        guard let activeIDs,let layer else{return true}
+        return activeIDs.contains(layer.id)
+    }
 
     @ViewBuilder private func masked<V:View>(_ value:V)->some View {
         if let layer {value.modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheMask))}
@@ -49,14 +63,16 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
             .opacity(layer?.displayOpacity ?? 1))
     }
     var body:some View {
-        if let recipe,recipe.valid,let preset=recipe.systemPreset {
-            if !recipe.paused,let sampleTime,sampleTime.isFinite {
-                presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:sampleTime,speed:recipe.speed))
-            } else if playing,!recipe.paused,scenePhase == .active,!reducedMotion {
-                TimelineView(.animation(minimumInterval:presetInterval)) { context in
-                    presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:context.date.timeIntervalSinceReferenceDate,speed:recipe.speed))
-                }
-            } else {presetArtwork(preset,phase:preset.posterPhase)}
+        if let recipe,recipe.valid,recipe.isSystemPreset {
+            if let preset=recipe.systemPreset {
+                if !recipe.paused,let sampleTime,sampleTime.isFinite {
+                    presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:sampleTime,speed:recipe.speed))
+                } else if playing,systemAllowed,!recipe.paused,scenePhase == .active,!reducedMotion {
+                    masked(JournalSystemMotionPlayback(preset:preset,speed:recipe.speed,
+                        rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad))
+                        .opacity(layer?.displayOpacity ?? 1))
+                } else {presetArtwork(preset,phase:preset.posterPhase)}
+            } else {masked(JournalSystemMotionMissing().opacity(layer?.displayOpacity ?? 1))}
         } else if let recipe,recipe.valid,!recipe.paused,let sampleTime,sampleTime.isFinite {
             animated(recipe,time:sampleTime)
         } else if let recipe,recipe.valid,playing,!recipe.paused,scenePhase == .active,!reducedMotion {

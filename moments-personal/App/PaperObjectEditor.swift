@@ -545,7 +545,7 @@ struct JournalObjectHitShape: Shape {
             let lines=JournalDecorationShape(value:value).path(in:rect)
             return Path(lines.cgPath.copy(strokingWithWidth:12,lineCap:.round,lineJoin:.round,miterLimit:2))
         }
-        guard !chosen, layer.decorationMotion?.systemPreset == nil, let value=layer.decoration, layer.isDecoration,
+        guard !chosen, layer.decorationMotion?.isSystemPreset != true, let value=layer.decoration, layer.isDecoration,
               !value.filled, value.kind != .stamp, !value.isKitArtwork else { return Path(rect) }
         let outline=JournalDecorationShape(value:value).path(in:rect)
         return Path(outline.cgPath.copy(strokingWithWidth:18,lineCap:.round,lineJoin:.round,miterLimit:2))

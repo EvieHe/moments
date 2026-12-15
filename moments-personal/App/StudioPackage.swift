@@ -31,7 +31,7 @@ struct StudioPackage: Codable {
     var movie: Data?
     static let limit=128_000_000
     func validate() throws {
-        guard version==(template.requiresElementMaskReader ? 2:1),template.valid else {throw PersonalStorageError.invalid}
+        guard version==(template.requiresSystemMotionReader ? 3:template.requiresElementMaskReader ? 2:1),template.valid else {throw PersonalStorageError.invalid}
         if let background=template.background {
             guard let still,PaperBackgroundAsset.validImage(still),
                   PersonalStore.digest(still)==background.still,
@@ -43,6 +43,7 @@ struct StudioPackage: Codable {
 }
 
 extension MomentTemplate {
+    var requiresSystemMotionReader:Bool {(fixed ?? []).contains{$0.decorationMotion?.isSystemPreset == true} || (foregroundOverrides ?? [:]).values.contains{$0.style.decorationMotion?.isSystemPreset == true}}
     var requiresElementMaskReader:Bool {
         (fixed ?? []).contains{$0.elementMask != nil} || (foregroundOverrides ?? [:]).values.contains{$0.style.elementMask != nil}
     }

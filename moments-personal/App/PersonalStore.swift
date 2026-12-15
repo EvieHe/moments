@@ -255,7 +255,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var isPhoto: Bool { objectKind == .photo }
     var isDecoration: Bool { objectKind == .decoration }
     var supportsDecorationRatio:Bool {
-        guard decorationMotion?.systemPreset == nil,let value=decoration,isDecoration else{return false}
+        guard decorationMotion?.isSystemPreset != true,let value=decoration,isDecoration else{return false}
         if !value.isKitArtwork {return true}
         guard let spec=value.kitComponentSpec,spec.textKind=="text",spec.multiFields==nil else{return false}
         switch spec.family {case .box,.pill,.ellipse,.smallEllipse:return true;default:return false}
@@ -483,6 +483,7 @@ struct PersonalPage: Codable, Equatable {
     var offPaperMedia: [PersonalLayer] = []
     var studioMediaOrder: [UUID]?
     var retainedItems: [PersonalLayer] { items + offPaperMedia }
+    var requiresSystemMotionReader:Bool {retainedItems.contains{$0.decorationMotion?.isSystemPreset == true} || studio?.requiresSystemMotionReader == true}
     var requiresElementMaskReader:Bool {retainedItems.contains{$0.elementMask != nil} || studio?.requiresElementMaskReader == true}
     var studioMediaCandidates: [PersonalLayer] {
         let media=retainedItems.filter(\.studioMedia)
@@ -1042,6 +1043,7 @@ struct PersonalNotebook: Codable, Equatable {
     var paperBackgrounds:[PaperBackgroundAsset]?
     var savedLayouts:[JournalSavedLayout]?
     var savedCalendars:[JournalSavedCalendar]?
+    var requiresSystemMotionReader:Bool {pages.values.contains(where: \.requiresSystemMotionReader) || (deletedPages ?? [:]).values.contains(where: \.requiresSystemMotionReader)}
     var requiresElementMaskReader:Bool {pages.values.contains(where: \.requiresElementMaskReader) || (deletedPages ?? [:]).values.contains(where: \.requiresElementMaskReader)}
     var requiresOffPaperReader:Bool {
         pages.values.contains{!$0.offPaperMedia.isEmpty} || (deletedPages ?? [:]).values.contains{!$0.offPaperMedia.isEmpty}
@@ -3951,8 +3953,8 @@ final class PersonalStore: ObservableObject {
 
     func studioFile(_ recipe:MomentTemplate) throws -> Data {
         let asset=recipe.background
-        if asset == nil && !recipe.requiresElementMaskReader {return try JSONEncoder().encode(recipe)}
-        let package=StudioPackage(version:recipe.requiresElementMaskReader ? 2:1,template:recipe,still:asset.flatMap{bytes($0.still)},movie:asset?.movie.flatMap{bytes($0)})
+        if asset == nil && !recipe.requiresElementMaskReader && !recipe.requiresSystemMotionReader {return try JSONEncoder().encode(recipe)}
+        let package=StudioPackage(version:recipe.requiresSystemMotionReader ? 3:recipe.requiresElementMaskReader ? 2:1,template:recipe,still:asset.flatMap{bytes($0.still)},movie:asset?.movie.flatMap{bytes($0)})
         try package.validate()
         let data=try JSONEncoder().encode(package)
         guard data.count<=StudioPackage.limit else {throw PersonalStorageError.backupTooLarge}
@@ -6132,7 +6134,7 @@ final class PersonalStore: ObservableObject {
             guard let data = bytes(key) else { throw PersonalStorageError.invalid }
             return (key, data)
         })
-        let version=MomentsSchema.backupVersion(capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader,editor:notebook.requiresEditorReader,offPaper:notebook.requiresOffPaperReader,elementMask:notebook.requiresElementMaskReader)
+        let version=MomentsSchema.backupVersion(capture:notebook.requiresCaptureReader,composition:notebook.requiresCompositionReader,v31:notebook.requiresV31Reader,art:notebook.requiresArtReader,paperBackground:notebook.requiresPaperBackgroundReader,editor:notebook.requiresEditorReader,offPaper:notebook.requiresOffPaperReader,elementMask:notebook.requiresElementMaskReader,systemMotion:notebook.requiresSystemMotionReader)
         let backup = try JSONEncoder().encode(PersonalBackup(version:version, notebook:notebook, media:media))
         guard backup.count <= Self.backupLimit else { throw PersonalStorageError.backupTooLarge }
         return backup
@@ -6315,7 +6317,9 @@ final class PersonalStore: ObservableObject {
                 page.items[index].photoMovie=nil
                 page.items[index].dynamicSticker=nil
                 page.items[index].motionPaused=nil
-                page.items[index].decorationMotion=nil
+                // Static Work exchange retains the exact bundled poster, not private media.
+                if page.items[index].decorationMotion?.isSystemPreset == true {page.items[index].decorationMotion?.paused=true}
+                else {page.items[index].decorationMotion=nil}
                 page.items[index].artOriginal=nil
                 page.items[index].artColorBase=nil
                 page.items[index].collectionStickerID=nil
@@ -6324,7 +6328,7 @@ final class PersonalStore: ObservableObject {
             page.representative=representative
             manifest.pages.append(WorkPageRecord(title:String(pageLabel(key).prefix(100)),page:page))
         }
-        let version=MomentsSchema.workVersion(extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader},paperBackground:manifest.pages.contains{$0.page.paperBackground != nil},editor:manifest.pages.contains{$0.page.requiresEditorReader},elementMask:manifest.pages.contains{$0.page.requiresElementMaskReader})
+        let version=MomentsSchema.workVersion(extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader},paperBackground:manifest.pages.contains{$0.page.paperBackground != nil},editor:manifest.pages.contains{$0.page.requiresEditorReader},elementMask:manifest.pages.contains{$0.page.requiresElementMaskReader},systemMotion:manifest.pages.contains{$0.page.requiresSystemMotionReader})
         manifest.version=version;manifest.minimumReader=version
         return WorkSelection(manifest:manifest,mediaDirectory:mediaDirectory)
     }
@@ -6474,7 +6478,7 @@ final class PersonalStore: ObservableObject {
     func restore(_ data: Data) throws {
         guard data.count <= Self.backupLimit, pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
         let backup = try JSONDecoder().decode(PersonalBackup.self, from: data)
-        guard MomentsSchema.acceptsBackup(backup.version,capture:backup.notebook.requiresCaptureReader,composition:backup.notebook.requiresCompositionReader,art:backup.notebook.requiresArtReader,paperBackground:backup.notebook.requiresPaperBackgroundReader,editor:backup.notebook.requiresEditorReader,offPaper:backup.notebook.requiresOffPaperReader,elementMask:backup.notebook.requiresElementMaskReader),
+        guard MomentsSchema.acceptsBackup(backup.version,capture:backup.notebook.requiresCaptureReader,composition:backup.notebook.requiresCompositionReader,art:backup.notebook.requiresArtReader,paperBackground:backup.notebook.requiresPaperBackgroundReader,editor:backup.notebook.requiresEditorReader,offPaper:backup.notebook.requiresOffPaperReader,elementMask:backup.notebook.requiresElementMaskReader,systemMotion:backup.notebook.requiresSystemMotionReader),
               Self.referencedKeys(backup.notebook) == Set(backup.media.keys) else { throw PersonalStorageError.invalid }
         try Self.validateNotebook(backup.notebook)
         let movies=Self.paperMovieKeys(backup.notebook)

@@ -18,6 +18,9 @@ targets:
         excludes:
           - PrivacyInfo.xcprivacy
           - ReleaseNotesHistory.json
+          - SystemMotionAssets
+      - path: App/SystemMotionAssets
+        buildPhase: resources
       - path: App/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: App/ReleaseNotesHistory.json

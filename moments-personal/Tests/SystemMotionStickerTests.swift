@@ -21,6 +21,13 @@ final class SystemMotionStickerTests:XCTestCase {
             XCTAssertTrue(recipe.valid)
             XCTAssertEqual(try JSONDecoder().decode(JournalDecorationMotion.self,from:JSONEncoder().encode(recipe)),recipe)
             XCTAssertTrue(VectorKitBundle.valid(preset.placement(day:"2026-12-15")))
+            let url=try XCTUnwrap(JournalSystemMotionFrames.resourceURL(preset),preset.rawValue)
+            let pack=try XCTUnwrap(JournalSystemMotionPack(Data(contentsOf:url)),preset.rawValue)
+            for index in 0..<60 {XCTAssertNotNil(pack.png(index),preset.rawValue)}
+            XCTAssertNil(pack.png(60))
+            XCTAssertTrue(JournalSystemMotionFrames.shared.available(preset))
+            let sample=try XCTUnwrap(JournalSystemMotionFrames.shared.frame(preset,index:36))
+            XCTAssertEqual(sample.width,320);XCTAssertEqual(sample.height,320)
             let renderer=ImageRenderer(content:JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase).frame(width:160,height:160))
             renderer.scale=1
             let poster=try XCTUnwrap(renderer.uiImage,preset.rawValue)
@@ -54,6 +61,30 @@ final class SystemMotionStickerTests:XCTestCase {
         let reopened=PersonalStore(root:root)
         XCTAssertEqual(reopened.page(day).items.first(where:{$0.id==first.id})?.decorationMotion?.systemPreset,preset)
         XCTAssertEqual(reopened.page(day).items.first(where:{$0.id==second.id})?.decorationMotion?.systemPreset,preset)
-        XCTAssertNoThrow(try reopened.backup())
+        let backup=try reopened.backup()
+        let destination=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:destination)}
+        let restored=PersonalStore(root:destination)
+        try restored.restore(backup)
+        XCTAssertEqual(restored.page(day).items.first(where:{$0.id==first.id})?.decorationMotion?.systemPreset,preset)
+        XCTAssertTrue(restored.notebook.requiresSystemMotionReader)
+        XCTAssertEqual(restored.notebook.stickers.keys.sorted(),personal.keys.sorted())
+        XCTAssertEqual(restored.notebook.dailyStickers?.count,daily?.count)
+    }
+    func testUnknownPresetRoundTripAndReaderGates() throws {
+        let data=Data(#"{"effect":"Sparkle","speed":1,"paused":false,"systemPreset":"future-nebula-v2"}"#.utf8)
+        let recipe=try JSONDecoder().decode(JournalDecorationMotion.self,from:data)
+        XCTAssertTrue(recipe.valid);XCTAssertTrue(recipe.isSystemPreset)
+        XCTAssertNil(recipe.systemPreset);XCTAssertEqual(recipe.systemPresetID,"future-nebula-v2")
+        XCTAssertEqual(try JSONDecoder().decode(JournalDecorationMotion.self,from:JSONEncoder().encode(recipe)),recipe)
+        XCTAssertEqual(MomentsSchema.backupVersion(capture:false,composition:false,v31:false,editor:true,systemMotion:true),11)
+        XCTAssertFalse(MomentsSchema.acceptsBackup(10,capture:false,composition:false,editor:true,systemMotion:true))
+        XCTAssertTrue(MomentsSchema.acceptsBackup(11,capture:false,composition:false,editor:true,systemMotion:true))
+        XCTAssertEqual(MomentsSchema.archiveVersion(capture:false,composition:false,v31:false,editor:true,systemMotion:true),12)
+        XCTAssertFalse(MomentsSchema.acceptsArchive(11,capture:false,composition:false,editor:true,systemMotion:true))
+        XCTAssertTrue(MomentsSchema.acceptsArchive(12,capture:false,composition:false,editor:true,systemMotion:true))
+        XCTAssertEqual(MomentsSchema.workVersion(extendedPage:true,editor:true,systemMotion:true),6)
+        XCTAssertFalse(MomentsSchema.acceptsWork(5,minimumReader:5,extendedPage:true,editor:true,systemMotion:true))
+        XCTAssertTrue(MomentsSchema.acceptsWork(6,minimumReader:6,extendedPage:true,editor:true,systemMotion:true))
     }
 }

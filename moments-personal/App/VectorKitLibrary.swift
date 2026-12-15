@@ -93,8 +93,9 @@ struct VectorKitLibrary: View {
     }
     private var motionPresets:[JournalSystemMotionPreset] {
         guard addAnimated != nil else{return []}
-        if searchTerm.isEmpty {return activeCategory=="motion" ? JournalSystemMotionPreset.allCases:[]}
-        return JournalSystemMotionPreset.allCases.filter{$0.matches(searchTerm)}
+        let available=JournalSystemMotionPreset.allCases.filter{JournalSystemMotionFrames.shared.available($0)}
+        if searchTerm.isEmpty {return activeCategory=="motion" ? available:[]}
+        return available.filter{$0.matches(searchTerm)}
     }
     private func categoryName(_ value:String)->String {
         value=="Dynamic" && MomentL10n.locale.identifier.lowercased().hasPrefix("zh") ? "动态":MomentL10n.text(value)
