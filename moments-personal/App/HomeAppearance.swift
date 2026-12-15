@@ -100,6 +100,7 @@ struct NotebookMaterialCover: View {
     let appearance: NotebookCoverAppearance
     let name: String
     let store: PersonalStore
+    var previewURL: URL? = nil
     var body: some View {
         GeometryReader { geometry in
             let w = geometry.size.width
@@ -112,10 +113,20 @@ struct NotebookMaterialCover: View {
                 }
                 ZStack {
                     appearance.color.color
-                    if let photo = appearance.photo, appearance.source == .photo || appearance.source == .framed {
-                        PaperBackgroundSurface(asset: photo, store: store, image: nil, play: false, framing: .initial)
+                    if (appearance.photo != nil || previewURL != nil) && (appearance.source == .photo || appearance.source == .framed) {
+                        Group {
+                            if let photo=appearance.photo {
+                                PaperBackgroundSurface(asset:photo,store:store,image:nil,play:false,framing:.initial)
+                            } else if let previewURL {
+                                AsyncImage(url:previewURL) {phase in
+                                    if case .success(let image)=phase {image.resizable().scaledToFill()}
+                                    else {Color.clear}
+                                }
+                            }
+                        }
                             .frame(width: appearance.source == .framed ? w*0.58 : w,
                                    height: appearance.source == .framed ? h*0.43 : h)
+                            .clipped()
                             .overlay {
                                 if appearance.source == .framed { Rectangle().strokeBorder(appearance.ink.opacity(0.5), lineWidth: 1) }
                             }
@@ -145,8 +156,9 @@ struct NotebookMaterialCover: View {
                             .tracking(w*0.012).lineLimit(1).minimumScaleFactor(0.45)
                             .padding(.horizontal, w*0.11)
                         Spacer(minLength: 0)
-                        Image(systemName: "sparkle").font(.system(size: max(7, w*0.05), weight: .light))
-                            .accessibilityHidden(true)
+                        Text(String(Calendar.current.component(.year, from:Date())))
+                            .font(.system(size:max(6,w*0.065),weight:.light,design:.serif))
+                            .tracking(w*0.012).accessibilityHidden(true)
                     }
                     .padding(.top, h*(appearance.source == .solid ? 0.12 : 0.12))
                     .padding(.bottom, h*0.075)
@@ -386,7 +398,7 @@ struct NotebookCoverAppearanceEditor: View {
             }
             .navigationTitle(studioText("手帐封面", "Notebook cover"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { save(); dismiss() } } }
+             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { save(); dismiss() }.disabled(importing || pendingScene != nil || pendingCover != nil) } }
         }
         .task(id: draft) {
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
