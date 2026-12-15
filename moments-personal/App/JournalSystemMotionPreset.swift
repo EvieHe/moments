@@ -21,8 +21,20 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
     case littleCat="little-cat-v2"
     case littleSnowman="little-snowman-v2"
     case littleSwimmer="little-swimmer-v2"
-    static let catalog:[Self]=[.surfaceOrbit,.typographyRing,.letterRain,.refinedGoldOrbit,.quietSteam,.christmasTrace,.cloudSnow,.cloudDust,.colorShower,.goldTree,.silverTree,.blueDrops,.rainbowGlint,.musicNotes,.littleStars,.littleCat,.littleSnowman,.littleSwimmer]
-    var isCoffeeMotion:Bool {Self.catalog.contains(self)}
+    case fullLightTree="full-light-tree-v1"
+    case frostCrystalTree="frost-crystal-tree-v1"
+    case winterEvergreenTree="winter-evergreen-tree-v1"
+    case champagnePearlTree="champagne-pearl-tree-v1"
+    static let originalCatalog:[Self]=[.surfaceOrbit,.typographyRing,.letterRain,.refinedGoldOrbit,.quietSteam,.christmasTrace,.cloudSnow,.cloudDust,.colorShower,.goldTree,.silverTree,.blueDrops,.rainbowGlint,.musicNotes,.littleStars,.littleCat,.littleSnowman,.littleSwimmer]
+    static let christmasAssets:[Self]=[.fullLightTree,.frostCrystalTree,.winterEvergreenTree,.champagnePearlTree]
+    static var catalog:[Self] {
+        guard christmasAssets.allSatisfy({JournalSystemMotionFrames.shared.available($0)}) else{return originalCatalog}
+        return originalCatalog.filter{![Self.christmasTrace,.goldTree,.silverTree].contains($0)} + christmasAssets
+    }
+    var isR11Asset:Bool {Self.christmasAssets.contains(self)}
+    var isCoffeeMotion:Bool {Self.originalCatalog.contains(self) || isR11Asset}
+    var usesProceduralMotion:Bool {isCoffeeMotion && !isR11Asset}
+    var cycleDuration:Double {isR11Asset ? 5.2:Self.duration}
     var supportsPerspective:Bool {
         switch self {case .surfaceOrbit,.typographyRing,.refinedGoldOrbit,.christmasTrace,.goldTree,.silverTree:return true;default:return false}
     }
@@ -56,6 +68,10 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
         case .littleCat:return "Little cat"
         case .littleSnowman:return "Little snowman"
         case .littleSwimmer:return "Little swimmer"
+        case .fullLightTree:return "Full light tree"
+        case .frostCrystalTree:return "Frost crystal"
+        case .winterEvergreenTree:return "Winter evergreen"
+        case .champagnePearlTree:return "Champagne pearl"
         }
     }
     var chinese:String {
@@ -86,6 +102,10 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
         case .littleCat:return "小猫"
         case .littleSnowman:return "小雪人"
         case .littleSwimmer:return "泳圈小人"
+        case .fullLightTree:return "光轨圣诞树"
+        case .frostCrystalTree:return "冰晶霜树"
+        case .winterEvergreenTree:return "冬夜松树"
+        case .champagnePearlTree:return "香槟丝绒树"
         }
     }
     var name:String {MomentL10n.locale.identifier.lowercased().hasPrefix("zh") ? chinese:english}
@@ -114,6 +134,7 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
         case .littleCat:return "cat doodle 猫 简笔画"
         case .littleSnowman:return "snowman winter 雪人"
         case .littleSwimmer:return "swim float doodle 泳圈 小人"
+        case .fullLightTree,.frostCrystalTree,.winterEvergreenTree,.champagnePearlTree:return "Christmas tree festive winter light 圣诞树 圣诞 节日 冬天 松树"
         }
     }
     func matches(_ term:String)->Bool {
@@ -122,8 +143,8 @@ enum JournalSystemMotionPreset:String,Codable,CaseIterable,Identifiable {
     }
     static let duration:Double=3
     var posterPhase:Double {Double(JournalSystemMotionPack.posterIndex)/Double(JournalSystemMotionPack.frameCount)}
-    static func phase(seconds:Double,speed:Double=1)->Double {
-        guard seconds.isFinite,speed.isFinite,speed>0 else{return 0.60}
+    static func phase(seconds:Double,speed:Double=1,duration:Double=Self.duration)->Double {
+        guard seconds.isFinite,speed.isFinite,speed>0,duration.isFinite,duration>0 else{return 0.60}
         let value=(seconds*speed/duration).truncatingRemainder(dividingBy:1)
         return value<0 ? value+1:value
     }
@@ -166,7 +187,7 @@ final class JournalSystemMotionFrames:@unchecked Sendable {
         packs.setObject(SystemMotionPackBox(value),forKey:key,cost:data.count)
         return value
     }
-    func available(_ preset:JournalSystemMotionPreset)->Bool {preset.isCoffeeMotion || pack(preset) != nil}
+    func available(_ preset:JournalSystemMotionPreset)->Bool {preset.usesProceduralMotion || pack(preset) != nil}
     func frame(_ preset:JournalSystemMotionPreset,index:Int,maximum:Int=320)->CGImage? {
         let size=maximum<=128 ? 128:320
         let key="\(preset.rawValue)|\(index)|\(size)" as NSString
@@ -207,10 +228,11 @@ struct JournalSystemMotionArtwork:View {
     var brightness:Double=1
     var text:String="HAVE A NICE DAY"
     var body:some View {
-        if preset.isCoffeeMotion {
+        if preset.usesProceduralMotion {
             JournalCoffeeMotionArtwork(preset:preset,phase:phase,perspective:perspective,brightness:brightness,text:text)
         } else if let image=JournalSystemMotionFrames.shared.frame(preset,index:JournalSystemMotionPack.index(phase:phase),maximum:maximum) {
-            Image(decorative:image,scale:1).resizable().scaledToFit().allowsHitTesting(false)
+            Image(decorative:image,scale:1).resizable().scaledToFit()
+                .brightness(preset.isR11Asset ? (brightness-1)*0.25:0).allowsHitTesting(false)
         } else {JournalSystemMotionMissing()}
     }
 }
@@ -219,6 +241,7 @@ struct JournalSystemMotionPlayback:View {
     let speed:Double
     let rate:Int
     var maximum=320
+    var brightness:Double=1
     @State private var frame:CGImage?
     @State private var framePreset:JournalSystemMotionPreset?
     private struct Config:Equatable {
@@ -231,15 +254,15 @@ struct JournalSystemMotionPlayback:View {
         let config=Config(preset:preset,speed:speed,rate:max(1,min(20,rate)),maximum:maximum)
         Group {
             if let frame,framePreset==preset {
-                Image(decorative:frame,scale:1).resizable().scaledToFit()
-            } else {JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase,maximum:maximum)}
+                Image(decorative:frame,scale:1).resizable().scaledToFit().brightness(preset.isR11Asset ? (brightness-1)*0.25:0)
+            } else {JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase,maximum:maximum,brightness:brightness)}
         }.allowsHitTesting(false)
         .task(id:config) {
             let clock=ContinuousClock(),tick=Duration.nanoseconds(Int64(1_000_000_000/config.rate))
             var last:Int?
             while !Task.isCancelled {
                 let deadline=clock.now+tick
-                let phase=JournalSystemMotionPreset.phase(seconds:ProcessInfo.processInfo.systemUptime,speed:config.speed)
+                let phase=JournalSystemMotionPreset.phase(seconds:ProcessInfo.processInfo.systemUptime,speed:config.speed,duration:config.preset.cycleDuration)
                 let index=JournalSystemMotionPack.index(phase:phase)
                 if index != last {
                     let next=await JournalSystemMotionFrames.shared.asyncFrame(config.preset,index:index,maximum:config.maximum)
@@ -269,7 +292,7 @@ struct JournalSystemMotionPreview:View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body:some View {
         if animate && scenePhase == .active && !reduced {
-            if preset.isCoffeeMotion {
+            if preset.usesProceduralMotion {
                 JournalCoffeeMotionPlayback(preset:preset,speed:1,rate:4)
             } else {
                 JournalSystemMotionPlayback(preset:preset,speed:1,rate:4,maximum:128)

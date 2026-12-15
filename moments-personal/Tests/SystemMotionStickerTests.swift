@@ -7,7 +7,7 @@ import UIKit
 final class SystemMotionStickerTests:XCTestCase {
     func testCatalogStableIDsTimingAndLegacyRecipe() throws {
         XCTAssertEqual(JournalSystemMotionPreset.allCases.filter{!$0.isCoffeeMotion}.map(\.rawValue),["frost-tree","light-tree","mini-fireworks","gold-orbit","stardust","steam","heart","snow"])
-        XCTAssertEqual(JournalSystemMotionPreset.catalog.map(\.rawValue),["surface-orbit-v2","typography-ring-v2","letter-rain-v2","gold-orbit-v2","quiet-steam-v2","christmas-trace-v2","cloud-snow-v2","cloud-dust-v2","color-shower-v2","gold-tree-v2","silver-tree-v2","blue-drops-v2","rainbow-glint-v2","music-notes-v2","little-stars-v2","little-cat-v2","little-snowman-v2","little-swimmer-v2"])
+        XCTAssertEqual(JournalSystemMotionPreset.originalCatalog.map(\.rawValue),["surface-orbit-v2","typography-ring-v2","letter-rain-v2","gold-orbit-v2","quiet-steam-v2","christmas-trace-v2","cloud-snow-v2","cloud-dust-v2","color-shower-v2","gold-tree-v2","silver-tree-v2","blue-drops-v2","rainbow-glint-v2","music-notes-v2","little-stars-v2","little-cat-v2","little-snowman-v2","little-swimmer-v2"])
         XCTAssertEqual(JournalSystemMotionPreset.duration,3)
         XCTAssertEqual(JournalSystemMotionPreset.phase(seconds:3),0,accuracy:0.0001)
         XCTAssertEqual(JournalSystemMotionPreset.phase(seconds:1.5,speed:2),0,accuracy:0.0001)
@@ -46,9 +46,33 @@ final class SystemMotionStickerTests:XCTestCase {
             XCTAssertNotEqual(poster.pngData(),other.uiImage?.pngData(),preset.rawValue+" changes with time")
         }
     }
+    func testApprovedChristmasAssetPacks() throws {
+        let presets=JournalSystemMotionPreset.christmasAssets
+        XCTAssertEqual(presets.count,4)
+        XCTAssertEqual(JournalSystemMotionPreset.phase(seconds:5.2,duration:5.2),0,accuracy:0.0001)
+        let available=presets.filter{JournalSystemMotionFrames.shared.available($0)}
+        // Atomic asset delivery: never expose a partial set.
+        if available.isEmpty {
+            XCTAssertEqual(JournalSystemMotionPreset.catalog,JournalSystemMotionPreset.originalCatalog)
+            return
+        }
+        XCTAssertEqual(available,presets)
+        for preset in presets {
+            XCTAssertFalse(preset.usesProceduralMotion)
+            XCTAssertFalse(preset.supportsPerspective)
+            XCTAssertEqual(JournalDecorationMotion(systemPreset:preset).cycleDuration,5.2)
+            let url=try XCTUnwrap(JournalSystemMotionFrames.resourceURL(preset))
+            let pack=try XCTUnwrap(JournalSystemMotionPack(Data(contentsOf:url)))
+            for i in 0..<60 {XCTAssertNotNil(pack.png(i))}
+            let poster=try XCTUnwrap(JournalSystemMotionFrames.shared.frame(preset,index:36))
+            XCTAssertEqual(poster.width,320);XCTAssertEqual(poster.height,320)
+            XCTAssertNotEqual(pack.png(10),pack.png(36))
+            XCTAssertTrue(JournalSystemMotionPreset.catalog.contains(preset))
+        }
+    }
     func testCoffeeMotionParametersAndPoster() throws {
-        XCTAssertEqual(JournalSystemMotionPreset.catalog.filter(\.supportsPerspective).count,6)
-        for preset in JournalSystemMotionPreset.catalog {
+        XCTAssertEqual(JournalSystemMotionPreset.originalCatalog.filter(\.supportsPerspective).count,6)
+        for preset in JournalSystemMotionPreset.originalCatalog {
             var recipe=JournalDecorationMotion(systemPreset:preset)
             XCTAssertEqual(recipe.resolvedPerspective,0.36)
             XCTAssertEqual(recipe.resolvedBrightness,1)

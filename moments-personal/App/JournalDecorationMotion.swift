@@ -29,7 +29,7 @@ struct JournalDecorationMotion:Codable,Equatable {
         }
         return result
     }
-    var cycleDuration:Double {isSystemPreset ? JournalSystemMotionPreset.duration:2.5}
+    var cycleDuration:Double {isSystemPreset ? (systemPreset?.cycleDuration ?? JournalSystemMotionPreset.duration):2.5}
     var valid:Bool {
         speed.isFinite && (0.5...2).contains(speed) &&
         (perspective.map{$0.isFinite && (0.12...0.85).contains($0)} ?? true) &&
@@ -90,16 +90,16 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
         if let recipe,recipe.valid,recipe.isSystemPreset {
             if let preset=recipe.systemPreset {
                 if !recipe.paused,let sampleTime,sampleTime.isFinite {
-                    presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:sampleTime,speed:recipe.speed))
+                    presetArtwork(preset,phase:JournalSystemMotionPreset.phase(seconds:sampleTime,speed:recipe.speed,duration:preset.cycleDuration))
                 } else if playing,systemAllowed,!recipe.paused,scenePhase == .active,!reducedMotion {
-                    if preset.isCoffeeMotion {
+                    if preset.usesProceduralMotion {
                         masked(JournalCoffeeMotionPlayback(preset:preset,speed:recipe.speed,
                             rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),
                             perspective:recipe.resolvedPerspective,brightness:recipe.resolvedBrightness,text:recipe.resolvedRingText)
                             .opacity(layer?.displayOpacity ?? 1))
                     } else {
                         masked(JournalSystemMotionPlayback(preset:preset,speed:recipe.speed,
-                            rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad))
+                            rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),brightness:recipe.resolvedBrightness)
                             .opacity(layer?.displayOpacity ?? 1))
                     }
                 } else {presetArtwork(preset,phase:preset.posterPhase)}
