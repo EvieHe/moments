@@ -850,7 +850,7 @@ struct DailyCollectionBrowser: View {
             weekStrip
             dailyPager
             footer
-        }.foregroundStyle(ink).background(paper)
+        }.foregroundStyle(ink).background(paper.ignoresSafeArea())
             .onPreferenceChange(DailyCollectionViewport.self) {densityViewport=$0}
             .simultaneousGesture(edgeBackGesture)
             .alert(MomentL10n.text("Edit place"),isPresented:Binding(get:{placeEditingID != nil},set:{if !$0 {placeEditingID=nil}})) {

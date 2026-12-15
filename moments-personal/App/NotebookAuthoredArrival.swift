@@ -97,8 +97,8 @@ struct NotebookAuthoredLayerSample:ViewModifier {
             let t=min(1,max(0,(time-NotebookArrivalPolicy.delay(layer,order:order))/0.20))
             let remaining=1-t
             let q=1-remaining*remaining*remaining
-            content.opacity(q).offset(y:CGFloat(1-q)*(layer.isPhoto ? 2:5))
-                .scaleEffect(1-CGFloat(1-q)*(layer.isPhoto ? 0.006:0.025))
+            content.opacity(q).offset(y:CGFloat(1-q)*(layer.isPhoto ? 4:5))
+                .scaleEffect(1-CGFloat(1-q)*(layer.isPhoto ? 0.015:0.025))
         } else {
             content.modifier(StudioSample(seconds:enabled ? (sampleTime ?? time):nil,recipe:effective,order:order))
         }

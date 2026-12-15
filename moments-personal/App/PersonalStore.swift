@@ -362,6 +362,22 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoContentWidth:Double {photoFrameWidth ?? min(190,300*logicalAspect)}
     var photoContentHeight:Double {photoFrameHeight ?? photoContentWidth/logicalAspect}
     var explicitPhotoFrame:Bool {photoFrameWidth != nil && photoFrameHeight != nil}
+    var preservesStudioPhotoFrame:Bool {
+        isPhoto && !isEmptyPhotoFrame && locked != true && studioSlotIndex != nil && explicitPhotoFrame
+    }
+    func studioPhotoReframe(delta:CGSize,frame:CGSize,zoom:Double=1,focus:CGPoint=CGPoint(x:0.5,y:0.5))->PersonalLayer {
+        guard preservesStudioPhotoFrame,delta.width.isFinite,delta.height.isFinite,
+              frame.width.isFinite,frame.height.isFinite,frame.width>0,frame.height>0,
+              zoom.isFinite,zoom>0 else{return self}
+        let rect=effectivePhotoCrop
+        let source=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
+        guard source.valid else{return self}
+        let local=EditorV3Geometry.rotatedVector(CGPoint(x:delta.width,y:delta.height),angle:-angle)
+        var next=self
+        next.crop=EditorV3Geometry.focusedCrop(source,dx:local.x/frame.width,dy:local.y/frame.height,
+            zoom:zoom,anchor:focus)
+        return next
+    }
     func resizingPhotoFrame(width:Double?=nil,height:Double?=nil)->PersonalLayer {
         guard isPhoto else{return self}
         var next=self
@@ -1322,6 +1338,7 @@ final class PersonalStore: ObservableObject {
     private var visibleDayCache:[String]?
     private var dailyIndexRevision: UInt64?
     private var dailyIndex: [String: [DailyStickerRecord]] = [:]
+    private var dailyRibbonIndex:[String:[DailyStickerRecord]]=[:]
     private var dailyDateIndex: [String] = []
     private var dailyFirstByAsset: [String: DailyStickerRecord] = [:]
     private var movieIndexRevision:UInt64?
@@ -2912,6 +2929,7 @@ final class PersonalStore: ObservableObject {
                 guard added.count==incoming.count else{throw PersonalStorageError.invalid}
                 for key in stickerIDs {value.stickers[key]?.lastUsed = .now}
                 if collect {try registerCreationStickers(prepared.records,in:&value,scope:nil,day:day)}
+                try recordNewPageExtractions(prepared.records,stills:prepared.stills,day:day,in:&value)
                 value.books?[index].pageOrder.append(pageID)
                 value.books?[index].lastPage=pageID
                 value.books?[index].updated = .now
@@ -3133,13 +3151,50 @@ final class PersonalStore: ObservableObject {
                     value.stickers[key]?.collectionID=scope
                 } else if assignDefault {value.stickers[key]?.collectionID=nil}
             } else {
-                guard value.retainedDailyStickers?[key]==nil else{throw PersonalStorageError.invalid}
-                var record=PersonalSticker(id:key,sourcePhoto:source,day:day,created:.now)
-                if let cutout=bytes(key),let original=bytes(source) {record.freeImportBaseEdge=Self.freeStickerBaseEdge(cutout:cutout,source:original)}
-                record.dynamicSticker=motion;record.collectionID=scope
-                value.stickers[key]=record
+                // Explicit Collect can promote a daily-only asset without
+                // dropping its display settings or changing earlier records.
+                if var retained=value.retainedDailyStickers?[key] {
+                    guard retained.dynamicSticker==motion,motion==nil || retained.sourcePhoto==source else{throw PersonalStorageError.invalid}
+                    retained.collectionID=scope
+                    value.retainedDailyStickers?[key]=nil
+                    value.stickers[key]=retained
+                } else {
+                    var record=PersonalSticker(id:key,sourcePhoto:source,day:day,created:.now)
+                    if let cutout=bytes(key),let original=bytes(source) {record.freeImportBaseEdge=Self.freeStickerBaseEdge(cutout:cutout,source:original)}
+                    record.dynamicSticker=motion;record.collectionID=scope
+                    value.stickers[key]=record
+                }
             }
         }
+    }
+
+    // Called inside the same durable page transaction. The daily collection
+    // records new extraction, not every ordinary photo or library reference.
+    private func recordNewPageExtractions(_ extracted:[CreationStickerRecord],stills:[String:Data],
+                                          day:String,in value:inout PersonalNotebook)throws {
+        guard !extracted.isEmpty else{return}
+        guard PersonalDay.date(day) != nil,day<=PersonalDay.today else{throw PersonalStorageError.invalid}
+        var records=value.dailyStickers ?? []
+        var seen=Set(records.filter{$0.day==day}.map{$0.asset+":"+$0.source})
+        var retained=value.retainedDailyStickers ?? [:]
+        for (key,source,motion) in extracted {
+            if let existing=value.stickers[key] ?? retained[key] {
+                guard existing.dynamicSticker==motion,motion==nil || existing.sourcePhoto==source else{throw PersonalStorageError.invalid}
+            }
+            guard seen.insert(key+":"+source).inserted else{continue}
+            guard let original=stills[source] else{throw PersonalStorageError.invalid}
+            let now=Date()
+            if value.stickers[key]==nil,retained[key]==nil {
+                var sticker=PersonalSticker(id:key,sourcePhoto:source,day:day,created:now)
+                if let cutout=stills[key] {sticker.freeImportBaseEdge=Self.freeStickerBaseEdge(cutout:cutout,source:original)}
+                sticker.dynamicSticker=motion
+                retained[key]=sticker
+            }
+            records.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:source,recorded:now,
+                metadata:DailyPhotoMetadata.read(original,override:nil)))
+        }
+        value.dailyStickers=records
+        if !retained.isEmpty {value.retainedDailyStickers=retained}
     }
 
     func collectCreationStickers(_ prepared:[JournalLayoutPreparedMedia],scope:UUID?,day:String,assignDefault:Bool=false)throws->[String] {
@@ -3216,7 +3271,11 @@ final class PersonalStore: ObservableObject {
                 } else {
                     added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic,natural:!automatic)
                 }
-                if collect {try registerCreationStickers(staged.records,in:&value,scope:nil,day:PersonalDay.today)}
+                let namedDay=value.pageNames?[day]
+                let recordDay=PersonalDay.date(day) != nil ? day :
+                    (namedDay.flatMap{PersonalDay.date($0) != nil && $0<=PersonalDay.today ? $0:nil} ?? PersonalDay.today)
+                if collect {try registerCreationStickers(staged.records,in:&value,scope:nil,day:recordDay)}
+                try recordNewPageExtractions(staged.records,stills:staged.stills,day:recordDay,in:&value)
                 for key in stickerIDs {value.stickers[key]?.lastUsed = .now}
                 try Self.save(page,day:day,in:&value)
                 try Self.validateNotebook(value)
@@ -5273,7 +5332,8 @@ final class PersonalStore: ObservableObject {
     /// create a layout group, update a template, or re-run packing.
     func applyDirectSlotCrop(_ proposed:PersonalPage,source:PersonalPage,id:UUID,day:String)throws {
         guard let i=source.items.firstIndex(where:{$0.id==id}),proposed.items.map(\.id)==source.items.map(\.id),
-              source.items[i].isPhoto,source.items[i].locked != true,source.items[i].directLayoutGroup != nil,
+              source.items[i].isPhoto,source.items[i].locked != true,
+              (source.items[i].directLayoutGroup != nil || source.items[i].preservesStudioPhotoFrame),
               let crop=proposed.items[i].crop,crop.valid else{throw PersonalStorageError.invalid}
         var expected=source
         expected.items[i].crop=crop
@@ -6465,6 +6525,12 @@ final class PersonalStore: ObservableObject {
         guard dailyIndexRevision != contentRevision else { return }
         let records=notebook.dailyStickers ?? []
         dailyIndex = Dictionary(grouping: records, by: \.day)
+        dailyRibbonIndex=dailyIndex.mapValues { group in
+            group.enumerated().sorted {
+                if $0.element.recorded == $1.element.recorded {return $0.offset > $1.offset}
+                return $0.element.recorded > $1.element.recorded
+            }.map(\.element)
+        }
         dailyFirstByAsset = Dictionary(records.map { ($0.asset,$0) }, uniquingKeysWith: { first,_ in first })
         dailyDateIndex = dailyIndex.keys.sorted()
         dailyIndexRevision = contentRevision
@@ -6478,10 +6544,8 @@ final class PersonalStore: ObservableObject {
     // Rail focus is independent of the calendar's authored representative and
     // the daily collection's established storage order.
     func dailyRibbonRecords(_ day:String)->[DailyStickerRecord] {
-        dailyRecords(day).enumerated().sorted {
-            if $0.element.recorded == $1.element.recorded {return $0.offset > $1.offset}
-            return $0.element.recorded > $1.element.recorded
-        }.map(\.element)
+        refreshDailyIndex()
+        return dailyRibbonIndex[day] ?? []
     }
 
     func nearestDailyDate(_ day: String, direction: Int, today: String = PersonalDay.today) -> String? {

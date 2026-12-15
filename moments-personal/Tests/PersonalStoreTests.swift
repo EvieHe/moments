@@ -686,6 +686,39 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertFalse(store.canRedoEdit)
     }
 
+    func testNewExtractionCreatesDailyRecordWithoutImplicitCollectionOrDuplicate() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let original=try png(.red),cutout=try png(.blue)
+        let prepared=JournalLayoutPreparedMedia.sticker(.still(original:original,cutout:cutout))
+        let created=try store.createImportedPage([],in:.diary,day:day,automatic:false,extracted:[prepared])
+        XCTAssertEqual(store.dailyRecords(day).count,1)
+        XCTAssertEqual(store.dailyRibbonRecords(day).first?.asset,PersonalStore.digest(cutout))
+        XCTAssertTrue(store.notebook.stickers.isEmpty)
+        XCTAssertNotNil(store.dailySticker(PersonalStore.digest(cutout)))
+        XCTAssertEqual(store.displayPage(created.key).layers.count,1)
+        _=try store.createImportedPage([],in:.diary,day:day,automatic:false,extracted:[prepared])
+        XCTAssertEqual(store.dailyRecords(day).count,1)
+        XCTAssertEqual(PersonalStore(root:root).dailyRecords(day),store.dailyRecords(day))
+        _=try store.collectCreationStickers([prepared],scope:nil,day:day)
+        XCTAssertNotNil(store.notebook.stickers[PersonalStore.digest(cutout)])
+        XCTAssertEqual(store.dailyRecords(day).count,1)
+    }
+
+    func testStudioPhotoReframePreservesAuthoredFrame() throws {
+        var layer=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center,kind:.photo)
+        layer.studioSlotIndex=0;layer.photoAspect=2
+        layer.photoFrameWidth=240;layer.photoFrameHeight=240
+        let next=layer.studioPhotoReframe(delta:CGSize(width:36,height:0),frame:CGSize(width:240,height:240),zoom:1.2)
+        XCTAssertTrue(try XCTUnwrap(next.crop).valid)
+        XCTAssertNotEqual(next.crop,layer.crop)
+        var expected=layer;expected.crop=next.crop
+        XCTAssertEqual(next,expected)
+        layer.studioSlotIndex=nil
+        XCTAssertEqual(layer.studioPhotoReframe(delta:CGSize(width:36,height:0),frame:CGSize(width:240,height:240)),layer)
+    }
+
     func testImportCreatesIndependentDiaryPagesWithStableMixedMedia() throws {
         let root=directory(),day=PersonalDay.today
         defer {try? FileManager.default.removeItem(at:root)}

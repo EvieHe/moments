@@ -915,6 +915,10 @@ struct PersonalRoot: View {
     private let calendarDateInk = Color(red: 114.0/255, green: 111.0/255, blue: 105.0/255)
     private var homeAppearance: HomeAppearance { store.notebook.homeAppearance ?? HomeAppearance() }
     private var libraryAppearance: HomeAppearance { store.notebook.libraryAppearance ?? HomeAppearance() }
+    private var themedPaperWorkspace:Bool {
+        guard case .paper=capture.route else{return false}
+        return editing && capture.held==nil && homeAppearance.source != .original && !reduceTransparency
+    }
     private var homeMotionEnabled: Bool { homeAppearance.motion && !reduceMotion }
     private var spacePalette:SpacePalette? {store.notebook.spacePalette}
     private var homeInk: Color { spacePalette?.foreground(for:homeAppearance) ?? (homeAppearance.source == .original ? browseInk : homeAppearance.ink) }
@@ -1196,13 +1200,14 @@ struct PersonalRoot: View {
         .disabled(pendingDrop != nil || savingDrop)
         .overlay(alignment: .bottom) { pendingPlacementNotice }
         .background {
-            if capture.route == .home || notebookReaderEnvironment {
+            if capture.route == .home || notebookReaderEnvironment || themedPaperWorkspace {
                 ZStack {
                     ivory
-                    HomeAppearanceSurface(appearance: notebookReaderEnvironment || tab == .time ? homeAppearance : libraryAppearance, store:store,
+                    HomeAppearanceSurface(appearance: notebookReaderEnvironment || themedPaperWorkspace || tab == .time ? homeAppearance : libraryAppearance, store:store,
                         play:tab == .time && homeMotionEnabled && activeBook == nil && capture.route == .home && !settings,
                         nativeVideoAllowed:homeNotebookFlight==nil && activeBook==nil && capture.route == .home && !settings)
                         .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.backdrop,reduceTransparency:reduceTransparency))
+                    if themedPaperWorkspace {paperWorkspaceChrome.opacity(0.76)}
                 }.ignoresSafeArea()
             } else if case .paper=capture.route {
                 paperWorkspaceChrome.ignoresSafeArea()
@@ -2747,7 +2752,7 @@ struct PersonalRoot: View {
 
     private var dailyCollectionView: some View {
         DailyCollectionBrowser(store: store, day: $dailyDay, selected: $dailySelection,
-            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, landingHandoff:dailyLandingHandoff, ink: browseInk, paper: ivory,
+            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, landingHandoff:dailyLandingHandoff, ink: browseInk, paper: ivory.opacity(homeAppearance.source == .original || reduceTransparency ? 1:0.74),
             close: {
                 dailySelection.removeAll()
                 dailyRibbonFocusID=nil
@@ -4454,7 +4459,7 @@ struct PersonalRoot: View {
         // Fixed and legacy free paper use the same workbench. The sheet
         // itself still owns its color, texture, geometry and export data.
         .background {
-            if !notebookReaderEnvironment { paperWorkspaceChrome.ignoresSafeArea() }
+            if !notebookReaderEnvironment && !themedPaperWorkspace { paperWorkspaceChrome.ignoresSafeArea() }
         }
         .onChange(of:directGroupGestureActive) {was,active in
             if was && !active {
@@ -5559,7 +5564,7 @@ struct PersonalRoot: View {
         }
         // A body drag has priority on the artwork itself; toggling the native
         // scroll recognizer mid-sequence can cancel its active gesture.
-        .scrollDisabled(editorSession.editorInspector?.isErase == true || framingPaper || (transformOwner != nil && objectMoveSession == nil) || objectHandleActive || widthProposal != nil || cropGestureActive || paperPinching || capture.held != nil ||
+        .scrollDisabled(editorSession.editorInspector?.isErase == true || framingPaper || (transformOwner != nil && objectMoveSession == nil) || objectHandleActive || (widthProposal != nil && objectMoveSession == nil) || cropGestureActive || paperPinching || capture.held != nil ||
             (notebookReaderSession && !editing && page.paperRatio != nil && displayedPaperZoom <= 1.001))
         .scrollDismissesKeyboard(inlineText != nil || typing ? .never : .interactively)
         .task(id: day) {
@@ -5597,7 +5602,11 @@ struct PersonalRoot: View {
         if let pendingGroup,pendingGroup.items.map(\.id)==source.items.map(\.id) {visible=pendingGroup}
         if let pendingMove,pendingMove.day==day,pendingMove.revision==store.manifestRevision,
            let index=source.items.firstIndex(where:{$0.id==pendingMove.original.id && $0==pendingMove.original}) {
-            visible.items[index].at=pendingMove.board.logical(CGPoint(x:pendingMove.center.x+pendingTranslation.width,y:pendingMove.center.y+pendingTranslation.height))
+            if pendingMove.original.preservesStudioPhotoFrame,let pendingCorner,pendingCorner.id==pendingMove.original.id {
+                visible.items[index]=pendingCorner
+            } else {
+                visible.items[index].at=pendingMove.board.logical(CGPoint(x:pendingMove.center.x+pendingTranslation.width,y:pendingMove.center.y+pendingTranslation.height))
+            }
         } else if let pendingCorner,let index=source.items.firstIndex(where:{$0.id==pendingCorner.id}) {
             visible.items[index]=pendingCorner
         }
@@ -5646,8 +5655,13 @@ struct PersonalRoot: View {
             }
             // Ordinary media pairs belong to the viewport; selected text and explicit groups retain their own contract.
             let pairEditable=group == nil ? editable.intersection(Set(source.items.filter(\.isText).map(\.id))):editable
-            owner=PaperPairGeometry.owner(first:firstHit,second:secondHit,editable:pairEditable,group:group,
-                                         insideGroup:inside,selectedText:selectedText)
+            if group==nil,let firstHit,firstHit==secondHit,
+               source.items.contains(where:{$0.id==firstHit && $0.preservesStudioPhotoFrame}) {
+                slotCropID=firstHit;owner = .object(firstHit)
+            } else {
+                owner=PaperPairGeometry.owner(first:firstHit,second:secondHit,editable:pairEditable,group:group,
+                                             insideGroup:inside,selectedText:selectedText)
+            }
         } else {
             owner = .viewport
         }
@@ -5681,6 +5695,11 @@ struct PersonalRoot: View {
             JournalDirectLayout.updateOuterBounds(source:source,proposed:&baseline,ids:continued)
             if !baseline.fitsPaper {baseline=source}
         }
+        if let id=slotCropID,let i=baseline.items.firstIndex(where:{$0.id==id}),
+           baseline.items[i].preservesStudioPhotoFrame,let current=visible.items.first(where:{$0.id==id}) {
+            baseline.items[i].crop=current.crop
+            selection=id
+        }
         let wholeStudio:Bool
         if case .group(let ids)=owner {wholeStudio=studioGroupBeforeTouch && source.studio != nil && ids==source.editableTemplateMemberIDs}
         else {wholeStudio=false}
@@ -5702,7 +5721,20 @@ struct PersonalRoot: View {
         guard session.revision==store.manifestRevision,
               !session.draftGeometry || session.source==studioWorkspacePage(day) else{cancelPaperPair();return}
         if let id=session.slotCropID {
-            if let page=try? JournalDirectLayout.slotCrop(session.source,id:id,anchor:session.anchor,zoom:Double(scale),translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit)) {
+            let page:PersonalPage?
+            if let i=session.baseline.items.firstIndex(where:{$0.id==id && $0.preservesStudioPhotoFrame}) {
+                var candidate=session.baseline
+                let item=candidate.items[i]
+                let frame=CGSize(width:item.photoContentWidth*item.displayScale,height:item.photoContentHeight*item.displayScale)
+                let local=EditorV3Geometry.rotatedVector(CGPoint(x:session.anchor.x-item.at.x*340,y:session.anchor.y-item.at.y*340),angle:-item.angle)
+                let focus=CGPoint(x:0.5+local.x/max(1,frame.width),y:0.5+local.y/max(1,frame.height))
+                candidate.items[i]=item.studioPhotoReframe(delta:CGSize(width:translation.width/session.unit,height:translation.height/session.unit),
+                    frame:frame,zoom:Double(scale),focus:focus)
+                page=candidate
+            } else {
+                page=try? JournalDirectLayout.slotCrop(session.source,id:id,anchor:session.anchor,zoom:Double(scale),translation:CGSize(width:translation.width/session.unit,height:translation.height/session.unit))
+            }
+            if let page {
                 var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
                 if paperPairPreview != page {withTransaction(transaction){paperPairPreview=page}}
             }
@@ -6340,7 +6372,7 @@ struct PersonalRoot: View {
                 guard !paperTouches.blocked,!paperPinching,capture.held==nil,layer.locked != true,
                       editorSession.editorInspector?.isErase != true,
                       layoutDraft==nil,calendarDraft==nil,studioDraft==nil,stagedLayoutMedia==nil,
-                      widthProposal==nil,inlineText==nil,editorSession.cropOriginal==nil,
+                      (widthProposal==nil || (transformOwner==layer.id && objectMoveSession?.original.preservesStudioPhotoFrame == true)),inlineText==nil,editorSession.cropOriginal==nil,
                       editorSession.inspectorProposal==nil else { return }
                 guard transformOwner==nil || transformOwner==layer.id else { return }
                 guard editing, capture.route == .paper(day), paperMultiSelection == nil, activeDirectGroup == nil, !objectHandleActive,
@@ -6367,6 +6399,12 @@ struct PersonalRoot: View {
                 guard let session=objectMoveSession,session.original.id == layer.id,session.day == day,session.revision==store.manifestRevision else { return }
                 let raw=value.translation
                 let u=session.board.unit
+                if session.original.preservesStudioPhotoFrame {
+                    let frame=CGSize(width:session.original.photoContentWidth*session.original.displayScale*u,
+                                     height:session.original.photoContentHeight*session.original.displayScale*u)
+                    widthProposal=session.original.studioPhotoReframe(delta:raw,frame:frame)
+                    return
+                }
                 let rect=CGRect(x:session.center.x+raw.width-session.bounds.width*u/2,
                     y:session.center.y+raw.height-session.bounds.height*u/2,width:session.bounds.width*u,height:session.bounds.height*u)
                 let result=PaperAlignment.resolve(rect:rect,guides:session.guides,previous:activeAlignment)
@@ -6385,6 +6423,17 @@ struct PersonalRoot: View {
                 guard transformOwner==layer.id,let session=objectMoveSession,
                       session.original.id==layer.id,session.day==day else { return }
                 let raw=value.translation,u=session.board.unit
+                if session.original.preservesStudioPhotoFrame {
+                    let frame=CGSize(width:session.original.photoContentWidth*session.original.displayScale*u,
+                                     height:session.original.photoContentHeight*session.original.displayScale*u)
+                    let next=session.original.studioPhotoReframe(delta:raw,frame:frame)
+                    resetTransform()
+                    guard editing,capture.route == .paper(day),!paperTouches.blocked,!paperPinching,
+                          capture.held==nil,selection==layer.id,session.revision==store.manifestRevision,
+                          store.displayPage(day).items.contains(session.original) else{return}
+                    _=changeSticker(next,previous:session.original,day:day)
+                    return
+                }
                 let rect=CGRect(x:session.center.x+raw.width-session.bounds.width*u/2,
                     y:session.center.y+raw.height-session.bounds.height*u/2,width:session.bounds.width*u,height:session.bounds.height*u)
                 let alignment=PaperAlignment.resolve(rect:rect,guides:session.guides,previous:activeAlignment)
@@ -7797,7 +7846,7 @@ struct PersonalRoot: View {
                     editorSectionButton(.flip, icon: "arrow.left.and.right", label: "Flip", day: day)
                     editorDuplicateButton(layer, day: day)
                 } else {
-                    editorDockButton("crop", "Crop", "Crop photo") { beginEditorCrop(layer, day: day) }.disabled(layer.isEmptyPhotoFrame)
+                    editorDockButton("crop", layer.preservesStudioPhotoFrame ? "Reframe":"Crop", "Crop photo") { beginEditorCrop(layer, day: day) }.disabled(layer.isEmptyPhotoFrame)
                     if layer.supportsEraser {editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)}
                     editorDockButton("photo.badge.plus", layer.isEmptyPhotoFrame ? "Fill":"Replace", "Replace photo") {
                         beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
@@ -8011,7 +8060,7 @@ struct PersonalRoot: View {
         selection=layer.id
         editorSession.cropOriginal=layer
         editorSession.cropDay=day
-        editorSession.cropKeepsFrame=keepingFrame
+        editorSession.cropKeepsFrame=keepingFrame || layer.preservesStudioPhotoFrame
         var draft = layer
         if layer.displayPhotoShape.squareAspect || layer.explicitPhotoFrame || layer.photoContour != nil {
             let window = layer.effectivePhotoCrop
@@ -8256,7 +8305,7 @@ struct PersonalRoot: View {
 
     private func cropResizeHandles(frame: CGRect, full: CGSize, angle: Double) -> some View {
         ForEach(PhotoCrop.Handle.allCases, id: \.self) { handle in
-            if (handle.xSide != 0 && handle.ySide != 0) || (handle.xSide == 0 ? frame.width >= 68 : frame.height >= 68) {
+            if (handle.xSide != 0 && handle.ySide != 0) || (handle.xSide == 0 ? frame.width >= 88 : frame.height >= 88) {
                 cropResizeHandle(handle, frame: frame, full: full, angle: angle)
             }
         }
@@ -8281,7 +8330,7 @@ struct PersonalRoot: View {
             }
         let artwork = AnyView(RoundedRectangle(cornerRadius: 2).fill(.white)
             .frame(width: width, height: height).shadow(color: .black.opacity(0.45), radius: 1)
-            .frame(width: 32, height: 32).contentShape(Rectangle()).position(x: x, y: y))
+            .frame(width: 44, height: 44).contentShape(Rectangle()).position(x: x, y: y))
         return artwork.highPriorityGesture(gesture)
             .accessibilityLabel("Crop handle " + String(describing: handle))
     }

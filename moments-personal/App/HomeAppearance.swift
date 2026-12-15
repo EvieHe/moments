@@ -196,9 +196,8 @@ struct NotebookMaterialCover: View {
                         if appearance.source == .framed {Rectangle().strokeBorder(appearance.ink.opacity(0.5),lineWidth:1)}
                     }
                     .offset(y:appearance.source == .framed ? h*0.08:0)
-                    if appearance.source == .photo {
-                        LinearGradient(colors:[.black.opacity(0.43),.clear,.black.opacity(0.24)],startPoint:.top,endPoint:.bottom)
-                    }
+                    // The shelf label now sits outside the photo; no dark
+                    // text-legibility overlay should obscure custom artwork.
                 }
             }
             .journalMaterial(appearance.material,unit:1)

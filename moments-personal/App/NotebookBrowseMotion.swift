@@ -119,7 +119,7 @@ struct NotebookStickerMotion: Equatable {
     func weight(_ layer: PersonalLayer, order: Int) -> CGFloat {
         if layer.locked == true || layer.isPrimary || layer.isEmptyPhotoFrame || layer.compositionGenerated == true || layer.calendarSlotDate != nil || layer.calendarLabelDate != nil || layer.studioSlotIndex != nil || layer.studioInstanceMember == true { return 0 }
         if layer.isText { return 0.12 }
-        if layer.isPhoto { return layer.photoMovie == nil ? 0.26 : 0.34 }
+        if layer.isPhoto { return layer.photoMovie == nil ? 0.42 : 0.44 }
         if layer.isDecoration { return layer.decorationMotion?.systemPreset != nil ? 0.52 : 0.28 }
         return 0.68 + CGFloat(order % 4) * 0.06
     }
