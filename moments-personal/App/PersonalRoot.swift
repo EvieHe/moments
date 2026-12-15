@@ -124,6 +124,7 @@ struct PersonalRoot: View {
     @State private var readerTurn: ReaderPageTurn?
     @State private var readerPageIntent: Bool?
     @State private var readerTurnOffset: CGFloat = 0
+    @State private var readerTurnInertia: CGFloat = 0
     @State private var readerTurnSettling = false
     @State private var readerTurnToken = UUID()
     @Namespace private var photoMotion
@@ -2474,12 +2475,12 @@ struct PersonalRoot: View {
     }
 
     private func homeFirstScreen(viewportHeight: CGFloat) -> AnyView {
-        AnyView(VStack(spacing: 0) {
+        let gap = min(34,max(16,viewportHeight * 0.04))
+        return AnyView(VStack(spacing: gap) {
             StartupDeferredView { calendarMonthPager }
-            Spacer(minLength: 16)
             StartupDeferredView { AnyView(dailyBanner) }
-            Spacer(minLength: 90)
-        }.frame(minHeight: max(0, viewportHeight - 20), alignment: .top))
+        }.frame(minHeight: max(0, viewportHeight - 105), alignment: .center)
+            .padding(.bottom,12))
     }
 
     private func homeCalendarGridHeight(rows: Int) -> CGFloat {
@@ -3679,8 +3680,9 @@ struct PersonalRoot: View {
                 }
             }
             .frame(width:size.width,height:size.height)
-            .clipShape(RoundedRectangle(cornerRadius:5))
-            .shadow(color:.black.opacity(0.065),radius:8,y:3)
+            .clipShape(RoundedRectangle(cornerRadius:8))
+            .overlay { RoundedRectangle(cornerRadius:8).strokeBorder(.white.opacity(0.13),lineWidth:0.5).allowsHitTesting(false) }
+            .shadow(color:.black.opacity(0.16),radius:9,y:5)
         }
         .buttonStyle(CalendarTapOnlyStyle())
         .accessibilityLabel(store.pageLabel(day) + ", " + pageTitle(day))
@@ -4477,15 +4479,19 @@ struct PersonalRoot: View {
         let width=max(1,boardViewport.width)
         let keys=store.pageKeys(store.bookRef(day))
         guard direction != 0, let index=keys.firstIndex(of:day),keys.indices.contains(index+direction) else {
-            readerTurn=nil;readerTurnOffset=0;return
+            readerTurn=nil;readerTurnOffset=0;readerTurnInertia=0;return
         }
         let turn=ReaderPageTurn(source:day,destination:keys[index+direction],direction:direction,width:width)
-        readerTurn=turn
+        if readerTurn != turn { readerTurn=turn }
         readerTurnOffset=reduceMotion ? 0 : JournalMotion.readerPageOffset(value.translation.width,width:width)
+        if notebookReaderSession && homeMotionEnabled {
+            let projected=value.predictedEndTranslation.width-value.translation.width
+            readerTurnInertia=min(10,max(-10,-projected*0.045))
+        } else {readerTurnInertia=0}
     }
 
     private func resetReaderTurn() {
-        readerTurnToken=UUID();readerTurn=nil;readerTurnOffset=0;readerTurnSettling=false;readerPageIntent=nil
+        readerTurnToken=UUID();readerTurn=nil;readerTurnOffset=0;readerTurnInertia=0;readerTurnSettling=false;readerPageIntent=nil
     }
 
     private func settleReaderTurn(_ day:String,commit:Bool) {
@@ -4494,8 +4500,9 @@ struct PersonalRoot: View {
         let advance=commit && canTurnReaderPage(day) && store.canOpen(turn.destination)
         if reduceMotion || (notebookReaderSession && !homeMotionEnabled) {resetReaderTurn();if advance {open(turn.destination,edit:false)};return}
         let token=UUID();readerTurnToken=token;readerTurnSettling=true
-        withAnimation(.timingCurve(0.2, 0.76, 0.22, 1, duration:notebookReaderSession ? 0.44 : 0.22),completionCriteria:.logicallyComplete) {
+        withAnimation(.timingCurve(0.2, 0.76, 0.22, 1, duration:notebookReaderSession ? 0.30 : 0.22),completionCriteria:.logicallyComplete) {
             readerTurnOffset=advance ? -CGFloat(turn.direction)*turn.width : 0
+            readerTurnInertia=0
         } completion: {
             guard readerTurnToken==token else {return}
             var tx=Transaction(animation:nil);tx.disablesAnimations=true
@@ -4691,9 +4698,14 @@ struct PersonalRoot: View {
                     let board = PaperBoardGeometry(extent: extent, unit: width / basisWidth * paperZoom)
                     ZStack(alignment: .topLeading) {
                         paperContent(day, page: page, board: board, baseWidth: page.paperRatio == nil ? width : availableWidth)
+                            .frame(width:geometry.size.width,height:geometry.size.height)
+                            .clipped()
                             .offset(x: readerTurn?.source == day ? readerTurnOffset : 0)
                         if let turn = readerTurn, turn.source == day {
                             readerAdjacentPaper(turn.destination, viewport: geometry.size,fitViewport:fitViewport)
+                                .environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:readerTurnInertia))
+                                .id(turn.destination)
+                                .clipped()
                                 .offset(x: CGFloat(turn.direction)*turn.width+readerTurnOffset)
                                 .allowsHitTesting(false).accessibilityHidden(true)
                         }
@@ -6023,6 +6035,8 @@ struct PersonalRoot: View {
                 .frame(width: logical.width * unit, height: logical.height * unit)
                 .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession))
                 .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
+                .modifier(NotebookReaderLayerInertia(layer:layer,order:revealOrder,displacement:notebookReaderSession && homeMotionEnabled ? readerTurnInertia:0))
+                .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(day).layer(layer.id):nil)
                 .position(board.local(layer.at))
                 .accessibilityLabel(notebookReaderSession ? "Edit journal photo":"View original photo")
                 .accessibilityIdentifier(notebookReaderSession ? "notebook-reader-photo-"+layer.id.uuidString : "reader-photo-"+layer.id.uuidString)
@@ -6040,6 +6054,8 @@ struct PersonalRoot: View {
                     .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                     .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession && !layer.isDecoration))
                     .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
+                    .modifier(NotebookReaderLayerInertia(layer:layer,order:revealOrder,displacement:notebookReaderSession && homeMotionEnabled ? readerTurnInertia:0))
+                    .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(day).layer(layer.id):nil)
                     .position(board.local(layer.at))
                     .allowsHitTesting(false)
             }
@@ -11768,7 +11784,7 @@ struct PersonalRoot: View {
     }
 
     private func animateCoverFlight(_ id:UUID,to progress:CGFloat) {
-        withAnimation(.timingCurve(0.42, 0, 0.58, 1, duration:0.36),completionCriteria:.logicallyComplete) {
+        withAnimation(.timingCurve(0.42, 0, 0.58, 1, duration:0.30),completionCriteria:.logicallyComplete) {
             coverProgress=progress
         } completion: {
             if coverFlight?.id==id { coverFlight=nil;notebookReaderCollapsing=false }
