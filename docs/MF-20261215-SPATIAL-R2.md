@@ -32,3 +32,25 @@
 
 ### R3 合并回执
 用户明确批准直接合并。原分支 3923c94 全部纳入 integration/ios-v1，GitHub PR #12 合并提交 3969612a9e0b7997f63befa4a6cda27c3231ad2f；PR #11 同步显示已合并，祖先关系核查 behind=0。对五个共同修改文件进行三方合并，首页临时 AppStorage、重复书架动效、手势缓存去重（以 HomeAppearance 和共享日期索引为准），保留主分支模板与系统动态贴纸独立修改；并行提交通过 GitHub PR merge 保留，未强推。早期临时 AppStorage 值未做显式迁移，若有用户已在该临时版本配置日历，需后续核查迁移。CI 49458192452 已排队；原生编译、真机性能、视觉验收和 TestFlight 尚未确认。
+
+## R7 个性化配置体系（2026-12-15 用户确认，覆盖 R2/R3 冲突设计）
+设计基线：用户确认的 Moments_Appearance_R7.html；产品源码起点 d8a0beb661bbd8b5affb08bc8f0e36bd61b75af9。保留既有创作、阅读、拖放、素材、隐私、备份、恢复入口。HTML 中说明性副标题、提示段落、辅助 My notebooks 入口不进入正式 UI；保留必要控件标签、错误和有数据丢失风险的确认。原生实现不机械复刻 HTML 渲染。
+| ID | 功能及完整路径 | 可观察验收 |
+|---|---|---|
+| A01 | Settings → 当前主题卡/Themes → 系统与我的主题 → 固定预览（首页/贴纸）→ Use theme；六套内置 Slow Coffee、Forest Diary、Blue Hour、Soft Blush、Ivory、December | 预览不改变实际配置；应用后两页同步，主题选择不覆盖独立偏好/作品 |
+| A02 | Settings → Customize theme → Colors/Home/Library；颜色四项（ink/tint/accent/control）；背景跟随主题/纯色/照片、12 色及自定义 HEX、共享背景库、22 个实景、柔焦、材质与强度；Home 日历四预设、三形状、双透明度 | 固定预览、分类工具栏、局部滚动；即时效果自动保存；小屏可达；恢复单分类/当前主题默认 |
+| A03 | 当前主题 → Save as my theme（命名）；Themes 中我的主题可复用、重命名、复制、删除，当前个人主题可显式更新 | 保存完整空间快照（仅 Colors/Home/Library），原主题不可隐式修改；未收藏修改切换前保存/放弃/取消；删除当前收藏不改变生效空间 |
+| A04 | Background → My backgrounds/实景/上传；首页与贴纸页独立，封面沿原入口可复用相同素材 | 缩略图可点、明确选中、下载失败保留原值、离线已保存素材可用、重启/备份/清理保护全部主题引用 |
+| A05 | Settings → Sticker display → Outline/Shadow/Size & spacing/Tile backdrop；保留全部现有参数、单贴纸覆盖及贴纸库列数原入口 | 固定真实贴纸预览；主题应用/恢复不影响偏好；不修改已放置素材与导出 |
+| A06 | Settings → Default paper（默认颜色/细纸/粗纸/磨砂）；Spatial motion 独立开关；每本手帐原入口 → Cover（自动/纯色/照片/相框、12经典、22实景、材质/强度） | 切换主题不修改默认纸张、动效、独立封面及历史作品；默认纸张仅用于新建；两个封面独立 |
+| A07 | 旧主题与新空间主题隔离；历史 PaperTheme 继续用于已存作品和自动封面；既有数据/自定义配置迁移不破坏，统一 PersonalStore 事务 | 备份/还原、undo/redo、媒体引用与清理；旧数据可解码；失败不覆盖现有配置 |
+| A08 | 用户体验统一：固定预览与独立滚动、选择即时反馈、局部有效参数、自动保存（滑杆非逐帧磁盘写入）、无需 Apply（主题选择除外）；General 保留已有能力 | 不新增无意义说明/成功提示；安全区、Dynamic Type、Reduce Motion、原生性能；三维核查与真机验收 |
+
+系统预设参数（首页/贴纸背景、ink/tint/accent、日历 panel/cell、形状、材质）：
+- Coffee #EFE6D8/#F3ECE3 #73503A/#E1CFBB/#B7997C 56/30 rounded 细纸
+- Forest #DCE7DA/#E8EEE1 #405E48/#C9DAC2/#91A787 40/25 rounded 细纸
+- Blue #DCE9F0/#E9F0F4 #385B72/#C2D8E5/#86ABC2 34/24 circle 磨砂
+- Blush #EEE0E7/#F6EDF1 #765368/#E5CDD9/#BF96AC 45/28 circle 细纸
+- Ivory #F3F1EB/#FAF8F3 #514E46/#E7E2D7/#B4AFA0 24/16 square 无
+- December #DCE5DA/#EFEDE2 #405C49/#E5D4C3/#A6544E 46/28 rounded 粗纸
+控件色默认 #FFFFFF，材质强度 0.48，柔焦 28。主题不包含贴纸展示、纸张、动效、封面或用户作品。主题快照复用不可变媒体引用；不复制文件、不联网账户。旧版空间保留当前视觉，首次明确应用新主题才替换；已收藏主题只显式更新。创作默认纸张与历史页面分开，旧 PaperTheme 不随空间切换修改。
