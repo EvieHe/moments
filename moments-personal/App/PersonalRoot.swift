@@ -849,6 +849,17 @@ struct PersonalRoot: View {
     private var paperWorkspaceChrome:Color {EditorV3Surface.workspace}
     // Calendar A: deliberately independent of other browse controls.
     private let calendarTile = Color(red: 239.0/255, green: 238.0/255, blue: 234.0/255).opacity(0.55)
+    @AppStorage("moments.home.calendar.panelOpacity") private var homeCalendarPanelOpacity = 0.48
+    @AppStorage("moments.home.calendar.cellOpacity") private var homeCalendarCellOpacity = 0.40
+    @AppStorage("moments.home.calendar.cellShape") private var homeCalendarCellShape = "rounded"
+
+    private var homeDayShape: AnyShape {
+        switch homeCalendarCellShape {
+        case "circle": return AnyShape(Circle())
+        case "square": return AnyShape(Rectangle())
+        default: return AnyShape(RoundedRectangle(cornerRadius: 11))
+        }
+    }
     private let calendarDateInk = Color(red: 114.0/255, green: 111.0/255, blue: 105.0/255)
     private let calendarBanner = Color(red: 242.0/255, green: 240.0/255, blue: 236.0/255)
 
@@ -2254,7 +2265,11 @@ struct PersonalRoot: View {
         .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 10)
     }
 
-    private var time: AnyView { calendar(target: false) }
+    private var time: AnyView {
+        AnyView(GeometryReader { viewport in
+            calendar(target: false, viewportHeight: viewport.size.height)
+        })
+    }
 
     private var orderedDays: [String] { store.visibleDays }
 
@@ -2277,7 +2292,7 @@ struct PersonalRoot: View {
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func calendar(target: Bool) -> AnyView {
+    private func calendar(target: Bool, viewportHeight: CGFloat = 0) -> AnyView {
         let displayedMonth = target ? targetMonth : month
         return AnyView(VStack(spacing: 0) {
             ScrollView {
@@ -2285,7 +2300,9 @@ struct PersonalRoot: View {
                     if target {
                         StartupDeferredView { AnyView(browseMonthHeader(displayedMonth,target:true)) }
                         StartupDeferredView { calendarGrid(displayedMonth,target:true) }
-                    } else { StartupDeferredView { calendarMonthPager } }
+                    } else {
+                        StartupDeferredView { homeFirstScreen(viewportHeight: viewportHeight) }
+                    }
                     if target {
                         Button("Today") {
                             targetMonth = .now
@@ -2295,7 +2312,6 @@ struct PersonalRoot: View {
                             .frame(minHeight:44)
                             .frame(maxWidth:.infinity,alignment:.trailing)
                     }
-                    if !target { StartupDeferredView { AnyView(dailyBanner) } }
                     StartupDeferredView { AnyView(notebookBanners(target:target)) }
                 }
                 .padding(.horizontal,14).padding(.vertical,10)
@@ -2335,6 +2351,15 @@ struct PersonalRoot: View {
         }
         .background(ivory.ignoresSafeArea())
         )
+    }
+
+    private func homeFirstScreen(viewportHeight: CGFloat) -> AnyView {
+        AnyView(VStack(spacing: 0) {
+            StartupDeferredView { calendarMonthPager }
+            Spacer(minLength: 16)
+            StartupDeferredView { AnyView(dailyBanner) }
+            Spacer(minLength: 24)
+        }.frame(minHeight: max(0, viewportHeight - 20), alignment: .top))
     }
 
     /// Keep the native pan attached to the *unmoving* calendar-grid
@@ -2506,7 +2531,7 @@ struct PersonalRoot: View {
 
         }
         .padding(8)
-        .background(Color.white,in:RoundedRectangle(cornerRadius:22))
+        .background(Color.white.opacity(target || reduceTransparency ? 1 : min(1, max(0, homeCalendarPanelOpacity))), in: RoundedRectangle(cornerRadius:22))
         )
     }
 
@@ -2675,6 +2700,7 @@ struct PersonalRoot: View {
                 LazyVGrid(columns:[GridItem(.flexible(),spacing:14),GridItem(.flexible(),spacing:14)],spacing:14) {
                     ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) {ref in
                         StartupDeferredView { AnyView(notebookCoverTile(ref)) }
+                            .modifier(HomeShelfDepthReveal(reduced: reduceMotion))
                     }
                 }.padding(.horizontal,6)
             }
@@ -2981,7 +3007,16 @@ struct PersonalRoot: View {
                         }
                     }
                     .frame(maxWidth:.infinity,minHeight:target ? 63:50,maxHeight:target ? 63:50)
-                    .background(hovering || (!target && dailyDay == day) ? theme.tint.opacity(0.65) : calendarTile, in: RoundedRectangle(cornerRadius: 11))
+                    .background {
+                        if target {
+                            RoundedRectangle(cornerRadius: 11).fill(hovering ? theme.tint.opacity(0.65) : calendarTile)
+                        } else {
+                            homeDayShape.fill(dailyDay == day ? theme.tint.opacity(0.75) : Color.white.opacity(reduceTransparency ? 1 : min(1, max(0, homeCalendarCellOpacity))))
+                            if homeCalendarCellShape == "square" {
+                                Rectangle().strokeBorder(browseInk.opacity(0.10), lineWidth: 0.5)
+                            }
+                        }
+                    }
                     .overlay(alignment: .topTrailing) {
                         if day == PersonalDay.today {
                             Circle().fill(theme.ink).frame(width: 5, height: 5).padding(5)
@@ -11208,6 +11243,22 @@ struct PersonalRoot: View {
                     .accessibilityIdentifier("app-language")
                 }
                 Section("Appearance") {
+                    DisclosureGroup(studioText("首页日历", "Home calendar")) {
+                        Picker(studioText("日期形状", "Day shape"), selection: $homeCalendarCellShape) {
+                            Text(studioText("圆形", "Circle")).tag("circle")
+                            Text(studioText("圆角", "Rounded")).tag("rounded")
+                            Text(studioText("方格", "Square")).tag("square")
+                        }
+                        LabeledContent(studioText("日历背景", "Calendar background")) {
+                            Slider(value: $homeCalendarPanelOpacity, in: 0...1)
+                        }
+                        LabeledContent(studioText("日期背景", "Day background")) {
+                            Slider(value: $homeCalendarCellOpacity, in: 0...1)
+                        }
+                        calendarGrid(month, target: false)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                            .padding(4).background(ivory)
+                    }
                     Picker("Theme", selection: Binding(
                         get: { store.notebook.theme },
                         set: { theme in perform { try store.theme(theme) } }
@@ -12455,5 +12506,19 @@ private extension View {
         AnyView(AnyView(self).fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) {
             AnyView(content())
         })
+    }
+}
+
+// Presentation-only native scroll transition; no timers or published offset.
+private struct HomeShelfDepthReveal: ViewModifier {
+    let reduced: Bool
+    func body(content: Content) -> some View {
+        content.scrollTransition(.interactive, axis: .vertical) { view, phase in
+            let progress = reduced ? 0.0 : max(0.0, min(1.0, phase.value))
+            let depth = progress * progress * (3 - 2 * progress)
+            view.scaleEffect(CGFloat(1 - 0.045 * depth), anchor: .top)
+                .opacity(1 - 0.30 * depth)
+                .offset(y: CGFloat(12 * depth))
+        }
     }
 }
