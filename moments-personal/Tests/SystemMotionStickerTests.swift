@@ -101,6 +101,23 @@ final class SystemMotionStickerTests:XCTestCase {
         XCTAssertTrue(restored.notebook.requiresCoffeeMotionReader)
         XCTAssertEqual(restored.notebook.stickers.keys.sorted(),personal.keys.sorted())
         XCTAssertEqual(restored.notebook.dailyStickers?.count,daily?.count)
+        // Exercise the framed archive boundary as well as JSON backup.
+        let snapshot=try reopened.archiveSnapshot()
+        let archive=root.appendingPathComponent("coffee-test.moments")
+        try PersonalArchive.export(snapshot.0,mediaDirectory:snapshot.1,to:archive)
+        XCTAssertTrue(try Data(contentsOf:archive).starts(with:PersonalArchive.coffeeMotionMagic))
+        let staging=destination.appendingPathComponent("archive-staging")
+        switch try PersonalArchive.read(archive,stagingIn:staging) {
+        case .archive(let notebook):
+            XCTAssertEqual(notebook.pages[day]?.items.first(where:{$0.id==first.id})?.decorationMotion,recipe)
+        case .legacy:XCTFail("Coffee Motion archive must be recognized")
+        }
+        var work=try reopened.workSelection(pageKeys:[day]).manifest
+        XCTAssertEqual(work.version,7)
+        XCTAssertEqual(work.minimumReader,7)
+        try WorkPackageCodec.validate(work)
+        work.version=6;work.minimumReader=6
+        XCTAssertThrowsError(try WorkPackageCodec.validate(work))
     }
     func testCoffeeMotionExchangeVersionsAndUnicode() throws {
         let legacy=JournalDecorationMotion(systemPreset:.frostTree)
