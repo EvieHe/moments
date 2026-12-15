@@ -57,6 +57,7 @@ struct PersonalRoot: View {
     @State private var outgoingMonth:Date?
     @State private var outgoingDirection=0
     @State private var enteredHome=false
+    @State private var enteredTimeHome=false
     @StateObject private var calendarScrollMemory = CalendarBrowseScrollMemory()
     @State private var libraryAnchor: String?
     @State private var libraryScopeAnchors:[String:String]=[:]
@@ -2023,8 +2024,8 @@ struct PersonalRoot: View {
             }
         })
         return AnyView(tabContent
-            .opacity(enteredHome || reduceMotion ? 1:0.72)
-            .offset(y:enteredHome || reduceMotion ? 0:12)
+            .opacity(tab == .time || enteredHome || reduceMotion ? 1:0.72)
+            .offset(y:tab == .time || enteredHome || reduceMotion ? 0:12)
             .onAppear {
                 if store.consumeTextMaskRecoveryNotice() {
                     show(studioText("部分擦除笔迹已损坏，原始素材和其他内容已保留。", "Some eraser strokes were damaged. Your original artwork and other content were kept."))
@@ -2297,6 +2298,7 @@ struct PersonalRoot: View {
                     } else {
                         StartupDeferredView { calendarMonthPager }
                             .modifier(HomeCalendarParallax(motion: homeScrollMotion, enabled: homeMotionEnabled && capture.held == nil))
+                            .modifier(HomeLayerEntrance(entered:enteredTimeHome,enabled:homeMotionEnabled,duration:0.53,lift:8))
                     }
                     if target {
                         Button("Today") {
@@ -2310,8 +2312,10 @@ struct PersonalRoot: View {
                     if !target {
                         StartupDeferredView { AnyView(dailyBanner) }
                             .modifier(HomeRibbonParallax(motion: homeScrollMotion, enabled: homeMotionEnabled && capture.held == nil))
+                            .modifier(HomeLayerEntrance(entered:enteredTimeHome,enabled:homeMotionEnabled,duration:0.68,lift:0,startScale:0.94))
                     }
                     StartupDeferredView { AnyView(notebookBanners(target:target)) }
+                        .modifier(HomeLayerEntrance(entered:enteredTimeHome,enabled:!target && homeMotionEnabled,duration:0.70,lift:20))
                 }
                 .padding(.horizontal,14).padding(.vertical,10)
                 .background {
@@ -2347,7 +2351,17 @@ struct PersonalRoot: View {
                     monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil;monthDrag=CalendarSwipeState()
                 }
             }
-            .onAppear { if !target { calendarScrollMemory.resume() } }
+            .onAppear {
+                if !target {
+                    calendarScrollMemory.resume()
+                    if !enteredTimeHome {
+                        Task { @MainActor in
+                            await Task.yield()
+                            enteredTimeHome=true
+                        }
+                    }
+                }
+            }
             .onChange(of: month) { _, _ in
                 if !target { calendarScrollMemory.forget() }
             }
@@ -2741,6 +2755,7 @@ struct PersonalRoot: View {
         } label:{
             VStack(alignment:.leading,spacing:5) {
                 notebookCoverArt(ref)
+                    .modifier(HomeShelfPerspective(enabled:homeMotionEnabled && capture.held == nil,viewport:dailyRibbonHostViewport))
                     .background {
                         GeometryReader { g in
                             Color.clear.preference(key:HomeNotebookCoverFrames.self,value:[ref.id:g.frame(in:.named("personalCapture"))])
