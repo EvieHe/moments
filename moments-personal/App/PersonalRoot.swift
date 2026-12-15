@@ -3341,7 +3341,10 @@ struct PersonalRoot: View {
         if interactive {return}
         Task { @MainActor in
             await Task.yield()
-            guard homeNotebookFlight?.id==flight.id,shelfDragBase==nil else{return}
+            // A queued initial settle must never override a newer reverse
+            // command or a finger which has already taken ownership.
+            guard homeNotebookFlight?.id==flight.id,homeNotebookFlight?.opening==opening,
+                  shelfDragBase==nil,shelfDragIntent != true else{return}
             if opening,let page,currentCover==page,let rect=capture.frames[.cover(page)],let viewport=capture.frames[.coverViewport],
                JournalMotion.usableCover(rect,viewport:viewport),abs(rect.midX-viewport.midX)<6 {
                 homeNotebookFlight?.innerRect=rect
@@ -3501,7 +3504,10 @@ struct PersonalRoot: View {
             }
         }
         .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
-            guard homeNotebookFlight==nil,coverFlight==nil,let key=currentCover else{return}
+            // Warm the actual target and its neighbours while the shelf
+            // is opening. Visible requests still take precedence, and
+            // the existing bounded/cancellable loader coalesces duplicates.
+            guard coverFlight==nil,homeNotebookFlight?.opening != false,let key=currentCover else{return}
             await store.prefetchBookCovers(bookKeys,around:key)
         }
         .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
@@ -6703,7 +6709,10 @@ struct PersonalRoot: View {
         let rect=original.effectivePhotoCrop
         let source=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
         let center=board.local(original.at)
-        let corner=EditorV3Geometry.rotatedVector(CGPoint(x:-frame.width/2,y:-frame.height/2),angle:original.angle)
+        // The shortcut is placed on the OUTER photo frame, including print
+        // padding. Use that same visual corner for alignment, not the crop pixels.
+        let outer=original.logicalSize()
+        let corner=EditorV3Geometry.rotatedVector(CGPoint(x:-outer.width*board.unit/2,y:-outer.height*board.unit/2),angle:original.angle)
         let guides=preparedCornerGuides(original,day:day,board:board)
         let snap=PaperAlignment.freeCorner(point:CGPoint(x:center.x+corner.x+delta.width,y:center.y+corner.y+delta.height),
             guides:guides,previous:activeAlignment)
@@ -6723,8 +6732,9 @@ struct PersonalRoot: View {
         guard let next=proposal(proposedDelta) ?? proposal(delta) else{return}
         // Report only guides that the clamped geometry really reaches.
         let newCenter=board.local(next.at)
-        let newCorner=EditorV3Geometry.rotatedVector(CGPoint(x:-next.photoContentWidth*next.displayScale*board.unit/2,
-            y:-next.photoContentHeight*next.displayScale*board.unit/2),angle:next.angle)
+        let newOuter=next.logicalSize()
+        let newCorner=EditorV3Geometry.rotatedVector(CGPoint(x:-newOuter.width*board.unit/2,
+            y:-newOuter.height*board.unit/2),angle:next.angle)
         var actual=snap
         if let x=actual.x,abs(newCenter.x+newCorner.x-x.guide)>1 {actual.x=nil}
         if let y=actual.y,abs(newCenter.y+newCorner.y-y.guide)>1 {actual.y=nil}
@@ -7044,6 +7054,9 @@ struct PersonalRoot: View {
             .onEnded { value in
                 guard !paperTouches.blocked,!paperPinching else { resetTransform();return }
                 if hypot(value.translation.width,value.translation.height)<4 {resetTransform();return}
+                // UIKit can deliver a final movement only at gesture end.
+                // Commit the same anchored solution that the preview uses.
+                updateObjectCorner(layer,day:day,corner:corner,aspect:aspect,board:board,value:value)
                 guard let original = widthOriginal, let next = widthProposal,
                       original.id == layer.id, capture.route == .paper(day),
                       store.displayPage(day).items.first(where: { $0.id == original.id }) == original else {
@@ -7075,7 +7088,9 @@ struct PersonalRoot: View {
     private func updateObjectCorner(_ layer: PersonalLayer, day: String, corner: Int, aspect: Double,
                                     board: PaperBoardGeometry, value: DragGesture.Value) {
         guard capture.route == .paper(day), selection == layer.id, layer.locked != true,
-              transformOwner == nil, board.unit.isFinite, board.unit > 0 else { return }
+              transformOwner == nil, board.unit.isFinite, board.unit > 0,
+              value.translation.width.isFinite,value.translation.height.isFinite,
+              !paperTouches.blocked,!paperPinching,pendingDirectSave==nil else { return }
         if widthOriginal == nil {
             guard let stored = store.displayPage(day).items.first(where: { $0.id == layer.id }),
                   stored == layer else { return }
@@ -8427,7 +8442,7 @@ struct PersonalRoot: View {
                 updateCropPan(delta: delta, focus: focus, zoom: zoom, frame: frame, angle: angle)
             }
             .onEnded { value in
-                guard editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed else{return}
+                guard activeCropResizeHandle==nil,editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed else{return}
                 updateCropPan(delta:value.first?.translation ?? .zero,focus:value.second?.startAnchor ?? .center,
                     zoom:Double(value.second?.magnification ?? 1),frame:frame,angle:angle)
                 editorSession.cropGestureStart=nil
@@ -8440,7 +8455,7 @@ struct PersonalRoot: View {
 
     private func updateCropPan(delta: CGSize, focus: UnitPoint, zoom: Double, frame: CGRect, angle: Double) {
         guard let day=editorSession.cropDay,capture.route == .paper(day),!editorSession.cropSaveFailed,
-              delta.width.isFinite,delta.height.isFinite,focus.x.isFinite,focus.y.isFinite,zoom.isFinite,zoom>0,
+              activeCropResizeHandle==nil,delta.width.isFinite,delta.height.isFinite,focus.x.isFinite,focus.y.isFinite,zoom.isFinite,zoom>0,
               frame.width.isFinite,frame.height.isFinite,frame.width>0,frame.height>0,angle.isFinite else{return}
         if editorSession.cropGestureStart == nil { editorSession.cropGestureStart = editorSession.cropDraft }
         guard let start = editorSession.cropGestureStart else { return }
@@ -8492,7 +8507,7 @@ struct PersonalRoot: View {
                 updateCropResize(handle,delta:value.translation,full:full,angle:angle,board:board,cropCenter:cropCenter)
             }
             .onEnded { value in
-                guard editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed else{return}
+                guard activeCropResizeHandle==handle,editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed else{return}
                 updateCropResize(handle,delta:value.translation,full:full,angle:angle,board:board,cropCenter:cropCenter)
                 editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
                 if let day=editorSession.cropDay {_ = commitEditorCrop(day,close:false)}
