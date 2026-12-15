@@ -350,6 +350,7 @@ struct JournalCoffeeMotionArtwork:View {
     }
 }
 
+@MainActor
 struct JournalCoffeeMotionPlayback:View {
     let preset:JournalSystemMotionPreset
     let speed:Double
@@ -357,10 +358,18 @@ struct JournalCoffeeMotionPlayback:View {
     var perspective:Double=0.36
     var brightness:Double=1
     var text:String="HAVE A NICE DAY"
+    var playing=true
+    @Environment(\.notebookPlaybackScope) private var scope
     var body:some View {
-        TimelineView(.animation(minimumInterval:1.0/Double(max(1,min(20,rate))),paused:false)) { _ in
-            let phase=JournalSystemMotionPreset.phase(seconds:ProcessInfo.processInfo.systemUptime,speed:speed)
+        let key=scope?.key("procedural|"+preset.rawValue+"|"+String(speed))
+        TimelineView(.animation(minimumInterval:1.0/Double(max(1,min(20,rate))),paused:!playing)) { _ in
+            let phase=playing
+                ? JournalSystemMotionPreset.phase(seconds:ProcessInfo.processInfo.systemUptime,speed:speed,duration:preset.cycleDuration)
+                : (key.flatMap{scope?.continuity.lastSample($0)} ?? preset.posterPhase)
             JournalCoffeeMotionArtwork(preset:preset,phase:phase,perspective:perspective,brightness:brightness,text:text)
+                .onChange(of:phase,initial:true) {_,value in
+                    if playing,let key {scope?.continuity.rememberSample(value,for:key)}
+                }
         }.allowsHitTesting(false)
     }
 }

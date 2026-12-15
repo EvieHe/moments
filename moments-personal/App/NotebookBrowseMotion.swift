@@ -586,6 +586,7 @@ final class NotebookPlaybackContinuity {
     private var arrivalEpochs:[String:TimeInterval]=[:]
     private var recent:[String]=[]
     private var frameKeys:[String:String]=[:]
+    private var sampledTimes:[String:Double]=[:]
     private let images=NSCache<NSString,UIImage>()
 
     init() {
@@ -606,6 +607,12 @@ final class NotebookPlaybackContinuity {
     func arrivalElapsed(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval? {
         arrivalEpochs[page].map {max(0,now-$0)}
     }
+    func lastSample(_ key:String)->Double? {sampledTimes[key]}
+    func rememberSample(_ value:Double,for key:String) {
+        guard value.isFinite else{return}
+        if sampledTimes[key]==nil {touch(key)}
+        sampledTimes[key]=value
+    }
     func lastFrame(_ key:String)->(image:UIImage,key:String)? {
         guard let image=images.object(forKey:key as NSString),let frame=frameKeys[key] else{return nil}
         return (image,frame)
@@ -621,12 +628,12 @@ final class NotebookPlaybackContinuity {
         recent.append(key)
         if recent.count>96 {
             let old=recent.removeFirst()
-            epochs.removeValue(forKey:old);frameKeys.removeValue(forKey:old)
+            epochs.removeValue(forKey:old);frameKeys.removeValue(forKey:old);sampledTimes.removeValue(forKey:old)
             images.removeObject(forKey:old as NSString)
         }
     }
     func reset() {
-        epochs.removeAll();arrivalEpochs.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
+        epochs.removeAll();arrivalEpochs.removeAll();recent.removeAll();frameKeys.removeAll();sampledTimes.removeAll();images.removeAllObjects()
     }
 }
 
