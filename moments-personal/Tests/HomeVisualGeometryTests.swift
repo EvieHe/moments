@@ -66,4 +66,34 @@ final class HomeVisualGeometryTests: XCTestCase {
         XCTAssertEqual(reduced.degrees, 0)
         XCTAssertEqual(reduced.scale, 1)
     }
+
+    func testBackdropDockAndChromeShareReversibleFlightClock() {
+        XCTAssertEqual(HomeVisualGeometry.readerBackdrop(0),0)
+        XCTAssertEqual(HomeVisualGeometry.readerBackdrop(0.45),1)
+        XCTAssertEqual(HomeVisualGeometry.readerChrome(0.37),0)
+        XCTAssertEqual(HomeVisualGeometry.readerChrome(1),1)
+        XCTAssertEqual(HomeVisualGeometry.dockOpacity(0),1)
+        XCTAssertEqual(HomeVisualGeometry.dockOpacity(0.77),0)
+        var previous = CGFloat(0)
+        for i in 0...740 {
+            let t=CGFloat(i)/740
+            let strength=HomeVisualGeometry.readerBackdrop(t)
+            XCTAssertGreaterThanOrEqual(strength,previous)
+            XCTAssertLessThanOrEqual(strength,1)
+            previous=strength
+        }
+    }
+
+    func testPaperDepthLightDoesNotShadeFocusedPageOrReducedMotion() {
+        let center=NotebookBrowseGeometry.projection(distance:0,width:403,reduced:false)
+        let side=NotebookBrowseGeometry.projection(distance:1,width:403,reduced:false)
+        let reduced=NotebookBrowseGeometry.projection(distance:1,width:403,reduced:true)
+        XCTAssertEqual(center.light,0)
+        XCTAssertEqual(center.perspectiveScale,1)
+        XCTAssertEqual(side.light,1,accuracy:0.001)
+        XCTAssertLessThan(side.perspectiveScale,1)
+        XCTAssertEqual(reduced.light,0)
+        XCTAssertEqual(reduced.perspectiveScale,1)
+    }
+
 }
