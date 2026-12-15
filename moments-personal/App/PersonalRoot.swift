@@ -627,6 +627,7 @@ struct PersonalRoot: View {
     }
     @EditorHeapState private var widthOriginal: PersonalLayer? = nil
     @EditorHeapState private var cornerAlignmentGuides:PaperAlignment.Guides? = nil
+    @EditorHeapState private var activeCropResizeHandle:PhotoCrop.Handle? = nil
     @State private var tab: Tab = .time
     @State private var activeBook: NotebookRef?
     @State private var bookDensity = 1
@@ -8204,13 +8205,20 @@ struct PersonalRoot: View {
         editorSession.inspectorReveal = UUID()
     }
 
+    private func clearCropGuides() {
+        activeCropResizeHandle=nil;cornerAlignmentGuides=nil
+        objectDragPresentation.reset()
+    }
+
     private func cancelEditorCrop() {
+        clearCropGuides()
         realtimePreview.clearCrop()
         editorSession.cancelCrop()
     }
 
     @discardableResult
     private func commitEditorCrop(_ day: String,close:Bool=true) -> Bool {
+        clearCropGuides()
         if let sample=realtimePreview.crop, sample.day==day, sample.layer.id==editorSession.cropOriginal?.id {
             editorSession.cropDraft=sample.layer
             editorSession.cropDisplayWindow=sample.window
@@ -8378,7 +8386,7 @@ struct PersonalRoot: View {
             outline
             if !editorSession.cropKeepsFrame && layer.displayPhotoShape == .original && layer.photoContour==nil {
                 if editorSession.cropGestureStart != nil {cropGuideGrid(frame:frame)}
-                cropResizeHandles(frame:frame,full:full,angle:angle)
+                cropResizeHandles(frame:frame,full:full,angle:angle,board:board,cropCenter:cropCenter)
             }
         })
         return content.frame(width:region.width,height:region.height)
@@ -8399,6 +8407,7 @@ struct PersonalRoot: View {
                                 editorSession.cropDisplayWindow=EditorV3Geometry.cropDisplayWindow(initial.normalizedCrop,sourceAspect:initial.photoAspect ?? 1)
                             }
                             editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
+                            clearCropGuides()
                         }
                     }
                 }
@@ -8459,15 +8468,18 @@ struct PersonalRoot: View {
         }.stroke(.white.opacity(0.6), lineWidth: 0.5).allowsHitTesting(false)
     }
 
-    private func cropResizeHandles(frame: CGRect, full: CGSize, angle: Double) -> some View {
-        ForEach(PhotoCrop.Handle.allCases, id: \.self) { handle in
-            if (handle.xSide != 0 && handle.ySide != 0) || (handle.xSide == 0 ? frame.width >= 88 : frame.height >= 88) {
-                cropResizeHandle(handle, frame: frame, full: full, angle: angle)
+    private func cropResizeHandles(frame:CGRect,full:CGSize,angle:Double,board:PaperBoardGeometry,cropCenter:CGPoint)->some View {
+        ForEach(PhotoCrop.Handle.allCases,id:\.self) {handle in
+            // A side handle must not disappear from the hierarchy while the
+            // same finger shrinks the frame below its normal touch threshold.
+            if activeCropResizeHandle==handle || (handle.xSide != 0 && handle.ySide != 0) ||
+                (handle.xSide == 0 ? frame.width >= 88 : frame.height >= 88) {
+                cropResizeHandle(handle,frame:frame,full:full,angle:angle,board:board,cropCenter:cropCenter)
             }
         }
     }
 
-    private func cropResizeHandle(_ handle: PhotoCrop.Handle, frame: CGRect, full: CGSize, angle: Double) -> some View {
+    private func cropResizeHandle(_ handle:PhotoCrop.Handle,frame:CGRect,full:CGSize,angle:Double,board:PaperBoardGeometry,cropCenter:CGPoint)->some View {
         let x: CGFloat = handle.xSide < 0 ? frame.minX : handle.xSide > 0 ? frame.maxX : frame.midX
         let y: CGFloat = handle.ySide < 0 ? frame.minY : handle.ySide > 0 ? frame.maxY : frame.midY
         let width: CGFloat = handle.xSide == 0 ? 16 : 5
@@ -8477,11 +8489,11 @@ struct PersonalRoot: View {
                 state = true; transaction.animation = nil
             }
             .onChanged { value in
-                updateCropResize(handle, delta: value.translation, full: full, angle: angle)
+                updateCropResize(handle,delta:value.translation,full:full,angle:angle,board:board,cropCenter:cropCenter)
             }
             .onEnded { value in
                 guard editorSession.cropGestureStart != nil,!editorSession.cropSaveFailed else{return}
-                updateCropResize(handle,delta:value.translation,full:full,angle:angle)
+                updateCropResize(handle,delta:value.translation,full:full,angle:angle,board:board,cropCenter:cropCenter)
                 editorSession.cropGestureStart=nil;editorSession.cropGestureWindow=nil
                 if let day=editorSession.cropDay {_ = commitEditorCrop(day,close:false)}
             }
@@ -8490,39 +8502,73 @@ struct PersonalRoot: View {
             .frame(width: 44, height: 44).contentShape(Rectangle()).position(x: x, y: y))
         return artwork.highPriorityGesture(gesture)
             .accessibilityLabel("Crop handle " + String(describing: handle))
+            .accessibilityIdentifier("crop-resize-"+String(describing:handle))
     }
 
-    private func updateCropResize(_ handle: PhotoCrop.Handle, delta: CGSize, full: CGSize, angle: Double) {
+    private func updateCropResize(_ handle:PhotoCrop.Handle,delta:CGSize,full:CGSize,angle:Double,
+                                  board:PaperBoardGeometry,cropCenter:CGPoint) {
         guard let day=editorSession.cropDay,capture.route == .paper(day),!editorSession.cropSaveFailed,
               delta.width.isFinite,delta.height.isFinite,full.width.isFinite,full.height.isFinite,
               full.width>0,full.height>0,angle.isFinite else{return}
-        if editorSession.cropGestureStart == nil {
-            editorSession.cropGestureStart = editorSession.cropDraft
-            editorSession.cropGestureWindow = editorSession.cropDisplayWindow
+        if editorSession.cropGestureStart==nil {
+            editorSession.cropGestureStart=editorSession.cropDraft
+            editorSession.cropGestureWindow=editorSession.cropDisplayWindow
+            activeCropResizeHandle=handle
         }
-        guard let start = editorSession.cropGestureStart, let initial = editorSession.cropGestureWindow,initial.valid else { return }
-        let tx = Double(delta.width), ty = Double(delta.height)
-        let dx: Double = (tx * cos(angle) + ty * sin(angle)) / max(1, Double(full.width))
-        let dy: Double = (-tx * sin(angle) + ty * cos(angle)) / max(1, Double(full.height))
-        let result = EditorV3Geometry.resizeCrop(source: start.normalizedCrop, window: initial, handle: handle, dx: dx, dy: dy)
-        var next = start
-        next.crop = result.source
-        // The crop workspace is anchored to the original logical frame.
-        // Its visible rect, not the auto-sized source ratio, defines the
-        // final paper geometry; keep the unmoved source pixels stationary.
-        let w=start.photoContentWidth*result.window.width/initial.width
-        let h=start.photoContentHeight*result.window.height/initial.height
-        guard (12...680).contains(w),(12...680).contains(h) else{return}
-        let centerDX=(result.window.x+result.window.width/2-initial.x-initial.width/2)*start.photoContentWidth/initial.width*start.displayScale
-        let centerDY=(result.window.y+result.window.height/2-initial.y-initial.height/2)*start.photoContentHeight/initial.height*start.displayScale
-        let shift=EditorV3Geometry.rotatedVector(CGPoint(x:centerDX,y:centerDY),angle:start.angle)
-        next.photoFrameWidth=w;next.photoFrameHeight=h;next.photoRatioLocked=false
-        next.at=LayerPoint(x:start.at.x+Double(shift.x)/340,y:start.at.y+Double(shift.y)/340)
-        if let bounds=store.displayPage(day).fixedBounds {
-            guard PaperBoardGeometry.validAuthoredPlacement(next,in:bounds) else{return}
-            next=PaperBoardGeometry.authoredPlacement(next,in:bounds)
+        guard activeCropResizeHandle==handle,let start=editorSession.cropGestureStart,
+              let initial=editorSession.cropGestureWindow,initial.valid else{return}
+        let bounds=store.displayPage(day).fixedBounds
+        func solve(_ offset:CGSize)->(source:PhotoCrop,window:PhotoCrop) {
+            let tx=Double(offset.width),ty=Double(offset.height)
+            let dx=(tx*cos(angle)+ty*sin(angle))/max(1,Double(full.width))
+            let dy=(-tx*sin(angle)+ty*cos(angle))/max(1,Double(full.height))
+            return EditorV3Geometry.resizeCrop(source:start.normalizedCrop,window:initial,handle:handle,dx:dx,dy:dy)
         }
-        guard next.editorPropertiesValid else{return}
+        func point(_ window:PhotoCrop)->CGPoint {
+            let x=handle.xSide<0 ? window.x:handle.xSide>0 ? window.x+window.width:window.x+window.width/2
+            let y=handle.ySide<0 ? window.y:handle.ySide>0 ? window.y+window.height:window.y+window.height/2
+            let offset=EditorV3Geometry.rotatedVector(CGPoint(x:x*full.width-full.width/2,y:y*full.height-full.height/2),angle:start.angle)
+            return CGPoint(x:cropCenter.x+offset.x,y:cropCenter.y+offset.y)
+        }
+        func proposal(_ result:(source:PhotoCrop,window:PhotoCrop))->PersonalLayer? {
+            var next=start
+            next.crop=result.source
+            let w=start.photoContentWidth*result.window.width/initial.width
+            let h=start.photoContentHeight*result.window.height/initial.height
+            guard (12...680).contains(w),(12...680).contains(h) else{return nil}
+            let dx=(result.window.x+result.window.width/2-initial.x-initial.width/2)*start.photoContentWidth/initial.width*start.displayScale
+            let dy=(result.window.y+result.window.height/2-initial.y-initial.height/2)*start.photoContentHeight/initial.height*start.displayScale
+            let shift=EditorV3Geometry.rotatedVector(CGPoint(x:dx,y:dy),angle:start.angle)
+            next.photoFrameWidth=w;next.photoFrameHeight=h;next.photoRatioLocked=false
+            next.at=LayerPoint(x:start.at.x+Double(shift.x)/340,y:start.at.y+Double(shift.y)/340)
+            if let bounds {
+                guard PaperBoardGeometry.validAuthoredPlacement(next,in:bounds) else{return nil}
+                next=PaperBoardGeometry.authoredPlacement(next,in:bounds)
+            }
+            return next.editorPropertiesValid ? next:nil
+        }
+        let raw=solve(delta)
+        let guides=preparedCornerGuides(start,day:day,board:board)
+        let rawPoint=point(raw.window)
+        let correction:CGSize
+        var alignment:PaperAlignment.Result
+        if handle.xSide != 0 && handle.ySide != 0 {
+            alignment=PaperAlignment.freeCorner(point:rawPoint,guides:guides,previous:activeAlignment)
+            correction=CGSize(width:alignment.dx,height:alignment.dy)
+        } else {
+            let axis=EditorV3Geometry.rotatedVector(CGPoint(x:CGFloat(handle.xSide),y:CGFloat(handle.ySide)),angle:start.angle)
+            let snap=PaperAlignment.constrainedCorner(point:rawPoint,vector:axis,guides:guides,previous:activeAlignment)
+            correction=snap.correction;alignment=snap.result
+        }
+        var result=solve(CGSize(width:delta.width+correction.width,height:delta.height+correction.height))
+        var candidate=proposal(result)
+        if candidate==nil {result=raw;candidate=proposal(raw)}
+        guard let next=candidate else{return}
+        let actual=point(result.window)
+        if let x=alignment.x,abs(actual.x-x.guide)>1 {alignment.x=nil}
+        if let y=alignment.y,abs(actual.y-y.guide)>1 {alignment.y=nil}
+        if alignment.entersGuide(from:activeAlignment) {UISelectionFeedbackGenerator().selectionChanged()}
+        objectDragPresentation.update(translation:.zero,alignment:alignment)
         realtimePreview.setCrop(.init(day:day,layer:next,window:result.window))
     }
 

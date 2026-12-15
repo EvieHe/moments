@@ -4163,6 +4163,19 @@ final class PersonalNavigationTests: XCTestCase {
         if initialPaperWidth > 0 { XCTAssertEqual(workspacePaper.frame.width,secondaryWidth,accuracy:1) }
         XCTAssertLessThanOrEqual(cropSurface.frame.width,beforeCrop.width/0.88+2,
                                 "Crop must use the existing photo's scale")
+        // Original recording repeatedly dragged the crop boundary. Exercise
+        // alternating direction and remounts, not only a preset button.
+        let corner=app.descendants(matching:.any)["crop-resize-topLeft"].firstMatch
+        XCTAssertTrue(corner.waitForExistence(timeout:5))
+        for index in 0..<8 {
+            XCTAssertTrue(corner.exists && corner.isHittable)
+            let start=corner.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+            let shift:CGFloat=index.isMultiple(of:2) ? 8:-6
+            start.press(forDuration:0.06,thenDragTo:start.withOffset(CGVector(dx:shift,dy:shift)))
+            XCTAssertEqual(app.state,.runningForeground)
+            XCTAssertTrue(cropSurface.exists)
+            XCTAssertEqual(workspacePaper.frame.width,secondaryWidth,accuracy:1)
+        }
         app.buttons["1:1"].tap()
         XCTAssertTrue(cropSurface.exists,"Ordinary crop commits without closing its tools")
         app.buttons["Close Crop"].tap()
