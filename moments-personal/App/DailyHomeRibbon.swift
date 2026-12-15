@@ -46,8 +46,15 @@ enum DailyRibbonGeometry {
     }
     static func nearestDay(_ day:String, direction:Int, available:[String], today:String)->String? {
         guard direction == -1 || direction == 1 else{return nil}
-        let valid=available.filter{$0<=today}
-        return direction<0 ? valid.filter{$0<day}.max():valid.filter{$0>day}.min()
+        var best: String?
+        for candidate in available where candidate <= today {
+            if direction < 0 {
+                if candidate < day && (best.map { candidate > $0 } ?? true) { best = candidate }
+            } else if candidate > day && (best.map { candidate < $0 } ?? true) {
+                best = candidate
+            }
+        }
+        return best
     }
     static func smooth(_ value:CGFloat)->CGFloat {
         let t=min(1,max(0,value));return t*t*(3-2*t)
@@ -265,6 +272,9 @@ struct DailyHomeRibbon: View {
     @State private var railViewport:CGRect = .zero
     @State private var lastEdgeOffset:CGFloat=0
     @State private var edgePreviewRecords:[DailyStickerRecord]=[]
+    // Cache both a valid neighbor and a true boundary for this gesture.
+    @State private var edgeLookupDirection: Int?
+    @State private var edgeLookupDay: String?
     @State private var memorySuspended=false
     private final class DailyRibbonMotionGeometry {
         var frames:[UUID:CGRect]=[:]
@@ -284,10 +294,12 @@ struct DailyHomeRibbon: View {
     private func clearEdge() {
         edgeClock.cancel();edgeEpoch=UUID();edgeDirection=nil;edgeShift=0;lastEdgeOffset=0
         edgeSettling=false;interruptedShift=nil;edgePreviewRecords=[]
+        edgeLookupDirection=nil;edgeLookupDay=nil
     }
     private func trackingChanged(_ active:Bool) {
         dragging=active
         guard active else{return}
+        edgeLookupDirection=nil;edgeLookupDay=nil
         activeMotion=[];memorySuspended=false
         if edgeSettling {
             // State is the presentation coordinate, not an animated target.
@@ -303,7 +315,10 @@ struct DailyHomeRibbon: View {
             lastEdgeOffset=reduceMotion ? 0:nativeOffset
             return
         }
-        guard let direction,let key=neighbor(direction) else {
+        if let direction, edgeLookupDirection != direction {
+            edgeLookupDay=neighbor(direction);edgeLookupDirection=direction
+        }
+        guard let direction,let key=edgeLookupDay else {
             // At the true beginning/end the native bounce owns the gesture.
             // Never leave a stale transition or a blocked presentation behind.
             edgeDirection=nil;edgeShift=0;lastEdgeOffset=0;edgePreviewRecords=[]
