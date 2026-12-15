@@ -1,6 +1,41 @@
 import SwiftUI
 import UIKit
 
+/// Native scroll samples are presentation-only. The rail's layout, gesture
+/// state and media tasks do not subscribe to this clock.
+@MainActor
+private final class DailyRibbonOffsetPresentation: ObservableObject {
+    struct Sample: Equatable { var leading: CGFloat = 0; var bounce: CGFloat = 0 }
+    @Published private(set) var sample = Sample()
+    func update(leading: CGFloat, bounce: CGFloat) {
+        var next = sample
+        if leading.isFinite, abs(sample.leading-leading)>0.25 { next.leading=leading }
+        if bounce.isFinite, abs(sample.bounce-bounce)>0.25 { next.bounce=bounce }
+        if next != sample { sample=next }
+    }
+    func reset(leading: CGFloat) {
+        let next=Sample(leading:leading,bounce:0)
+        if next != sample { sample=next }
+    }
+}
+
+@MainActor
+private struct DailyRibbonNeighborPresentation<Content: View>: View {
+    @ObservedObject var offset: DailyRibbonOffsetPresentation
+    let content: (CGFloat) -> Content
+    var body: some View { content(offset.sample.leading) }
+}
+
+@MainActor
+private struct DailyRibbonBouncePresentation: ViewModifier {
+    @ObservedObject var offset: DailyRibbonOffsetPresentation
+    let enabled: Bool
+    let shift: CGFloat
+    func body(content: Content) -> some View {
+        content.offset(x:enabled ? shift-offset.sample.bounce:0)
+    }
+}
+
 /// Only a new, outward drag which begins at an edge can change dates.
 /// Native scrolling and deceleration never feed the date selection.
 enum DailyHomeRibbonSwipe {
@@ -246,8 +281,7 @@ struct DailyHomeRibbon: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position: UUID?
     @State private var viewportWidth: CGFloat = 350
-    @State private var contentLeading:CGFloat = 0
-    @State private var nativeBounce:CGFloat = 0
+    @State private var scrollPresentation = DailyRibbonOffsetPresentation()
     private var scrollAnchor: Binding<UUID?> { rememberedPosition ?? $position }
     private var rowHeight: CGFloat {
         DailyRibbonGeometry.rowHeight(viewport:viewportWidth,density:pinchDensity ?? density,spacing:gap,inset:inset)
@@ -276,12 +310,15 @@ struct DailyHomeRibbon: View {
     @State private var motionCandidates:[UUID]=[]
     @State private var activeMotion:Set<UUID>=[]
     @State private var motionGeometry=DailyRibbonMotionGeometry()
-    @State private var railViewport:CGRect = .zero
     @State private var lastEdgeOffset:CGFloat=0
     @State private var edgePreviewRecords:[DailyStickerRecord]=[]
     @State private var memorySuspended=false
     private final class DailyRibbonMotionGeometry {
         var frames:[UUID:CGRect]=[:]
+        var viewport:CGRect = .zero
+        var eligibilityRevision:UInt64?
+        var eligibilityDay:String?
+        var eligible:Set<UUID>=[]
     }
     private var prewarmAllowed:Bool { playbackAllowed && scenePhase == .active && !memorySuspended && !pinching && !dragging && !edgeSettling }
     private var canPlay:Bool { playbackAllowed && scenePhase == .active && !reduceMotion && !pinching && !dragging && !edgeSettling && edgeDirection==nil && handoff==nil && !memorySuspended }
@@ -372,12 +409,16 @@ struct DailyHomeRibbon: View {
                 withTransaction(tx) {handoff=nil}
             }
         }
-        let eligible=Set(records.compactMap { record -> UUID? in
-            guard let sticker=store.dailySticker(record.asset),sticker.displayAsset==sticker.id,sticker.dynamicSticker?.valid==true else{return nil}
-            return record.id
-        })
+        if motionGeometry.eligibilityRevision != store.manifestRevision || motionGeometry.eligibilityDay != day {
+            motionGeometry.eligible=Set(records.compactMap { record -> UUID? in
+                guard let sticker=store.dailySticker(record.asset),sticker.displayAsset==sticker.id,sticker.dynamicSticker?.valid==true else{return nil}
+                return record.id
+            })
+            motionGeometry.eligibilityRevision=store.manifestRevision
+            motionGeometry.eligibilityDay=day
+        }
         let visible=viewport.intersection(hostViewport)
-        let next=DailyRibbonPlayback.candidates(frames:frames,viewport:visible,eligible:eligible)
+        let next=DailyRibbonPlayback.candidates(frames:frames,viewport:visible,eligible:motionGeometry.eligible)
         if next != motionCandidates {activeMotion.formIntersection(next);motionCandidates=next}
     }
     private func previewRow(_ direction:Int,values:[DailyStickerRecord],translation:CGFloat,width:CGFloat,cellWidth:CGFloat)->some View {
@@ -406,11 +447,13 @@ struct DailyHomeRibbon: View {
         let last=first+CGFloat(max(0,count-1))*(cellWidth+gap)
         let rest=DailyRibbonGeometry.neighborTranslation(direction:direction,first:first,last:last,viewport:width,cellWidth:cellWidth)
         let extent=max(0,DailyRibbonGeometry.contentWidth(count:records.count,cellWidth:cellWidth,spacing:gap)+2*inset-width)
-        let approach=direction<0 ? contentLeading:contentLeading+extent
         let progress=edgeDirection==direction ? min(1,abs(edgeShift)/max(1,width)):0
-        let translation=edgeDirection==direction ? rest*(1-progress) : rest+approach+edgeShift
-        return previewRow(direction,values:values,translation:translation,width:width,cellWidth:cellWidth)
-            .opacity(handoff?.day==day ? 0:1)
+        return DailyRibbonNeighborPresentation(offset:scrollPresentation) { leading in
+            let approach=direction<0 ? leading:leading+extent
+            let translation=edgeDirection==direction ? rest*(1-progress) : rest+approach+edgeShift
+            previewRow(direction,values:values,translation:translation,width:width,cellWidth:cellWidth)
+                .opacity(handoff?.day==day ? 0:1)
+        }
     }
     var body: some View {
         GeometryReader { geometry in
@@ -477,8 +520,7 @@ struct DailyHomeRibbon: View {
                 DailyHomePanObserver(preview:{ direction,distance,nativeOffset in previewEdge(direction,distance,nativeOffset,width:width) },
                     tracking:trackingChanged,
                     offsetChanged:{leading,bounce in
-                        if leading.isFinite,abs(contentLeading-leading)>0.25 {contentLeading=leading}
-                        if bounce.isFinite,abs(nativeBounce-bounce)>0.25 {nativeBounce=bounce}
+                        scrollPresentation.update(leading:leading,bounce:bounce)
                     },
                     initialEdge:{pinchAnchor.touchStartEdge},
                     finish:{ direction in finishEdge(direction,width:width) }).frame(width: 0, height: 0)
@@ -488,7 +530,7 @@ struct DailyHomeRibbon: View {
             }
             // Move content, not the viewport. The native pan remains reachable
             // even when the outgoing day has almost left the screen.
-            .offset(x:edgeDirection != nil && !reduceMotion && environmentMotionEnabled ? edgeShift-nativeBounce:0)
+            .modifier(DailyRibbonBouncePresentation(offset:scrollPresentation,enabled:edgeDirection != nil && !reduceMotion && environmentMotionEnabled,shift:edgeShift))
         }
         .accessibilityIdentifier("daily-ribbon-" + day)
         .scrollIndicators(.hidden)
@@ -550,8 +592,8 @@ struct DailyHomeRibbon: View {
         let prepared=content
             .clipped()
             .personalRegion(.dailyRibbonViewport)
-            .onChange(of:geometry.frame(in:.global),initial:true) {_,frame in railViewport=frame;updateMotion(motionGeometry.frames,viewport:frame)}
-            .onChange(of:hostViewport) {_,_ in updateMotion(motionGeometry.frames,viewport:railViewport)}
+            .onChange(of:geometry.frame(in:.global),initial:true) {_,frame in motionGeometry.viewport=frame;updateMotion(motionGeometry.frames,viewport:frame)}
+            .onChange(of:hostViewport) {_,_ in updateMotion(motionGeometry.frames,viewport:motionGeometry.viewport)}
             .environment(\.journalMotionLoad,max(1,activeMotion.count))
         let loaded=ribbonMediaTasks(prepared,width:width,cellWidth:cellWidth)
         return ribbonStateLifecycle(loaded,width:width,cellWidth:cellWidth)
@@ -569,7 +611,7 @@ struct DailyHomeRibbon: View {
                     let window=direction<0 ? Array(adjacent.suffix(count)):Array(adjacent.prefix(count))
                     for record in window {
                         guard !Task.isCancelled else{return}
-                        _=await store.thumbnail(store.dailySticker(record.asset)?.displayAsset ?? record.asset,tier:tier)
+                        _=await store.thumbnail(store.dailySticker(record.asset)?.displayAsset ?? record.asset,tier:tier,prefetch:true)
                     }
                 }
             }
@@ -601,7 +643,8 @@ struct DailyHomeRibbon: View {
             .onChange(of:records.map(\.id)) {_,ids in
                 if let pending=handoff,!ids.contains(pending.target),pending.day==day {handoff=nil}
                 if let current=scrollAnchor.wrappedValue,!ids.contains(current) {scrollAnchor.wrappedValue=enterAtEnd ? ids.last:ids.first}
-                updateMotion(motionGeometry.frames,viewport:railViewport)
+                motionGeometry.eligibilityRevision=nil
+                updateMotion(motionGeometry.frames,viewport:motionGeometry.viewport)
             }
             .accessibilityAction(named: Text(MomentL10n.text("Previous day"))) { if !edgeSettling {stepDay(-1)} }
             .accessibilityAction(named: Text(MomentL10n.text("Next day"))) { if !edgeSettling {stepDay(1)} }
@@ -615,11 +658,10 @@ struct DailyHomeRibbon: View {
                 var tx=Transaction(animation:nil);tx.disablesAnimations=true
                 withTransaction(tx) {
                     clearEdge();if handoff?.day != day {handoff=nil}
-                    nativeBounce=0
                     activeMotion=[];motionCandidates=[];motionGeometry.frames=[:]
                     dragging=false;pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false
                     let count=CGFloat(records.count)
-                    contentLeading=enterAtEnd ? min(0,width-(count*cellWidth+max(0,count-1)*gap+2*inset)):0
+                    scrollPresentation.reset(leading:enterAtEnd ? min(0,width-(count*cellWidth+max(0,count-1)*gap+2*inset)):0)
                     if let current=scrollAnchor.wrappedValue, records.contains(where: {$0.id==current}) {
                         scrollAnchor.wrappedValue=current
                     } else {

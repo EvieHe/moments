@@ -675,7 +675,10 @@ struct PersonalRoot: View {
     @State private var notebookReaderSession = false
     @State private var notebookReaderViewport: CGRect?
     @State private var notebookReaderCollapsing = false
-    @State private var homeNotebookFrames: [String:CGRect] = [:]
+    // Geometry is queried by tap/flight admission, never by the view body.
+    // A scroll preference must not invalidate the entire root on every frame.
+    private final class HomeNotebookFrameCache { var values: [String:CGRect] = [:] }
+    @State private var homeNotebookFrames = HomeNotebookFrameCache()
     @State private var homeNotebookOrigin: HomeNotebookOrigin?
     @State private var homeNotebookFlight: HomeNotebookFlight?
     @State private var shelfMotion=NotebookReaderMotion()
@@ -1142,7 +1145,7 @@ struct PersonalRoot: View {
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
         .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
         .onPreferenceChange(HomeNotebookCoverFrames.self) { frames in
-            if capture.route == .home { homeNotebookFrames = frames }
+            if capture.route == .home { homeNotebookFrames.values = frames }
         }
         .momentsTypeBoundary()
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -2833,7 +2836,7 @@ struct PersonalRoot: View {
         let keys=store.pageKeys(ref)
         return Button {
             guard coverAppearanceRef == nil else { return }
-            enterBook(ref,source:homeNotebookFrames[ref.id])
+            enterBook(ref,source:homeNotebookFrames.values[ref.id])
         } label:{
             VStack(alignment:.leading,spacing:5) {
                 notebookCoverArt(ref)
@@ -3240,7 +3243,7 @@ struct PersonalRoot: View {
         // Preserve source identity and freeze document/geometry at admission.
         // Never wait for a closing tile to remount while the user is dragging.
         if !opening {
-            guard let actual=homeNotebookFrames[origin.ref.id],
+            guard let actual=homeNotebookFrames.values[origin.ref.id],
                   abs(actual.midX-origin.rect.midX)<8,abs(actual.midY-origin.rect.midY)<8 else {
                 if !interactive {completeHomeNotebookClose()}
                 return

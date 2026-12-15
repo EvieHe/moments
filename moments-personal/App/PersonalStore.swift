@@ -1297,6 +1297,7 @@ final class PersonalStore: ObservableObject {
     private var dailyIndexRevision: UInt64?
     private var dailyIndex: [String: [DailyStickerRecord]] = [:]
     private var dailyDateIndex: [String] = []
+    private var dailyFirstByAsset: [String: DailyStickerRecord] = [:]
     private var movieIndexRevision:UInt64?
     private var movieIndex:Set<String>=[]
     @Published private(set) var openingError: String?
@@ -1326,8 +1327,9 @@ final class PersonalStore: ObservableObject {
     }
 
     private func publishHistory() {
-        canUndoEdit = !undoHistory.isEmpty
-        canRedoEdit = !redoHistory.isEmpty
+        let undo = !undoHistory.isEmpty, redo = !redoHistory.isEmpty
+        if canUndoEdit != undo { canUndoEdit = undo }
+        if canRedoEdit != redo { canRedoEdit = redo }
     }
 
     func closeDraftGroup() { lastDraftDay = nil }
@@ -1471,9 +1473,9 @@ final class PersonalStore: ObservableObject {
         return thumbnailLoader.cached(url, tier: tier)
     }
 
-    func thumbnail(_ key: String, tier: JournalPreviewTier) async -> UIImage? {
+    func thumbnail(_ key: String, tier: JournalPreviewTier, prefetch: Bool = false) async -> UIImage? {
         guard let url = thumbnailURL(key) else { return nil }
-        return await thumbnailLoader.image(url, tier: tier)
+        return await thumbnailLoader.image(url, tier: tier, prefetch: prefetch)
     }
     private var templateAlphaCache: [String:KitStickerVisibleGeometry] = [:]
     private var manifest: URL { root.appendingPathComponent("Notebook.json") }
@@ -2504,7 +2506,7 @@ final class PersonalStore: ObservableObject {
     private func warmPreviewRows(_ rows:[[String]],limit:Int) async {
         for key in Self.interleavedPreviewKeys(rows,limit:limit) {
             guard !Task.isCancelled else{return}
-            _=await thumbnail(key,tier:.medium)
+            _=await thumbnail(key,tier:.medium,prefetch:true)
         }
     }
     func prefetchBookCovers(_ keys:[String],around current:String) async {
@@ -5765,10 +5767,11 @@ final class PersonalStore: ObservableObject {
     }
 
     func dailySticker(_ id:String)->PersonalSticker? {
-        notebook.stickers[id] ?? notebook.retainedDailyStickers?[id] ??
-            notebook.dailyStickers?.first(where:{$0.asset==id}).map {
-                PersonalSticker(id:id,sourcePhoto:$0.source,day:$0.day,created:$0.recorded)
-            }
+        if let existing=notebook.stickers[id] ?? notebook.retainedDailyStickers?[id] {return existing}
+        refreshDailyIndex()
+        return dailyFirstByAsset[id].map {
+            PersonalSticker(id:id,sourcePhoto:$0.source,day:$0.day,created:$0.recorded)
+        }
     }
     func collectionImage(_ id:String) -> UIImage? { image(dailySticker(id)?.displayAsset ?? id) }
     func collectionAspect(_ id:String)->Double {
@@ -6238,7 +6241,9 @@ final class PersonalStore: ObservableObject {
 
     private func refreshDailyIndex() {
         guard dailyIndexRevision != manifestRevision else { return }
-        dailyIndex = Dictionary(grouping: notebook.dailyStickers ?? [], by: \.day)
+        let records=notebook.dailyStickers ?? []
+        dailyIndex = Dictionary(grouping: records, by: \.day)
+        dailyFirstByAsset = Dictionary(records.map { ($0.asset,$0) }, uniquingKeysWith: { first,_ in first })
         dailyDateIndex = dailyIndex.keys.sorted()
         dailyIndexRevision = manifestRevision
     }

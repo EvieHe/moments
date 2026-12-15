@@ -11,10 +11,21 @@ enum JournalPreviewTier: Int, Hashable {
 @MainActor
 final class JournalThumbnailLoader {
     private let cache = NSCache<NSString, UIImage>()
+    // Two serial lanes: speculative warming cannot queue ahead of a visible
+    // cell. Same-asset requests still share a single decode across both lanes.
     private let queue = DispatchQueue(label: "moments.preview.decode", qos: .userInitiated)
+    private let prefetchQueue = DispatchQueue(label: "moments.preview.prefetch", qos: .utility)
+    private final class DecodeTicket: @unchecked Sendable {
+        private let lock=NSLock()
+        private var cancelled=false
+        func cancel() { lock.lock(); cancelled=true; lock.unlock() }
+        var isCancelled: Bool { lock.lock(); defer {lock.unlock()}; return cancelled }
+    }
     private struct Request {
         let id: UUID
         let task: Task<UIImage?, Never>
+        let ticket: DecodeTicket
+        var waiters: Set<UUID>
     }
     private var requests: [String: Request] = [:]
     private(set) var decodeCount = 0
@@ -38,59 +49,81 @@ final class JournalThumbnailLoader {
                         cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? 1)
     }
 
-    func image(_ url: URL, tier: JournalPreviewTier) async -> UIImage? {
+    func image(_ url: URL, tier: JournalPreviewTier, prefetch: Bool = false) async -> UIImage? {
         if Task.isCancelled { return nil }
         if let image = cached(url, tier: tier) { return image }
-        let key = cacheKey(url, tier)
-        if let request = requests[key] {
-            let version=generation
-            let image = await request.task.value
-            return Task.isCancelled || version != generation ? nil : image
-        }
-        let version = generation, id = UUID(), queue = self.queue
-        decodeCount += 1
-        let task = Task<UIImage?, Never> {
-            let decoded: CGImage? = await withCheckedContinuation { continuation in
-                queue.async {
-                    let span = JournalTrace.begin("ThumbnailDecode")
-                    defer { JournalTrace.end(span) }
-                    let image = autoreleasepool {
-                        guard let source = CGImageSourceCreateWithURL(url as CFURL,
-                            [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil as CGImage? }
-                        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                            kCGImageSourceCreateThumbnailFromImageAlways: true,
-                            kCGImageSourceCreateThumbnailWithTransform: true,
-                            kCGImageSourceThumbnailMaxPixelSize: tier.rawValue,
-                            kCGImageSourceShouldCacheImmediately: true
-                        ] as CFDictionary)
+        let key=cacheKey(url,tier), version=generation, waiter=UUID()
+        let request: Request
+        if var existing=requests[key] {
+            existing.waiters.insert(waiter)
+            requests[key]=existing
+            request=existing
+        } else {
+            let id=UUID(), ticket=DecodeTicket(), lane=prefetch ? prefetchQueue:queue
+            decodeCount += 1
+            let task=Task<UIImage?,Never> {
+                guard !Task.isCancelled else {return nil}
+                let decoded:CGImage?=await withCheckedContinuation { continuation in
+                    lane.async {
+                        guard !ticket.isCancelled else {continuation.resume(returning:nil);return}
+                        let span=JournalTrace.begin("ThumbnailDecode")
+                        defer {JournalTrace.end(span)}
+                        let image=autoreleasepool {
+                            guard let source=CGImageSourceCreateWithURL(url as CFURL,
+                                [kCGImageSourceShouldCache:false] as CFDictionary) else {return nil as CGImage?}
+                            return CGImageSourceCreateThumbnailAtIndex(source,0,[
+                                kCGImageSourceCreateThumbnailFromImageAlways:true,
+                                kCGImageSourceCreateThumbnailWithTransform:true,
+                                kCGImageSourceThumbnailMaxPixelSize:tier.rawValue,
+                                kCGImageSourceShouldCacheImmediately:true
+                            ] as CFDictionary)
+                        }
+                        continuation.resume(returning:ticket.isCancelled ? nil:image)
                     }
-                    continuation.resume(returning: image)
                 }
+                guard !Task.isCancelled,let decoded else{return nil}
+                return UIImage(cgImage:decoded)
             }
-            guard !Task.isCancelled, let decoded else { return nil }
-            return UIImage(cgImage: decoded)
+            request=Request(id:id,task:task,ticket:ticket,waiters:[waiter])
+            requests[key]=request
         }
-        requests[key] = Request(id: id, task: task)
-        let image = await task.value
-        if requests[key]?.id == id { requests[key] = nil }
-        guard version == generation else { return nil }
-        if let image {
-            prime(image, at: url, tier: tier)
+        let requestID=request.id
+        return await withTaskCancellationHandler {
+            let image=await request.task.value
+            guard version==generation else{return nil}
+            if requests[key]?.id==requestID {
+                requests[key]=nil
+                if let image {prime(image,at:url,tier:tier)}
+            }
+            return Task.isCancelled ? nil:image
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelWaiter(key:key,requestID:requestID,waiter:waiter)
+            }
         }
-        return Task.isCancelled ? nil : image
+    }
+
+    private func cancelWaiter(key:String,requestID:UUID,waiter:UUID) {
+        guard var request=requests[key],request.id==requestID else{return}
+        request.waiters.remove(waiter)
+        if request.waiters.isEmpty {
+            requests[key]=nil
+            request.ticket.cancel()
+            request.task.cancel()
+        } else { requests[key]=request }
     }
 
     func clear() {
         generation += 1
-        for request in requests.values { request.task.cancel() }
+        for request in requests.values { request.ticket.cancel(); request.task.cancel() }
         requests.removeAll()
         cache.removeAllObjects()
     }
 }
 
 /// List cells load only the resolution they need. View task cancellation
-/// prevents an old result from being installed into a reused cell; shared
-/// decodes can finish warming the bounded cache.
+/// prevents an old result from being installed into a reused cell. A decode
+/// remains alive while at least one view or prefetch still needs it.
 @MainActor
 struct JournalThumbnail<Content: View>: View {
     let store: PersonalStore

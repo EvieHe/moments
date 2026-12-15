@@ -424,7 +424,7 @@ final class JournalMediaTests: XCTestCase {
         try data.write(to: url)
         let loader = JournalThumbnailLoader()
         async let a = loader.image(url, tier: .small)
-        async let b = loader.image(url, tier: .small)
+        async let b = loader.image(url, tier: .small, prefetch: true)
         let pair = await (a, b)
         let first = try XCTUnwrap(pair.0)
         let second = try XCTUnwrap(pair.1)
@@ -437,6 +437,16 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), data)
         loader.clear()
         XCTAssertNil(loader.cached(url, tier: .small))
+    }
+
+    func testCancelledThumbnailRequestDoesNotScheduleDecode() async {
+        let loader=JournalThumbnailLoader()
+        let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let task=Task { @MainActor in await loader.image(url,tier:.detail,prefetch:true) }
+        task.cancel()
+        let image=await task.value
+        XCTAssertNil(image)
+        XCTAssertEqual(loader.decodeCount,0)
     }
 
     func testContourIsPaddedAndReusedForSameGeometry() throws {
