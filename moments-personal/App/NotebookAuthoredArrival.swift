@@ -1,5 +1,12 @@
 import SwiftUI
 
+private struct NotebookDefaultArrivalEnabledKey:EnvironmentKey {static let defaultValue=true}
+extension EnvironmentValues {
+    var notebookDefaultArrivalEnabled:Bool {
+        get {self[NotebookDefaultArrivalEnabledKey.self]}
+        set {self[NotebookDefaultArrivalEnabledKey.self]=newValue}
+    }
+}
 private struct NotebookArrivalTimeKey:EnvironmentKey {
     static let defaultValue:Double?=nil
 }
@@ -30,6 +37,7 @@ struct NotebookAuthoredArrival:ViewModifier {
     @Environment(\.notebookPlaybackScope) private var scope
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.notebookDefaultArrivalEnabled) private var defaultEnabled
     @State private var sampling=false
 
     private struct Trigger:Equatable {
@@ -40,8 +48,9 @@ struct NotebookAuthoredArrival:ViewModifier {
     }
 
     @ViewBuilder func body(content:Content)->some View {
-        let recipe=NotebookArrivalPolicy.resolved(recipe)
-        if let scope,recipe.effect != .none,itemCount>0 {
+        let authored=recipe
+        let recipe=NotebookArrivalPolicy.resolved(authored)
+        if let scope,recipe.effect != .none,itemCount>0,authored != nil || defaultEnabled {
             let active=enabled && !reduced && scenePhase == .active
             let duration=recipe.delay(itemCount-1)+recipe.duration
             TimelineView(.animation(minimumInterval:1.0/24,paused:!sampling || !active)) { _ in

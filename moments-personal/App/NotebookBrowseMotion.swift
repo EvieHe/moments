@@ -302,6 +302,7 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
                 let p=NotebookBrowseGeometry.projection(distance:d,width:viewport.width,reduced:reduced,focusWidth:focus,pageWidth:size.width,reveal:reveal)
                 content(item.key,item.index,prepared)
                     .environment(\.notebookPagePlayback,NotebookPagePlayback.visible(distance:d,opacity:p.opacity,enabled:playbackEnabled))
+                    .environment(\.notebookDefaultArrivalEnabled,!reduced)
                     .environment(\.journalMotionLoad,max(1,load))
                     .environment(\.notebookStickerMotion,NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-abs(d)*0.23)))
                     .modifier(NotebookPageLighting(projection:p))

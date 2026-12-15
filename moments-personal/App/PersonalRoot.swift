@@ -1059,6 +1059,7 @@ struct PersonalRoot: View {
                     .modifier(NotebookAuthoredArrival(recipe:store.displayPage(day).revealRecipe,
                         itemCount:store.displayPage(day).items.count,enabled:notebookReaderSession && !editing && capture.held == nil && coverFlight == nil))
                     .environment(\.notebookPlaybackScope,notebookReaderSession && !editing ? notebookPlaybackScope(day):nil)
+                    .environment(\.notebookDefaultArrivalEnabled,homeMotionEnabled)
                     .blur(radius: capture.route == .photo && !reduceTransparency ? 16 : 0)
                     .opacity(capture.route == .photo && reduceTransparency ? 0 : 1)
                     .allowsHitTesting(capture.route != .photo && (coverFlight == nil || notebookReaderCollapsing))
@@ -4462,6 +4463,7 @@ struct PersonalRoot: View {
         return JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,revealPhase:.immediate,playBackground:notebookReaderSession && !reduceMotion,playForeground:notebookReaderSession && !reduceMotion,playAuthoredEffects:notebookReaderSession && !reduceMotion,playbackSurface:.readingPage)
             .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:notebookReaderSession))
             .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(key):nil)
+            .environment(\.notebookDefaultArrivalEnabled,homeMotionEnabled)
             .background { Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit) }
             .journalGrade(page.pageGrade)
             .frame(maxWidth:.infinity,alignment:.top)
