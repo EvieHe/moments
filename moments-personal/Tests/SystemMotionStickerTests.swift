@@ -51,12 +51,12 @@ final class SystemMotionStickerTests:XCTestCase {
         XCTAssertEqual(presets.count,4)
         XCTAssertEqual(JournalSystemMotionPreset.phase(seconds:5.2,duration:5.2),0,accuracy:0.0001)
         let available=presets.filter{JournalSystemMotionFrames.shared.available($0)}
-        // Atomic asset delivery: never expose a partial set.
-        if available.isEmpty {
-            XCTAssertEqual(JournalSystemMotionPreset.catalog,JournalSystemMotionPreset.originalCatalog)
-            return
-        }
+        // All four assets are now committed. A packaging regression must fail CI.
         XCTAssertEqual(available,presets)
+        XCTAssertEqual(JournalSystemMotionPreset.catalog.count,19)
+        XCTAssertFalse(JournalSystemMotionPreset.catalog.contains(.christmasTrace))
+        XCTAssertFalse(JournalSystemMotionPreset.catalog.contains(.goldTree))
+        XCTAssertFalse(JournalSystemMotionPreset.catalog.contains(.silverTree))
         for preset in presets {
             XCTAssertFalse(preset.usesProceduralMotion)
             XCTAssertFalse(preset.supportsPerspective)
