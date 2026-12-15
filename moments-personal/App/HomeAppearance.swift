@@ -96,80 +96,113 @@ struct HomeAppearanceSurface: View {
     }
 }
 
+/// A single physical binding for automatic, material, photo and framed
+/// covers. Front artwork is independent of the book's page block, spine,
+/// corner geometry and contact shadow; the flight uses this same surface.
+struct NotebookBindingSurface<Front:View>:View {
+    let front:(CGSize)->Front
+    init(@ViewBuilder front:@escaping (CGSize)->Front) {self.front=front}
+    var body:some View {
+        GeometryReader { geometry in
+            let thickness=min(7,max(3,geometry.size.width*0.035))
+            let size=CGSize(width:max(1,geometry.size.width-thickness-2),
+                            height:max(1,geometry.size.height-thickness-2))
+            let radius=min(15,max(8,size.width*0.075))
+            let shell=RoundedRectangle(cornerRadius:radius,style:.continuous)
+            ZStack(alignment:.topLeading) {
+                // Rounded back board and a slightly recessed cream page
+                // block: depth comes from physical edges, not a heavy card.
+                shell.fill(Color(red:0.40,green:0.37,blue:0.32).opacity(0.58))
+                    .frame(width:size.width,height:size.height)
+                    .offset(x:thickness,y:thickness+1)
+                shell.fill(LinearGradient(colors:[
+                    Color(red:0.98,green:0.96,blue:0.90),
+                    Color(red:0.84,green:0.80,blue:0.71),
+                    Color(red:0.97,green:0.94,blue:0.86)
+                ],startPoint:.top,endPoint:.bottom))
+                    .overlay {
+                        shell.strokeBorder(Color.black.opacity(0.09),lineWidth:0.6)
+                    }
+                    .frame(width:size.width-1,height:size.height-1)
+                    .offset(x:thickness*0.78,y:thickness*0.70)
+                front(size)
+                    .frame(width:size.width,height:size.height)
+                    .overlay(alignment:.leading) {
+                        LinearGradient(colors:[.black.opacity(0.23),.white.opacity(0.12),.clear,.black.opacity(0.12),.clear],
+                                       startPoint:.leading,endPoint:.trailing)
+                            .frame(width:max(8,size.width*0.10))
+                            .allowsHitTesting(false)
+                    }
+                    .overlay {
+                        shell.strokeBorder(LinearGradient(colors:[.white.opacity(0.36),.clear,.black.opacity(0.20)],
+                                                          startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:0.8)
+                            .allowsHitTesting(false)
+                    }
+                    .clipShape(shell)
+            }
+            .frame(width:geometry.size.width,height:geometry.size.height,alignment:.topLeading)
+            .shadow(color:.black.opacity(0.18),radius:8,x:2,y:7)
+        }.aspectRatio(3.0/4.0,contentMode:.fit)
+    }
+}
+
 struct NotebookMaterialCover: View {
     let appearance: NotebookCoverAppearance
     let name: String
     let store: PersonalStore
     var previewURL: URL? = nil
     var body: some View {
-        GeometryReader { geometry in
-            let w = geometry.size.width
-            let h = geometry.size.height
+        NotebookBindingSurface { size in
+            let w=size.width
+            let h=size.height
             ZStack {
-                ForEach(0..<4, id: \.self) { i in
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(i.isMultiple(of: 2) ? Color(red: 0.83, green: 0.81, blue: 0.74) : Color(red: 0.98, green: 0.95, blue: 0.86))
-                        .offset(x: CGFloat(i+1)*0.65, y: CGFloat(4-i)*1.3)
-                }
-                ZStack {
-                    appearance.color.color
-                    if (appearance.photo != nil || previewURL != nil) && (appearance.source == .photo || appearance.source == .framed) {
-                        Group {
-                            if let photo=appearance.photo {
-                                PaperBackgroundSurface(asset:photo,store:store,image:nil,play:false,framing:.initial)
-                            } else if let previewURL {
-                                AsyncImage(url:previewURL) {phase in
-                                    if case .success(let image)=phase {image.resizable().scaledToFill()}
-                                    else {Color.clear}
-                                }
+                appearance.color.color
+                if (appearance.photo != nil || previewURL != nil) && (appearance.source == .photo || appearance.source == .framed) {
+                    Group {
+                        if let photo=appearance.photo {
+                            PaperBackgroundSurface(asset:photo,store:store,image:nil,play:false,framing:.initial)
+                        } else if let previewURL {
+                            AsyncImage(url:previewURL) { phase in
+                                if case .success(let image)=phase {image.resizable().scaledToFill()}
+                                else {Color.clear}
                             }
                         }
-                            .frame(width: appearance.source == .framed ? w*0.58 : w,
-                                   height: appearance.source == .framed ? h*0.43 : h)
-                            .clipped()
-                            .overlay {
-                                if appearance.source == .framed { Rectangle().strokeBorder(appearance.ink.opacity(0.5), lineWidth: 1) }
-                            }
-                            .offset(y: appearance.source == .framed ? h*0.08 : 0)
-                        if appearance.source == .photo {
-                            LinearGradient(colors: [.black.opacity(0.43), .clear, .black.opacity(0.24)], startPoint: .top, endPoint: .bottom)
-                        }
+                    }
+                    .frame(width:appearance.source == .framed ? w*0.58:w,
+                           height:appearance.source == .framed ? h*0.43:h)
+                    .clipped()
+                    .overlay {
+                        if appearance.source == .framed {Rectangle().strokeBorder(appearance.ink.opacity(0.5),lineWidth:1)}
+                    }
+                    .offset(y:appearance.source == .framed ? h*0.08:0)
+                    if appearance.source == .photo {
+                        LinearGradient(colors:[.black.opacity(0.43),.clear,.black.opacity(0.24)],startPoint:.top,endPoint:.bottom)
                     }
                 }
-                .journalMaterial(appearance.material, unit: 1)
-                .overlay(alignment: .leading) {
-                    LinearGradient(colors: [.black.opacity(0.28), .white.opacity(0.12), .clear, .black.opacity(0.13), .clear],
-                                   startPoint: .leading, endPoint: .trailing)
-                        .frame(width: w*0.105)
-                }
-                .overlay {
-                    if appearance.source == .solid {
-                        RoundedRectangle(cornerRadius: 1).strokeBorder(appearance.ink.opacity(0.43), lineWidth: 0.7)
-                            .padding(w*0.095)
-                    }
-                }
-                .overlay {
-                    VStack(spacing: 4) {
-                        if appearance.source == .solid { Spacer(minLength: 0) }
-                        Text(name)
-                            .font(.system(size: w*(appearance.source == .solid ? 0.13 : 0.11), weight: .medium, design: .serif))
-                            .tracking(w*0.012).lineLimit(1).minimumScaleFactor(0.45)
-                            .padding(.horizontal, w*0.11)
-                        Spacer(minLength: 0)
-                        Text(String(Calendar.current.component(.year, from:Date())))
-                            .font(.system(size:max(6,w*0.065),weight:.light,design:.serif))
-                            .tracking(w*0.012).accessibilityHidden(true)
-                    }
-                    .padding(.top, h*(appearance.source == .solid ? 0.12 : 0.12))
-                    .padding(.bottom, h*0.075)
-                    .foregroundStyle(appearance.ink)
-                }
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 9, topTrailingRadius: 9))
             }
-            .padding(.trailing, 4).padding(.bottom, 6)
+            .journalMaterial(appearance.material,unit:1)
+            .overlay {
+                if appearance.source == .solid {
+                    RoundedRectangle(cornerRadius:4).strokeBorder(appearance.ink.opacity(0.43),lineWidth:0.7)
+                        .padding(w*0.095)
+                }
+            }
+            .overlay {
+                VStack(spacing:4) {
+                    if appearance.source == .solid {Spacer(minLength:0)}
+                    Text(name)
+                        .font(.system(size:w*(appearance.source == .solid ? 0.13:0.11),weight:.medium,design:.serif))
+                        .tracking(w*0.012).lineLimit(1).minimumScaleFactor(0.45)
+                        .padding(.horizontal,w*0.11)
+                    Spacer(minLength:0)
+                    Text(String(Calendar.current.component(.year,from:Date())))
+                        .font(.system(size:max(6,w*0.065),weight:.light,design:.serif))
+                        .tracking(w*0.012).accessibilityHidden(true)
+                }
+                .padding(.top,h*0.12).padding(.bottom,h*0.075)
+                .foregroundStyle(appearance.ink)
+            }
         }
-        .aspectRatio(3.0/4.0, contentMode: .fit)
-        .shadow(color: .black.opacity(0.23), radius: 8, x: 1, y: 8)
     }
 }
 
