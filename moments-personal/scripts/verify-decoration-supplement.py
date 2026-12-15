@@ -37,6 +37,7 @@ def verify(root):
         digests.add(digest)
         assert data[:8] == b'\x89PNG\r\n\x1a\n', asset_id
         offset, header, end = 8, None, False
+        palette_entries, transparency, image_data = None, None, False
         while offset < len(data):
             length, typ = struct.unpack_from('>I4s', data, offset)
             payload = data[offset+8:offset+8+length]
@@ -46,6 +47,14 @@ def verify(root):
             if typ == b'IHDR':
                 assert header is None and length==13, asset_id
                 header = struct.unpack('>IIBBBBB',payload)
+            if typ == b'PLTE':
+                assert not image_data and palette_entries is None and 0 < length <= 768 and length % 3 == 0, asset_id
+                palette_entries = length // 3
+            if typ == b'tRNS':
+                assert not image_data and transparency is None, asset_id
+                transparency = payload
+            if typ == b'IDAT':
+                image_data = True
             offset += length+12
             if typ == b'IEND':
                 end = True
@@ -53,7 +62,14 @@ def verify(root):
         assert end and offset == len(data) and header is not None, asset_id
         width,height,depth,ctype,_,_,_=header
         assert (width,height)==(row['width'],row['height']) and 12<=width<=2048 and 12<=height<=2048, asset_id
-        assert ctype in (4,6) and depth == 8, asset_id
+        assert image_data and depth == 8, asset_id
+        # An indexed PNG can encode 8-bit alpha per palette entry (tRNS).
+        # Reject opaque palettes and missing/invalid transparency tables.
+        if ctype == 3:
+            assert palette_entries is not None and transparency is not None, asset_id
+            assert 0 < len(transparency) <= palette_entries and min(transparency) < 255, asset_id
+        else:
+            assert ctype in (4,6) and transparency is None, asset_id
     actual = {p.name.removeprefix('moments-decoration-').removesuffix('.imageset') for p in catalog.glob('moments-decoration-ds2-*.imageset')}
     assert seen == actual, f'manifest/catalog mismatch {seen ^ actual}'
     print(f'Supplemental decoration PNG checks PASS: {len(seen)} IDs, digests, dimensions, CRCs and image-set entries')
