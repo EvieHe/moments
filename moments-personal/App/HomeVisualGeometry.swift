@@ -3,6 +3,14 @@ import Foundation
 /// Reference-space geometry from Moments-Materials(1).html.
 /// Presentation only: does not change date or notebook identity.
 enum HomeVisualGeometry {
+    /// One shared duration for both directions; geometry remains reversible.
+    static let notebookFlightDuration: Double = 0.56
+
+    /// Only an unoccupied visible region may dismiss the browse/read surface.
+    static func isBlank(_ point: CGPoint, viewport: CGRect, occupied: [CGRect], tolerance: CGFloat = 6) -> Bool {
+        guard !viewport.isEmpty, viewport.contains(point), !occupied.isEmpty else { return false }
+        return !occupied.contains { !$0.isEmpty && $0.insetBy(dx: -tolerance, dy: -tolerance).contains(point) }
+    }
     static func rows(leading: Int, days: Int) -> Int {
         guard (0...6).contains(leading), (28...31).contains(days) else { return 0 }
         return (leading + days + 6) / 7
