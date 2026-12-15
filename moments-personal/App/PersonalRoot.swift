@@ -4843,6 +4843,7 @@ struct PersonalRoot: View {
         }
         let group=directLayoutGroupSelection.flatMap{groups.contains($0) ? $0:nil} ?? (groups.count==1 ? groups.first:nil)
         let selected=selection.flatMap{id in eligible.contains(where:{$0.id==id}) ? Set([id]):nil}
+            ?? (group==nil && eligible.count==1 ? Set(eligible.map(\.id)):nil)
         let members:Set<UUID> = explicit.map{$0.intersection(Set(eligible.map(\.id)))} ?? selected ?? Set(eligible.filter{ item in
             if let group {return item.directLayoutGroup==group}
             return false

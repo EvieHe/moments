@@ -51,12 +51,65 @@ final class DirectLayoutCatalogTests: XCTestCase {
         XCTAssertEqual(again.sticker,sticker.sticker)
     }
 
+    func testSinglePhotoLayoutCatalogKeepsOriginalRatioAndMediaIdentity() throws {
+        var page=PersonalPage();page.paperRatio = .portrait
+        let paper=try XCTUnwrap(page.fixedBounds)
+        var photo=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center,kind:.photo)
+        photo.photoAspect=1.5
+        photo.crop=PhotoCrop(x:0.1,y:0.1,width:0.8,height:0.8)
+        page.items=[photo]
+        let initial=try XCTUnwrap(JournalDirectLayout.recommended([photo],in:paper))
+        let options=JournalDirectLayout.singleChoices(photo,in:paper)
+        XCTAssertEqual(options.first,initial)
+        XCTAssertEqual(options.count,8)
+        XCTAssertEqual(options.filter{$0.recipe?.isWhitespace == true}.count,3)
+        let originalCrop=photo.crop
+        let ids=Set([photo.id])
+        let square=try XCTUnwrap(options.first{$0.recipeID=="L01-02"})
+        var changed=try JournalDirectLayout.reflow(page,ids:ids,choice:square)
+        let group=try XCTUnwrap(changed.items.first?.directLayoutGroup)
+        for choice in options {
+            changed=try JournalDirectLayout.reflow(changed,ids:ids,choice:choice)
+            changed.normalizeDirectLayoutGroups()
+            let item=try XCTUnwrap(changed.items.first)
+            XCTAssertEqual(item.id,photo.id)
+            XCTAssertEqual(item.sticker,photo.sticker)
+            XCTAssertEqual(item.crop,originalCrop)
+            XCTAssertEqual(item.directLayoutGroup,group)
+            XCTAssertEqual(JournalDirectLayout.choice(item.directLayoutChoice),choice)
+            XCTAssertEqual(JournalDirectLayout.recommended([item],in:paper),initial)
+            XCTAssertTrue(changed.fitsPaper)
+        }
+    }
+
+    func testSinglePhotoWhitespaceCompositionDoesNotChangePaperOrOtherObjects() throws {
+        var page=PersonalPage();page.paperRatio = .portrait
+        let paper=try XCTUnwrap(page.fixedBounds)
+        var photo=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center,kind:.photo)
+        photo.photoAspect=1.5
+        var note=PersonalLayer(sticker:"",at:LayerPoint(x:0.5,y:0.12),kind:.text)
+        note.content="A quiet day"
+        page.items=[photo,note]
+        let choices=JournalDirectLayout.singleChoices(photo,in:paper)
+        let top=try XCTUnwrap(choices.first{$0.recipeID=="L01-06"})
+        let bottom=try XCTUnwrap(choices.first{$0.recipeID=="L01-08"})
+        let upper=try JournalDirectLayout.reflow(page,ids:[photo.id],choice:top)
+        let lower=try JournalDirectLayout.reflow(upper,ids:[photo.id],choice:bottom)
+        XCTAssertLessThan(upper.items[0].at.y,lower.items[0].at.y)
+        XCTAssertEqual(lower.items[1],note)
+        XCTAssertEqual(lower.paperRatio,page.paperRatio)
+        XCTAssertEqual(lower.paperColor,page.paperColor)
+        XCTAssertNil(lower.studio)
+        XCTAssertTrue(lower.fitsPaper)
+    }
+
     func testReferenceCoverageAndGeometry() throws {
         let recipes=DirectLayoutCatalog.recipes
-        XCTAssertEqual(recipes.count,320)
-        XCTAssertEqual(Set(recipes.map(\.id)).count,320)
+        XCTAssertEqual(recipes.count,327)
+        XCTAssertEqual(Set(recipes.map(\.id)).count,327)
         XCTAssertEqual(recipes.filter{$0.kind=="partition"}.count,282)
-        XCTAssertEqual(recipes.filter(\.isWhitespace).count,37)
+        XCTAssertEqual(recipes.filter(\.isWhitespace).count,40)
+        XCTAssertEqual(DirectLayoutCatalog.byCount[1]?.count,8)
         for recipe in recipes {
             let count=try XCTUnwrap(Int(recipe.id.dropFirst().prefix(2)))
             XCTAssertEqual(recipe.count,count,recipe.id)

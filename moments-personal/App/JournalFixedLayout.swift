@@ -542,6 +542,19 @@ enum JournalDirectLayout {
         }
         var recipe:DirectLayoutCatalog.Recipe? {recipeID.flatMap{DirectLayoutCatalog.byID[$0]}}
         var title:String {recipeID ?? pattern.title}
+        var singleTitle:String {
+            switch recipeID {
+            case "L01-01":return studioText("原始比例","Original")
+            case "L01-02":return studioText("方形","Square")
+            case "L01-03":return studioText("竖幅","Portrait")
+            case "L01-04":return studioText("横幅","Landscape")
+            case "L01-05":return studioText("宽幅","Wide")
+            case "L01-06":return studioText("上方留图","Upper")
+            case "L01-07":return studioText("居中留白","Centered")
+            case "L01-08":return studioText("下方留图","Lower")
+            default:return title
+            }
+        }
         var id:String {
             let scaled=(ratio*10000).rounded()
             guard scaled.isFinite,scaled>=1,scaled<=1_000_000 else{return pattern.rawValue+":invalid"}
@@ -624,13 +637,25 @@ enum JournalDirectLayout {
         catalogChoicesByCount[count] ?? []
     }
     static func recommended(_ items:[PersonalLayer],in paper:CGRect)->Choice? {
-        if items.count==1,let item=items.first {
+        if items.count==1,var item=items.first {
+            // The original-ratio choice must not drift to the last selected
+            // collage frame. Use the pre-layout source frame when available.
+            item.naturalSourceFrame?.apply(to:&item)
             let size=item.logicalSize()
             let ratio=(min(10,max(0.1,Double(size.width/max(0.01,size.height))))*10000).rounded()/10000
             return Choice(pattern:.balanced,ratio:ratio,recipeID:"L01-01")
         }
         let ratio=Double(paper.width/paper.height)
         return preferred(items,in:paper,ratio:ratio).first
+    }
+    /// The natural-ratio entry stays first; fixed-ratio and whitespace
+    /// alternatives are explicit user choices, never an automatic crop.
+    static func singleChoices(_ item:PersonalLayer,in paper:CGRect)->[Choice] {
+        guard let original=recommended([item],in:paper) else{return []}
+        return [original]+allCatalogChoices(count:1).filter { choice in
+            guard choice.recipeID != "L01-01" else{return false}
+            return choice.recipe?.isWhitespace == true || abs(choice.ratio-original.ratio)>=0.0001
+        }
     }
     static func preferred(_ items:[PersonalLayer],in paper:CGRect,ratio:Double)->[Choice] {
         let exact=candidates(count:items.count,ratio:ratio,in:paper)
@@ -929,7 +954,7 @@ struct JournalDirectLayoutLibrary:View {
     private var members:[PersonalLayer] {page.items.filter{ids.contains($0.id) && $0.locked != true && $0.hasMedia}}
     private var available:[JournalDirectLayout.Choice] {
         let items=members
-        if items.count==1 {return [JournalDirectLayout.recommended(items,in:paper)].compactMap{$0}}
+        if items.count==1,let item=items.first {return JournalDirectLayout.singleChoices(item,in:paper)}
         if items.count<=12 {return JournalDirectLayout.allCatalogChoices(count:items.count)}
         return ratios.flatMap{JournalDirectLayout.ranked(items,in:paper,ratio:$0.1)}
     }
@@ -981,12 +1006,17 @@ struct JournalDirectLayoutLibrary:View {
     }
     private func tile(_ option:JournalDirectLayout.Choice,selected:Bool,count:Int,index:Int)->some View {
         Button {choose(option)} label:{
-            thumbnail(option,selected:selected,count:count)
-                .frame(maxWidth:.infinity,minHeight:44)
+            VStack(spacing:1) {
+                thumbnail(option,selected:selected,count:count)
+                if count==1 {
+                    Text(option.singleTitle).font(.caption2).lineLimit(1).minimumScaleFactor(0.75)
+                        .foregroundStyle(selected ? ink:Color.secondary)
+                }
+            }.frame(maxWidth:.infinity,minHeight:44)
                 .background(selected ? ink.opacity(0.09):Color.clear,in:RoundedRectangle(cornerRadius:8))
                 .overlay(RoundedRectangle(cornerRadius:8).stroke(selected ? ink.opacity(0.65):Color.clear,lineWidth:1))
         }.buttonStyle(.plain)
-            .accessibilityLabel(studioText("版式","Layout")+" "+String(index+1)+" "+(ratioKey(option) ?? "")+(option.recipe?.isWhitespace == true ? studioText(" 留白"," Whitespace"):""))
+            .accessibilityLabel(count==1 ? option.singleTitle:studioText("版式","Layout")+" "+String(index+1)+" "+(ratioKey(option) ?? "")+(option.recipe?.isWhitespace == true ? studioText(" 留白"," Whitespace"):""))
             .accessibilityAddTraits(selected ? .isSelected:[])
             .accessibilityIdentifier("direct-layout-"+option.id)
     }
@@ -996,6 +1026,7 @@ struct JournalDirectLayoutLibrary:View {
         let options=ordered(choices,keys:keys)
         let selectedID=members.first?.directLayoutChoice
         return VStack(alignment:.leading,spacing:6) {
+            if members.count != 1 {
             HStack(spacing:4) {
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:4) {
@@ -1016,6 +1047,7 @@ struct JournalDirectLayoutLibrary:View {
                         .accessibilityIdentifier("layout-gallery-expand")
                 }
             }
+            }
             if members.isEmpty {
                 Text(studioText("选择素材排版","Choose media")).font(.caption)
             } else if options.isEmpty {
@@ -1027,7 +1059,7 @@ struct JournalDirectLayoutLibrary:View {
                             tile(option,selected:selectedID==option.id,count:members.count,index:index).id(option.id)
                         }
                     }.scrollTargetLayout()
-                }.scrollPosition(id:$scrollID).frame(maxHeight:expanded && options.count>10 ? 214:108)
+                }.scrollPosition(id:$scrollID).frame(maxHeight:members.count==1 ? 140:(expanded && options.count>10 ? 214:108))
                     .accessibilityIdentifier("layout-gallery")
             }
         }.task(id:recommendationKey) {

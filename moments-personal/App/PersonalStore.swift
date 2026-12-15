@@ -6736,7 +6736,9 @@ extension PersonalPage {
         }
         let groups=Dictionary(grouping:items.indices.compactMap{index in items[index].directLayoutGroup.map{(id:$0,index:index)}},by:{ $0.id })
         for group in groups.values {
-            guard group.count>=2 || (group.count==1 && group.first.map{items[$0.index].directLayoutChoice?.hasPrefix("L01-01:")==true}==true) else {
+            guard group.count>=2 || (group.count==1 && group.first.map{
+                JournalDirectLayout.choice(items[$0.index].directLayoutChoice)?.recipe?.count==1
+            }==true) else {
                 for entry in group {items[entry.index].clearDirectLayoutGroup()}
                 continue
             }
