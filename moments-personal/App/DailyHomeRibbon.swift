@@ -93,7 +93,7 @@ enum DailyRibbonGeometry {
     }
     static func rowHeight(viewport:CGFloat,density:Double,spacing:CGFloat,inset:CGFloat)->CGFloat {
         let cell=cellWidth(viewport:max(1,viewport-2*inset),density:density,spacing:spacing)
-        return max(max(92,viewport*0.30),min(190,cell+24))
+        return max(max(108,viewport*0.35),min(204,cell+28))
     }
     static func snap(proposed: CGFloat, viewport: CGFloat, content: CGFloat,
                      cellWidth: CGFloat, spacing: CGFloat, inset: CGFloat) -> CGFloat {
@@ -234,10 +234,7 @@ struct DailyHomeRibbon: View {
     var touchGate: InteractionTouchGate? = nil
     var playbackAllowed=true
     var hostViewport:CGRect = .zero
-    var flightRecord: UUID? = nil
     var environmentMotionEnabled = true
-    var selectionEntrance: TimeInterval? = nil
-    var entranceRepresentative: UUID? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var position: UUID?
@@ -282,14 +279,13 @@ struct DailyHomeRibbon: View {
     private var prewarmAllowed:Bool { playbackAllowed && scenePhase == .active && !memorySuspended && !pinching && !dragging && !edgeSettling }
     private var canPlay:Bool { playbackAllowed && scenePhase == .active && !reduceMotion && !pinching && !dragging && !edgeSettling && edgeDirection==nil && handoff==nil && !memorySuspended }
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("moments.sticker.ribbon.density") private var density = 3.5
+    @AppStorage("moments.sticker.ribbon.density") private var density = 3.0
     @AppStorage("moments.sticker.ribbon.spacing") private var spacing = 10.0
     private let inset: CGFloat = DailyRibbonGeometry.edgeInset
     private var gap: CGFloat { CGFloat(min(20, max(4, spacing))) }
 
-    private var availableDays:[String] { (store.notebook.dailyStickers ?? []).map(\.day) }
     private func neighbor(_ direction:Int)->String? {
-        DailyRibbonGeometry.nearestDay(day,direction:direction,available:availableDays,today:PersonalDay.today)
+        store.nearestDailyDate(day, direction: direction)
     }
     private func clearEdge() {
         edgeClock.cancel();edgeEpoch=UUID();edgeDirection=nil;edgeShift=0;lastEdgeOffset=0
@@ -664,27 +660,7 @@ struct DailyHomeRibbon: View {
             let pose = animateFocus ? DailyRibbonGeometry.depth(center:center,viewport:viewport,cellWidth:width):DailyRibbonGeometry.Depth(scale:1,opacity:1,y:0)
             return content.scaleEffect(pose.scale).opacity(pose.opacity).offset(y:pose.y)
         }
-        .modifier(DailyRibbonSelectionEntrance(started: record.id == entranceRepresentative ? nil : selectionEntrance,
-                                               enabled: environmentMotionEnabled && !reduceMotion && !dragging && !pinching && !edgeSettling))
-        .opacity(flightRecord == record.id ? 0 : 1)
-    }
-}
 
-/// An explicit calendar selection is one entrance, not one animation per
-/// layout update or scroll tick. The first rendered frame is concealed for
-/// a fresh token, including newly mounted lazy cells.
-private struct DailyRibbonSelectionEntrance: ViewModifier {
-    let started: TimeInterval?
-    let enabled: Bool
-    private var active: Bool { enabled && started != nil }
-    func body(content: Content) -> some View {
-        // Keep the wrapper mounted even when paused. A lazily mounted tile
-        // samples the shared elapsed time, not a new 450ms animation.
-        TimelineView(.animation(minimumInterval:1.0/60,paused:!active)) { _ in
-            let p = active ? HomeVisualGeometry.dailyEntranceProgress(
-                elapsed:ProcessInfo.processInfo.systemUptime-(started ?? 0)) : 1
-            content.opacity(Double(p)).offset(y:8*(1-p))
-        }
     }
 }
 
