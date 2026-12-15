@@ -1752,7 +1752,7 @@ struct PersonalRoot: View {
             if receiveAfterSettings { receiveAfterSettings=false;workReceive=true }
         }) { settingsView }
         .startupBoundSheet(item: $coverAppearanceRef) { ref in
-            NotebookCoverAppearanceEditor(store: store, ref: ref)
+            NotebookCoverAppearanceEditor(store:store,ref:ref,automaticPreview:{AnyView(notebookCoverArt(ref,forceAutomatic:true))})
         }
         .startupBoundSheet(item:$stickerTarget) {target in
             PlacementStickerPicker(store:store) {key in
@@ -2836,8 +2836,8 @@ struct PersonalRoot: View {
             .accessibilityLabel(MomentL10n.format("%@, %lld pages",store.bookName(ref),Int64(keys.count)))
     }
 
-    private func notebookCoverArt(_ ref:NotebookRef)->some View {
-        if let appearance = store.notebook.notebookCoverAppearances?[ref.id], appearance.source != .automatic {
+    private func notebookCoverArt(_ ref:NotebookRef,forceAutomatic:Bool=false)->some View {
+        if !forceAutomatic,let appearance = store.notebook.notebookCoverAppearances?[ref.id], appearance.source != .automatic {
             return AnyView(NotebookMaterialCover(appearance: appearance, name: store.bookName(ref), store: store))
         }
         let keys=store.pageKeys(ref)

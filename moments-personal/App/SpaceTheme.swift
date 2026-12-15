@@ -125,3 +125,11 @@ extension PersonalNotebook {
             (defaultPaperColor?.valid ?? true)
     }
 }
+
+enum CreationPaperAppearance {
+    static func material(for finish:PaperFinish)->JournalMaterial {
+        let preset:JournalMaterialPreset
+        switch finish {case .fine:preset = .finePaper;case .rough:preset = .handmade;case .frosted:preset = .matte}
+        return .init(preset:preset,strength:0.48)
+    }
+}

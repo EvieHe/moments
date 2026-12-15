@@ -15,6 +15,29 @@ enum StickerListBackdrop:String,CaseIterable,Codable,Identifiable {
     }
 }
 
+
+struct StickerDisplayStyle:Equatable {
+    var outline=true
+    var edgeWidth=2.0
+    var outlineColor="#FFFDF8"
+    var shadow=true
+    var shadowColor="#302820"
+    var shadowOpacity=0.18
+    var shadowRadius=5.0
+    var shadowX=0.0
+    var shadowY=3.0
+    var backdrop=StickerListBackdrop.paper.rawValue
+    var density=3.0
+    var spacing=10.0
+    static let defaults=Self()
+    var resolvedBackdrop:StickerListBackdrop {StickerListBackdrop(rawValue:backdrop) ?? .paper}
+    var resolvedShadow:StickerDisplayShadow {
+        .init(color:(JournalColorPalette.parse(shadowColor)?.color ?? .black).opacity(min(0.4,max(0,shadowOpacity))),
+              radius:CGFloat(min(10,max(0,shadowRadius))),
+              offset:CGSize(width:min(8,max(-8,shadowX)),height:min(8,max(-8,shadowY))))
+    }
+}
+
 /// Collection surfaces resolve the current display digest, unlike immutable
 /// journal placement snapshots.
 @MainActor
@@ -26,6 +49,7 @@ struct CollectionStickerArtwork: View {
     var trim:TemplateStickerTrim?=nil
     var playMotion=false
     var surfaceBackdrop=true
+    var displayOverride:StickerDisplayStyle?=nil
     @AppStorage("moments.sticker.list.edge") private var edgeWidth=2.0
     @AppStorage("moments.sticker.list.shadow") private var shadow=true
     @AppStorage("moments.sticker.list.backdrop") private var backdrop=StickerListBackdrop.paper.rawValue
@@ -36,14 +60,14 @@ struct CollectionStickerArtwork: View {
     @AppStorage("moments.sticker.list.shadow.radius") private var shadowRadius=5.0
     @AppStorage("moments.sticker.list.shadow.x") private var shadowX=0.0
     @AppStorage("moments.sticker.list.shadow.y") private var shadowY=3.0
-    private var appearanceShadow: StickerDisplayShadow {
-        StickerDisplayShadow(color:(JournalColorPalette.parse(shadowColor)?.color ?? .black).opacity(min(0.4,max(0,shadowOpacity))),
-            radius:CGFloat(min(10,max(0,shadowRadius))),
-            offset:CGSize(width:min(8,max(-8,shadowX)),height:min(8,max(-8,shadowY))))
+    private var displayStyle:StickerDisplayStyle {
+        displayOverride ?? StickerDisplayStyle(outline:outline,edgeWidth:edgeWidth,outlineColor:outlineColor,
+            shadow:shadow,shadowColor:shadowColor,shadowOpacity:shadowOpacity,shadowRadius:shadowRadius,
+            shadowX:shadowX,shadowY:shadowY,backdrop:backdrop)
     }
     var body:some View {
         let record=store.dailySticker(id)
-        let bg=record?.listBackdrop ?? StickerListBackdrop(rawValue:backdrop) ?? .paper
+        let bg=(displayOverride == nil ? record?.listBackdrop:nil) ?? displayStyle.resolvedBackdrop
         JournalThumbnail(store:store,key:record?.displayAsset ?? id,tier:tier,showProgress:false) {image in
             if let record,record.displayAsset==record.id,
                let motion=record.dynamicSticker,motion.valid {
@@ -58,14 +82,15 @@ struct CollectionStickerArtwork: View {
 
     private func artwork(_ image:UIImage,record:PersonalSticker?) -> some View {
         let visible=JournalStickerAlpha.crop(image,trim:trim) ?? image
+        let display=displayStyle
         return Group {
-            if let style=record?.receivedAppearance {
-                PersonalCutout(image:visible,edge:.original,width:style.thickness,hasShadow:shadow,
-                    customTint:style.color.color,outlinePattern:style.pattern,outlineGap:style.gap,outlineUnit:widthScale,displayShadow:appearanceShadow)
+            if displayOverride == nil,let style=record?.receivedAppearance {
+                PersonalCutout(image:visible,edge:.original,width:style.thickness,hasShadow:display.shadow,
+                    customTint:style.color.color,outlinePattern:style.pattern,outlineGap:style.gap,outlineUnit:widthScale,displayShadow:display.resolvedShadow)
             } else {
-                PersonalCutout(image:visible,edge:outline ? .white:.original,width:min(4,max(1,edgeWidth)),hasShadow:shadow,
-                    customTint:JournalColorPalette.parse(outlineColor)?.color,displayShadow:appearanceShadow,
-                    outerContourTint:outline ? Color(red:0.80,green:0.75,blue:0.69).opacity(0.70):nil)
+                PersonalCutout(image:visible,edge:display.outline ? .white:.original,width:min(4,max(1,display.edgeWidth)),hasShadow:display.shadow,
+                    customTint:JournalColorPalette.parse(display.outlineColor)?.color,displayShadow:display.resolvedShadow,
+                    outerContourTint:display.outline ? Color(red:0.80,green:0.75,blue:0.69).opacity(0.70):nil)
             }
         }
     }
@@ -176,8 +201,8 @@ struct StickerGridArtwork:View {
 }
 
 
-/// The existing Settings/Stickers section owns these preferences. Preview
-/// and consumers use CollectionStickerArtwork, not a second image renderer.
+/// Independent display preferences, using the same artwork renderer as
+/// daily and library surfaces. Changes persist on pause or exit.
 @MainActor
 struct StickerListSettings: View {
     let store: PersonalStore
@@ -192,61 +217,117 @@ struct StickerListSettings: View {
     @AppStorage("moments.sticker.list.shadow.radius") private var shadowRadius=5.0
     @AppStorage("moments.sticker.list.shadow.x") private var shadowX=0.0
     @AppStorage("moments.sticker.list.shadow.y") private var shadowY=3.0
-    @AppStorage("moments.sticker.ribbon.density") private var density=4.5
-    @AppStorage("moments.sticker.ribbon.spacing") private var spacing=10.0
-
-    private func color(_ value: Binding<String>, fallback: Color) -> Binding<Color> {
-        Binding(get:{JournalColorPalette.parse(value.wrappedValue)?.color ?? fallback},
-                set:{next in if let rgb=JournalRGB(color:next) {value.wrappedValue=JournalColorPalette.hex(rgb)}})
+    @AppStorage("moments.sticker.ribbon.density") private var density=StickerDisplayStyle.defaults.density
+    @AppStorage("moments.sticker.ribbon.spacing") private var spacing=StickerDisplayStyle.defaults.spacing
+    @State private var draft=StickerDisplayStyle.defaults
+    @State private var loaded=false
+    @State private var section:Section = .outline
+    private enum Section:String,CaseIterable {
+        case outline,shadow,size,backdrop
+        var title:String {
+            switch self {
+            case .outline:return studioText("描边","Outline")
+            case .shadow:return studioText("阴影","Shadow")
+            case .size:return studioText("尺寸","Size")
+            case .backdrop:return studioText("底色","Backdrop")
+            }
+        }
     }
-    private func adjustment(_ title:String, _ value:Binding<Double>, range:ClosedRange<Double>, step:Double) -> some View {
+    private var stored:StickerDisplayStyle {
+        .init(outline:outline,edgeWidth:edgeWidth,outlineColor:outlineColor,shadow:shadow,
+              shadowColor:shadowColor,shadowOpacity:shadowOpacity,shadowRadius:shadowRadius,
+              shadowX:shadowX,shadowY:shadowY,backdrop:backdrop,density:density,spacing:spacing)
+    }
+    private func color(_ value:Binding<String>,fallback:Color)->Binding<Color> {
+        Binding(get:{JournalColorPalette.parse(value.wrappedValue)?.color ?? fallback},
+                set:{next in if let rgb=JournalRGB(color:next){value.wrappedValue=JournalColorPalette.hex(rgb)}})
+    }
+    private func adjustment(_ title:String,_ value:Binding<Double>,range:ClosedRange<Double>,step:Double)->some View {
         VStack(alignment:.leading,spacing:4) {
             Text(MomentL10n.text(title)).font(.caption)
             Slider(value:value,in:range,step:step).accessibilityLabel(MomentL10n.text(title))
         }
     }
-    var body: some View {
-        if !previewAssets.isEmpty {
-            HStack(spacing:CGFloat(spacing)) {
-                ForEach(Array(previewAssets.prefix(3)),id:\.self) { key in
-                    let height=max(44,min(94,96-10*(density-2)))
-                    CollectionStickerArtwork(store:store,id:key,tier:.small,surfaceBackdrop:false)
+    var body:some View {
+        FixedAppearancePanel(preview:{
+            HStack(spacing:CGFloat(draft.spacing)) {
+                ForEach(Array(previewAssets.prefix(3)),id:\.self) {key in
+                    let height=max(44,min(124,144-18*(draft.density-2)))
+                    CollectionStickerArtwork(store:store,id:key,tier:.small,surfaceBackdrop:true,displayOverride:draft)
                         .frame(height:height).frame(maxWidth:.infinity)
                 }
-            }.padding(8)
-                .background((StickerListBackdrop(rawValue:backdrop) ?? .paper).color,in:RoundedRectangle(cornerRadius:10))
-                .accessibilityHidden(true)
-        }
-        DisclosureGroup(MomentL10n.text("Outline")) {
-            Toggle(MomentL10n.text("Outline"),isOn:$outline).accessibilityIdentifier("sticker-list-outline-enabled")
-            if outline {
-                ColorPicker(MomentL10n.text("Edge color"),selection:color($outlineColor,fallback:.white),supportsOpacity:false)
-                adjustment("Width",$edgeWidth,range:1...4,step:0.2)
+                if previewAssets.isEmpty {
+                    ForEach(["leaf.fill","heart.fill","star.fill"],id:\.self) {symbol in
+                        if let image=UIImage(systemName:symbol) {
+                            PersonalCutout(image:image,edge:draft.outline ? .white:.original,width:draft.edgeWidth,
+                                           hasShadow:draft.shadow,customTint:JournalColorPalette.parse(draft.outlineColor)?.color,
+                                           displayShadow:draft.resolvedShadow)
+                                .frame(width:64,height:64)
+                                .background(draft.resolvedBackdrop.color,in:RoundedRectangle(cornerRadius:9))
+                        }
+                    }
+                }
+            }.padding(14).frame(maxWidth:.infinity,maxHeight:.infinity)
+                .background(StickerListBackdrop.paper.color,in:RoundedRectangle(cornerRadius:14))
+                .padding(.horizontal,16).accessibilityHidden(true)
+        },tools:{
+            Picker("Display",selection:$section) {
+                ForEach(Section.allCases,id:\.self){Text($0.title).tag($0)}
+            }.pickerStyle(.segmented).accessibilityIdentifier("sticker-display-category")
+        },controls:{
+            switch section {
+            case .outline:
+                VStack(alignment:.leading,spacing:16) {
+                    Toggle(MomentL10n.text("Outline"),isOn:$draft.outline).accessibilityIdentifier("sticker-list-outline-enabled")
+                    if draft.outline {
+                        ColorPicker(MomentL10n.text("Edge color"),selection:color($draft.outlineColor,fallback:.white),supportsOpacity:false)
+                        adjustment("Width",$draft.edgeWidth,range:1...4,step:0.2)
+                    }
+                }.accessibilityIdentifier("sticker-list-outline-controls")
+            case .shadow:
+                VStack(alignment:.leading,spacing:16) {
+                    Toggle(MomentL10n.text("Shadow"),isOn:$draft.shadow).accessibilityIdentifier("sticker-list-shadow-enabled")
+                    if draft.shadow {
+                        ColorPicker(MomentL10n.text("Color"),selection:color($draft.shadowColor,fallback:.black),supportsOpacity:false)
+                        adjustment("Opacity",$draft.shadowOpacity,range:0...0.4,step:0.01)
+                        adjustment("Blur",$draft.shadowRadius,range:0...10,step:0.5)
+                        adjustment("Horizontal offset",$draft.shadowX,range:-8...8,step:0.5)
+                        adjustment("Vertical offset",$draft.shadowY,range:-8...8,step:0.5)
+                    }
+                }.accessibilityIdentifier("sticker-list-shadow-controls")
+            case .size:
+                VStack(alignment:.leading,spacing:16) {
+                    adjustment("Size",$draft.density,range:2...6,step:0.5)
+                    adjustment("Spacing",$draft.spacing,range:4...20,step:1)
+                }.accessibilityIdentifier("sticker-list-density-controls")
+            case .backdrop:
+                Picker(MomentL10n.text("Background"),selection:$draft.backdrop) {
+                    ForEach(StickerListBackdrop.allCases){value in Text(MomentL10n.text(value.rawValue)).tag(value.rawValue)}
+                }
             }
-        }.accessibilityIdentifier("sticker-list-outline-controls")
-        DisclosureGroup(MomentL10n.text("Shadow")) {
-            Toggle(MomentL10n.text("Shadow"),isOn:$shadow).accessibilityIdentifier("sticker-list-shadow-enabled")
-            if shadow {
-                ColorPicker(MomentL10n.text("Color"),selection:color($shadowColor,fallback:.black),supportsOpacity:false)
-                adjustment("Opacity",$shadowOpacity,range:0...0.4,step:0.01)
-                adjustment("Blur",$shadowRadius,range:0...10,step:0.5)
-                adjustment("Horizontal offset",$shadowX,range:-8...8,step:0.5)
-                adjustment("Vertical offset",$shadowY,range:-8...8,step:0.5)
-            }
-        }.accessibilityIdentifier("sticker-list-shadow-controls")
-        DisclosureGroup(MomentL10n.text("Size & spacing")) {
-            adjustment("Size",$density,range:2...6,step:0.5)
-            adjustment("Spacing",$spacing,range:4...20,step:1)
-        }.accessibilityIdentifier("sticker-list-density-controls")
-        Picker(MomentL10n.text("Background"),selection:$backdrop) {
-            ForEach(StickerListBackdrop.allCases) {value in
-                Text(MomentL10n.text(value.rawValue)).tag(value.rawValue)
-            }
-        }
-        Button(MomentL10n.text("Restore default")) {
-            outline=true;edgeWidth=2.0;outlineColor="#FFFDF8"
-            shadow=true;shadowColor="#302820";shadowOpacity=0.18;shadowRadius=5;shadowX=0;shadowY=3
-            backdrop=StickerListBackdrop.paper.rawValue;density=4.5;spacing=10
-        }.accessibilityIdentifier("sticker-list-restore-default")
+            Button(MomentL10n.text("Restore default")) {draft=StickerDisplayStyle.defaults}
+                .accessibilityIdentifier("sticker-list-restore-default")
+        })
+        .navigationTitle(studioText("贴纸展示","Sticker display")).navigationBarTitleDisplayMode(.inline)
+        .onAppear {if !loaded {draft=stored;loaded=true}}
+        .task(id:draft) {
+            do {try await Task.sleep(for:.milliseconds(300))} catch {return}
+            guard !Task.isCancelled else{return};save()
+        }.onDisappear {save()}
+    }
+    private func save() {
+        guard loaded else{return}
+        if outline != draft.outline {outline=draft.outline}
+        if edgeWidth != draft.edgeWidth {edgeWidth=draft.edgeWidth}
+        if outlineColor != draft.outlineColor {outlineColor=draft.outlineColor}
+        if shadow != draft.shadow {shadow=draft.shadow}
+        if shadowColor != draft.shadowColor {shadowColor=draft.shadowColor}
+        if shadowOpacity != draft.shadowOpacity {shadowOpacity=draft.shadowOpacity}
+        if shadowRadius != draft.shadowRadius {shadowRadius=draft.shadowRadius}
+        if shadowX != draft.shadowX {shadowX=draft.shadowX}
+        if shadowY != draft.shadowY {shadowY=draft.shadowY}
+        if backdrop != draft.backdrop {backdrop=draft.backdrop}
+        if density != draft.density {density=draft.density}
+        if spacing != draft.spacing {spacing=draft.spacing}
     }
 }

@@ -2248,13 +2248,7 @@ final class PersonalStore: ObservableObject {
     private static func applyCreationColor(_ page:inout PersonalPage,in value:PersonalNotebook) {
         guard let color=value.defaultPaperColor else{return}
         page.paperColor=color
-        let material:JournalMaterialPreset
-        switch page.finish {
-        case .fine:material = .finePaper
-        case .rough:material = .handmade
-        case .frosted:material = .matte
-        }
-        page.paperMaterial=JournalMaterial(preset:material,strength:0.48)
+        page.paperMaterial=CreationPaperAppearance.material(for:page.finish)
         page.creationPaperMaterial=page.paperMaterial
     }
 

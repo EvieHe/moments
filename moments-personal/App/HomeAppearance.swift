@@ -353,128 +353,10 @@ struct FixedAppearancePanel<Preview:View,Controls:View,Tools:View>:View {
 }
 
 @MainActor
-struct HomeAppearanceEditor: View {
-    @ObservedObject var store: PersonalStore
-    @State private var draft: HomeAppearance
-    @State private var photoItem: PhotosPickerItem?
-    @State private var error: String?
-    @State private var importing = false
-    @State private var pendingScene: AppearanceScene?
-    let library: Bool
-    let preview: (HomeAppearance) -> AnyView
-
-    init(store: PersonalStore, library: Bool = false, preview: @escaping (HomeAppearance) -> AnyView) {
-        self.store = store
-        self.library = library
-        self.preview = preview
-        _draft = State(initialValue: (library ? store.notebook.libraryAppearance : store.notebook.homeAppearance) ?? HomeAppearance())
-    }
-
-    var body: some View {
-        Form {
-            Section {
-                preview(draft)
-                    .background { HomeAppearanceSurface(appearance: draft, store: store, play: false) }
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                Picker(studioText("背景", "Background"), selection: $draft.source) {
-                    Text(studioText("原始", "Original")).tag(HomeBackgroundSource.original)
-                    Text(studioText("纯色", "Color")).tag(HomeBackgroundSource.solid)
-                    if draft.photo != nil {
-                        Text(studioText("照片", "Photo")).tag(HomeBackgroundSource.photo)
-                    }
-                }.pickerStyle(.segmented)
-                PhotosPicker(selection: $photoItem, matching: .images) {
-                    Label(studioText("选择背景照片", "Choose background photo"), systemImage: "photo")
-                }.disabled(importing || pendingScene != nil)
-                if importing { ProgressView() }
-                if draft.source == .photo {
-                    HStack {
-                        Text(studioText("柔焦", "Soft focus"))
-                        Slider(value: $draft.blur, in: 0...100)
-                        Text("\(Int(draft.blur))").monospacedDigit().font(.caption)
-                    }
-                }
-                if draft.source != .original {
-                    AppearanceColorMaterialControls(color: $draft.color, material: $draft.material)
-                }
-            }
-            Section(studioText("实景背景 · 22款", "Real scenery · 22 photos")) {
-                AppearanceScenePicker(disabled:importing || pendingScene != nil,pendingID:pendingScene?.id) { pendingScene=$0 }
-            }
-            if !store.reusableAppearancePhotos.isEmpty {
-                Section(studioText("我的背景","My backgrounds")) {
-                    SavedAppearancePhotoStrip(store:store,selected:draft.source == .photo ? draft.photo:nil,disabled:importing || pendingScene != nil) {asset in
-                        draft.photo=asset;draft.sceneID=nil;draft.source = .photo
-                    }
-                }
-            }
-            if !library { Section(studioText("日历与动效", "Calendar & motion")) {
-                Picker(studioText("日历样式", "Calendar style"), selection: $draft.calendar) {
-                    Text(studioText("原始", "Original")).tag(HomeCalendarStyle.original)
-                    Text(studioText("无框", "Plain")).tag(HomeCalendarStyle.plain)
-                    Text(studioText("柔格", "Soft grid")).tag(HomeCalendarStyle.soft)
-                    Text(studioText("细线", "Fine lines")).tag(HomeCalendarStyle.lines)
-                }
-                .onChange(of: draft.calendar) { _, _ in
-                    draft.calendarPanelOpacity = nil; draft.calendarDayOpacity = nil
-                }
-                Picker(studioText("日期形状", "Day shape"), selection: Binding(get: { draft.dayShape }, set: { draft.calendarDayShape = $0 })) {
-                    Text(studioText("圆形", "Circle")).tag(HomeDayShape.circle)
-                    Text(studioText("圆角", "Rounded")).tag(HomeDayShape.rounded)
-                    Text(studioText("方格", "Square")).tag(HomeDayShape.square)
-                }
-                LabeledContent(studioText("日历背景", "Calendar background")) {
-                    Slider(value: Binding(get: { draft.panelOpacity }, set: { draft.calendarPanelOpacity = $0 }), in: 0...1)
-                }
-                LabeledContent(studioText("日期背景", "Day background")) {
-                    Slider(value: Binding(get: { draft.dayOpacity }, set: { draft.calendarDayOpacity = $0 }), in: 0...1)
-                }
-                Toggle(studioText("空间动效", "Spatial motion"), isOn: $draft.motion)
-            } }
-            if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
-        }
-        .navigationTitle(library ? studioText("贴纸页外观", "Sticker appearance") : studioText("首页外观", "Home appearance"))
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: draft) {
-            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-            guard !Task.isCancelled else { return }
-            save()
-        }
-        .task(id: photoItem) {
-            guard let item = photoItem else { return }
-            importing = true
-            defer { importing = false }
-            do {
-                guard let bytes = try await item.loadTransferable(type: Data.self), !Task.isCancelled else { return }
-                draft = try store.importHomeAppearancePhoto(bytes, draft: draft, library: library)
-                error = nil
-            } catch { if !Task.isCancelled { self.error = studioText("无法读取照片，请换一张。", "Unable to use this photo. Choose another.") } }
-        }
-        .task(id:pendingScene?.id) {
-            guard let scene=pendingScene else{return}
-            defer {if pendingScene?.id==scene.id {pendingScene=nil}}
-            do {
-                let data=try await scene.download()
-                try Task.checkCancellation()
-                guard pendingScene?.id==scene.id else{return}
-                draft=try store.importHomeAppearancePhoto(data,draft:draft,library:library,sceneID:scene.id)
-                error=nil
-            } catch {if !Task.isCancelled {self.error=studioText("背景下载失败，请检查网络后重试。","Could not download background. Try again online.")}}
-        }
-        .onDisappear { save() }
-    }
-
-    private func save() {
-        guard draft.valid, draft != ((library ? store.notebook.libraryAppearance : store.notebook.homeAppearance) ?? HomeAppearance()) else { return }
-        do { try store.setHomeAppearance(draft, library: library); error = nil }
-        catch { self.error = studioText("外观未保存，请重试。", "Appearance could not be saved.") }
-    }
-}
-
-@MainActor
 struct NotebookCoverAppearanceEditor: View {
     @ObservedObject var store: PersonalStore
     let ref: NotebookRef
+    var automaticPreview:(()->AnyView)?=nil
     @Environment(\.dismiss) private var dismiss
     @State private var draft: NotebookCoverAppearance
     @State private var photoItem: PhotosPickerItem?
@@ -482,70 +364,61 @@ struct NotebookCoverAppearanceEditor: View {
     @State private var importing = false
     @State private var pendingScene: AppearanceScene?
     @State private var pendingCover: CoverStylePreset?
+    @State private var pane:Pane = .background
+    private enum Pane:String {case background,material,classic}
+    private var busy:Bool {importing || pendingScene != nil || pendingCover != nil}
 
-    init(store: PersonalStore, ref: NotebookRef) {
+    init(store: PersonalStore, ref: NotebookRef,automaticPreview:(()->AnyView)?=nil) {
         self.store = store
         self.ref = ref
+        self.automaticPreview=automaticPreview
         _draft = State(initialValue: store.notebook.notebookCoverAppearances?[ref.id] ?? NotebookCoverAppearance())
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    HStack {
-                        Spacer()
+            FixedAppearancePanel(preview:{
+                GeometryReader {geo in
+                    let height=max(1,min(geo.size.height-8,220))
+                    Group {
                         if draft.source == .automatic {
-                            Text(store.bookName(ref)).font(.system(.title2, design: .serif))
-                                .frame(width: 112, height: 150)
-                                .background(store.notebook.theme.tint, in: RoundedRectangle(cornerRadius: 9))
+                            if let automaticPreview {automaticPreview()}
+                            else {
+                                Text(store.bookName(ref)).font(.system(.title2,design:.serif))
+                                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                                    .background(store.notebook.theme.tint,in:RoundedRectangle(cornerRadius:9))
+                            }
                         } else {
-                            NotebookMaterialCover(appearance: draft, name: store.bookName(ref), store: store)
-                                .frame(width: 112, height: 150)
+                            NotebookMaterialCover(appearance:draft,name:store.bookName(ref),store:store)
                         }
-                        Spacer()
-                    }.padding(.vertical, 8)
-                    Picker(studioText("封面", "Cover"), selection: $draft.source) {
-                        Text(studioText("原始", "Original")).tag(NotebookCoverSource.automatic)
-                        Text(studioText("纯色", "Color")).tag(NotebookCoverSource.solid)
-                        if draft.photo != nil {
-                            Text(studioText("照片", "Photo")).tag(NotebookCoverSource.photo)
-                            Text(studioText("相框", "Framed")).tag(NotebookCoverSource.framed)
-                        }
-                    }.pickerStyle(.segmented)
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        Label(studioText("选择封面照片", "Choose cover photo"), systemImage: "photo")
-                    }.disabled(importing || pendingScene != nil || pendingCover != nil)
-                    if importing { ProgressView() }
-                    if draft.source != .automatic {
-                        AppearanceColorMaterialControls(color: $draft.color, material: $draft.material)
-                    }
+                    }.frame(width:height*0.72,height:height)
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                }.accessibilityHidden(true).allowsHitTesting(false)
+            },tools:{
+                Picker("Cover",selection:$pane) {
+                    Text(studioText("封面","Cover")).tag(Pane.background)
+                    Text(studioText("材质","Material")).tag(Pane.material)
+                    Text(studioText("经典","Classic")).tag(Pane.classic)
+                }.pickerStyle(.segmented).disabled(busy)
+            },controls:{
+                switch pane {
+                case .background:backgroundControls
+                case .material:
+                    AppearanceMaterialControls(material:Binding(get:{draft.material},set:{value in
+                        draft.material=value
+                        if value != nil && draft.source == .automatic {draft.source = .solid}
+                    })).disabled(busy)
+                case .classic:classicControls
                 }
-                Section(studioText("经典封面", "Classic bindings")) {
-                    LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:12) {
-                        ForEach(CoverStylePreset.all) { preset in
-                            Button {
-                                if preset.sceneID != nil { pendingCover=preset }
-                                else { draft=preset.appearance(from:draft);save() }
-                            } label: {
-                                VStack(spacing:5) {
-                                    CoverPresetSwatch(preset:preset,name:store.bookName(ref),store:store)
-                                    Text(preset.name).font(.caption2).lineLimit(1)
-                                    if pendingCover?.id==preset.id { ProgressView().controlSize(.small) }
-                                }
-                            }.buttonStyle(.plain).disabled(importing || pendingScene != nil || pendingCover != nil)
-                            .accessibilityIdentifier("cover-preset-"+preset.id)
-                        }
-                    }
-                }
-                Section(studioText("实景封面 · 22款", "Photo covers · 22 photos")) {
-                    AppearanceScenePicker(disabled:importing || pendingScene != nil || pendingCover != nil,pendingID:pendingScene?.id) { pendingScene=$0 }
-                }
-                if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
-            }
-            .navigationTitle(studioText("手帐封面", "Notebook cover"))
+                if let error {Text(error).font(.caption).foregroundStyle(.red)}
+            })
+            .navigationTitle(studioText("手帐封面","Notebook cover"))
             .navigationBarTitleDisplayMode(.inline)
-             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { save(); dismiss() }.disabled(importing || pendingScene != nil || pendingCover != nil) } }
+            .toolbar {
+                ToolbarItem(placement:.confirmationAction) {
+                    Button("Done") {save();if error==nil {dismiss()}}.disabled(busy)
+                }
+            }
         }
         .task(id: draft) {
             do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
@@ -555,7 +428,7 @@ struct NotebookCoverAppearanceEditor: View {
         .task(id: photoItem) {
             guard let item = photoItem else { return }
             importing = true
-            defer { importing = false }
+            defer { importing = false;photoItem=nil }
             do {
                 guard let bytes = try await item.loadTransferable(type: Data.self), !Task.isCancelled else { return }
                 draft = try store.importNotebookCoverPhoto(bytes, draft: draft, for: ref)
@@ -587,6 +460,50 @@ struct NotebookCoverAppearanceEditor: View {
             } catch {if !Task.isCancelled {self.error=studioText("封面下载失败，请检查网络后重试。","Could not download cover. Try again online.")}}
         }
         .onDisappear { save() }
+    }
+
+    private var backgroundControls:some View {
+        VStack(alignment:.leading,spacing:14) {
+            Picker(studioText("封面","Cover"),selection:$draft.source) {
+                Text(studioText("原始","Original")).tag(NotebookCoverSource.automatic)
+                Text(studioText("纯色","Color")).tag(NotebookCoverSource.solid)
+                if draft.photo != nil {
+                    Text(studioText("照片","Photo")).tag(NotebookCoverSource.photo)
+                    Text(studioText("相框","Framed")).tag(NotebookCoverSource.framed)
+                }
+            }.pickerStyle(.segmented)
+            if draft.source == .solid || draft.source == .framed {AppearanceColorControls(color:$draft.color)}
+            if !store.reusableAppearancePhotos.isEmpty {
+                Text(studioText("我的背景","My backgrounds")).font(.headline)
+                SavedAppearancePhotoStrip(store:store,selected:draft.source == .photo || draft.source == .framed ? draft.photo:nil,disabled:busy) {asset in
+                    draft.photo=asset
+                    draft.source=draft.source == .framed ? .framed:.photo
+                }
+            }
+            PhotosPicker(selection:$photoItem,matching:.images) {
+                Label(studioText("选择封面照片","Choose cover photo"),systemImage:"photo")
+            }
+            if importing {ProgressView()}
+            Text(studioText("实景封面","Photo covers")).font(.headline)
+            AppearanceScenePicker(disabled:busy,pendingID:pendingScene?.id) {pendingScene=$0}
+        }.disabled(busy)
+    }
+    private var classicControls:some View {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:12) {
+            ForEach(CoverStylePreset.all) {preset in
+                Button {
+                    if preset.sceneID != nil {pendingCover=preset}
+                    else {draft=preset.appearance(from:draft);save()}
+                } label:{
+                    VStack(spacing:5) {
+                        CoverPresetSwatch(preset:preset,name:store.bookName(ref),store:store)
+                        Text(preset.name).font(.caption2).lineLimit(1)
+                        if pendingCover?.id==preset.id {ProgressView().controlSize(.small)}
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(busy)
+                    .accessibilityIdentifier("cover-preset-"+preset.id)
+            }
+        }
     }
 
     private func save() {

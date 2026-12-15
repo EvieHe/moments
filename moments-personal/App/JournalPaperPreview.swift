@@ -270,6 +270,7 @@ struct JournalPaperSample: View {
     let theme: PaperTheme
     let finish: PaperFinish
     let store: PersonalStore
+    var color:JournalRGB?=nil
 
     var body: some View {
         GeometryReader { geometry in
@@ -303,7 +304,10 @@ struct JournalPaperSample: View {
             .padding(compact ? 8 : 14)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background { PersonalPaper(theme: theme, finish: finish) }
+        .background {
+            if let color {color.color.journalMaterial(CreationPaperAppearance.material(for:finish),unit:0.8)}
+            else {PersonalPaper(theme:theme,finish:finish)}
+        }
         .accessibilityHidden(true)
     }
 }

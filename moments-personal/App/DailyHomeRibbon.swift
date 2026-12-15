@@ -286,8 +286,8 @@ struct DailyHomeRibbon: View {
     private var prewarmAllowed:Bool { playbackAllowed && scenePhase == .active && !memorySuspended && !pinching && !dragging && !edgeSettling }
     private var canPlay:Bool { playbackAllowed && scenePhase == .active && !reduceMotion && !pinching && !dragging && !edgeSettling && edgeDirection==nil && handoff==nil && !memorySuspended }
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("moments.sticker.ribbon.density") private var density = 3.0
-    @AppStorage("moments.sticker.ribbon.spacing") private var spacing = 10.0
+    @AppStorage("moments.sticker.ribbon.density") private var density = StickerDisplayStyle.defaults.density
+    @AppStorage("moments.sticker.ribbon.spacing") private var spacing = StickerDisplayStyle.defaults.spacing
     private let inset: CGFloat = DailyRibbonGeometry.edgeInset
     private var gap: CGFloat { CGFloat(min(20, max(4, spacing))) }
 

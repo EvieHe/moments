@@ -533,18 +533,8 @@ struct DefaultPaperSettings:View {
     var body:some View {
         FixedAppearancePanel(preview:{
             JournalPaperSample(day:sampleDay,page:sampleDay.map{store.displayPage($0)} ?? PersonalPage(),
-                               theme:store.notebook.theme,finish:draft.finish,store:store)
-                .background(sampleColor.color).clipShape(RoundedRectangle(cornerRadius:12)).padding(.horizontal,24)
-                .overlay {
-                    if let color=draft.color {
-                        VStack(alignment:.leading,spacing:12) {
-                            Text("Aa").font(.system(size:32,design:.serif)).foregroundStyle(store.notebook.theme.ink)
-                            Text("Moments").font(.caption).foregroundStyle(store.notebook.theme.ink)
-                        }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                            .background(color.color).journalMaterial(material(draft.finish),unit:0.8)
-                            .clipShape(RoundedRectangle(cornerRadius:12)).padding(.horizontal,24)
-                    }
-                }
+                               theme:store.notebook.theme,finish:draft.finish,store:store,color:draft.color)
+                .clipShape(RoundedRectangle(cornerRadius:12)).padding(.horizontal,24)
         },tools:{
             Picker(studioText("质感","Paper"),selection:$draft.finish) {
                 ForEach(PaperFinish.allCases,id:\.self){Text(MomentL10n.text($0.rawValue)).tag($0)}
@@ -559,11 +549,6 @@ struct DefaultPaperSettings:View {
                 do {try await Task.sleep(for:.milliseconds(300))} catch {return}
                 guard !Task.isCancelled else{return};save()
             }.onDisappear {save()}
-    }
-    private func material(_ finish:PaperFinish)->JournalMaterial {
-        let preset:JournalMaterialPreset
-        switch finish {case .fine:preset = .finePaper;case .rough:preset = .handmade;case .frosted:preset = .matte}
-        return JournalMaterial(preset:preset,strength:0.48)
     }
     private func save() {
         do {try store.setDefaultPaper(finish:draft.finish,color:draft.color);error=nil}
