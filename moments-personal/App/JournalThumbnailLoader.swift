@@ -146,7 +146,10 @@ struct JournalPaperMedia<Content: View>: View {
     }
 
     var body: some View {
+        // Reuse the just-confirmed template art until the editor-sized
+        // image resolves. Never mask a real decode failure with a preview.
         let visible=cachedImage ?? (loadedAsset == key ? loaded:nil)
+            ?? (loadedKey == requestID ? nil : store.cachedThumbnail(key,tier:.small))
         // A still-loading resource is transparent; an actual failed decode
         // may show the existing missing-media affordance. A tier change
         // keeps only the previous image of this exact asset, never another

@@ -112,6 +112,8 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertTrue(app.buttons["creation-camera"].exists)
             XCTAssertTrue(app.buttons["creation-journal"].exists)
             XCTAssertTrue(app.buttons["creation-make-sticker"].exists)
+            XCTAssertTrue(app.buttons["import-cancel"].exists)
+            XCTAssertFalse(app.buttons["import-close"].exists,"The root needs only one close control")
             photos.tap()
             let back=app.buttons["import-back"]
             XCTAssertTrue(back.waitForExistence(timeout:8))
@@ -250,6 +252,44 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(r4MediaIDs(app), stickers)
     }
 
+
+    @MainActor
+    func testTemplatePhotoPreviewOpensPopulatedEditor() throws {
+        let app=app(run:UUID().uuidString)
+        for id in ["write-today","creation-journal","creation-template","creation-template-summer","creation-fill-photos"] {
+            let button=app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout:8),id)
+            button.tap()
+        }
+        let use=app.buttons["creation-use-template"]
+        XCTAssertTrue(use.waitForExistence(timeout:8))
+        XCTAssertGreaterThan(use.frame.width,app.frame.width*0.70)
+        XCTAssertGreaterThanOrEqual(use.frame.height,44)
+        let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        let tile=grid.images.matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@","Photo,","Image,")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout:10))
+        let frame=tile.frame,center=CGPoint(x:frame.midX,y:frame.midY)
+        guard !frame.isEmpty,!frame.isInfinite,grid.frame.intersection(app.frame).contains(center) else {
+            XCTFail("Seeded photo is not visible");return
+        }
+        if tile.isHittable {tile.tap()}
+        else {app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()}
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in use.exists && use.isEnabled},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
+        use.tap()
+        let apply=app.buttons["creation-apply-template"]
+        XCTAssertTrue(apply.waitForExistence(timeout:15))
+        captureScreenshot(app,name:"Summer-before-apply")
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:15))
+        let loaded=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            !apply.exists && self.r4MediaIDs(app,label:"Placed photo").count==1
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[loaded],timeout:10),.completed)
+        XCTAssertFalse(app.descendants(matching:.any)["paper-missing-media"].exists)
+        captureScreenshot(app,name:"Summer-editor-first-photo")
+    }
 
     @MainActor
     func testGlobalCapturePickerSelectionUsesExistingTodayJournal() throws {

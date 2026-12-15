@@ -685,10 +685,12 @@ struct JournalNewPageImportFlow:View {
                 .disabled(capacity.remaining==0 || permission || preparingShot || busy)
                 .accessibilityLabel(MomentL10n.text("Camera"))
                 .accessibilityIdentifier("import-camera")
-            } else {
+            } else if back {
                 Button(action:dismissFlow) {Image(systemName:"xmark").frame(width:44,height:44).contentShape(Rectangle())}
                     .disabled(committing)
                     .accessibilityLabel(MomentL10n.text("Cancel")).accessibilityIdentifier("import-close")
+            } else {
+                Color.clear.frame(width:44,height:44).accessibilityHidden(true)
             }
         }.buttonStyle(.plain).padding(.horizontal,12).padding(.vertical,4)
     }
@@ -806,9 +808,13 @@ struct JournalNewPageImportFlow:View {
     private var creationDetents:Set<PresentationDetent> {
         // Reuse the same sheet; review is a compact, scrollable drawer.
         if reviewingSubjects {return [.fraction(0.64)]}
-        guard inCreation,step==0,!busy else{return [.large]}
+        guard inCreation,step==0,!dynamicTypeSize.isAccessibilitySize else{return [.large]}
         switch creationScreen {
-        case .entry,.journal,.reuse,.collected:return [.medium]
+        case .entry:
+            let rows = request.creation == .collection ? 3 : request.creation == .date ? (onOpenDailyJournal == nil ? 2 : 3) : 4
+            return [.height(76 + CGFloat(rows)*62)]
+        case .journal:return [.height(376)]
+        case .reuse,.collected:return [.medium]
         default:return [.large]
         }
     }
@@ -970,12 +976,16 @@ struct JournalNewPageImportFlow:View {
                         .font(.caption).multilineTextAlignment(.trailing)
                 } else if purpose != .daily {targetChip}
             }
-            ScrollView {
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:dynamicTypeSize.isAccessibilitySize ? 135:91),spacing:6)],spacing:6) {
-                    ForEach(creationActions) { choice in creationAction(choice) }
-                }
-            }.scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight:dynamicTypeSize.isAccessibilitySize ? 170:102)
+            if creationActions.count==1,let only=creationActions.first {
+                creationAction(only)
+            } else {
+                ScrollView {
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:dynamicTypeSize.isAccessibilitySize ? 135:91),spacing:6)],spacing:6) {
+                        ForEach(creationActions) { choice in creationAction(choice) }
+                    }
+                }.scrollBounceBehavior(.basedOnSize)
+                    .frame(maxHeight:dynamicTypeSize.isAccessibilitySize ? 170:102)
+            }
         }
     }
 
@@ -1251,6 +1261,14 @@ struct JournalNewPageImportFlow:View {
             guard epoch==token,scenePhase == .active,!finished else{return}
             do {
                 let ids=try onCreation(submission)
+                if submission.template != nil && !submission.originals.isEmpty {
+                    // Index by source, not slot. Mixed stickers and a reordered
+                    // template must never borrow another photo's thumbnail.
+                    for (index,preview) in templateThumbnails {
+                        guard let key=ordered.entries[index]?.importGeometry?.stillKey else{continue}
+                        store.primeImportPreview(preview,key:key)
+                    }
+                }
                 draftRetry=nil
                 if submission.purpose == .collect || submission.purpose == .readySticker {
                     collectedIDs=ids;pushCreation(.collected)
@@ -1796,8 +1814,21 @@ struct JournalNewPageImportFlow:View {
         if inCreation {
             if loadingTemplatePreview {
                 loadingTemplatePreview=false
-                templateThumbnails=ordered.entries.reduce(into:[:]) { previews,entry in
-                    previews[entry.key]=JournalImportPreview.thumbnail(entry.value.still)
+                let pending=ordered.entries.filter{templateThumbnails[$0.key]==nil}
+                guard !pending.isEmpty else{return}
+                task=Task { @MainActor in
+                    var previews=templateThumbnails
+                    for (index,item) in pending {
+                        guard !Task.isCancelled,token==epoch else{return}
+                        let bytes=item.still
+                        let preview=await Task.detached(priority:.userInitiated) {
+                            JournalImportPreview.thumbnail(bytes)
+                        }.value
+                        previews[index]=preview
+                    }
+                    guard !Task.isCancelled,token==epoch else{return}
+                    templateThumbnails=previews
+                    task=nil
                 }
             } else if purpose.extracts {
                 showSubjects()

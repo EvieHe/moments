@@ -1446,6 +1446,11 @@ final class PersonalStore: ObservableObject {
         return mediaDirectory.appendingPathComponent(key)
     }
 
+    func primeImportPreview(_ image:CGImage,key:String) {
+        guard let url=thumbnailURL(key),thumbnailLoader.cached(url,tier:.small)==nil else{return}
+        thumbnailLoader.prime(UIImage(cgImage:image),at:url,tier:.small)
+    }
+
     func cachedThumbnail(_ key: String, tier: JournalPreviewTier) -> UIImage? {
         guard let url = thumbnailURL(key) else { return nil }
         return thumbnailLoader.cached(url, tier: tier)

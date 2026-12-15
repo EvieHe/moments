@@ -6981,6 +6981,11 @@ struct PersonalRoot: View {
         studioFillDay=day;studioFillBaseline=source;studioFillSlot=slot;studioFillChoice=true
     }
 
+    private func acceptStudioPhotos(_ entries:[PickedPaperBackground],day:String,cameraAspect:JournalCameraAspect?=nil)throws {
+        let staged=try store.stageLayoutPhotos(entries,day:day,appending:studioDraft != nil ? stagedLayoutMedia:nil,cameraAspect:cameraAspect)
+        try finishStudioFill(staged,day:day)
+    }
+
     private func finishStudioFill(_ staged:PersonalStore.StagedLayoutMedia,day:String)throws {
         guard studioFillDay==day,let expected=studioFillBaseline,expected==staged.baseline,
               store.displayPage(day)==expected else{throw PersonalStorageError.invalid}
@@ -8398,7 +8403,15 @@ struct PersonalRoot: View {
                       arrangementEpoch==livePhotoImportStartEpoch,store.displayPage(day)==livePhotoImportBaseline else{
                     throw PersonalStorageError.invalid
                 }
-                if let epoch=layoutImportEpoch {
+                if studioFill {
+                    // The picker owns these bytes and its Retry button. Do not also
+                    // retain a root-level retry that could outlive the edited page.
+                    guard let epoch=layoutImportEpoch,arrangementImportIsCurrent(epoch,day:day),
+                          studioFillDay==day,studioFillSlot==expectedSlot,
+                          studioDraft?.proposed==expectedStudio,stagedLayoutMedia?.source==expectedStage
+                    else {throw PersonalStorageError.invalid}
+                    try acceptStudioPhotos(media,day:day)
+                } else if let epoch=layoutImportEpoch {
                     guard arrangementImportIsCurrent(epoch,day:day),acceptLayoutPhotos(media,day:day) else{throw PersonalStorageError.invalid}
                 } else if let replacement {
                     guard media.count==1,let picked=media.first,
@@ -9743,7 +9756,7 @@ struct PersonalRoot: View {
         let group=directImportGroup,inspector=editorSession.editorInspector
         do {
             if forFill {
-                try finishStudioFill(store.stageLayoutPhotos(entries,day:day,appending:studioDraft != nil ? stagedLayoutMedia:nil,cameraAspect:cameraAspect),day:day)
+                try acceptStudioPhotos(entries,day:day,cameraAspect:cameraAspect)
                 return true
             }
             let staged=try store.stageLayoutPhotos(entries,day:day,appending:stagedLayoutMedia,cameraAspect:cameraAspect)
@@ -11959,7 +11972,11 @@ struct PersonalRoot: View {
                 importedPageReceipt=JournalImportedPage(key:result.key,layers:result.layers)
             }
         },close:{
-            if newPageImport?.id==request.id {newPageImport=nil}
+            guard newPageImport?.id==request.id else{return}
+            // Install the committed page underneath the sheet before dismissal.
+            // Daily and collection flows still present their next modal onDismiss.
+            if importedPageReceipt != nil {openImportedPage()}
+            newPageImport=nil
         },requiresNotebook:request.creation==nil && !request.collectsStickers && !request.recordsDaily,
            mixed:true,limit:(request.creation == .collection || request.creation == .dailyRecord || request.collectsStickers || request.recordsDaily) ? 30:12,
            photosOnly:request.collectsStickers || request.recordsDaily,
@@ -12029,6 +12046,10 @@ struct PersonalRoot: View {
             startBatch(day:PersonalDay.today,sourceID:nil,count:receipt.data.count,libraryTarget:receipt.target) {index in receipt.data[index]}
             return
         }
+        if capture.route == .home {openImportedPage()}
+    }
+
+    private func openImportedPage() {
         guard let receipt=importedPageReceipt else{return}
         guard capture.route == .home,store.canOpen(receipt.key) else{importedPageReceipt=nil;return}
         dailyExpanded=false
