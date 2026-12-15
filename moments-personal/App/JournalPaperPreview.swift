@@ -83,6 +83,7 @@ struct JournalStaticCanvas: View {
     var sampleTime:Double?=nil
     @Environment(\.notebookStickerMotion) private var notebookStickerMotion
     @Environment(\.notebookArrivalTime) private var notebookArrivalTime
+    @Environment(\.journalMotionLoad) private var inheritedMotionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
@@ -125,7 +126,7 @@ struct JournalStaticCanvas: View {
             else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight).journalMaterial(page.paperMaterial,unit:board.unit)}
         }
         .overlay {if let recipe=page.studio {StudioMarks(recipe:recipe,replay:nil,seconds:sampleTime)}}
-        .environment(\.journalMotionLoad,activeIDs.count + (playBackground && page.paperBackground?.movie != nil ? 1:0))
+        .environment(\.journalMotionLoad,max(inheritedMotionLoad,activeIDs.count + (playBackground && page.paperBackground?.movie != nil ? 1:0)))
         .clipped()
     }
 
@@ -140,9 +141,11 @@ struct JournalStaticCanvas: View {
         let size = item.logicalSize(aspect: aspect)
         var rendered=item
         if alreadyTrimmed { rendered.templateStickerTrim=nil }
-        let movie=active ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
+        let retain=notebookPlaybackScope != nil && !rasterGrade && JournalPlaybackBudget.playsInReader(item)
+        let movie=(active || retain) ? item.photoMovie.flatMap{store?.paperMovieURL($0)} : nil
         return PaperObjectArt(layer: rendered,image:image,unit:board.unit,rasterGrade:rasterGrade,motionURL:movie,
-                              dynamicStore:active ? store:nil,playDecoration:(playAuthoredEffects ?? playForeground) && item.motionPaused != true,decorationSampleTime:sampleTime)
+                              dynamicStore:(active || retain) ? store:nil,playDecoration:(playAuthoredEffects ?? playForeground) && item.motionPaused != true,
+                              decorationSampleTime:sampleTime,playMedia:active)
             .frame(width: size.width * board.unit, height: size.height * board.unit, alignment: .top)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .modifier(StudioSample(seconds:item.isDecoration ? nil:(sampleTime ?? notebookArrivalTime),recipe:page.revealRecipe,order:order))
