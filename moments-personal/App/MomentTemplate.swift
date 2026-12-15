@@ -62,6 +62,135 @@ enum WinterLifeTemplate:String,Codable,CaseIterable {
 }
 
 
+
+/// Authored Life recipes use the same slot/foreground transactions as the
+/// existing winter shelf. Catalog samples are composite artwork only.
+enum CafeLifeTemplate:String,Codable,CaseIterable {
+    case warmPause = "special-blend"
+    case keepFrame = "freeze"
+    case tableForOne = "quiet"
+    case greenThings = "green-walk"
+    case afterglow = "afterglow"
+    case betweenShowers = "rain-map"
+    case moonNotes = "moon-clock"
+    case rainPieces = "rain-drop"
+    case afternoonStill = "freeze-poster"
+    case dailyPour = "blend-poster"
+    case takeItSlow = "coffee-time"
+    var title:String {
+        switch self {
+        case .warmPause:return "a warm pause."
+        case .keepFrame:return "KEEP THIS FRAME."
+        case .tableForOne:return "a table for one."
+        case .greenThings:return "little green things."
+        case .afterglow:return "the last warm light."
+        case .betweenShowers:return "between showers."
+        case .moonNotes:return "moon notes."
+        case .rainPieces:return "rain in pieces."
+        case .afternoonStill:return "AFTERNOON STILL."
+        case .dailyPour:return "a daily pour."
+        case .takeItSlow:return "take it slow."
+        }
+    }
+    var posterName:String {"moments-cafe-poster-"+rawValue}
+    var paperColor:JournalRGB? {
+        switch self {
+        case .warmPause:return JournalRGB(r:0.933333,g:0.894118,b:0.823529)
+        case .keepFrame:return JournalRGB(r:0.341176,g:0.231373,b:0.180392)
+        case .tableForOne:return JournalRGB(r:0.537255,g:0.52549,b:0.482353)
+        case .greenThings:return JournalRGB(r:0.145098,g:0.180392,b:0.156863)
+        case .afterglow:return nil
+        case .betweenShowers:return JournalRGB(r:0.258824,g:0.372549,b:0.513725)
+        case .moonNotes:return JournalRGB(r:0.270588,g:0.403922,b:0.537255)
+        case .rainPieces:return JournalRGB(r:1.0,g:1.0,b:1.0)
+        case .afternoonStill:return JournalRGB(r:0.45098,g:0.317647,b:0.239216)
+        case .dailyPour:return JournalRGB(r:0.913725,g:0.85098,b:0.713725)
+        case .takeItSlow:return JournalRGB(r:1.0,g:1.0,b:1.0)
+        }
+    }
+    var ink:JournalRGB {
+        switch self {
+        case .warmPause:return JournalRGB(r:0.286275,g:0.207843,b:0.156863)
+        case .keepFrame:return JournalRGB(r:0.933333,g:0.878431,b:0.776471)
+        case .tableForOne:return JournalRGB(r:0.968627,g:0.945098,b:0.901961)
+        case .greenThings:return JournalRGB(r:0.901961,g:0.898039,b:0.796078)
+        case .afterglow:return JournalRGB(r:1.0,g:0.945098,b:0.819608)
+        case .betweenShowers:return JournalRGB(r:0.976471,g:0.964706,b:0.92549)
+        case .moonNotes:return JournalRGB(r:0.980392,g:0.972549,b:0.905882)
+        case .rainPieces:return JournalRGB(r:0.392157,g:0.701961,b:0.784314)
+        case .afternoonStill:return JournalRGB(r:0.94902,g:0.898039,b:0.85098)
+        case .dailyPour:return JournalRGB(r:0.129412,g:0.113725,b:0.090196)
+        case .takeItSlow:return JournalRGB(r:0.901961,g:0.87451,b:0.6)
+        }
+    }
+    var frames:[CGRect] {
+        func f(_ x:Double,_ y:Double,_ w:Double,_ h:Double)->CGRect {
+            CGRect(x:x/100,y:y/100,width:w/100,height:h/100)
+        }
+        switch self {
+        case .warmPause:return [f(0,50,100,50)]
+        case .keepFrame:return [f(10,20,25,18.75),f(37.5,20,25,18.75),f(65,20,25,18.75),f(0,50,100,50)]
+        case .tableForOne:return [f(0,0,50,50),f(0,50,50,50),f(50,50,50,50)]
+        case .greenThings:return [f(41,12,39,22),f(8,30,27,18),f(35,38,38,35),f(72,69,22,16.5)]
+        case .afterglow:return [f(19,20,20,15),f(61,20,20,15),f(19,36.5,20,15),f(40,36.5,20,15),f(61,36.5,20,15)]
+        case .betweenShowers:return [f(35,30,19,8),f(65,43,19,8),f(17,55,20,8.5),f(51,68,19,8)]
+        case .moonNotes:return [f(0,0,100,100)]
+        case .rainPieces:return [f(6,4,88,92)]
+        case .afternoonStill:return [f(8,22,24,18),f(38,22,24,18),f(68,22,24,18),f(0,51,100,49)]
+        case .dailyPour:return [f(0,43.55,100,56.45)]
+        case .takeItSlow:return [f(13.8,8.3,72.4,33.4),f(0,50,100,50)]
+        }
+    }
+    struct Label {
+        let value:String
+        let x,y,size:Double
+        let face:String
+    }
+    var labels:[Label] {
+        switch self {
+        case .warmPause:return [.init(value:"A warm pause",x:50,y:34,size:5.3,face:"hand"),.init(value:"a little sip of today.",x:50,y:41,size:3.8,face:"hand")]
+        case .keepFrame:return [.init(value:"KEEP THIS FRAME.",x:50,y:11.5,size:3.7,face:"condensed")]
+        case .tableForOne:return [.init(value:"A table for one",x:75,y:25.5,size:2.5,face:"clean")]
+        case .greenThings:return [.init(value:"(first sip)",x:58,y:8,size:2.9,face:"type"),.init(value:"(at noon)",x:22,y:50,size:2.5,face:"type"),.init(value:"(in bloom)",x:55,y:75,size:2.5,face:"type"),.init(value:"(last bite)",x:84,y:87,size:2.3,face:"type")]
+        case .afterglow:return [.init(value:"A pocket\nof sunlight",x:50,y:27.5,size:2.7,face:"book"),.init(value:"The light lingers.",x:50,y:56.2,size:2.4,face:"book"),.init(value:"Some colors stay with us.",x:50,y:59.1,size:1.9,face:"book")]
+        case .betweenShowers:return [.init(value:"* Between showers",x:43,y:20,size:3.8,face:"type"),.init(value:"somewhere / 04",x:68,y:83,size:3.1,face:"type"),.init(value:"(",x:31.5,y:34,size:4.2,face:"map-parens"),.init(value:")",x:57.5,y:34,size:4.2,face:"map-parens"),.init(value:"(",x:61.5,y:47,size:4.2,face:"map-parens"),.init(value:")",x:87.5,y:47,size:4.2,face:"map-parens"),.init(value:"(",x:13.5,y:59.25,size:4.2,face:"map-parens"),.init(value:")",x:40.5,y:59.25,size:4.2,face:"map-parens"),.init(value:"(",x:47.5,y:72,size:4.2,face:"map-parens"),.init(value:")",x:73.5,y:72,size:4.2,face:"map-parens")]
+        case .moonNotes:return [.init(value:"moon notes.",x:50,y:23,size:4.5,face:"hand")]
+        case .rainPieces:return [.init(value:"(drizzle)",x:40,y:31,size:3.8,face:"drop-type"),.init(value:"(a pause)",x:78,y:32,size:3.6,face:"drop-type")]
+        case .afternoonStill:return [.init(value:"AFTERNOON STILL.",x:50,y:10.8,size:3.4,face:"condensed")]
+        case .dailyPour:return [.init(value:"a daily pour.",x:50,y:22,size:3.05,face:"type")]
+        case .takeItSlow:return [.init(value:"take it slow.",x:50,y:77,size:5.8,face:"coffee-type")]
+        }
+    }
+    struct Artwork {
+        let id:String
+        let x,y,w,h:Double
+        let subtle:Bool
+        let brown:Bool
+    }
+    var artwork:[Artwork] {
+        switch self {
+        case .warmPause:return [.init(id:"ds2-ins-cafe-chalk-star-a",x:48.5,y:18.625,w:7,h:5.25,subtle:false,brown:true),.init(id:"ds2-ins-cafe-chalk-star-c",x:56.9,y:20.425,w:3.8,h:2.85,subtle:false,brown:true)]
+        case .betweenShowers:return [.init(id:"ds2-ins-cafe-chalk-route",x:40.5,y:50,w:61,h:100,subtle:false,brown:false),.init(id:"ds2-ins-cafe-chalk-raindrops",x:13,y:53,w:10,h:8,subtle:false,brown:false),.init(id:"ds2-ins-cafe-chalk-star-blue",x:62.6,y:28.2,w:3.2,h:2.4,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-blue",x:86.75,y:57.3125,w:3.5,h:2.625,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-a",x:40.5,y:64.125,w:3,h:2.25,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-blue",x:70.4,y:79.05,w:2.8,h:2.1,subtle:true,brown:false)]
+        case .moonNotes:return [.init(id:"ds2-ins-cafe-chalk-frame-a",x:50,y:50,w:84,h:86,subtle:false,brown:false),.init(id:"ds2-ins-cafe-chalk-frame-b",x:51,y:50,w:74,h:76,subtle:false,brown:false),.init(id:"ds2-ins-cafe-chalk-clock",x:50.5,y:47,w:39,h:30,subtle:false,brown:false),.init(id:"ds2-ins-cafe-chalk-star-a",x:17.5,y:10.875,w:5,h:3.75,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-b",x:77.6,y:14.95,w:5.2,h:3.9,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-c",x:90.1,y:43.575,w:4.2,h:3.15,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-b",x:13.25,y:66.6875,w:4.5,h:3.375,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-a",x:34.5,y:88.875,w:5,h:3.75,subtle:true,brown:false),.init(id:"ds2-ins-cafe-chalk-star-c",x:76.25,y:85.6875,w:4.5,h:3.375,subtle:true,brown:false)]
+        default:return []
+        }
+    }
+    static let assetIDs=["ds2-ins-cafe-chalk-clock","ds2-ins-cafe-chalk-frame-a","ds2-ins-cafe-chalk-frame-b","ds2-ins-cafe-chalk-raindrops","ds2-ins-cafe-chalk-route","ds2-ins-cafe-chalk-star-a","ds2-ins-cafe-chalk-star-b","ds2-ins-cafe-chalk-star-blue","ds2-ins-cafe-chalk-star-c"]
+    static let assetsReady:Bool = {
+        allCases.allSatisfy{UIImage(named:$0.posterName) != nil} &&
+        assetIDs.allSatisfy { id in
+            guard let asset=VectorKitBundle.asset(id) else{return false}
+            return UIImage(named:asset.xcodeAssetName) != nil
+        }
+    }()
+    /// Stable semantic roles are portable across save/reopen and template reuse.
+    var roleNames:[String] {
+        labels.indices.map{"cafe-"+rawValue+"-label-"+String($0)} +
+        artwork.indices.map{"cafe-"+rawValue+"-art-"+String($0)} +
+        (self == .afterglow ? ["cafe-afterglow-cell"]:[])
+    }
+}
+
 /// Instance-only similarity in the same 340-point paper coordinate system
 /// as PersonalLayer.at (stored normalized by 340). Never mutate a preset
 /// to record the movement of a single work.
@@ -126,13 +255,14 @@ struct StudioInstanceTransform: Codable, Equatable {
 /// Portable description. No asset keys, filenames, source photos or page identifiers.
 struct MomentTemplate: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable {
-        case lamp, summer, coast, winter
+        case lamp, summer, coast, winter, cafe
         var title: String {
             switch self {
             case .lamp: return studioText("灯下月历","Lamplight")
             case .summer: return studioText("留在夏天","Summer")
             case .coast: return studioText("海边来信","By the sea")
             case .winter: return studioText("冬日","Winter")
+            case .cafe: return studioText("日常片段","Café & Color Walk")
             }
         }
     }
@@ -182,6 +312,7 @@ struct MomentTemplate: Codable, Equatable {
     var calendarDefinition:JournalCalendarRecipe?
     // Optional for backward-compatible decoding of every existing preset.
     var winterLife:WinterLifeTemplate?
+    var cafeLife:CafeLifeTemplate?
     // Lamplight is a fixed artwork with a regular date grid. Adjust media
     // inside the cells, not the title, date anchors or decorative grid.
     struct LampMediaSettings:Codable,Equatable {
@@ -254,7 +385,7 @@ struct MomentTemplate: Codable, Equatable {
         motion = .initial
         motion.order = .layers
         switch kind {
-        case .lamp,.winter: caption = ""; motion.effect = .cascade; motion.stagger = 0.043
+        case .lamp,.winter,.cafe: caption = ""; motion.effect = .cascade; motion.stagger = 0.043
         case .summer: caption = "Stay in summer."; motion.effect = .pop; motion.stagger = 0.105
         case .coast: caption = "A better\nview, just\none ladder\naway."; motion.effect = .drift; motion.coastalWipe = true
         }
@@ -278,6 +409,21 @@ struct MomentTemplate: Codable, Equatable {
     static func winterCatalog(date:Date=Date())->[Self] {
         WinterLifeTemplate.allCases.map{Self(winter:$0,date:date)}
     }
+    init(cafe definition:CafeLifeTemplate,date:Date=Date()) {
+        self.init(.cafe,date:date)
+        cafeLife=definition; editableForeground=true
+        color=definition.paperColor
+        slots=definition.frames.map { frame in
+            var value=Slot(frame:frame)
+            value.shape = .original; value.corner=0; value.border=0; value.shadow=false
+            if definition == .rainPieces {value.contour=JournalPhotoContour(kind:.rainPair)}
+            return value
+        }
+        motion.effect = .cascade; motion.stagger=0.043
+    }
+    static func cafeCatalog(date:Date=Date())->[Self] {
+        CafeLifeTemplate.allCases.map{Self(cafe:$0,date:date)}
+    }
     init(calendar definition:JournalCalendarRecipe) {
         self.init(.summer,date:definition.date ?? Date())
         calendarDefinition=definition
@@ -299,15 +445,15 @@ struct MomentTemplate: Codable, Equatable {
         // Retire the legacy Life shelf only as an atomic replacement.
         // Keep the old enum cases and definitions available to saved works.
         let life=WinterLifeTemplate.assetsReady ? winterCatalog(date:date):[builtIn(.summer,date:date),builtIn(.coast,date:date)]
-        return [builtIn(.lamp,date:date)] + life +
+        return [builtIn(.lamp,date:date)] + life + (CafeLifeTemplate.assetsReady ? cafeCatalog(date:date):[]) +
         JournalCalendarRecipe.Kind.allCases.map{kind in
             var definition=JournalCalendarRecipe(kind:kind,date:date)
             definition.weekStartsSunday=true
             return Self(calendar:definition)
         }
     }
-    var catalogID:String {calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? winterLife.map{"winter-"+$0.rawValue} ?? kind.rawValue}
-    var displayTitle:String {calendarDefinition?.kind.rawValue ?? winterLife?.title ?? kind.title}
+    var catalogID:String {calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? winterLife.map{"winter-"+$0.rawValue} ?? cafeLife.map{"cafe-"+$0.rawValue} ?? kind.rawValue}
+    var displayTitle:String {calendarDefinition?.kind.rawValue ?? winterLife?.title ?? cafeLife?.title ?? kind.title}
     var periodDriven:Bool {calendarDefinition != nil || kind == .lamp}
     var periodTitle:String {
         if let definition=calendarDefinition {
@@ -344,11 +490,13 @@ struct MomentTemplate: Codable, Equatable {
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     static var portableForegroundRoleIDs:Set<UUID> {
         let names=["title","subtitle","calendar-grid","caption","heading","quote","mantra","winter-goodnight-caption","winter-goodnight-moon","winter-goodnight-star","winter-winterwish-tree","winter-moon-caption","winter-moon-crescent","winter-moon-star","winter-quiet-heart","winter-forest-caption"] + (0..<7).map{"weekday-\($0)"} + (0..<31).map{"date-\($0)"}
-        return Set(names.map{PersonalPage.stableID("studio-foreground-"+$0)})
+        return Set((names+CafeLifeTemplate.allCases.flatMap(\.roleNames)).map{PersonalPage.stableID("studio-foreground-"+$0)})
     }
     var valid: Bool {
         guard extrasValid,
               (kind == .winter) == (winterLife != nil),
+              (kind == .cafe) == (cafeLife != nil),
+              cafeLife.map({calendarDefinition == nil && winterLife == nil && editableForeground == true && slots.count == $0.frames.count}) ?? true,
               winterLife.map({calendarDefinition == nil && !slots.isEmpty && editableForeground == true && slots.count == $0.frames.count}) ?? true,
               hiddenForegroundRoles?.isSubset(of:Self.portableForegroundRoleIDs) ?? true,
               initialTransform.map({$0.valid && periodDriven}) ?? true,
@@ -390,7 +538,7 @@ struct MomentTemplate: Codable, Equatable {
         case .lamp:
             let j = offset+i
             box = CGRect(x:85 + Double(j%7)*152.5,y:762 + Double(j/7)*cellHeight,width:152.5,height:cellHeight)
-        case .winter:
+        case .winter,.cafe:
             // Only reached for a malformed recipe; valid winter slots are explicit.
             box = CGRect(x:0,y:0,width:1290,height:1720)
         case .summer:
@@ -473,6 +621,7 @@ struct MomentTemplate: Codable, Equatable {
     func apply(to source: PersonalPage, preserveLamplightGrid: Bool = false) throws -> PersonalPage {
         guard valid, source.calendarSheet == nil, source.compositionPaper == nil else {throw PersonalStorageError.invalid}
         if winterLife != nil, !WinterLifeTemplate.assetsReady {throw PersonalStorageError.unavailable}
+        if cafeLife != nil, !CafeLifeTemplate.assetsReady {throw PersonalStorageError.unavailable}
         if let definition=calendarDefinition {
             let paper=(source.paperRatio ?? .portrait).extent
             guard definition.slots(in:paper)?.count==capacity,capacity>0 else{throw PersonalStorageError.paperOverflow}
@@ -678,6 +827,55 @@ extension MomentTemplate {
             }
             return resolvedForeground(result)
         }
+        if let cafe=cafeLife {
+            func center(_ x:Double,_ y:Double)->CGPoint {
+                CGPoint(x:x*paper.width/100,y:y*paper.height/100)
+            }
+            for (i,label) in cafe.labels.enumerated() {
+                let face:String
+                switch label.face {
+                case "hand":face="Noteworthy-Light"
+                case "condensed":face="AvenirNextCondensed-DemiBold"
+                case "type":face="CourierNewPSMT"
+                case "book":face="Georgia"
+                default:face="AvenirNext-Regular"
+                }
+                let role="cafe-"+cafe.rawValue+"-label-"+String(i)
+                let width=min(paper.width*0.90,max(paper.width*0.07,paper.width*label.size/100*Double(label.value.count)*0.66))
+                text(role,label.value,center(label.x,label.y),width,label.size*paper.width/100,cafe.ink,font:face)
+                if let j=result.indices.last {
+                    switch label.face {
+                    case "hand":result[j].typeface = .handwritten
+                    case "type":result[j].typeface = .mono
+                    case "book":result[j].typeface = .serif
+                    default:result[j].typeface = .system
+                    }
+                }
+            }
+            for (i,art) in cafe.artwork.enumerated() {
+                guard let asset=VectorKitBundle.asset(art.id) else{continue}
+                let p=center(art.x,art.y)
+                var item=PersonalLayer(sticker:"",at:LayerPoint(x:p.x/340,y:p.y/340),kind:.decoration)
+                item.id=PersonalPage.stableID("studio-foreground-cafe-"+cafe.rawValue+"-art-"+String(i))
+                var value=VectorKitBundle.decoration(asset)
+                let w=art.w*paper.width/100,h=art.h*paper.height/100
+                let scale=min(2.5,max(0.25,min(w,h)/12))
+                value.width=w/scale;value.height=h/scale
+                item.decoration=value;item.scale=scale
+                if art.subtle {var motion=JournalDecorationMotion(effect:.sparkle);motion.subtleShimmer=true;item.decorationMotion=motion}
+                item.studioOrnament=true;item.studioInstanceMember=true
+                result.append(item)
+            }
+            if cafe == .afterglow {
+                let p=center(50,27.5)
+                var tile=PersonalLayer(sticker:"",at:LayerPoint(x:p.x/340,y:p.y/340),kind:.decoration)
+                tile.id=PersonalPage.stableID("studio-foreground-cafe-afterglow-cell")
+                var shape=JournalDecoration(kind:.rectangle,width:paper.width*0.20,height:paper.height*0.15,stroke:0.5,color:JournalRGB(r:0.85,g:0.48,b:0.216))
+                shape.filled=true;tile.decoration=shape;tile.studioOrnament=true;tile.studioInstanceMember=true
+                result.insert(tile,at:0)
+            }
+            return resolvedForeground(result)
+        }
         if let winter=winterLife {
             func center(_ x:Double,_ y:Double)->CGPoint {
                 CGPoint(x:x*paper.width/100,y:y*paper.height/100)
@@ -736,7 +934,7 @@ extension MomentTemplate {
                 let j=offset+i
                 text("date-\(i)",String(i+1),design(112+Double(j%7)*152.5,781+Double(j/7)*cellHeight),50*u,22*u,white,opacity:0.9,date:String(format:"%04d-%02d-%02d",year,month,i+1))
             }
-        case .winter: break // Authored by the winter definition above.
+        case .winter,.cafe: break // Authored by the winter definition above.
         case .summer:
             text("caption",caption,design(903,641),294*u,18*u,dark)
             text("heading","The wild places",design(884,278),340*u,36*u,white,font:"SnellRoundhand")
@@ -862,7 +1060,7 @@ struct StudioArtwork: View, Animatable {
             let paper = CGRect(x:0,y:0,width:1290,height:1720)
             if foreground {
                 if drawLamplightGrid && recipe.showsLamplightGrid { drawGrid(&context) }
-                if recipe.ornaments && recipe.calendarDefinition == nil && recipe.winterLife == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
+                if recipe.ornaments && recipe.calendarDefinition == nil && recipe.winterLife == nil && recipe.cafeLife == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
                 if previewGeneratedText && recipe.editableForeground == true {
                     let paper=previewPaper ?? JournalPaperRatio.portrait.extent
                     let u=size.width/paper.width
@@ -905,6 +1103,10 @@ struct StudioArtwork: View, Animatable {
                 }
             } else {
                 if let color=recipe.color {context.fill(Path(paper),with:.color(color.color));return}
+                if recipe.cafeLife == .afterglow {
+                    context.fill(Path(paper),with:.linearGradient(Gradient(colors:[Color(red:0.914,green:0.682,blue:0.576),Color(red:0.851,green:0.529,blue:0.349),Color(red:0.616,green:0.318,blue:0.220),Color(red:0.314,green:0.231,blue:0.204)]),startPoint:.zero,endPoint:CGPoint(x:0,y:1720)))
+                    return
+                }
                 if let winter=recipe.winterLife {
                     func tone(_ r:Double,_ g:Double,_ b:Double)->Color {Color(red:r/255,green:g/255,blue:b/255)}
                     let base:Color
@@ -931,7 +1133,7 @@ struct StudioArtwork: View, Animatable {
                 }
                 let colors: [Color]
                 switch recipe.kind {
-                case .winter: colors = [.white]
+                case .winter,.cafe: colors = [.white]
                 case .summer: colors = [Color(red:0.75,green:0.80,blue:0.77),Color(red:0.66,green:0.78,blue:0.68),Color(red:0.39,green:0.58,blue:0.35)]
                 case .coast: colors = [Color(red:0.97,green:0.94,blue:0.87),Color(red:0.95,green:0.92,blue:0.85)]
                 case .lamp: colors = [Color(red:0.13,green:0.07,blue:0.03),Color(red:0.52,green:0.33,blue:0.16),Color(red:0.35,green:0.26,blue:0.19)]
@@ -988,7 +1190,7 @@ struct StudioArtwork: View, Animatable {
                 let j = offset+i
                 c.draw(label(String(i+1),22,.white.opacity(0.78)),at:CGPoint(x:96+Double(j%7)*152.5,y:781+Double(j/7)*h),anchor:.leading)
             }
-        case .winter: return // All ornaments are real editable objects.
+        case .winter,.cafe: return // All ornaments are real editable objects.
         case .summer:
             c.opacity=progress
             var tape = c

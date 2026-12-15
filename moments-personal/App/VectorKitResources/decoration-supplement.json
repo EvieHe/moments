@@ -1305,6 +1305,87 @@
       "height": 232,
       "sha256": "5cb2965f7339993862b3d44de919398d4036c423b7efdd57e8044e5a4b99efb3",
       "source": "Moments original silver-thread SVG"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-clock",
+      "name": "Chalk clock",
+      "category": "ins",
+      "width": 320,
+      "height": 303,
+      "sha256": "94c3368922ca04b4d44fc9c0b09f6d05950ee93dea5bbc6c5713257a399b8d92",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-frame-a",
+      "name": "Chalk frame a",
+      "category": "ins",
+      "width": 347,
+      "height": 490,
+      "sha256": "3d40e07fde31b7d4895a5b59afccbd4218d8daf29ebc5fe1933e465fa0a28772",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-frame-b",
+      "name": "Chalk frame b",
+      "category": "ins",
+      "width": 372,
+      "height": 475,
+      "sha256": "1448e118ddb979ea10d98c180311178f7fff89d1048808ab9f9fef3090146c86",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-raindrops",
+      "name": "Chalk raindrops",
+      "category": "ins",
+      "width": 180,
+      "height": 220,
+      "sha256": "b5db2881c162298c1350aaffc3c50110dfb9e7b65c18bfae803c7f1bfd8ec630",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-route",
+      "name": "Chalk route",
+      "category": "ins",
+      "width": 266,
+      "height": 555,
+      "sha256": "fc113ba8714ba5c3a117adaad0fe50e117cf92a5bfd5b1226490432bfe226e32",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-a",
+      "name": "Chalk star a",
+      "category": "ins",
+      "width": 86,
+      "height": 85,
+      "sha256": "986d30ebca31c4b18909f1ca0bc1ec92daceed1032156761d2e66e38474c2adc",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-b",
+      "name": "Chalk star b",
+      "category": "ins",
+      "width": 92,
+      "height": 105,
+      "sha256": "85f91a411bdf846d7a68cf4ef3c7afec5722eedc7e1fd84c8c7eb0fa905dd756",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-blue",
+      "name": "Chalk star blue",
+      "category": "ins",
+      "width": 92,
+      "height": 105,
+      "sha256": "a372ed54e566c2bd935c3ca2bd2e7a541a632d524da3f47194cf23bf927077ec",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-c",
+      "name": "Chalk star c",
+      "category": "ins",
+      "width": 72,
+      "height": 76,
+      "sha256": "bacbeecc35f9538e60c6a5d863022b6c62383edf84b5e11e9a83afb869681ad7",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
     }
   ]
 }
