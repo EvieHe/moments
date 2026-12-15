@@ -73,3 +73,50 @@ struct EditorV31CropArtwork: View {
         }.frame(width:size.width,height:size.height).clipped()
     }
 }
+
+
+/// Large virtual images must not allocate a SwiftUI/Metal surface at their
+/// unbounded destination dimensions. Draw only the actual viewport, using the
+/// same original pixels, crop mapping, mask and grading order.
+struct EditorBoundedCropArtwork:View {
+    let image:UIImage
+    let source:PhotoCrop
+    let frame:CGRect
+    let size:CGSize
+    let shape:JournalPhotoShape
+    let fraction:Double?
+    let contour:JournalPhotoContour?
+    let filter:JournalPhotoFilter?
+    let grade:ArtStudioColorGrade?
+    let brightness:Double
+    let saturation:Double
+
+    private var pixels:some View {
+        Canvas {context,_ in
+            guard source.valid,frame.width>0,frame.height>0 else{return}
+            let w=frame.width/source.width,h=frame.height/source.height
+            let rect=CGRect(x:frame.minX-source.x*w,y:frame.minY-source.y*h,width:w,height:h)
+            guard [rect.minX,rect.minY,w,h].allSatisfy(\.isFinite) else{return}
+            context.draw(context.resolve(Image(uiImage:image)),in:rect)
+        }.frame(width:size.width,height:size.height)
+    }
+    private var maskPath:Path {
+        if contour?.kind == .rainPair {return JournalRainPairMask(positive:false).path(in:frame)}
+        return JournalEditorPhotoMask(shape:shape,fraction:fraction,contour:contour).path(in:frame)
+    }
+    private func composition<V:View>(_ photo:V,opacity:Double)->some View {
+        ZStack {
+            photo.opacity(opacity)
+            photo.mask {maskPath.fill(.white,style:FillStyle(eoFill:contour?.kind == .rainPair))}
+        }.frame(width:size.width,height:size.height).clipped()
+    }
+    var body:some View {
+        if contour != nil {
+            composition(pixels.journalGrade(filter?.grade).journalGrade(grade)
+                .brightness(brightness).saturation(saturation),opacity:0.30)
+        } else {
+            composition(pixels,opacity:0.42).journalGrade(filter?.grade).journalGrade(grade)
+                .brightness(brightness).saturation(saturation)
+        }
+    }
+}

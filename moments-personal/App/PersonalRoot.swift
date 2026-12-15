@@ -8336,11 +8336,31 @@ struct PersonalRoot: View {
         let padShift = EditorV3Geometry.rotatedVector(
             CGPoint(x:0,y:(padding.side-padding.bottom)*original.displayScale*board.unit/2 + (paired ? logical.height*board.unit/4:0)),angle:original.angle)
         let cropCenter = CGPoint(x:center.x+padShift.x,y:center.y+padShift.y)
-        let frame = CGRect(x: CGFloat(window.x) * full.width, y: CGFloat(window.y) * full.height,
+        // Keep gesture coordinates on the original full virtual workspace.
+        // Clip only rendering, never change source zoom, crop or saved geometry.
+        let fullRegion=CGRect(origin:.zero,size:full)
+        let oversized=EditorV3Geometry.oversizedCropSource(full:full,window:window,source:source)
+        let visible:CGRect = {
+            if let day=editorSession.cropDay,let paper=capture.frames[.paper(day)],
+               let viewport=capture.frames[.viewport],viewport.width>0,viewport.height>0 {
+                return viewport.offsetBy(dx:-paper.minX,dy:-paper.minY)
+            }
+            return CGRect(x:cropCenter.x-640,y:cropCenter.y-640,width:1280,height:1280)
+        }()
+        let region=oversized ? EditorV3Geometry.cropRenderRegion(full:full,center:cropCenter,visible:visible,angle:original.angle):fullRegion
+        let frame = CGRect(x: CGFloat(window.x) * full.width-region.minX,
+                           y: CGFloat(window.y) * full.height-region.minY,
                            width: CGFloat(window.width) * full.width, height: CGFloat(window.height) * full.height)
+        let regionShift=EditorV3Geometry.rotatedVector(CGPoint(x:region.midX-full.width/2,y:region.midY-full.height/2),angle:original.angle)
+        let renderCenter=CGPoint(x:cropCenter.x+regionShift.x,y:cropCenter.y+regionShift.y)
         let angle: Double = original.angle * Double.pi / 180
         let artwork:AnyView
-        if let contour=layer.photoContour {
+        if oversized {
+            artwork=AnyView(EditorBoundedCropArtwork(image:image,source:source,frame:frame,size:region.size,
+                shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour,
+                filter:layer.photoFilter,grade:layer.photoGrade,brightness:layer.photoBrightness ?? 0,
+                saturation:layer.photoSaturation ?? 1).journalGrade(grade).allowsHitTesting(false))
+        } else if let contour=layer.photoContour {
             artwork=AnyView(JournalContourCropArtwork(image:image,source:source,frame:frame,size:full,shape:layer.displayPhotoShape,contour:contour,fraction:layer.cornerFraction,brightness:layer.photoBrightness ?? 0,saturation:layer.photoSaturation ?? 1,filter:layer.photoFilter,grade:layer.photoGrade).journalGrade(grade).allowsHitTesting(false))
         } else {
             artwork=AnyView(EditorV31CropArtwork(image:image,source:source,window:window,size:full,shape:layer.displayPhotoShape,fraction:layer.cornerFraction)
@@ -8361,9 +8381,9 @@ struct PersonalRoot: View {
                 cropResizeHandles(frame:frame,full:full,angle:angle)
             }
         })
-        return content.frame(width: full.width, height: full.height)
+        return content.frame(width:region.width,height:region.height)
             .rotationEffect(.degrees(original.angle))
-            .position(cropCenter)
+            .position(renderCenter)
             .accessibilityLabel("Crop photo on paper")
             .accessibilityIdentifier("editor-crop-surface")
             .onChange(of: cropGestureActive) { was, active in

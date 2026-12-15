@@ -121,6 +121,32 @@ enum EditorV3Geometry {
 
     /// Free crop, starting from the actual visible source window and the
     /// stationary opposite edge. Translation is expressed in screen points.
+    static func cropRenderRegion(full:CGSize,center:CGPoint,visible:CGRect,angle:Double)->CGRect {
+        guard [full.width,full.height,center.x,center.y,visible.minX,visible.minY,visible.width,
+               visible.height,CGFloat(angle)].allSatisfy(\.isFinite),full.width>0,full.height>0 else{return .zero}
+        let extent=CGRect(origin:.zero,size:full)
+        let padded=visible.insetBy(dx:-48,dy:-48)
+        let corners=[CGPoint(x:padded.minX,y:padded.minY),CGPoint(x:padded.maxX,y:padded.minY),
+                     CGPoint(x:padded.maxX,y:padded.maxY),CGPoint(x:padded.minX,y:padded.maxY)].map {
+            rotatedVector(CGPoint(x:$0.x-center.x,y:$0.y-center.y),angle:-angle)
+        }
+        let left=(corners.map(\.x).min() ?? 0)+full.width/2
+        let right=(corners.map(\.x).max() ?? 0)+full.width/2
+        let top=(corners.map(\.y).min() ?? 0)+full.height/2
+        let bottom=(corners.map(\.y).max() ?? 0)+full.height/2
+        let region=extent.intersection(CGRect(x:left,y:top,width:max(0,right-left),height:max(0,bottom-top)))
+        return region.isNull || region.isEmpty ? .zero:region
+    }
+
+    // Decide from virtual source dimensions as well as the crop window:
+    // tiny normalized crops can magnify a small visible window millions of points.
+    static func oversizedCropSource(full:CGSize,window:PhotoCrop,source:PhotoCrop)->Bool {
+        guard window.valid,source.valid,[full.width,full.height].allSatisfy(\.isFinite),
+              full.width>0,full.height>0 else{return true}
+        let w=full.width*window.width/source.width,h=full.height*window.height/source.height
+        return max(full.width,full.height,w,h)>2048 || full.width*full.height>2_000_000 || w*h>4_000_000
+    }
+
     static func directCornerCrop(source:PhotoCrop,content:CGSize,scale:Double,angle:Double,
                                  delta:CGSize,unit:CGFloat)->(crop:PhotoCrop,size:CGSize,shift:CGPoint)? {
         guard source.valid,scale.isFinite,scale>0,unit.isFinite,unit>0,
