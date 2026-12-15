@@ -83,7 +83,8 @@ enum WorkPackageCodec {
 
     static func validate(_ manifest: WorkPackageManifest) throws {
         let records = manifest.pages.count + manifest.stickers.count
-        guard manifest.version == 1, manifest.minimumReader == 1,
+        let composition=manifest.pages.contains(where:{$0.page.requiresCompositionReader})
+        guard (manifest.version==1 && manifest.minimumReader==1 && !composition) || (manifest.version==2 && manifest.minimumReader==2),
               (1...maxRecords).contains(records),
               manifest.assets.count <= maxAssets,
               Set(manifest.assets.map(\.digest)).count == manifest.assets.count,

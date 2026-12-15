@@ -659,16 +659,11 @@ struct PersonalRoot: View {
             Button("Keep writing") { confirmingSource = false }
         }
         .photosPicker(isPresented: $gallery, selection: $picker, maxSelectionCount: replacementID == nil ? 12 : 1, matching: .images)
-        .onChange(of: picker) { _, items in
-            guard !items.isEmpty, let day = pickerDay else { return }
-            if capture.route == .home, globalCaptureDay == day {
-                guard store.canOpen(day) else { picker=[];globalCaptureDay=nil;return }
-                open(day, edit:true)
-            }
-            importPhotos(items, day: day)
+        .onChange(of: picker) { _, _ in
+            consumePickerSelection()
         }
         .onChange(of: gallery) { _, shown in
-            if !shown && picker.isEmpty && !loadingPhoto { replacementID = nil }
+            if !shown { consumePickerSelection() }
         }
         .overlay {
             if batchTask != nil {
@@ -761,6 +756,9 @@ struct PersonalRoot: View {
                 selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
             },applyArt:{ proposed,selected,recipe,files in
                 try store.applyCanvasArt(source:request.source,day:request.day,selected:selected,recipe:recipe,rendered:files,layout:proposed)
+                selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
+            },applyComposition:{ proposed,selected,recipe,files in
+                try store.applyComposition(proposed,source:request.source,day:request.day,selected:selected,recipe:recipe,rendered:files)
                 selection=nil;boardReserve=nil;paperZoom=1;boardFitting=true;fitRequest=UUID()
             })
         }
@@ -2435,7 +2433,7 @@ struct PersonalRoot: View {
 
     private func beginTrayCapture(camera: Bool) {
         guard case .paper(let day) = capture.route else { return }
-        pickerDay = day
+        replacementID=nil;pickerDay = day
         palette = false
         confirmingSource = false
         if camera { takePhoto() } else { gallery = true }
@@ -2591,7 +2589,7 @@ struct PersonalRoot: View {
                     let extentItems = page.items.map { item in
                         editorSession.cropOriginal?.id == item.id ? (editorSession.cropOriginal ?? item) : item
                     }
-                    let extent = PaperBoardGeometry.extent(extentItems, reserve: editing && paperViewDay == day ? boardReserve : nil)
+                    let extent = page.compositionExtent(items:extentItems,reserve: editing && paperViewDay == day ? boardReserve : nil)
                     let basisWidth = editing ? PaperBoardGeometry.basis : max(1, extent.width)
                     let board = PaperBoardGeometry(extent: extent, unit: width / basisWidth * paperZoom)
                     paperContent(day, page: page, board: board, baseWidth: width)
@@ -2746,13 +2744,13 @@ struct PersonalRoot: View {
         templateSelectionID=id;selectingLibrary=true;palette=true
     }
 
-    private func requestAutoLayout(_ day: String) {
+    private func requestAutoLayout(_ day: String,tab:JournalCompositionTab = .layouts) {
         guard capture.held == nil, transformOwner == nil, editorSession.cropOriginal == nil,
               commitEditorProposal(day), finishInline(day) else { return }
         let page = store.displayPage(day)
-        guard page.hasContent else { return }
-        typing = false; selection = nil
-        layoutReview = JournalLayoutRequest(day: day, source: page)
+        guard page.hasContent || (tab == .paper && PageRef.isCustom(day)) else { return }
+        typing = false; selection = nil; editorSession.editorInspector=nil
+        layoutReview = JournalLayoutRequest(day: day, source: page,initialTab:tab)
     }
 
     private func exportJournal(_ day: String, pdf: Bool) {
@@ -2785,7 +2783,7 @@ struct PersonalRoot: View {
             }
             let image=try JournalExport.render(day:day,page:page,theme:theme,images:images,
                 pageTitle:PageRef.isCustom(day) ? store.pageLabel(day):nil,trimmedImages:trimmedImages)
-            journalExportPreview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image: image, pdf: pdf, workPageKey:day)
+            journalExportPreview = JournalExportPreview(day: PageRef.isCustom(day) ? store.pageLabel(day) : day, image: image, pdf: pdf, workPageKey:day,sectionRects:JournalExport.sectionRects(page:page,image:image))
         }
     }
 
@@ -2804,7 +2802,7 @@ struct PersonalRoot: View {
         boardFitting = true
         boardScroll.cancelRebase()
         paperPinchAnchor = nil
-        let extent = editing ? PaperBoardGeometry.fitted(store.displayPage(day).items) : PaperBoardGeometry.extent(store.displayPage(day).items)
+        let extent = store.displayPage(day).compositionExtent(fitted:editing)
         paperViewDay = day; boardReserve = editing ? extent : nil
         let fitted = PaperBoardGeometry.fitZoom(extent: extent, viewport: boardViewport,
                                                 baseWidth: max(100, boardViewport.width - 50))
@@ -2815,7 +2813,7 @@ struct PersonalRoot: View {
     private func growBoard(_ day: String, dx: CGFloat, dy: CGFloat, holding: Bool = false) {
         guard editing, capture.route == .paper(day), (holding ? capture.isTracking && capture.held != nil : capture.held == nil), transformOwner == nil,
               inlineText == nil, !typing else { return }
-        let current = PaperBoardGeometry.extent(store.displayPage(day).items, reserve: boardReserve)
+        let current = store.displayPage(day).compositionExtent(reserve:boardReserve)
         let chunk = max(340, min(3400, 340 / max(0.1, paperZoom)))
         let limit: CGFloat = 340_000
         let minX = max(-limit, current.minX + min(0, dx) * chunk)
@@ -2909,6 +2907,7 @@ struct PersonalRoot: View {
         GeometryReader { geometry in
             let size = geometry.size
             ZStack {
+                if let style=page.compositionPaper { CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).zIndex(-1) }
                 Color.clear.contentShape(Rectangle())
                     .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
                         guard !paperTouches.blocked else { return }
@@ -3597,6 +3596,7 @@ struct PersonalRoot: View {
                         }
                     } else if section == .paper {
                         EditorV3Panel(title: "Paper", surface: surface, close: { editorSession.editorInspector = nil }) {
+                            Button { requestAutoLayout(day,tab:.paper) } label: { Label(MomentL10n.text("Page appearance"),systemImage:"paintpalette").frame(minHeight:44) }.buttonStyle(.plain).accessibilityIdentifier("compose-page-appearance")
                             HStack(spacing: 6) {
                                 ForEach(PaperFinish.allCases, id: \.self) { finish in
                                     Button {
@@ -3690,8 +3690,8 @@ struct PersonalRoot: View {
                                 if !isTyping { editorDirectActions(layer, day: day, page: page) }
                             } else {
                                 editorDockButton("text.cursor", "Text", "Write text") { addTextOnPaper(day) }
-                                editorDockButton("photo", "Photos", "Add photo") { typing = false; pickerDay = day; gallery = true }
-                                editorDockButton("camera", "Camera", "Take photo") { typing = false; pickerDay = day; takePhoto() }
+                                editorDockButton("photo", "Photos", "Add photo") { typing = false; replacementID=nil; pickerDay = day; gallery = true }
+                                editorDockButton("camera", "Camera", "Take photo") { typing = false; replacementID=nil; pickerDay = day; takePhoto() }
                                 editorDockButton("square.grid.2x2", "Stickers", "Choose from stickers") { typing = false; palette = true }
                                 if page.items.contains(where: { $0.isSticker && $0.locked != true }) {
                                     editorDockButton("paintbrush.pointed", "Art", "Art") { openCanvasArt(day,selected:nil) }
@@ -3702,6 +3702,7 @@ struct PersonalRoot: View {
                                 editorSectionButton(.paper, icon: "doc.plaintext", label: "Paper", day: day)
                                 editorSectionButton(.decorLibrary,icon:"square.on.circle",label:"Decor",day:day)
                                 Menu {
+                                    Button(MomentL10n.text("Compose current page")) {requestAutoLayout(day,tab:.templates)}.accessibilityIdentifier("compose-current-page")
                                     ForEach(JournalTemplateComposition.choices.indices,id:\.self) { i in
                                         let choice=JournalTemplateComposition.choices[i]
                                         Button(choice.1) { startVectorTemplate(choice.0,day:day) }
@@ -4331,12 +4332,12 @@ struct PersonalRoot: View {
                 }
                 tool("camera", "Take photo") {
                     typing = false
-                    pickerDay = day
+                    replacementID=nil;pickerDay = day
                     takePhoto()
                 }
                 tool("photo", "Add photo") {
                     typing = false
-                    pickerDay = day
+                    replacementID=nil;pickerDay = day
                     gallery = true
                 }
                 tool("square.grid.2x2", "Choose from stickers") { typing = false; palette = true }
@@ -5578,6 +5579,21 @@ struct PersonalRoot: View {
             if allowed { camera = true }
             else { show(MomentL10n.text("Camera access is off. Choose a photo instead.")); gallery = true }
         }
+    }
+
+    /// PhotosPicker can publish its binding before or after dismissing its
+    /// remote sheet. Never switch the host route until the sheet is closed.
+    /// Both callbacks converge here and clear the selection before import.
+    private func consumePickerSelection() {
+        guard !gallery,!picker.isEmpty,let day=pickerDay,!loadingPhoto,batchTask==nil else{return}
+        let items=picker
+        picker=[]
+        if capture.route == .home,globalCaptureDay==day {
+            guard store.canOpen(day) else{globalCaptureDay=nil;replacementID=nil;return}
+            open(day,edit:true)
+        }
+        guard capture.route == .paper(day) else{replacementID=nil;return}
+        importPhotos(items,day:day)
     }
 
     private func importPhotos(_ items: [PhotosPickerItem], day: String, keepRaw: Bool = false) {

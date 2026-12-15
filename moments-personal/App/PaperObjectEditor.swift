@@ -58,7 +58,9 @@ struct PaperObjectArt: View {
                 JournalDecorationArt(value:value,unit:unit*layer.displayScale).opacity(layer.displayOpacity)
             }
         case .text:
-            if layer.templateCompactText==true {
+            if layer.compositionTextCurve != nil {
+                CompositionArcTextArt(layer:layer,unit:unit)
+            } else if layer.templateCompactText==true {
                 JournalCompactTextArt(layer:layer,unit:unit)
             } else {
             Text(layer.content ?? "")
@@ -362,6 +364,7 @@ struct JournalDecorationShape: Shape {
     let value: JournalDecoration
     func path(in rect:CGRect) -> Path {
         let box = rect.insetBy(dx:1,dy:1)
+        if let shape=value.compositionShape {return shape.path(box,nodes:value.compositionNodes,bend:value.bend)}
         switch value.kind {
         case .rectangle:
             return RoundedRectangle(cornerRadius:min(box.width/2,box.height/2,value.corner*box.width/max(1,value.width))).path(in:box)

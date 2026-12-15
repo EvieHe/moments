@@ -75,7 +75,7 @@ enum JournalBrowseContent {
     }
 
     static func coverBoard(_ page: PersonalPage, available: CGSize) -> PaperBoardGeometry {
-        let extent = PaperBoardGeometry.extent(page.items)
+        let extent = page.compositionExtent()
         let unit = min(1, max(0.000001, min(available.width / max(1, extent.width),
                                           available.height / max(1, extent.height))))
         return PaperBoardGeometry(extent: extent, unit: unit)

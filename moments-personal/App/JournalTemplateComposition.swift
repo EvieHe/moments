@@ -200,7 +200,7 @@ struct JournalTemplateReview: View {
                     }.buttonStyle(.plain).disabled(saving).accessibilityIdentifier("vector-template-art")
                 }
                 ScrollView {
-                    let extent=PaperBoardGeometry.extent(proposal.page.items)
+                    let extent=proposal.page.compositionExtent()
                     let board=PaperBoardGeometry(extent:extent,unit:290/max(1,extent.width))
                     JournalStaticCanvas(page:artDraft?.preview(on:proposal.page) ?? proposal.page,board:board,
                         visibleHeight:board.size.height,images:artDraft?.images ?? [:],store:store)
