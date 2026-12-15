@@ -96,6 +96,8 @@ struct JournalStaticCanvas: View {
     var sampleTime:Double?=nil
     var readActions:NotebookReadActions?=nil
     var readerResolution:JournalPreviewTier?=nil
+    var preparationID:String?=nil
+    @Environment(\.notebookPagerLayerContext) private var pagerContext
     @Environment(\.journalMotionLoad) private var inheritedMotionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
 
@@ -116,6 +118,9 @@ struct JournalStaticCanvas: View {
         let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
         let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:playbackSurface,visibleIDs:Set(visible.map(\.id))) : []
         let activeEffects=visible.filter{(playAuthoredEffects ?? playForeground) && JournalPlaybackBudget.playsAuthoredEffect($0)}
+        let prepare=preparationID != nil && pagerContext != nil && readActions == nil && !rasterGrade && sampleTime == nil && revealPhase == .immediate
+        let runs=JournalPreparedLayerRun.partition(visible,enabled:prepare && page.revealRecipe == nil)
+        let orderByID=Dictionary(uniqueKeysWithValues:visible.enumerated().map{($0.element.id,ranks[$0.element.id] ?? $0.offset)})
         ZStack(alignment: .topLeading) {
             if let actions=readActions {
                 Color.clear.contentShape(Rectangle()).onTapGesture(perform:actions.blank)
@@ -124,36 +129,71 @@ struct JournalStaticCanvas: View {
                     .accessibilityAction(named:Text("Zoom in"),actions.zoom)
                     .accessibilityAction(named:Text("Fit all content"),actions.fit)
             } else {Color.clear}
-            ForEach(Array(visible.enumerated()),id:\.element.id) { index,item in
-                let order=ranks[item.id] ?? index
-                if let cropped=trimmedImages[item.id] {
-                    positioned(item,image:cropped,alreadyTrimmed:true,order:order,active:activeIDs.contains(item.id))
-                } else if let original=images[item.sticker],item.hasMedia {
-                    positioned(item,image:original,order:order,active:activeIDs.contains(item.id))
-                } else if let store,item.hasMedia {
-                    if let readerResolution {
-                        JournalPaperMedia(store:store,key:item.sticker,tier:readerResolution) { image in
-                            positioned(item,image:image,order:order,active:activeIDs.contains(item.id))
-                        }
-                    } else {
-                        JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false) { image in
-                            positioned(item,image:image,order:order,active:activeIDs.contains(item.id))
-                        }
+            ForEach(runs) {run in
+                if run.prepared,let store,let preparationID,let pagerContext {
+                    let requests=run.layers.filter(\.hasMedia).map {JournalRasterInput(key:$0.sticker,tier:previewTier($0))}
+                    JournalPreparedRaster(store:store,identity:preparationID+"|run|"+run.id.uuidString,
+                        size:CGSize(width:board.size.width,height:visibleHeight),inputs:requests,
+                        canPrepare:{!pagerContext.motion.isScrolling}) { loaded in
+                        JournalFixedRunArtwork(layers:run.layers,board:board,height:visibleHeight,images:loaded)
+                    } fallback: {
+                        ZStack(alignment:.topLeading) {
+                            ForEach(run.layers) {item in
+                                liveItem(item,order:orderByID[item.id] ?? 0,active:activeIDs.contains(item.id))
+                            }
+                        }.frame(width:board.size.width,height:visibleHeight)
                     }
                 } else {
-                    positioned(item,image:nil,order:order,active:activeIDs.contains(item.id))
+                    ForEach(run.layers) {item in
+                        liveItem(item,order:orderByID[item.id] ?? 0,active:activeIDs.contains(item.id))
+                    }
                 }
             }
         }
         .frame(width: board.size.width, height: visibleHeight)
         .background {
-            if let asset=page.paperBackground {PaperBackgroundSurface(asset:asset,store:store,image:images[asset.still],play:playBackground,framing:page.backgroundFraming ?? .initial).journalMaterial(page.paperMaterial,unit:board.unit)}
-            else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).journalMaterial(page.paperMaterial,unit:board.unit)}
-            else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight).journalMaterial(page.paperMaterial,unit:board.unit)}
+            if prepare,let store,let preparationID,let pagerContext,
+               page.paperBackground?.movie == nil,page.studio == nil,
+               page.paperBackground != nil || page.compositionPaper != nil {
+                let inputs=page.paperBackground.map{[JournalRasterInput(key:$0.still,tier:.detail)]} ?? []
+                JournalPreparedRaster(store:store,identity:preparationID+"|surface",size:CGSize(width:board.size.width,height:visibleHeight),inputs:inputs,
+                    canPrepare:{!pagerContext.motion.isScrolling}) { loaded in
+                    staticSurface(loaded:loaded,preview:true)
+                } fallback: {staticSurface(loaded:images,preview:false)}
+            } else {staticSurface(loaded:images,preview:false)}
         }
         .overlay {if let recipe=page.studio {StudioMarks(recipe:recipe,replay:nil,seconds:sampleTime)}}
         .environment(\.journalMotionLoad,max(inheritedMotionLoad,activeIDs.count + activeEffects.count + (playBackground && page.paperBackground?.movie != nil ? 1:0)))
         .clipped()
+    }
+
+    @ViewBuilder private func staticSurface(loaded:[String:UIImage],preview:Bool)->some View {
+        if let asset=page.paperBackground {
+            PaperBackgroundSurface(asset:asset,store:preview ? nil:store,image:loaded[asset.still],play:preview ? false:playBackground,framing:page.backgroundFraming ?? .initial)
+                .journalMaterial(page.paperMaterial,unit:board.unit)
+        } else if let recipe=page.studio,page.paperColor==nil {
+            StudioArtwork(recipe:recipe).journalMaterial(page.paperMaterial,unit:board.unit)
+        } else if let style=page.compositionPaper {
+            CompositionPaperSurface(style:style,board:board,visibleHeight:visibleHeight).journalMaterial(page.paperMaterial,unit:board.unit)
+        }
+    }
+
+    @ViewBuilder private func liveItem(_ item:PersonalLayer,order:Int,active:Bool)->some View {
+        if let cropped=trimmedImages[item.id] {
+            positioned(item,image:cropped,alreadyTrimmed:true,order:order,active:active)
+        } else if let original=images[item.sticker],item.hasMedia {
+            positioned(item,image:original,order:order,active:active)
+        } else if let store,item.hasMedia {
+            if let readerResolution {
+                JournalPaperMedia(store:store,key:item.sticker,tier:readerResolution) {image in
+                    positioned(item,image:image,order:order,active:active)
+                }
+            } else {
+                JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false) {image in
+                    positioned(item,image:image,order:order,active:active)
+                }
+            }
+        } else {positioned(item,image:nil,order:order,active:active)}
     }
 
     private func previewTier(_ item: PersonalLayer) -> JournalPreviewTier {
@@ -237,12 +277,17 @@ struct JournalCoverPreview: View {
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     @Environment(\.displayScale) private var displayScale
     @Environment(\.notebookPagePlayback) private var notebookPagePlayback
+    @Environment(\.notebookPagerLayerContext) private var pagerContext
     var playForeground:Bool?=nil
     var playAuthoredEffects:Bool?=nil
 
     private var foreground:Bool {notebookPagePlayback?.media ?? playForeground ?? playBackground}
     private var effects:Bool {notebookPagePlayback?.effects ?? playAuthoredEffects ?? foreground}
     private var backgroundMotion:Bool {notebookPagePlayback?.media ?? playBackground}
+    private func basePaper(_ board:PaperBoardGeometry)->some View {
+        Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
+            .journalMaterial(page.basePaperMaterial,unit:board.unit)
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -250,8 +295,14 @@ struct JournalCoverPreview: View {
                 let extent=page.boardExtent()
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
-                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface)
-                    .background {Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}.journalMaterial(page.basePaperMaterial,unit:board.unit)}
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface,preparationID:page.paperRatio != nil && pagerContext != nil ? day:nil)
+                    .background {
+                        if let pagerContext,page.basePaperMaterial?.active == true {
+                            JournalPreparedRaster(store:store,identity:day+"|base|"+theme.rawValue,size:board.size,inputs:[],canPrepare:{!pagerContext.motion.isScrolling}) { _ in
+                                basePaper(board)
+                            } fallback: {basePaper(board)}
+                        } else {basePaper(board)}
+                    }
                     .journalGrade(page.pageGrade)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
             } else {
