@@ -31,6 +31,16 @@ final class MomentTemplateTests: XCTestCase {
         XCTAssertEqual(catalog.filter{!$0.periodDriven}.count,WinterLifeTemplate.assetsReady ? 5:2)
     }
 
+    func testWinterSilverHeartMotionPreservesQuietSheen() throws {
+        let quiet=JournalDecorationMotion.winterSilverHeart
+        XCTAssertTrue(quiet.valid)
+        XCTAssertEqual(quiet.cycleDuration,3.6,accuracy:0.0001)
+        XCTAssertEqual(try JSONDecoder().decode(JournalDecorationMotion.self,from:JSONEncoder().encode(quiet)),quiet)
+        let normal=JournalDecorationMotion(effect:.sparkle)
+        XCTAssertEqual(normal.cycleDuration,2.5,accuracy:0.0001)
+        XCTAssertNil(normal.subtleShimmer)
+    }
+
     func testWinterV4ApplyEmptyAndExistingMedia() throws {
         for recipe in MomentTemplate.winterCatalog() {
             let empty=try recipe.apply(to:page(0))

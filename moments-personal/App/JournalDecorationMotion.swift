@@ -5,6 +5,9 @@ struct JournalDecorationMotion:Codable,Equatable {
     var effect:Effect = .sparkle
     var speed:Double=1
     var paused=false
+    // A subtle authored sheen, without the generic sparkle icon. Optional for old pages.
+    var subtleShimmer:Bool?=nil
+    static var winterSilverHeart:Self {var value=Self(effect:.sparkle);value.subtleShimmer=true;return value}
     // Keep future catalog IDs intact through local reopen and exchange.
     var systemPresetID:String?=nil
     var perspective:Double?=nil
@@ -29,7 +32,7 @@ struct JournalDecorationMotion:Codable,Equatable {
         }
         return result
     }
-    var cycleDuration:Double {isSystemPreset ? (systemPreset?.cycleDuration ?? JournalSystemMotionPreset.duration):2.5}
+    var cycleDuration:Double {isSystemPreset ? (systemPreset?.cycleDuration ?? JournalSystemMotionPreset.duration):(effect == .sparkle && subtleShimmer == true ? 3.6:2.5)}
     var valid:Bool {
         speed.isFinite && (0.5...2).contains(speed) &&
         (perspective.map{$0.isFinite && (0.12...0.85).contains($0)} ?? true) &&
@@ -40,7 +43,7 @@ struct JournalDecorationMotion:Codable,Equatable {
     init(effect:Effect = .sparkle,speed:Double=1,paused:Bool=false,systemPreset:JournalSystemMotionPreset?=nil) {
         self.effect=effect;self.speed=speed;self.paused=paused;systemPresetID=systemPreset?.rawValue
     }
-    private enum CodingKeys:String,CodingKey {case effect,speed,paused,perspective,brightness,ringText;case systemPresetID="systemPreset"}
+    private enum CodingKeys:String,CodingKey {case effect,speed,paused,perspective,brightness,ringText,subtleShimmer;case systemPresetID="systemPreset"}
 }
 struct JournalAnimatedDecoration<Artwork:View>:View {
     let recipe:JournalDecorationMotion?
@@ -64,14 +67,15 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
         else {value}
     }
     private func animated(_ recipe:JournalDecorationMotion,time:Double)->some View {
-        let phase=time*recipe.speed*2*Double.pi/2.5
+        let quiet=recipe.effect == .sparkle && recipe.subtleShimmer == true
+        let phase=time*recipe.speed*2*Double.pi/recipe.cycleDuration
         let wave=(sin(phase)+1)/2
         // Mask the composed artwork and sparkle before motion, so the holes
         // travel with it rather than staying at fixed paper coordinates.
         return masked(artwork()
-            .opacity(recipe.effect == .sparkle ? 0.68+0.32*wave:1)
+            .opacity(recipe.effect == .sparkle ? (quiet ? 0.86+0.14*wave:0.68+0.32*wave):1)
             .overlay {
-                if recipe.effect == .sparkle {
+                if recipe.effect == .sparkle && !quiet {
                     Image(systemName:"sparkle").font(.system(size:12)).foregroundStyle(.white)
                         .opacity(wave*0.9).scaleEffect(0.7+0.3*wave)
                         .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing)
@@ -107,7 +111,7 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
         } else if let recipe,recipe.valid,!recipe.paused,let sampleTime,sampleTime.isFinite {
             animated(recipe,time:sampleTime)
         } else if let recipe,recipe.valid,playing,!recipe.paused,scenePhase == .active,!reducedMotion {
-            let period=2.5/recipe.speed
+            let period=recipe.cycleDuration/recipe.speed
             let fps=JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24)
             TimelineView(.animation(minimumInterval:1.0/Double(fps),paused:false)) { _ in
                 // Monotonic, period-aligned phase: no restart on remount and

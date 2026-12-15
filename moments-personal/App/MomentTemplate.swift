@@ -716,7 +716,7 @@ extension MomentTemplate {
                 star("winter-moon-star",58.75,51.1875,JournalRGB(r:0.898,g:0.957,b:0.902))
                 title("winter-moon-caption",41.9,55.3,25,3.8,JournalRGB(r:0.965,g:0.863,b:0.514))
             case .quiet:
-                bitmap("winter-quiet-heart",WinterLifeTemplate.heartAsset,75.9,42.3,18.2,13.2,motion:.init(effect:.sparkle))
+                bitmap("winter-quiet-heart",WinterLifeTemplate.heartAsset,75.9,42.3,18.2,13.2,motion:.winterSilverHeart)
             case .forest:
                 title("winter-forest-caption",50,21.45,86,3.85,JournalRGB(r:0.973,g:0.961,b:0.914),font:"OfficeTypeWritter")
             }
@@ -914,8 +914,14 @@ struct StudioArtwork: View, Animatable {
                     context.fill(Path(paper),with:.color(base))
                     if winter == .goodnight {
                         context.fill(Path(CGRect(x:0,y:0,width:967.5,height:1720)),with:.color(tone(90,120,158)))
-                    } else if winter == .quiet,UIImage(named:WinterLifeTemplate.quietBackground) != nil {
-                        context.draw(Image(WinterLifeTemplate.quietBackground),in:paper)
+                    } else if winter == .quiet,WinterLifeTemplate.assetsReady {
+                        // The source is pre-cropped to 3:4. Cover, never stretch,
+                        // when an existing notebook uses another supported ratio.
+                        var imageContext=previewContext
+                        imageContext.clip(to:Path(CGRect(origin:.zero,size:size)))
+                        let width=max(size.width,size.height*0.75),height=width/0.75
+                        imageContext.draw(Image(WinterLifeTemplate.quietBackground),
+                            in:CGRect(x:(size.width-width)/2,y:(size.height-height)/2,width:width,height:height))
                     }
                     return
                 }
