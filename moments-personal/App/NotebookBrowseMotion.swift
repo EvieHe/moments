@@ -33,7 +33,8 @@ enum NotebookBrowseGeometry {
         let targetStride = max(width * (0.493 + (0.999-0.493)*read), ((focusWidth ?? width * 0.698) + (pageWidth ?? width * 0.698) * 0.64) / 2 + 6)
         let target = sign * (targetStride * (u + 0.17 * sin(.pi * u)) + max(0, a - 1) * width * 0.185) * appear
         let edge = min(1, max(0, 3.05 - a))
-        let fade = edge * (a < 0.001 ? 1 : appear)
+        // Retain the established subtle separation from the focused page.
+        let fade = (1-0.10*e) * edge * (a < 0.001 ? 1 : appear)
         return Projection(offset: reduced ? 0 : target - d * stride(width),
                           degrees: reduced ? 0 : Double(-sign * 51 * e),
                           scale: reduced ? 1 : 1 - 0.085 * e,
@@ -83,7 +84,7 @@ struct NotebookPagePlayback: Equatable {
     static let inactive = Self()
     static func visible(distance: CGFloat, opacity: Double, enabled: Bool) -> Self {
         guard enabled, distance.isFinite, opacity > 0.03 else { return .inactive }
-        return Self(media: abs(distance) <= 1.05, effects: abs(distance) < 2.25)
+        return Self(media: abs(distance) < 1.5, effects: abs(distance) < 2.25)
     }
 }
 private struct NotebookPagePlaybackKey: EnvironmentKey {
@@ -315,7 +316,8 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
         let paperRect = JournalMotion.coverFrame(source: startInner, destination: inner, progress: pose.travel)
             .offsetBy(dx: 0, dy: pose.lift)
         ZStack {
-            paper.frame(width:paperRect.width,height:paperRect.height)
+            paper.environment(\.notebookPagePlayback,NotebookPagePlayback(media:pose.paperOpacity>0.02,effects:pose.paperOpacity>0.02))
+                .frame(width:paperRect.width,height:paperRect.height)
                 .position(x:paperRect.midX,y:paperRect.midY)
                 .opacity(pose.paperOpacity)
             cover.frame(width:rect.width,height:rect.height)
@@ -335,6 +337,9 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
 @MainActor
 final class NotebookPlaybackContinuity {
     private var epochs:[String:TimeInterval]=[:]
+    // Unlike a decoder cache, an authored arrival must not replay just
+    // because many images were decoded. One timestamp per page/session.
+    private var arrivalEpochs:[String:TimeInterval]=[:]
     private var recent:[String]=[]
     private var frameKeys:[String:String]=[:]
     private let images=NSCache<NSString,UIImage>()
@@ -348,6 +353,14 @@ final class NotebookPlaybackContinuity {
         if let start=epochs[key] {return max(0,now-start)}
         epochs[key]=now
         return 0
+    }
+    func beginArrival(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval {
+        if let start=arrivalEpochs[page] {return start}
+        arrivalEpochs[page]=now
+        return now
+    }
+    func arrivalElapsed(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval? {
+        arrivalEpochs[page].map {max(0,now-$0)}
     }
     func lastFrame(_ key:String)->(image:UIImage,key:String)? {
         guard let image=images.object(forKey:key as NSString),let frame=frameKeys[key] else{return nil}
@@ -369,7 +382,7 @@ final class NotebookPlaybackContinuity {
         }
     }
     func reset() {
-        epochs.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
+        epochs.removeAll();arrivalEpochs.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
     }
 }
 
