@@ -69,6 +69,7 @@ struct AppearanceScene: Identifiable, Equatable {
 struct AppearanceScenePicker:View {
     let disabled:Bool
     let pendingID:String?
+    var selectedID:String?=nil
     let selected:(AppearanceScene)->Void
     private var groups:[String] {
         AppearanceScene.all.reduce(into:[String]()) { result,scene in
@@ -94,14 +95,20 @@ struct AppearanceScenePicker:View {
                                             default:ProgressView()
                                             }
                                         }
+                                        if selectedID == scene.id {
+                                            Image(systemName:"checkmark.circle.fill").foregroundStyle(.white,Color.black.opacity(0.65))
+                                                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topTrailing).padding(5).allowsHitTesting(false)
+                                        }
                                         if pendingID == scene.id {
                                             Color.black.opacity(0.35)
                                             ProgressView().tint(.white)
                                         }
                                     }
                                     .frame(width:84,height:130).clipped()
-                                    .clipShape(RoundedRectangle(cornerRadius:8))
+                                    .clipShape(RoundedRectangle(cornerRadius:8)).contentShape(Rectangle())
+                                    .overlay {RoundedRectangle(cornerRadius:8).strokeBorder(selectedID==scene.id ? Color.accentColor:.clear,lineWidth:2).allowsHitTesting(false)}
                                 }.buttonStyle(.plain).disabled(disabled)
+                                    .accessibilityAddTraits(selectedID==scene.id ? .isSelected:[])
                                     .accessibilityIdentifier("appearance-scene-"+scene.id)
                                     .accessibilityLabel(scene.id+" "+scene.name)
                                 Text(scene.id+" "+scene.name).font(.caption2).lineLimit(1)

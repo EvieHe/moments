@@ -33,14 +33,15 @@ struct SpaceBackground: Codable, Equatable {
     var color: JournalRGB
     var material: JournalMaterial?
     var photo: PaperBackgroundAsset?
+    var sceneID: String?
     var blur: Double
 
     init(_ value: HomeAppearance) {
-        source=value.source;color=value.color;material=value.material;photo=value.photo;blur=value.blur
+        source=value.source;color=value.color;material=value.material;photo=value.photo;sceneID=value.sceneID;blur=value.blur
     }
     func appearance(over base: HomeAppearance = HomeAppearance()) -> HomeAppearance {
         var result=base
-        result.source=source;result.color=color;result.material=material;result.photo=photo;result.blur=blur
+        result.source=source;result.color=color;result.material=material;result.photo=photo;result.sceneID=sceneID;result.blur=blur
         return result
     }
     var valid: Bool { appearance().valid }

@@ -25,6 +25,7 @@ struct HomeAppearance: Codable, Equatable {
     var color = JournalRGB(r: 245/255, g: 241/255, b: 231/255)
     var material: JournalMaterial?
     var photo: PaperBackgroundAsset?
+    var sceneID:String?
     var blur: Double = 28
     var calendar: HomeCalendarStyle = .original
     var motion = true
@@ -221,52 +222,132 @@ struct NotebookMaterialCover: View {
     }
 }
 
-struct AppearanceColorMaterialControls: View {
+struct AppearanceColorControls: View {
     @Binding var color: JournalRGB
-    @Binding var material: JournalMaterial?
+    var swatches=true
     @State private var hex = ""
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 4) {
-                ForEach(Array(HomeAppearancePalette.colors.enumerated()), id: \.offset) { _, swatch in
-                    Button {
-                        color = swatch
-                        hex = JournalColorPalette.hex(swatch)
-                    } label: {
-                        Circle().fill(swatch.color).frame(width: 30, height: 30)
-                            .padding(4)
-                            .overlay { if swatch == color { Circle().strokeBorder(.primary, lineWidth: 1.2) } }
-                            .frame(minWidth: 44, minHeight: 44)
+        VStack(alignment:.leading,spacing:10) {
+            if swatches {
+                LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:2),count:6),spacing:4) {
+                    ForEach(Array(HomeAppearancePalette.colors.enumerated()),id:\.offset) { _,swatch in
+                        Button {color=swatch} label:{
+                            Circle().fill(swatch.color).frame(width:30,height:30)
+                                .padding(5).overlay {Circle().strokeBorder(Color.primary.opacity(swatch==color ? 0.85:0.10),lineWidth:swatch==color ? 2:1)}
+                                .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
+                        }.buttonStyle(.plain)
+                            .accessibilityLabel(JournalColorPalette.hex(swatch))
+                            .accessibilityAddTraits(swatch==color ? .isSelected:[])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(JournalColorPalette.hex(swatch))
-                    .accessibilityAddTraits(swatch == color ? .isSelected : [])
                 }
             }
-            ColorPicker(studioText("自定义颜色", "Custom color"), selection: Binding(
-                get: { color.color },
-                set: { if let rgb = JournalRGB(color: $0) { color = rgb; hex = JournalColorPalette.hex(rgb) } }
-            ), supportsOpacity: false)
-            TextField("#RRGGBB", text: $hex)
-                .font(.system(.body, design: .monospaced))
-                .textInputAutocapitalization(.characters).autocorrectionDisabled()
-                .foregroundStyle(JournalColorPalette.parse(hex) == nil ? Color.red : Color.primary)
-                .onChange(of: hex) { _, text in
-                    if let rgb = JournalColorPalette.parse(text) { color = rgb }
-                }
-                .onAppear { hex = JournalColorPalette.hex(color) }
-            JournalMaterialPresets(value: material, ink: .primary) { preset in
-                material = preset.map { JournalMaterial(preset: $0, strength: material?.strength ?? 0.48) }
+            HStack(spacing:12) {
+                TextField("#RRGGBB",text:$hex)
+                    .font(.system(.body,design:.monospaced))
+                    .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    .foregroundStyle(JournalColorPalette.parse(hex)==nil ? Color.red:Color.primary)
+                    .accessibilityLabel("HEX")
+                    .onChange(of:hex) {_,value in
+                        if let rgb=JournalColorPalette.parse(value),rgb != color {color=rgb}
+                    }
+                ColorPicker(studioText("自定义颜色","Custom color"),selection:Binding(
+                    get:{color.color},set:{if let rgb=JournalRGB(color:$0){color=rgb}}
+                ),supportsOpacity:false).labelsHidden()
+            }.padding(10).background(Color.secondary.opacity(0.06),in:RoundedRectangle(cornerRadius:10))
+        }
+        .onAppear {hex=JournalColorPalette.hex(color)}
+        .onChange(of:color) {_,value in
+            if JournalColorPalette.parse(hex) != value {hex=JournalColorPalette.hex(value)}
+        }
+    }
+}
+
+struct AppearanceMaterialControls:View {
+    @Binding var material:JournalMaterial?
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            JournalMaterialPresets(value:material,ink:.primary) {preset in
+                material=preset.map{JournalMaterial(preset:$0,strength:material?.strength ?? 0.48)}
             }
-            if let value = material {
+            if let value=material {
                 HStack {
-                    Text(studioText("质感强度", "Texture strength"))
-                    Slider(value: Binding(get: { value.strength }, set: {
-                        material = JournalMaterial(preset: value.preset, strength: $0)
-                    }), in: 0...1)
+                    Text(studioText("质感强度","Texture strength"))
+                    Slider(value:Binding(get:{material?.strength ?? value.strength},set:{material=JournalMaterial(preset:value.preset,strength:$0)}),in:0...1)
                     Text("\(Int(value.strength*100))").monospacedDigit().font(.caption)
                 }
             }
+        }
+    }
+}
+
+struct AppearanceColorMaterialControls:View {
+    @Binding var color:JournalRGB
+    @Binding var material:JournalMaterial?
+    var body:some View {
+        VStack(alignment:.leading,spacing:16) {
+            AppearanceColorControls(color:$color)
+            AppearanceMaterialControls(material:$material)
+        }
+    }
+}
+
+/// The actual image never owns the touch target. A concrete tile owns
+/// selection even when its thumbnail is loading or noninteractive.
+@MainActor
+struct SavedAppearancePhotoStrip:View {
+    let store:PersonalStore
+    let selected:PaperBackgroundAsset?
+    let disabled:Bool
+    let choose:(PaperBackgroundAsset)->Void
+    var body:some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing:10) {
+                ForEach(store.reusableAppearancePhotos) {asset in
+                    Button {choose(asset)} label:{
+                        ZStack(alignment:.topTrailing) {
+                            RoundedRectangle(cornerRadius:9).fill(Color.secondary.opacity(0.10))
+                            JournalThumbnail(store:store,key:asset.still,tier:.small,showProgress:false) {image in
+                                Image(uiImage:image).resizable().scaledToFill()
+                                    .frame(width:70,height:88).clipped()
+                            }.allowsHitTesting(false)
+                            if selected==asset {
+                                Image(systemName:"checkmark.circle.fill").font(.system(size:19,weight:.medium))
+                                    .foregroundStyle(.white,Color.black.opacity(0.65)).padding(5)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .frame(width:70,height:88).clipShape(RoundedRectangle(cornerRadius:9))
+                        .overlay {RoundedRectangle(cornerRadius:9).strokeBorder(selected==asset ? Color.accentColor:.clear,lineWidth:2).allowsHitTesting(false)}
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain).disabled(disabled)
+                    .accessibilityIdentifier("appearance-saved-"+asset.id)
+                    .accessibilityLabel(studioText("已保存背景","Saved background"))
+                    .accessibilityAddTraits(selected==asset ? .isSelected:[])
+                }
+            }.padding(.vertical,2)
+        }.scrollIndicators(.hidden)
+    }
+}
+
+/// Preview and navigation are independent of the scrollable parameter area.
+struct FixedAppearancePanel<Preview:View,Controls:View,Tools:View>:View {
+    @ViewBuilder let preview:()->Preview
+    @ViewBuilder let tools:()->Tools
+    @ViewBuilder let controls:()->Controls
+    var body:some View {
+        GeometryReader {geo in
+            VStack(spacing:8) {
+                preview().frame(height:min(280,max(100,geo.size.height*0.43)))
+                    .frame(maxWidth:.infinity).clipped()
+                    .accessibilityIdentifier("appearance-fixed-preview")
+                tools().padding(.horizontal,16)
+                Divider()
+                ScrollView {
+                    VStack(alignment:.leading,spacing:16) {controls()}
+                        .padding(.horizontal,18).padding(.vertical,12)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                }.scrollIndicators(.hidden)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
         }
     }
 }
@@ -321,23 +402,9 @@ struct HomeAppearanceEditor: View {
                 AppearanceScenePicker(disabled:importing || pendingScene != nil,pendingID:pendingScene?.id) { pendingScene=$0 }
             }
             if !store.reusableAppearancePhotos.isEmpty {
-                Section(studioText("我的背景", "My backgrounds")) {
-                    ScrollView(.horizontal) {
-                        LazyHStack(spacing: 10) {
-                            ForEach(store.reusableAppearancePhotos) { asset in
-                                Button {
-                                    draft.photo = asset; draft.source = .photo
-                                } label: {
-                                    PaperBackgroundSurface(asset: asset, store: store, image: nil, play: false, framing: .initial)
-                                        .frame(width: 64, height: 82).clipped()
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(draft.photo == asset && draft.source == .photo ? Color.accentColor : .clear, lineWidth: 2) }
-                                }.buttonStyle(.plain)
-                                    .disabled(importing || pendingScene != nil)
-                                    .accessibilityLabel(studioText("已保存背景", "Saved background"))
-                                    .accessibilityAddTraits(draft.photo == asset && draft.source == .photo ? .isSelected : [])
-                            }
-                        }
+                Section(studioText("我的背景","My backgrounds")) {
+                    SavedAppearancePhotoStrip(store:store,selected:draft.source == .photo ? draft.photo:nil,disabled:importing || pendingScene != nil) {asset in
+                        draft.photo=asset;draft.sceneID=nil;draft.source = .photo
                     }
                 }
             }
@@ -390,7 +457,7 @@ struct HomeAppearanceEditor: View {
                 let data=try await scene.download()
                 try Task.checkCancellation()
                 guard pendingScene?.id==scene.id else{return}
-                draft=try store.importHomeAppearancePhoto(data,draft:draft,library:library)
+                draft=try store.importHomeAppearancePhoto(data,draft:draft,library:library,sceneID:scene.id)
                 error=nil
             } catch {if !Task.isCancelled {self.error=studioText("背景下载失败，请检查网络后重试。","Could not download background. Try again online.")}}
         }

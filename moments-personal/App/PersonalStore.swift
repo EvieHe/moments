@@ -498,6 +498,7 @@ struct PersonalPage: Codable, Equatable {
     var paperRatio: JournalPaperRatio?
     var paperColor: JournalRGB?
     var paperMaterial:JournalMaterial?
+    var creationPaperMaterial:JournalMaterial?
     var compositionPaper: CompositionPaperStyle?
     var paperBackground:PaperBackgroundAsset?
     var backgroundFraming:PaperBackgroundFraming?
@@ -513,7 +514,7 @@ struct PersonalPage: Codable, Equatable {
     var elementStyleDefaults:[PageElementStyleProperty:Data]?
     var fixedBounds: CGRect? {paperRatio?.extent}
     var paperGeometryValid:Bool {
-        guard paperMaterial?.valid ?? true, studio?.valid ?? true, studioInstanceTransform?.valid ?? true,
+        guard paperMaterial?.valid ?? true, creationPaperMaterial?.valid ?? true, studio?.valid ?? true, studioInstanceTransform?.valid ?? true,
               studioInstanceTransform == nil || studio != nil, calendarSheet?.valid ?? true, frozenLayout?.valid ?? true, backgroundFraming.map({$0.valid && paperBackground != nil}) ?? true, pageGrade?.journalValid ?? true, paperBackground.map({$0.valid && compositionPaper==nil && paperColor==nil}) ?? true else {return false}
         guard let style=compositionPaper else {return true}
         guard style.valid else {return false}
@@ -559,7 +560,7 @@ struct PersonalPage: Codable, Equatable {
 
     init(finish: PaperFinish = .fine) { self.finish = finish }
 
-    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, paperMaterial, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults, studioInstanceTransform, studioForegroundTombstones }
+    private enum CodingKeys: String, CodingKey { case items, text, photos, layers, finish, representative, paperRatio, paperColor, paperMaterial, creationPaperMaterial, compositionPaper, paperBackground, pageGrade, backgroundFraming, revealRecipe, frozenLayout, layoutApplied, calendarSheet, studio, lamplightGridManaged, offPaperMedia, studioMediaOrder, elementStyleDefaults, studioInstanceTransform, studioForegroundTombstones }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         finish = try c.decodeIfPresent(PaperFinish.self, forKey: .finish) ?? .fine
@@ -567,6 +568,7 @@ struct PersonalPage: Codable, Equatable {
         paperRatio=try c.decodeIfPresent(JournalPaperRatio.self,forKey:.paperRatio)
         paperColor=try c.decodeIfPresent(JournalRGB.self,forKey:.paperColor)
         paperMaterial=try c.decodeIfPresent(JournalMaterial.self,forKey:.paperMaterial)
+        creationPaperMaterial=try c.decodeIfPresent(JournalMaterial.self,forKey:.creationPaperMaterial)
         compositionPaper=try c.decodeIfPresent(CompositionPaperStyle.self,forKey:.compositionPaper)
         paperBackground=try c.decodeIfPresent(PaperBackgroundAsset.self,forKey:.paperBackground)
         studio=try c.decodeIfPresent(MomentTemplate.self,forKey:.studio)
@@ -625,6 +627,7 @@ struct PersonalPage: Codable, Equatable {
         try c.encodeIfPresent(paperRatio,forKey:.paperRatio)
         try c.encodeIfPresent(paperColor,forKey:.paperColor)
         try c.encodeIfPresent(paperMaterial,forKey:.paperMaterial)
+        try c.encodeIfPresent(creationPaperMaterial,forKey:.creationPaperMaterial)
         try c.encodeIfPresent(compositionPaper,forKey:.compositionPaper)
         try c.encodeIfPresent(paperBackground,forKey:.paperBackground)
         try c.encodeIfPresent(studio,forKey:.studio)
@@ -696,7 +699,7 @@ struct PersonalPage: Codable, Equatable {
         }
     }
 
-    var hasContent: Bool { paperMaterial != nil || !offPaperMedia.isEmpty || studio != nil || pageGrade?.nonNeutral != nil || paperBackground != nil || items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
+    var hasContent: Bool { (paperMaterial != nil && paperMaterial != creationPaperMaterial) || !offPaperMedia.isEmpty || studio != nil || pageGrade?.nonNeutral != nil || paperBackground != nil || items.contains { !$0.isText || !($0.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
     var allText: String { items.filter(\.isText).compactMap(\.content).joined(separator: "\n") }
     var paperHeight: Double { max(340, bottom + 24, compositionPaper?.reserve.maxY ?? 0) }
     private var bottom: Double {
@@ -2247,6 +2250,7 @@ final class PersonalStore: ObservableObject {
         case .frosted:material = .matte
         }
         page.paperMaterial=JournalMaterial(preset:material,strength:0.48)
+        page.creationPaperMaterial=page.paperMaterial
     }
 
 
@@ -2288,13 +2292,14 @@ final class PersonalStore: ObservableObject {
         return notebook.appearanceAssets.filter { seen.insert($0).inserted }
     }
 
-    func importHomeAppearancePhoto(_ data: Data, draft: HomeAppearance, library: Bool = false) throws -> HomeAppearance {
+    func importHomeAppearancePhoto(_ data: Data, draft: HomeAppearance, library: Bool = false, sceneID:String?=nil) throws -> HomeAppearance {
         guard PaperBackgroundAsset.validImage(data), pendingPlacement == nil, !stagingPlacement else {
             throw PersonalStorageError.invalid
         }
         let asset = PaperBackgroundAsset(still: Self.digest(data), movie: nil)
         var next = draft
         next.photo = asset
+        next.sceneID=sceneID
         next.source = .photo
         guard next.valid else { throw PersonalStorageError.invalid }
         try withDurableMediaFiles(stills: [asset.still: data], movies: [:]) {
