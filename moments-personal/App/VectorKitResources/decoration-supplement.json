@@ -1292,10 +1292,10 @@
       "id": "ds2-ins-winter-full-moon",
       "name": "Golden moon",
       "category": "ins",
-      "width": 288,
-      "height": 288,
-      "sha256": "5a639d591405ad8dc8bc5252fb6e3891456302579663b6d7807be9c076a5b961",
-      "source": "NASA/JPL PIA00405 https://commons.wikimedia.org/wiki/File:Full_moon.png"
+      "width": 128,
+      "height": 128,
+      "sha256": "a2cc83330293a3db32edb8c3136a0b4aaa071809f8781d4f655ca1b3ed2ec7b8",
+      "source": "NASA Scientific Visualization Studio / LRO Moon Mosaic https://science.nasa.gov/resource/moon-mosaic/ (SVS 5001); circular interior crop, golden tone and transparency"
     },
     {
       "id": "ds2-ins-winter-silver-heart",

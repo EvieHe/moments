@@ -22,16 +22,19 @@
       "name": "ds2-ins-winter-full-moon",
       "file": "ds2-ins-winter-full-moon.png",
       "size": [
-        288,
-        288
+        128,
+        128
       ],
-      "sha256": "5a639d591405ad8dc8bc5252fb6e3891456302579663b6d7807be9c076a5b961",
-      "source": "NASA/JPL PIA00405 https://commons.wikimedia.org/wiki/File:Full_moon.png",
+      "sha256": "a2cc83330293a3db32edb8c3136a0b4aaa071809f8781d4f655ca1b3ed2ec7b8",
+      "source": "NASA Scientific Visualization Studio / LRO Moon Mosaic https://science.nasa.gov/resource/moon-mosaic/ (SVS 5001); circular interior crop, golden tone and transparency",
       "pexels": [],
-      "bytes": 28957,
-      "blob": "3ea5b5dea539f0e3ee2c1ca4f4207158db525d92",
+      "bytes": 3121,
+      "blob": "42ea9c4a17fdf540f92688f2dfe6ee1eeccad825",
       "purpose": "reusable-sticker",
-      "sourceURLs": []
+      "sourceURLs": [
+        "https://science.nasa.gov/resource/moon-mosaic/",
+        "https://svs.gsfc.nasa.gov/5001"
+      ]
     },
     {
       "name": "ds2-ins-winter-silver-heart",
@@ -71,21 +74,22 @@
       "name": "moments-winter-poster-goodnight",
       "file": "moments-winter-poster-goodnight.jpg",
       "size": [
-        360,
-        480
+        240,
+        320
       ],
-      "sha256": "bbbe3903026d4eca50fd3d40d165071ed73f94bf8dc93ae4aa8ff88aa615cd85",
-      "source": "Pexels + original layout / graphic composition",
+      "sha256": "d11721e8c5d78690aabf08fe54d53682c792cecb3527ce9126a0a060225d8c24",
+      "source": "Pexels + original layout / graphic composition; updated golden moon from NASA LRO Moon Mosaic",
       "pexels": [
         4544732,
         4544733
       ],
-      "bytes": 13097,
-      "blob": "c18db788e692bfb82be169b1c0a9c07c48278dc6",
+      "bytes": 4627,
+      "blob": "252c470ef1887d2cabb25edc818d0b4c26f61533",
       "purpose": "catalog-only-composed-preview",
       "sourceURLs": [
         "https://www.pexels.com/photo/4544732/",
-        "https://www.pexels.com/photo/4544733/"
+        "https://www.pexels.com/photo/4544733/",
+        "https://science.nasa.gov/resource/moon-mosaic/"
       ]
     },
     {
@@ -179,5 +183,6 @@
   ],
   "license": "https://www.pexels.com/terms-of-service/ section 5: composed new creative works only; no standalone example photographs. NASA public domain US file pages recorded. No endorsement implied.",
   "nativeVerification": "pending",
-  "font": "Editable existing OfficeTypeWritter lookup with mono fallback; no new font file distributed."
+  "font": "Editable existing OfficeTypeWritter lookup with mono fallback; no new font file distributed.",
+  "revisionNote": "Golden moon visual correction: same asset ID and geometry, reduced native image sizes, matching catalog poster; existing saved references render the corrected art. Local visual check and Git blob hash verification; native CI pending."
 }
