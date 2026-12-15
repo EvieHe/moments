@@ -7,6 +7,13 @@ extension EnvironmentValues {
         set {self[NotebookDefaultArrivalEnabledKey.self]=newValue}
     }
 }
+private struct NotebookArrivalEligibleKey:EnvironmentKey {static let defaultValue=true}
+extension EnvironmentValues {
+    var notebookArrivalEligible:Bool {
+        get {self[NotebookArrivalEligibleKey.self]}
+        set {self[NotebookArrivalEligibleKey.self]=newValue}
+    }
+}
 private struct NotebookArrivalTimeKey:EnvironmentKey {
     static let defaultValue:Double?=nil
 }

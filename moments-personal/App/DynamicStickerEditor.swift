@@ -885,6 +885,7 @@ struct JournalDynamicStickerFrame:View {
     var playing=true
     @State private var frame:UIImage?
     @State private var frameKey:String?
+    @State private var frameOwner:String?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.displayScale) private var displayScale
@@ -899,6 +900,7 @@ struct JournalDynamicStickerFrame:View {
         let tier:JournalPreviewTier
         let active:Bool
         let sampleRate:Int
+        let owner:String
     }
     var body:some View {
         // Notebook sheets change geometry continuously; keep one frame
@@ -907,10 +909,13 @@ struct JournalDynamicStickerFrame:View {
         let tier:JournalPreviewTier=notebookPlayback == nil
             ? JournalDynamicPlayback.tier(logical:layer.logicalSize(),unit:unit,displayScale:displayScale)
             : .medium
-        let playback=Playback(motion:motion,tier:tier,active:playing && scenePhase == .active && !reducedMotion,sampleRate:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:motion.fps))
+        let owner=continuityKey ?? ("editor|"+layer.id.uuidString+"|"+motion.frames.joined(separator:",")+"|"+String(motion.fps))
+        let playback=Playback(motion:motion,tier:tier,active:playing && scenePhase == .active && !reducedMotion,
+            sampleRate:JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:motion.fps),owner:owner)
         let retained=continuityKey.flatMap { notebookPlayback?.continuity.lastFrame($0) }
-        let candidateKey=frameKey ?? retained?.key
-        let candidate=frame ?? retained?.image
+        let localValid=frameOwner==owner && frame != nil && motion.frames.contains(frameKey ?? "")
+        let candidateKey=localValid ? frameKey:retained?.key
+        let candidate=localValid ? frame:retained?.image
         // When a visible sheet exits the decoder budget, hold its cached
         // presentation instead of visibly jumping back to its poster.
         let canHold=notebookPlayback != nil && scenePhase == .active && !reducedMotion
@@ -924,9 +929,19 @@ struct JournalDynamicStickerFrame:View {
             outlineGap:layer.outlineGap ?? 0,outlineUnit:unit*layer.displayScale,material:layer.material,materialUnit:unit*layer.displayScale)
             .task(id:playback) {
                 let token=UUID()
-                playbackToken=token;frame=nil;frameKey=nil
-                defer {if playbackToken==token {playbackToken=nil;frame=nil;frameKey=nil}}
-                guard playback.active,playback.motion.valid else{return}
+                playbackToken=token
+                // Cadence, tier and route changes are not a new asset. Keep
+                // the valid sample until a replacement has actually decoded.
+                if frameOwner != playback.owner {
+                    frame=nil;frameKey=nil;frameOwner=playback.owner
+                }
+                defer {if playbackToken==token {playbackToken=nil}}
+                guard playback.active,playback.motion.valid else {
+                    // Inactive sheets use the bounded shared last-frame cache.
+                    // Do not retain decoded pixels in every mounted page.
+                    frame=nil;frameKey=nil
+                    return
+                }
                 let span=JournalTrace.begin("DynamicStickerPlayback")
                 defer {JournalTrace.end(span)}
                 let started=ProcessInfo.processInfo.systemUptime
@@ -935,7 +950,7 @@ struct JournalDynamicStickerFrame:View {
                 if let scope,let sharedKey {
                     _=scope.continuity.elapsed(sharedKey,now:started)
                     if let cached=scope.continuity.lastFrame(sharedKey),playback.motion.frames.contains(cached.key) {
-                        frame=cached.image;frameKey=cached.key
+                        if frame==nil {frame=cached.image;frameKey=cached.key}
                     }
                 }
                 let clock=ContinuousClock()
@@ -950,7 +965,7 @@ struct JournalDynamicStickerFrame:View {
                         let key=playback.motion.frames[index]
                         if key != frameKey,let decoded=await store.paperImage(key,tier:playback.tier) {
                             guard !Task.isCancelled,playbackToken==token else{return}
-                            frame=decoded;frameKey=key
+                            frame=decoded;frameKey=key;frameOwner=playback.owner
                             if let scope,let sharedKey {scope.continuity.remember(decoded,frame:key,for:sharedKey)}
                         }
                     }

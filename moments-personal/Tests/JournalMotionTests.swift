@@ -20,11 +20,25 @@ final class JournalMotionTests: XCTestCase {
         state.reset()
         XCTAssertEqual(state.elapsed(a,now:102),0)
     }
-    @MainActor func testNotebookPlaybackContinuityEvictsOldEpochs() {
+    @MainActor func testNotebookPlaybackContinuityKeepsEpochAcrossFrameBudgetAndPressure() {
         let state=NotebookPlaybackContinuity()
         _=state.elapsed("old",now:1)
         for index in 0..<100 {_=state.elapsed("asset-\(index)",now:2)}
-        XCTAssertEqual(state.elapsed("old",now:3),0)
+        state.releaseFrames()
+        XCTAssertEqual(state.elapsed("old",now:3),2)
+        state.reset()
+        XCTAssertEqual(state.elapsed("old",now:4),0)
+    }
+    func testNotebookPhaseMetadataIsBoundedAndRecentlyUsedSurvives() {
+        var state=NotebookPlaybackPhaseState()
+        state.rememberSample(0.4,key:"warm")
+        for index in 0..<NotebookPlaybackPhaseState.capacity {
+            _=state.elapsed("asset-\(index)",now:1)
+            _=state.lastSample("warm")
+        }
+        XCTAssertEqual(state.count,NotebookPlaybackPhaseState.capacity)
+        XCTAssertEqual(state.lastSample("warm"),0.4)
+        XCTAssertEqual(state.elapsed("asset-0",now:2),0)
     }
     func testNotebookSpringRetainsInertiaThenSettlesAndRespectsBound() {
         var spring = NotebookStickerSpring()
@@ -157,6 +171,11 @@ final class JournalMotionTests: XCTestCase {
         continuity.rememberSample(.nan,for:a)
         XCTAssertEqual(continuity.lastSample(a),0.45)
         for i in 0..<100 {continuity.rememberSample(0.5,for:"asset-\(i)")}
+        continuity.releaseFrames()
+        XCTAssertEqual(continuity.lastSample(a),0.45)
+        for i in 100..<NotebookPlaybackPhaseState.capacity+100 {
+            continuity.rememberSample(0.5,for:"asset-\(i)")
+        }
         XCTAssertNil(continuity.lastSample(a))
         continuity.reset()
         XCTAssertNil(continuity.lastSample("asset-99"))

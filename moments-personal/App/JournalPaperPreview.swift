@@ -306,6 +306,7 @@ struct JournalCoverPreview: View {
     var playbackSurface:JournalPlaybackBudget.Surface = .coverPreview
     @Environment(\.displayScale) private var displayScale
     @Environment(\.notebookPagePlayback) private var notebookPagePlayback
+    @Environment(\.notebookArrivalEligible) private var arrivalEligible
     @Environment(\.notebookPagerLayerContext) private var pagerContext
     var playForeground:Bool?=nil
     var playAuthoredEffects:Bool?=nil
@@ -366,7 +367,7 @@ struct JournalCoverPreview: View {
             .clipped()
             }
         }
-        .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:effects && fullPage))
+        .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:effects && fullPage && arrivalEligible))
         .accessibilityHidden(true)
     }
 }

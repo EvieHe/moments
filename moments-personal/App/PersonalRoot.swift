@@ -8188,6 +8188,7 @@ struct PersonalRoot: View {
         selection=layer.id
         editorSession.cropOriginal=layer
         editorSession.cropDay=day
+        editorSession.cropSaveFailed=false
         editorSession.cropKeepsFrame=keepingFrame || layer.preservesStudioPhotoFrame
         var draft = layer
         if layer.displayPhotoShape.squareAspect || layer.explicitPhotoFrame || layer.photoContour != nil {
@@ -8420,6 +8421,7 @@ struct PersonalRoot: View {
         var next = start
         next.crop = EditorV3Geometry.focusedCrop(start.normalizedCrop, dx: dx, dy: dy, zoom: zoom,
                                                  anchor: CGPoint(x: focus.x, y: focus.y))
+        guard next.normalizedCrop.valid,next.editorPropertiesValid else{return}
         realtimePreview.setCrop(.init(day:day,layer:next,window:editorSession.cropDisplayWindow))
     }
 

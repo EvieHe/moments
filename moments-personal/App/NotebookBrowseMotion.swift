@@ -459,6 +459,7 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
                     let playback=NotebookPagePlayback.visible(distance:distance,opacity:1,enabled:playbackEnabled)
                     content(item.key,item.index,page)
                         .environment(\.notebookPagePlayback,playback)
+                        .environment(\.notebookArrivalEligible,abs(distance)<1.5)
                         .environment(\.notebookDefaultArrivalEnabled,!reduced)
                         .environment(\.journalMotionLoad,max(1,load))
                         .environment(\.notebookPagerLayerContext,NotebookPagerLayerContext(motion:motion,index:item.index,reduced:reduced))
@@ -651,13 +652,12 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
 /// cache. Offscreen surfaces still cancel decoding; no background player pool.
 @MainActor
 final class NotebookPlaybackContinuity {
-    private var epochs:[String:TimeInterval]=[:]
+    private var phases=NotebookPlaybackPhaseState()
     // Unlike a decoder cache, an authored arrival must not replay just
     // because many images were decoded. One timestamp per page/session.
     private var arrivalEpochs:[String:TimeInterval]=[:]
     private var recent:[String]=[]
     private var frameKeys:[String:String]=[:]
-    private var sampledTimes:[String:Double]=[:]
     private let images=NSCache<NSString,UIImage>()
 
     init() {
@@ -665,10 +665,7 @@ final class NotebookPlaybackContinuity {
         images.totalCostLimit=32*1024*1024
     }
     func elapsed(_ key:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval {
-        touch(key)
-        if let start=epochs[key] {return max(0,now-start)}
-        epochs[key]=now
-        return 0
+        phases.elapsed(key,now:now)
     }
     func beginArrival(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval {
         if let start=arrivalEpochs[page] {return start}
@@ -678,14 +675,13 @@ final class NotebookPlaybackContinuity {
     func arrivalElapsed(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval? {
         arrivalEpochs[page].map {max(0,now-$0)}
     }
-    func lastSample(_ key:String)->Double? {sampledTimes[key]}
+    func lastSample(_ key:String)->Double? {phases.lastSample(key)}
     func rememberSample(_ value:Double,for key:String) {
-        guard value.isFinite else{return}
-        if sampledTimes[key]==nil {touch(key)}
-        sampledTimes[key]=value
+        phases.rememberSample(value,key:key)
     }
     func lastFrame(_ key:String)->(image:UIImage,key:String)? {
         guard let image=images.object(forKey:key as NSString),let frame=frameKeys[key] else{return nil}
+        touch(key)
         return (image,frame)
     }
     func remember(_ image:UIImage,frame:String,for key:String) {
@@ -699,16 +695,16 @@ final class NotebookPlaybackContinuity {
         recent.append(key)
         if recent.count>96 {
             let old=recent.removeFirst()
-            epochs.removeValue(forKey:old);frameKeys.removeValue(forKey:old);sampledTimes.removeValue(forKey:old)
+            frameKeys.removeValue(forKey:old)
             images.removeObject(forKey:old as NSString)
         }
     }
     func releaseFrames() {
         // Memory pressure must not replay authored entrance or reset clocks.
-        frameKeys.removeAll();images.removeAllObjects()
+        frameKeys.removeAll();recent.removeAll();images.removeAllObjects()
     }
     func reset() {
-        epochs.removeAll();arrivalEpochs.removeAll();recent.removeAll();frameKeys.removeAll();sampledTimes.removeAll();images.removeAllObjects()
+        phases.reset();arrivalEpochs.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
     }
 }
 
