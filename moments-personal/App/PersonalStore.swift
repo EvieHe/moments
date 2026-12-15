@@ -1282,6 +1282,9 @@ final class PersonalStore: ObservableObject {
 
     @Published private(set) var notebook = PersonalNotebook()
     private(set) var manifestRevision:UInt64=0
+    private var dailyIndexRevision: UInt64?
+    private var dailyIndex: [String: [DailyStickerRecord]] = [:]
+    private var dailyDateIndex: [String] = []
     private var movieIndexRevision:UInt64?
     private var movieIndex:Set<String>=[]
     @Published private(set) var openingError: String?
@@ -6002,8 +6005,41 @@ final class PersonalStore: ObservableObject {
         return BatchReceipt(layers: inserted, collected: collected.count, processed: prepared.count, dailyAdded: dailyAdded)
     }
 
+    private func refreshDailyIndex() {
+        guard dailyIndexRevision != manifestRevision else { return }
+        dailyIndex = Dictionary(grouping: notebook.dailyStickers ?? [], by: \.day)
+        dailyDateIndex = dailyIndex.keys.sorted()
+        dailyIndexRevision = manifestRevision
+    }
+
     func dailyRecords(_ day: String) -> [DailyStickerRecord] {
-        (notebook.dailyStickers ?? []).filter { $0.day == day }
+        refreshDailyIndex()
+        return dailyIndex[day] ?? []
+    }
+
+    func nearestDailyDate(_ day: String, direction: Int, today: String = PersonalDay.today) -> String? {
+        guard direction == -1 || direction == 1 else { return nil }
+        refreshDailyIndex()
+        var lo = 0, hi = dailyDateIndex.count
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2
+            if dailyDateIndex[mid] < day || (direction > 0 && dailyDateIndex[mid] == day) { lo = mid + 1 }
+            else { hi = mid }
+        }
+        if direction < 0 {
+            // A future selection should still find the nearest recorded date not after today.
+            if day > today {
+                var left = 0, right = lo
+                while left < right {
+                    let mid = left + (right - left) / 2
+                    if dailyDateIndex[mid] <= today { left = mid + 1 } else { right = mid }
+                }
+                lo = left
+            }
+            return lo > 0 ? dailyDateIndex[lo - 1] : nil
+        }
+        guard lo < dailyDateIndex.count, dailyDateIndex[lo] <= today else { return nil }
+        return dailyDateIndex[lo]
     }
 
     func dailyRepresentative(_ day:String)->DailyStickerRecord? {
