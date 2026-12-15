@@ -219,6 +219,7 @@ struct HomeAppearanceEditor: View {
     @State private var error: String?
     @State private var importing = false
     @State private var previewMotion = HomeScrollMotion()
+    @State private var pendingScene: AppearanceScene?
 
     init(store: PersonalStore) {
         self.store = store
@@ -246,7 +247,7 @@ struct HomeAppearanceEditor: View {
                 }.pickerStyle(.segmented)
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     Label(studioText("选择背景照片", "Choose background photo"), systemImage: "photo")
-                }.disabled(importing)
+                }.disabled(importing || pendingScene != nil)
                 if importing { ProgressView() }
                 if draft.source == .photo {
                     HStack {
@@ -258,6 +259,9 @@ struct HomeAppearanceEditor: View {
                 if draft.source != .original {
                     AppearanceColorMaterialControls(color: $draft.color, material: $draft.material)
                 }
+            }
+            Section(studioText("实景背景 · 22款", "Real scenery · 22 photos")) {
+                AppearanceScenePicker(disabled:importing || pendingScene != nil,pendingID:pendingScene?.id) { pendingScene=$0 }
             }
             Section(studioText("日历与动效", "Calendar & motion")) {
                 Picker(studioText("日历样式", "Calendar style"), selection: $draft.calendar) {
@@ -287,6 +291,17 @@ struct HomeAppearanceEditor: View {
                 error = nil
             } catch { if !Task.isCancelled { self.error = studioText("无法读取照片，请换一张。", "Unable to use this photo. Choose another.") } }
         }
+        .task(id:pendingScene?.id) {
+            guard let scene=pendingScene else{return}
+            defer {if pendingScene?.id==scene.id {pendingScene=nil}}
+            do {
+                let data=try await scene.download()
+                try Task.checkCancellation()
+                guard pendingScene?.id==scene.id else{return}
+                draft=try store.importHomeAppearancePhoto(data,draft:draft)
+                error=nil
+            } catch {if !Task.isCancelled {self.error=studioText("背景下载失败，请检查网络后重试。","Could not download background. Try again online.")}}
+        }
         .onDisappear { save() }
     }
 
@@ -306,6 +321,8 @@ struct NotebookCoverAppearanceEditor: View {
     @State private var photoItem: PhotosPickerItem?
     @State private var error: String?
     @State private var importing = false
+    @State private var pendingScene: AppearanceScene?
+    @State private var pendingCover: CoverStylePreset?
 
     init(store: PersonalStore, ref: NotebookRef) {
         self.store = store
@@ -339,11 +356,31 @@ struct NotebookCoverAppearanceEditor: View {
                     }.pickerStyle(.segmented)
                     PhotosPicker(selection: $photoItem, matching: .images) {
                         Label(studioText("选择封面照片", "Choose cover photo"), systemImage: "photo")
-                    }.disabled(importing)
+                    }.disabled(importing || pendingScene != nil || pendingCover != nil)
                     if importing { ProgressView() }
                     if draft.source != .automatic {
                         AppearanceColorMaterialControls(color: $draft.color, material: $draft.material)
                     }
+                }
+                Section(studioText("经典封面", "Classic bindings")) {
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:12) {
+                        ForEach(CoverStylePreset.all) { preset in
+                            Button {
+                                if preset.sceneID != nil { pendingCover=preset }
+                                else { draft=preset.appearance(from:draft);save() }
+                            } label: {
+                                VStack(spacing:5) {
+                                    CoverPresetSwatch(preset:preset,name:store.bookName(ref),store:store)
+                                    Text(preset.name).font(.caption2).lineLimit(1)
+                                    if pendingCover?.id==preset.id { ProgressView().controlSize(.small) }
+                                }
+                            }.buttonStyle(.plain).disabled(importing || pendingScene != nil || pendingCover != nil)
+                            .accessibilityIdentifier("cover-preset-"+preset.id)
+                        }
+                    }
+                }
+                Section(studioText("实景封面 · 22款", "Photo covers · 22 photos")) {
+                    AppearanceScenePicker(disabled:importing || pendingScene != nil || pendingCover != nil,pendingID:pendingScene?.id) { pendingScene=$0 }
                 }
                 if let error { Text(error).font(.caption).foregroundStyle(.secondary) }
             }
@@ -365,6 +402,30 @@ struct NotebookCoverAppearanceEditor: View {
                 draft = try store.importNotebookCoverPhoto(bytes, draft: draft, for: ref)
                 error = nil
             } catch { if !Task.isCancelled { self.error = studioText("无法读取照片，请换一张。", "Unable to use this photo. Choose another.") } }
+        }
+        .task(id:pendingScene?.id) {
+            guard let scene=pendingScene else{return}
+            defer {if pendingScene?.id==scene.id {pendingScene=nil}}
+            do {
+                let data=try await scene.download()
+                try Task.checkCancellation()
+                guard pendingScene?.id==scene.id else{return}
+                var next=draft
+                next.source=draft.source == .framed ? .framed:.photo
+                draft=try store.importNotebookCoverPhoto(data,draft:next,for:ref)
+                error=nil
+            } catch {if !Task.isCancelled {self.error=studioText("封面下载失败，请检查网络后重试。","Could not download cover. Try again online.")}}
+        }
+        .task(id:pendingCover?.id) {
+            guard let preset=pendingCover,let scene=AppearanceScene.all.first(where:{$0.id==preset.sceneID}) else{return}
+            defer {if pendingCover?.id==preset.id {pendingCover=nil}}
+            do {
+                let data=try await scene.download()
+                try Task.checkCancellation()
+                guard pendingCover?.id==preset.id else{return}
+                draft=try store.importNotebookCoverPhoto(data,draft:preset.appearance(from:draft),for:ref)
+                error=nil
+            } catch {if !Task.isCancelled {self.error=studioText("封面下载失败，请检查网络后重试。","Could not download cover. Try again online.")}}
         }
         .onDisappear { save() }
     }
