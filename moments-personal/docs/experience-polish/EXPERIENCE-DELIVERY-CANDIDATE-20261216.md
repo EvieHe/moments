@@ -1,0 +1,28 @@
+# 原始录屏体验专项 · 集中交付候选（2026-12-16）
+核对 EXPERIENCE-VIDEO-REGRESSION-20261216.md、EXPERIENCE-VISIBLE-FIXES-20261216.md 及后续实际代码。候选产品源码 8e18de0ab022d6e6a99d751e65bc4da25325ca24，integration/ios-v1 仍为 9c79e8a0f1c8748b127c01be7c7ab7a85711c217。此文档及 portable runner 不改变产品运行逻辑。不是原生通过或可安装声明。
+
+## 交付范围与状态
+原 20 个 ID，V05 按用户决定暂缓；其余 19 个均有针对性源代码，未将“有代码”当成完整通过。保留 S0–S2。已实际实现的功能及此前缺口的补齐：
+| ID | 产品代码与可感知结果 | 状态/验证边界 |
+|---|---|---|
+| D01–D03 | 最新贴纸居中、首尾可居中、日期直达、成功提取与页面同事务记录 | 源码实现；布局独立数值通过，真实回归待执行 |
+| E01–E02 | 选图按钮不裁切；固定模板框拖捏取景，普通照片/应用后自由布局不变 | 源码实现；原生测试待执行 |
+| E03–E05 | 同一实时几何驱动控点；左上裁剪角直接拖动/点击进入；自由角、等比缩放及裁剪模式边/角吸附并在真正达到目标时轻触反馈；固定对角、不新增操作；正在拖的窄边控点不因阈值卸载 | 46450df、8e18de0，独立几何与吸附检查通过；真实触摸所有权、撤销、模板/轮廓及导出需原生回归 |
+| C01 | 防止过期/非法裁剪样本进入保存；激活的侧边控点保持挂载；c97aba5 对超大虚拟源改用可见区域 Canvas，保留源坐标、掩模与原有调色顺序，普通尺寸保留原渲染 | 已修复明确的稳定性风险，原闪退栈未知，不能声称原缺陷根因已确认；Canvas 像素/颜色/边界必须实机对照 |
+| B01–B02 | 转场目标仅接受真实居中页，反向从当前展示状态开始，飞行与纸卡共用纸边；固定页终态4pt圆角 | 18c740b + 前轮；尚未验证连续开合、快速取消、纸张端点 |
+| B03 | 自由照片物理惯性；901f71f 独立播放元数据与帧缓存，跨页/缓存淘汰保留时间；速率变更保留有效帧、不同身份不复用；邻页还未接近时不提前消耗入场效果 | 纯逻辑独立执行通过；真实视频/动态贴纸/系统动效、暂停、Reduce Motion、切页相位需原生确认 |
+| B04 | S0–S2 性能架构成果保留，本轮不再扩大重构；极端裁剪有界，播放时钟更新与帧缓存分离 | 真机 AB/hitch/首响应/峰值内存未执行，不给假提升比例 |
+| B05、X01 | 首页、每日详情、编辑器纸外空间主题承接；三处额外 sheet 背景忽略安全区，保持实际内容安全区 | 全屏截图/滑动/键盘/分享等回归未执行 |
+| V01–V04 | 共享 Dynamic Type 标题层级，封面名称外置；分类玻璃按钮按压反馈与底部导航一致，选图样式统一；More 在常用工具之后 | 代码实现；真机小屏/大字/深色主题、全功能可达和玻璃质感待验证 |
+| V05 | 保持用户暂缓的右下快捷项 | 不擅改 |
+
+## 本轮真实执行（Linux Swift 6.2.1）
+- 新生产 NotebookPlaybackPhaseState.swift，git hash-object 核对仓库 blob 6664bb4f9ec50319c74bd7ad6fc01145773610a9：22,438 项断言 PASS。覆盖 50 页×20层、样本隔离、非有限值、2,048 条 metadata 上限、持续淘汰/重置。重放：bash moments-personal/scripts/verify-playback-phase-portable.sh。
+- 当前 EditorV3Geometry 的 rotatedVector、directCornerCrop、cropRenderRegion、oversizedCropSource 与 PhotoCrop.valid 独立提取：9,798 个组合、76,634 项断言 PASS。保持相反角及 source mapping，普通/极端虚拟源、有界 viewport。不是完整 iOS 渲染测试。
+- PaperAlignment 的 constrainedCorner/freeCorner/match 等生产方法独立提取（Linux Foundation 替换 CoreGraphics import）：160,719 项断言 PASS。约束向量、准确命中、双轴自由吸附、进入/退出迟滞。非真实 haptic 验证。
+- 前轮生产 JournalDecodeTicket 与 JournalPageEditLog 文件 SHA 未改变（2400b0d185904220f50d1f7e495edd2eab6c74aa、84885198e6524a421c5534a55223094c1101aa84），重新执行分别 5,500 和 6,009 断言 PASS；布局独立重放 25,280 断言/560 组 PASS。
+- 新原生回归 testDirectCornerKeepsOppositeCornerAtAllAngles、testVirtualCropSurfaceUsesVisibleViewportAndPreservesCoordinateMapping、testNotebookPlaybackContinuityKeepsEpochAcrossFrameBudgetAndPressure、testNotebookPhaseMetadataIsBoundedAndRecentlyUsedSurvives；增强 testV3PhotoShapeInspectorAndOnPaperCrop，真实手势正反拖动8次且纸面宽度不变/进程在前台；前轮 D01–D03、E02、More、导航与稠密性能用例保留。原生 XCTest/UI 尚未执行。独立测试没有证明 Canvas 的实际画质、真实触摸事件和 crash 路径。
+
+## 三维及交付门禁
+实现：19/19 有针对性代码或风险治理，不能等同于完整需求实现，C01、B04 等仍未闭环。实际独立专项自测 6/6 通过，原生验收 0/19；V05 不计入当轮完成率。产品符合需真实运行、截图和性能证据，不虚报百分比。没有新增必选步骤、页面或解释文案；D02 减少一次导航，E04 免先进入裁剪模式。交互细节决定：裁剪 Canvas 仅大虚拟尺寸触发（2048pt/面积阈值），播放元数据限2,048条，缓存图片原32MB/64对象预算不变；玻璃 UI 保持减弱透明度、目标拖放/抽屉场景的实色回退。独立代码变更不代表真机验收通过。
+当前 GitHub Actions 查询专项分支没有 run。已有 workflow_dispatch，但 connector 没有调用该操作；push allowlist 不含本专项分支，PR 仅针对 feat/moments-personal。环境 Linux，无 Xcode/Simulator/真机，不更改 workflow、不创建绕行分支，不绕过 R1 的原生合并门禁或 Dot 交付 ownership。TestFlight workflow 仅 integration/ios-v1 的正式请求触发；本轮未合主线、未提交发布请求、未上传。实际交付需要精确候选原生编译、UI 和 Release 安全门禁，复测 C01 原始 winter wish 录屏路径；同源通过后由既有交付负责人合入产品分支并提交 strict diagnostic TestFlight，继续全量及设备 B0 对照。已知不通过不发。不得让用户将本台账当作已可安装版本。
