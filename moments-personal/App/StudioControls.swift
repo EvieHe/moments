@@ -628,7 +628,7 @@ struct StudioPicker: View {
             VStack(spacing:5) {
                 let media=mediaCandidates
                 let count=min(recipe.capacity,31)
-                let shown=Array(0..<count).filter{i in media.isEmpty ? (recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || i%3 == 1)):i<media.count}
+                let shown=Array(0..<count).filter{i in media.isEmpty ? (recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil && (recipe.kind != .lamp || i%3 == 1)):i<media.count}
                 StudioTemplateArt(recipe:recipe,store:store,paper:page.fixedBounds ?? JournalPaperRatio.portrait.extent,filledSlots:shown,catalogPoster:catalogSample && media.isEmpty) {i in
                     if i<media.count {
                         if let image=stagedImage(media[i].sticker) {
@@ -662,7 +662,10 @@ struct StudioTemplateArt<Media:View>:View {
         self.recipe=recipe;self.store=store;self.paper=paper;self.filledSlots=filledSlots;self.catalogPoster=catalogPoster;self.media=media
     }
     @ViewBuilder var body:some View {
-        if catalogPoster,let cafe=recipe.cafeLife,CafeLifeTemplate.assetsReady {
+        if catalogPoster,let pet=recipe.petLife,PetLifeTemplate.assetsReady {
+            Image(pet.posterName).resizable().scaledToFit()
+                .aspectRatio(paper.width/paper.height,contentMode:.fit).accessibilityHidden(true)
+        } else if catalogPoster,let cafe=recipe.cafeLife,CafeLifeTemplate.assetsReady {
             Image(cafe.posterName).resizable().scaledToFit()
                 .aspectRatio(paper.width/paper.height,contentMode:.fit)
                 .accessibilityHidden(true)
@@ -684,8 +687,25 @@ struct StudioTemplateArt<Media:View>:View {
                         }
                     } else {StudioArtwork(recipe:recipe)}
                 }
+                .journalMaterial(recipe.paperMaterial,unit:1)
             }
             .overlay {
+                if let pet=recipe.petLife {
+                    GeometryReader { proxy in
+                        let unit=proxy.size.width/paper.width
+                        let back=recipe.generatedForeground(in:paper).filter{$0.isDecoration && pet.backRoleIDs.contains($0.id)}
+                        ForEach(back) { layer in
+                            if let value=layer.decoration {
+                                let size=layer.logicalSize()
+                                JournalDecorationArt(value:value,unit:unit*layer.displayScale)
+                                    .frame(width:size.width*unit,height:size.height*unit)
+                                    .opacity(layer.displayOpacity).rotationEffect(.degrees(layer.angle))
+                                    .position(x:layer.at.x*340*unit,y:layer.at.y*340*unit)
+                            }
+                        }
+                    }.allowsHitTesting(false)
+                    StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true,previewPetBackdropOnly:true,previewPaper:paper)
+                }
                 if recipe.cafeLife == .betweenShowers {
                     GeometryReader { proxy in
                         let unit=proxy.size.width/paper.width

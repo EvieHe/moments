@@ -177,6 +177,8 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoSaturation: Double?
     var photoGrade:ArtStudioColorGrade?
     var photoFilter:JournalPhotoFilter?
+    // Per-placement filter: never rewrites the original collection pixels.
+    var stickerFilter:JournalPhotoFilter?
     var photoMovie:String?
     var dynamicSticker:JournalDynamicSticker?
     var motionPaused:Bool?
@@ -280,7 +282,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var requiresEditorReader:Bool {
         if authoredPaperOverflow == true {return true}
         if calendarSlotDate != nil || calendarLabelDate != nil || calendarHeaderRole != nil {return true}
-        if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil {return true}
+        if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil || stickerFilter != nil {return true}
         if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
         return material != nil || refinement != nil || textAppearance != nil || textMask != nil || stickerMask != nil || elementMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
     }
@@ -293,6 +295,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               photoRatioLocked == nil || isPhoto,
               photoGrade.map({isPhoto && $0.journalValid}) ?? true,
               photoFilter.map({isPhoto && $0.valid}) ?? true,
+              stickerFilter.map({isSticker && $0.valid}) ?? true,
               photoContour.map({isPhoto && $0.valid}) ?? true,
               photoMovie.map({isPhoto && WorkPackageCodec.validDigest($0) && $0 != sticker}) ?? true,
               dynamicSticker.map({isSticker && $0.valid}) ?? true,
@@ -3269,6 +3272,17 @@ final class PersonalStore: ObservableObject {
         next.calendarSlotDate=target.calendarSlotDate
         next.studioSlotIndex=target.studioSlotIndex;next.studioInstanceMember=target.studioInstanceMember
         next.objectOpacity=target.objectOpacity
+        if target.studioSlotIndex != nil && target.isSticker {
+            next=next.applyingStickerAppearance(target)
+            next.stickerFilter=target.stickerFilter;next.material=target.material
+            next.flippedX=target.flippedX;next.flippedY=target.flippedY
+            next.localStyleProperties=target.localStyleProperties
+        } else if let index=target.studioSlotIndex,let recipe=displayPage(day).studio,recipe.petLife != nil {
+            let bounds=displayPage(day).fixedBounds ?? JournalPaperRatio.portrait.extent
+            let styled=try recipe.arranged(next,index:index,in:bounds)
+            next=next.applyingStickerAppearance(styled)
+            next.stickerFilter=styled.stickerFilter
+        }
         let box=target.logicalSize(),natural=next.logicalSize()
         let scale=next.displayScale*Double(min(box.width/max(1,natural.width),box.height/max(1,natural.height)))
         guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
@@ -3308,6 +3322,17 @@ final class PersonalStore: ObservableObject {
         next.directLayoutGroupContain=target.directLayoutGroupContain
         next.directLayoutContainOverride=target.directLayoutContainOverride
         next.objectOpacity=target.objectOpacity
+        if target.studioSlotIndex != nil && target.isSticker {
+            next=next.applyingStickerAppearance(target)
+            next.stickerFilter=target.stickerFilter;next.material=target.material
+            next.flippedX=target.flippedX;next.flippedY=target.flippedY
+            next.localStyleProperties=target.localStyleProperties
+        } else if let index=target.studioSlotIndex,let recipe=displayPage(day).studio,recipe.petLife != nil {
+            let bounds=displayPage(day).fixedBounds ?? JournalPaperRatio.portrait.extent
+            let styled=try recipe.arranged(next,index:index,in:bounds)
+            next=next.applyingStickerAppearance(styled)
+            next.stickerFilter=styled.stickerFilter
+        }
         let box=target.logicalSize(),natural=next.logicalSize()
         let scale=next.displayScale*Double(min(box.width/max(1,natural.width),box.height/max(1,natural.height)))
         guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
@@ -3882,6 +3907,7 @@ final class PersonalStore: ObservableObject {
         }
         if source.isPhoto {
             next.kind = .photo
+            next.stickerFilter=nil
             next.emptyPhotoFrame=nil
             next.photoMovie=source.photoMovie
             next.motionPaused=source.motionPaused
@@ -3918,6 +3944,7 @@ final class PersonalStore: ObservableObject {
         next.backing=source.backing
         next.raisedShadow=source.raisedShadow
         next.refinement=source.refinement
+        next.stickerFilter=source.stickerFilter
         next.templateStickerBaseEdge=source.templateStickerBaseEdge
         next.templateStickerTrim=source.templateStickerTrim
         next.photoMovie=nil
@@ -4259,15 +4286,20 @@ final class PersonalStore: ObservableObject {
             result.photoFilter=item.photoFilter ?? result.photoFilter
             result.photoBrightness=item.photoBrightness ?? result.photoBrightness
             result.photoSaturation=item.photoSaturation ?? result.photoSaturation
-        } else {
+        } else if recipe.petLife == nil {
             result.whiteEdge=item.whiteEdge
             result.edge=item.edge ?? result.edge
             result.edgeWidth=item.edgeWidth ?? result.edgeWidth
             result.customEdge=item.customEdge ?? result.customEdge
+        } else {
+            // A raw source sticker's collection defaults are not a local
+            // override of the newly selected template's visual contract.
+            result.shadow=recipe.slot(index,in:bounds).shadow
+            result.outlinePattern=recipe.slot(index,in:bounds).outlinePattern
         }
         // Includes explicitly stored none/zero; nil does not mean inherit
         // when this individual property is marked as overridden.
-        let local=item.resolvedLocalStyle
+        let local=recipe.petLife != nil && item.studioSlotIndex == nil ? (item.localStyleProperties ?? []):item.resolvedLocalStyle
         let slot=recipe.slot(index,in:bounds)
         for property in PageElementStyleProperty.allCases where property.category.accepts(item) {
             if local.contains(property) {
@@ -4398,6 +4430,7 @@ final class PersonalStore: ObservableObject {
         if let i=next.items.firstIndex(where:{$0.id == PersonalPage.stableID("studio-foreground-cafe-rain-map-art-0") && $0.locked != true}) {
             let route=next.items.remove(at:i);next.items.insert(route,at:0)
         }
+        recipe.orderPetBackdrop(in:&next)
         let retainedShelf=source.offPaperMedia.filter{!candidateIDs.contains($0.id)}
         // A first-time overflow has no slot identity yet, but still belongs
         // to the explicitly selected template media scope. Without this bit,
@@ -6622,6 +6655,7 @@ final class PersonalStore: ObservableObject {
                       item.photoSaturation.map({ $0.isFinite && (0...2).contains($0) }) ?? true,
                       item.photoGrade.map({item.isPhoto && $0.journalValid}) ?? true,
                       item.photoFilter.map({item.isPhoto && $0.valid}) ?? true,
+                      item.stickerFilter.map({item.isSticker && $0.valid}) ?? true,
                       item.photoMovie.map({item.isPhoto && WorkPackageCodec.validDigest($0) && $0 != item.sticker}) ?? true,
                       item.photoContour.map({item.isPhoto && $0.valid}) ?? true,
                       item.emptyPhotoFrame.map({$0 && item.isPhoto && item.sticker.isEmpty && item.photoMovie==nil && item.sourcePhoto==nil && item.artOriginal==nil && item.artColorBase==nil}) ?? true,
