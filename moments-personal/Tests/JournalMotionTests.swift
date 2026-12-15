@@ -108,6 +108,24 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertEqual(builds,4)
     }
 
+    @MainActor func testCoarsePagerWindowAndReaderRegrab() {
+        let window=NotebookPagerWindow()
+        window.update(1.02)
+        XCTAssertEqual(window.position,1)
+        window.update(1.24)
+        XCTAssertEqual(window.position,1)
+        window.update(1.26)
+        XCTAssertEqual(window.position,1.25)
+        let reader=NotebookReaderMotion()
+        reader.drag(offset:-80,motionEnabled:true,time:100)
+        reader.interrupt()
+        XCTAssertEqual(reader.sample.offset,-80)
+        reader.drag(offset:-60,motionEnabled:true,time:100.02)
+        XCTAssertEqual(reader.sample.offset,-60)
+        reader.reset()
+        XCTAssertEqual(reader.sample.inertia,0)
+    }
+
     func testDefaultReaderArrivalDoesNotOverrideAuthoredNone() {
         XCTAssertEqual(NotebookArrivalPolicy.resolved(nil).effect,.together)
         var authored=JournalPageRevealRecipe.initial;authored.effect = .none
