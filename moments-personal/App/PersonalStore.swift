@@ -1036,9 +1036,11 @@ enum DailyJournalGenerationError: Error { case overflow }
 
 struct PersonalNotebook: Codable, Equatable {
     var homeAppearance: HomeAppearance?
+    var libraryAppearance: HomeAppearance?
+    var savedAppearancePhotos: [PaperBackgroundAsset]?
     var notebookCoverAppearances: [String: NotebookCoverAppearance]?
     var appearanceAssets: [PaperBackgroundAsset] {
-        [homeAppearance?.photo].compactMap { $0 } + (notebookCoverAppearances ?? [:]).values.compactMap(\.photo)
+        [homeAppearance?.photo, libraryAppearance?.photo].compactMap { $0 } + (savedAppearancePhotos ?? []) + (notebookCoverAppearances ?? [:]).values.compactMap(\.photo)
     }
     var dailyStickers: [DailyStickerRecord]? = nil
     var dailyRepresentatives:[String:UUID]? = nil
@@ -1392,6 +1394,8 @@ final class PersonalStore: ObservableObject {
         previous.savedLayouts=notebook.savedLayouts
         previous.savedCalendars=notebook.savedCalendars
         previous.homeAppearance=notebook.homeAppearance
+        previous.libraryAppearance=notebook.libraryAppearance
+        previous.savedAppearancePhotos=notebook.savedAppearancePhotos
         previous.notebookCoverAppearances=notebook.notebookCoverAppearances?.filter { key, _ in
             key == NotebookRef.diary.id || previous.books?.contains(where: { NotebookRef.custom($0.id).id == key }) == true
         }
@@ -1411,6 +1415,8 @@ final class PersonalStore: ObservableObject {
         next.savedLayouts=notebook.savedLayouts
         next.savedCalendars=notebook.savedCalendars
         next.homeAppearance=notebook.homeAppearance
+        next.libraryAppearance=notebook.libraryAppearance
+        next.savedAppearancePhotos=notebook.savedAppearancePhotos
         next.notebookCoverAppearances=notebook.notebookCoverAppearances?.filter { key, _ in
             key == NotebookRef.diary.id || next.books?.contains(where: { NotebookRef.custom($0.id).id == key }) == true
         }
@@ -1480,7 +1486,7 @@ final class PersonalStore: ObservableObject {
             if value.requiresEditorReader || value.requiresArtReader || value.requiresCompositionReader ||
                 value.requiresCaptureReader || value.dailyStickers != nil || value.dailyRepresentatives != nil ||
                 value.retainedDailyStickers != nil || value.books != nil ||
-                value.homeAppearance != nil || value.notebookCoverAppearances != nil ||
+                value.homeAppearance != nil || value.libraryAppearance != nil || value.savedAppearancePhotos != nil || value.notebookCoverAppearances != nil ||
                 (Array(value.pages.values) + Array((value.deletedPages ?? [:]).values))
                     .contains(where: { $0.items.contains { $0.decoration?.isKitArtwork == true } }) {
                 try Self.validateNotebook(value)
@@ -2105,10 +2111,15 @@ final class PersonalStore: ObservableObject {
 
     func theme(_ theme: PaperTheme) throws { try write { $0.theme = theme } }
 
-    func setHomeAppearance(_ appearance: HomeAppearance) throws {
+    func setHomeAppearance(_ appearance: HomeAppearance, library: Bool = false) throws {
         guard appearance.valid, appearance.photo.map({ notebook.appearanceAssets.contains($0) || paperBackgroundAssets.contains($0) }) ?? true,
               pendingPlacement == nil, !stagingPlacement else { throw PersonalStorageError.invalid }
-        try write(record: false) { $0.homeAppearance = appearance }
+        try write(record: false) { value in
+            Self.retainAppearancePhoto(value.homeAppearance?.photo, in: &value)
+            Self.retainAppearancePhoto(value.libraryAppearance?.photo, in: &value)
+            Self.retainAppearancePhoto(appearance.photo, in: &value)
+            if library { value.libraryAppearance = appearance } else { value.homeAppearance = appearance }
+        }
     }
 
     func setNotebookCoverAppearance(_ appearance: NotebookCoverAppearance, for ref: NotebookRef) throws {
@@ -2124,7 +2135,18 @@ final class PersonalStore: ObservableObject {
 
     /// Appearance photos share the same immutable media directory and atomic
     /// manifest transaction. They do not become journal pages or library stickers.
-    func importHomeAppearancePhoto(_ data: Data, draft: HomeAppearance) throws -> HomeAppearance {
+    private static func retainAppearancePhoto(_ asset: PaperBackgroundAsset?, in value: inout PersonalNotebook) {
+        guard let asset else { return }
+        var saved = value.savedAppearancePhotos ?? []
+        if !saved.contains(asset) { saved.append(asset); value.savedAppearancePhotos = saved }
+    }
+
+    var reusableAppearancePhotos: [PaperBackgroundAsset] {
+        var seen = Set<PaperBackgroundAsset>()
+        return notebook.appearanceAssets.filter { seen.insert($0).inserted }
+    }
+
+    func importHomeAppearancePhoto(_ data: Data, draft: HomeAppearance, library: Bool = false) throws -> HomeAppearance {
         guard PaperBackgroundAsset.validImage(data), pendingPlacement == nil, !stagingPlacement else {
             throw PersonalStorageError.invalid
         }
@@ -2134,7 +2156,12 @@ final class PersonalStore: ObservableObject {
         next.source = .photo
         guard next.valid else { throw PersonalStorageError.invalid }
         try withDurableMediaFiles(stills: [asset.still: data], movies: [:]) {
-            try write(record: false) { $0.homeAppearance = next }
+            try write(record: false) { value in
+                Self.retainAppearancePhoto(value.homeAppearance?.photo, in: &value)
+                Self.retainAppearancePhoto(value.libraryAppearance?.photo, in: &value)
+                Self.retainAppearancePhoto(asset, in: &value)
+                if library { value.libraryAppearance = next } else { value.homeAppearance = next }
+            }
         }
         return next
     }
@@ -6215,7 +6242,8 @@ final class PersonalStore: ObservableObject {
               Set(definitionIDs).count==definitionIDs.count else{throw PersonalStorageError.invalid}
         let records = value.dailyStickers ?? []
         let backgroundAssets=value.appearanceAssets+(value.paperBackgrounds ?? [])+pages.compactMap(\.paperBackground)
-        guard value.homeAppearance?.valid ?? true,
+        guard value.homeAppearance?.valid ?? true, value.libraryAppearance?.valid ?? true,
+              Set((value.savedAppearancePhotos ?? []).map(\.id)).count == (value.savedAppearancePhotos ?? []).count,
               (value.notebookCoverAppearances ?? [:]).allSatisfy({ key, style in
                   style.valid && (key == NotebookRef.diary.id || books.contains { NotebookRef.custom($0.id).id == key })
               }) else { throw PersonalStorageError.invalid }
