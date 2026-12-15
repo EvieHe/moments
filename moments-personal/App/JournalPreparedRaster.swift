@@ -120,6 +120,11 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
             guard !suspended,scenePhase == .active,Self.fitsBudget(size:size,scale:displayScale) else{return}
             if let image=JournalPreparedRasterCache.shared.image(request) {resolved=image;resolvedRequest=request;return}
             let epoch=store.previewCacheEpoch
+            do {
+                try await Task.sleep(for:.milliseconds(250))
+                while !canPrepare() {try await Task.sleep(for:.milliseconds(100))}
+                try Task.checkCancellation()
+            } catch{return}
             var loaded:[String:UIImage]=[:]
             let tiers=Dictionary(inputs.map{($0.key,$0.tier)},uniquingKeysWith:{ $0.rawValue >= $1.rawValue ? $0:$1 })
             for (asset,tier) in tiers {
@@ -128,7 +133,6 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
             }
             // One-shot main-actor rendering only during an idle window.
             do {
-                try await Task.sleep(for:.milliseconds(250))
                 while !canPrepare() || !JournalPreparedRasterCache.shared.reserve() {
                     try await Task.sleep(for:.milliseconds(100))
                 }

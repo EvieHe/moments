@@ -4529,6 +4529,80 @@ final class PersonalNavigationTests: XCTestCase {
         }
     }
 
+    /// Opt-in, deterministic synthetic workload; not added to the usual
+    /// fast CI critical path. Existing correctness tests remain mandatory.
+    @MainActor
+    func testPerformanceDensePagerAndReader() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MOMENTS_RUN_PERF_BENCHMARK"]=="1",
+                         "Run via verify-performance-native.sh")
+        continueAfterFailure=false
+        let app=XCUIApplication()
+        app.launchEnvironment["MOMENTS_UI_RUN"]=UUID().uuidString
+        app.launchEnvironment["MOMENTS_UI_PERFORMANCE_FIXTURE"]="1"
+        app.launchEnvironment["MOMENTS_PERF_TRACE"]="1"
+        app.launch()
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX");formatter.calendar=Calendar(identifier:.gregorian)
+        formatter.dateFormat="yyyy-MM-dd"
+        let day=formatter.string(from:Date())
+        let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout:20))
+        let rail=app.scrollViews["daily-ribbon-"+day].firstMatch
+        app.buttons["day-"+day].tap()
+        for _ in 0..<5 where !rail.isHittable {browse.swipeUp()}
+        XCTAssertTrue(rail.exists && rail.isHittable)
+        let railStart=ProcessInfo.processInfo.systemUptime
+        for _ in 0..<8 {rail.swipeLeft()}
+        for _ in 0..<8 {rail.swipeRight()}
+        let railSeconds=ProcessInfo.processInfo.systemUptime-railStart
+        openLibrary(app,section:"Journals")
+        let viewport=app.descendants(matching:.any)["book-pages-viewport"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout:10))
+        func centered(_ key:String) {
+            let cover=app.buttons["cover-"+key]
+            let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+                cover.exists && cover.isHittable && abs(cover.frame.midX-app.frame.midX)<=3
+            },object:cover)
+            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:10),.completed)
+        }
+        centered(day)
+        let pagingStart=ProcessInfo.processInfo.systemUptime
+        for index in 1..<50 {
+            viewport.swipeLeft()
+            let date=try XCTUnwrap(formatter.calendar.date(byAdding:.day,value:-index,to:Date()))
+            centered(formatter.string(from:date))
+            XCTAssertFalse(app.buttons["journal-done"].exists)
+        }
+        let pagingSeconds=ProcessInfo.processInfo.systemUptime-pagingStart
+        let last=formatter.string(from:try XCTUnwrap(formatter.calendar.date(byAdding:.day,value:-49,to:Date())))
+        let cover=app.buttons["cover-"+last]
+        let flightStart=ProcessInfo.processInfo.systemUptime
+        for _ in 0..<20 {
+            cover.tap()
+            XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
+            returnFromNotebookReader(app)
+            centered(last)
+        }
+        let flightSeconds=ProcessInfo.processInfo.systemUptime-flightStart
+        cover.tap();enterNotebookEditor(app)
+        let objects=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@","paper-object-"))
+        XCTAssertGreaterThanOrEqual(objects.count,20)
+        let sticker=try XCTUnwrap(objects.allElementsBoundByIndex.first(where:{$0.label=="Placed sticker" && $0.isHittable}))
+        let dragStart=ProcessInfo.processInfo.systemUptime
+        for _ in 0..<5 {
+            let point=sticker.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+            point.press(forDuration:0.05,thenDragTo:point.withOffset(CGVector(dx:10,dy:0)))
+            XCTAssertEqual(app.state,.runningForeground)
+        }
+        let dragSeconds=ProcessInfo.processInfo.systemUptime-dragStart
+        let summary="rail_16_swipes_s=\(railSeconds)\\npager_49_swipes_s=\(pagingSeconds)\\nreader_20_cycles_s=\(flightSeconds)\\neditor_5_drags_s=\(dragSeconds)"
+        let attachment=XCTAttachment(string:summary)
+        attachment.name="MomentsPerformanceWallTimes";attachment.lifetime = .keepAlways
+        add(attachment)
+        // Wall times include XCTest synchronization and gestures; use the
+        // app signposts/Instruments for actual per-frame timing and hitches.
+    }
+
     @MainActor
     private func mixedJournalBackup(twoPhotos: Bool = false) throws -> (day: String, data: Data) {
         let date = DateFormatter()

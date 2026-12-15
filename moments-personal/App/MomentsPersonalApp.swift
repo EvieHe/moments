@@ -20,7 +20,10 @@ struct MomentsPersonalApp: App {
             let needsFixture = !files.fileExists(atPath: root.appendingPathComponent("Notebook.json").path)
             let testStore = PersonalStore(root: root)
             if needsFixture {
-                if environment["MOMENTS_UI_DENSE_PHOTOS"] == "1" {
+                if environment["MOMENTS_UI_PERFORMANCE_FIXTURE"] == "1" {
+                    do { try JournalPerformanceFixture.seed(testStore) }
+                    catch { preconditionFailure("Performance fixture failed: \(error)") }
+                } else if environment["MOMENTS_UI_DENSE_PHOTOS"] == "1" {
                     // Never transport multi-megabyte JPEG fixtures through a
                     // launch environment. Seed the isolated test store using
                     // the production import transaction instead.
@@ -74,6 +77,9 @@ struct MomentsPersonalApp: App {
             PersonalRoot(store: store)
                 .environment(\.locale, MomentL10n.locale)
                 .preferredColorScheme(.light)
+                #if DEBUG || (targetEnvironment(simulator) && MOMENTS_RELEASE_UI_FIXTURES)
+                .modifier(JournalPerformanceProbeModifier())
+                #endif
         }
     }
 }

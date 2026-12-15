@@ -41,7 +41,8 @@ struct JournalNativeMovie:UIViewRepresentable {
                     let asset=AVURLAsset(url:copy)
                     let duration=try await asset.load(.duration).seconds
                     try Task.checkCancellation()
-                    guard self.token==id,duration.isFinite,duration>0 else{return}
+                    guard self.token==id else{return}
+                    guard duration.isFinite,duration>0 else{failed();return}
                     let player=AVQueuePlayer()
                     player.isMuted=true
                     let item=AVPlayerItem(asset:asset)

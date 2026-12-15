@@ -458,6 +458,50 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertEqual(store.pageKeys(ref),[first,second])
     }
 
+    func testStaticRunPartitionKeepsEveryObjectAndZOrder() {
+        func layer(locked:Bool)->PersonalLayer {
+            var item=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center)
+            item.kind = .sticker;item.locked=locked
+            return item
+        }
+        let first=(0..<3).map{_ in layer(locked:true)}
+        let moving=layer(locked:false)
+        var clip=layer(locked:true);clip.photoMovie=String(repeating:"b",count:64)
+        let last=(0..<4).map{_ in layer(locked:true)}
+        let input=first+[moving,clip]+last
+        let runs=JournalPreparedLayerRun.partition(input,enabled:true)
+        XCTAssertEqual(runs.flatMap(\.layers).map(\.id),input.map(\.id))
+        XCTAssertEqual(runs.filter(\.prepared).map{$0.layers.count},[3,4])
+        XCTAssertFalse(JournalPreparedLayerRun.artworkEligible(clip))
+        XCTAssertEqual(JournalPreparedLayerRun.partition(input,enabled:false).count,input.count)
+    }
+
+    func testRealtimePagePreviewDoesNotCrossDayAndClearsOnCommit() {
+        let state=EditorRealtimePreview()
+        var base=PersonalPage();base.paperRatio = .portrait
+        let layer=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center)
+        base.items=[layer]
+        var pair=base;pair.items[0].at=LayerPoint(x:0.4,y:0.5)
+        state.setPair(pair,day:"2026-12-15")
+        XCTAssertEqual(state.page.applying(to:base,day:"2026-12-15",allowGroup:true),pair)
+        XCTAssertEqual(state.page.applying(to:base,day:"2026-12-14",allowGroup:true),base)
+        state.clearPair()
+        XCTAssertEqual(state.page.applying(to:base,day:"2026-12-15",allowGroup:true),base)
+        var width=layer;width.scale=0.8
+        state.setWidth(width,day:"2026-12-15")
+        XCTAssertEqual(state.page.applying(to:base,day:"2026-12-15",allowGroup:true).items.first,width)
+        state.clearAll()
+        XCTAssertEqual(state.page,EditorRealtimePreview.PageSample())
+    }
+
+    func testNativeVideoPolicyRejectsCompositedSurfaces() {
+        XCTAssertTrue(JournalVideoRenderPolicy.nativeAllowed(explicit:true,blur:0,hasMaterial:false))
+        XCTAssertFalse(JournalVideoRenderPolicy.nativeAllowed(explicit:false,blur:0,hasMaterial:false))
+        XCTAssertFalse(JournalVideoRenderPolicy.nativeAllowed(explicit:true,blur:1,hasMaterial:false))
+        XCTAssertFalse(JournalVideoRenderPolicy.nativeAllowed(explicit:true,blur:0,hasMaterial:true))
+        XCTAssertFalse(JournalVideoRenderPolicy.nativeAllowed(explicit:true,blur:.nan,hasMaterial:false))
+    }
+
     func testObjectDragPresentationRejectsInvalidAndResets() {
         let state=EditorObjectDragPresentation()
         let paper=CGRect(x:0,y:0,width:340,height:453)
