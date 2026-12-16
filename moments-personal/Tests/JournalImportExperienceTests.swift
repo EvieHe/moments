@@ -365,6 +365,20 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(JournalCreationCapacity.photoLimit(stickers:3,templateCapacity:29),26)
     }
 
+    func testV4StickerSweepSelectionUsesPhysicalOrderAndCapacity() {
+        let library=["left","middle","right","other"]
+        let selected=Set(["left","middle","right","other"])
+        let ordered=JournalCreationSelectionOrder.applying(selected,to:[],visits:["right","middle","left","other"],fallback:library,limit:3)
+        XCTAssertEqual(ordered,["right","middle","left"])
+        let removed=JournalCreationSelectionOrder.applying(Set(["right","left"]),to:ordered,visits:["middle"],fallback:library,limit:3)
+        XCTAssertEqual(removed,["right","left"])
+        XCTAssertEqual(JournalCreationSelectionOrder.applying(Set(["left","right","other"]),to:removed,visits:["other"],fallback:library,limit:3),["right","left","other"])
+        // Lowering a limit never drops previously selected items silently;
+        // the next event can remove one or more to regain valid capacity.
+        XCTAssertEqual(JournalCreationSelectionOrder.applying(Set(ordered),to:ordered,visits:[],fallback:library,limit:1),ordered)
+        XCTAssertEqual(JournalCreationSelectionOrder.applying(Set(["right"]),to:ordered,visits:[],fallback:library,limit:1),["right"])
+    }
+
     func testV4SelectionPermutationKeepsRepeatedSubjectOrdinalsAndRetryOrder() {
         // Store order: source A's two subjects, source C, then sticker B.
         XCTAssertEqual(JournalCreationSelectionOrder.permutation(preferred:["A","B","C"],canonical:["A","A","C","B"]),[0,1,3,2])

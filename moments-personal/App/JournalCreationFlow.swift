@@ -35,6 +35,17 @@ enum JournalCreationPurpose: String, CaseIterable, Identifiable {
 /// Maps selected media to the canonical store input without collapsing several
 /// extracted subjects from the same source. Equal keys retain ordinal order.
 enum JournalCreationSelectionOrder {
+    /// Selection events are applied synchronously in physical visit order.
+    /// An already legal selection is never truncated by a later limit change.
+    static func applying(_ proposed:Set<String>,to current:[String],visits:[String],fallback:[String],limit:Int)->[String] {
+        var result=current.filter(proposed.contains)
+        var seen=Set(result)
+        for id in visits+fallback where proposed.contains(id) && !seen.contains(id) {
+            guard result.count<limit else{break}
+            result.append(id);seen.insert(id)
+        }
+        return result
+    }
     static func permutation<Key:Hashable>(preferred:[Key],canonical:[Key])->[Int] {
         var rank:[Key:Int]=[:]
         for key in preferred where rank[key]==nil {rank[key]=rank.count}
@@ -181,8 +192,27 @@ struct JournalCreationStickerSelection: View {
     @State private var query = ""
     @State private var collection: UUID?
     @State private var sweep = StickerSweepController()
-    @State private var selected: Set<String> = []
+    @State private var sweepBaseline:[String]?
     @Environment(\.scenePhase) private var scenePhase
+
+    private var selected:Set<String> {Set(ids)}
+    private var orderedSelection:Binding<Set<String>> {
+        Binding(get:{Set(ids)},set:{applySelection($0,fromSweep:true)})
+    }
+    private func applySelection(_ proposed:Set<String>,fromSweep:Bool=false) {
+        // UIKit's binding setter runs before finish() clears visitOrder;
+        // onChange of a Set can be coalesced after the gesture ends.
+        if fromSweep && sweep.active {
+            if sweepBaseline==nil {sweepBaseline=ids}
+        } else {
+            if fromSweep,let baseline=sweepBaseline,Set(baseline)==proposed {
+                ids=baseline;sweepBaseline=nil;return
+            }
+            sweepBaseline=nil
+        }
+        ids=JournalCreationSelectionOrder.applying(proposed,to:ids,
+            visits:fromSweep ? sweep.visitOrder:[],fallback:records.map(\.id),limit:limit)
+    }
 
     private var records: [PersonalSticker] {
         store.notebook.stickers.values.filter {
@@ -217,8 +247,10 @@ struct JournalCreationStickerSelection: View {
                         ForEach(records) { record in
                             Button {
                                 guard !sweep.suppressTap else { return }
-                                if selected.contains(record.id) { selected.remove(record.id) }
-                                else if selected.count < limit { selected.insert(record.id) }
+                                var next=selected
+                                if next.contains(record.id) {next.remove(record.id)}
+                                else if next.count<limit {next.insert(record.id)}
+                                applySelection(next)
                             } label: {
                                 CollectionStickerArtwork(store: store, id: record.id, tier: .small)
                                     .frame(height: 78)
@@ -237,12 +269,12 @@ struct JournalCreationStickerSelection: View {
                             .background { StickerSweepFrame(id: record.id) }
                         }
                     }
-                    .background { StickerSweepProbe(controller:sweep,selection:$selected,enabled:true) }
+                    .background { StickerSweepProbe(controller:sweep,selection:orderedSelection,enabled:true) }
                     .padding(16)
                 }
                 .coordinateSpace(name: StickerSweepFrame.space)
                 .onPreferenceChange(StickerSweepFrames.self) { frames in
-                    if let adjusted = sweep.updateFrames(frames) { selected = adjusted }
+                    if let adjusted=sweep.updateFrames(frames) {applySelection(adjusted,fromSweep:true)}
                 }
             }
             HStack(spacing:8) {
@@ -263,23 +295,10 @@ struct JournalCreationStickerSelection: View {
         }
         .padding(.bottom, 12)
         .padding(.horizontal, 12)
-        .onAppear { selected = Set(ids) }
-        .onChange(of:ids) {_,next in
-            if Set(next) != selected {selected=Set(next)}
-        }
-        .onChange(of: selected) { _, next in
-            if next.count > limit && next.count>=ids.count {
-                selected = Set(ids)
-                return
-            }
-            let retained = ids.filter(next.contains)
-            let previouslySelected = Set(retained)
-            ids = retained + records.map(\.id).filter { next.contains($0) && !previouslySelected.contains($0) }
-        }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active, let restored = sweep.cancel() { selected = restored }
+            if phase != .active,let restored=sweep.cancel() {applySelection(restored,fromSweep:true)}
         }
-        .onDisappear { sweep.abandon() }
+        .onDisappear {sweep.abandon();sweepBaseline=nil}
     }
 }
 
