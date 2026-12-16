@@ -1,0 +1,231 @@
+name: Verify Theo Garden browser
+
+on:
+  push:
+    branches:
+      - feat/mvp-v1-cloudbase
+    paths:
+      - '.github/workflows/verify-garden-browser.yml'
+  workflow_dispatch:
+
+env:
+  CLOUDBASE_ENV_ID: moments1-d0ginpt1r80945f2c
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Inspect CloudBase access interstitial
+        run: |
+          set -euo pipefail
+          URL="https://${CLOUDBASE_ENV_ID}-1308498768.tcloudbaseapp.com/garden/diary.html?year=2026&month=2"
+          curl --silent --show-error -H 'Sec-Fetch-Mode: navigate' "$URL" -o /tmp/interstitial.html || true
+          python - <<'PY'
+          import re
+          html=open('/tmp/interstitial.html','r',encoding='utf-8',errors='ignore').read()
+          for pattern in [r'<form[^>]*>', r'<button[^>]*>.*?</button>', r'<a[^>]*>.*?</a>', r'document\.cookie[^;]*;', r'location[^;]*;', r'fetch\([^;]*;']:
+              hits=re.findall(pattern,html,re.S|re.I)
+              for hit in hits[:20]:
+                  print(re.sub(r'\s+',' ',hit)[:1000])
+          PY
+      - run: |
+          npm install --no-save playwright@latest
+          npx playwright install --with-deps chromium
+      - name: Verify February Diary in deployed site
+        env:
+          GARDEN_SITE_PASS: ${{ secrets.GARDEN_SITE_PASS }}
+        run: |
+          node <<'NODE'
+          const { chromium } = require('playwright');
+          (async () => {
+            const envId = process.env.CLOUDBASE_ENV_ID;
+            const site = `https://${envId}-1308498768.tcloudbaseapp.com/garden`;
+            const apiBase = `https://${envId}.service.tcloudbase.com/garden-api`;
+
+            const login = await fetch(apiBase + '/login', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ user: 'Evie', pass: process.env.GARDEN_SITE_PASS })
+            });
+            if (!login.ok) throw new Error(`API login failed: ${login.status}`);
+            const { token } = await login.json();
+            if (!token) throw new Error('No session token');
+
+            const browser = await chromium.launch({ headless: true });
+            const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+            const failed = [];
+            const badResponses = [];
+            const pageErrors = [];
+            const consoleErrors = [];
+            page.on('requestfailed', req => failed.push({ url: req.url(), error: req.failure()?.errorText || '' }));
+            page.on('response', res => {
+              if (res.status() >= 400) badResponses.push({ status: res.status(), url: res.url() });
+            });
+            page.on('pageerror', err => pageErrors.push(String(err)));
+            page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+
+            await page.addInitScript(t => {
+              localStorage.setItem('garden_session_token', t);
+              localStorage.setItem('garden_session_user', 'Evie');
+            }, token);
+
+            let nav = await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            if ((await page.title()) === '风险提醒' || (await page.locator('body').innerText()).includes('确定访问')) {
+              await page.waitForTimeout(1200);
+              const confirm = page.locator('#submitBtn');
+              if (await confirm.count()) {
+                const before = page.url();
+                await confirm.click();
+                await page.waitForTimeout(1800);
+                console.log('Interstitial click:', JSON.stringify({ before, after: page.url(), title: await page.title() }));
+                if ((await page.title()) === '风险提醒') {
+                  await page.evaluate(() => document.querySelector('#submitBtn')?.click());
+                  await page.waitForTimeout(1800);
+                }
+                // The interstitial may redirect to root; navigate back to the target
+                // after its confirmation state/cookie has been established.
+                nav = await page.goto(site + '/diary.html?year=2026&month=2', { waitUntil: 'domcontentloaded', timeout: 30000 });
+                await page.waitForSelector('.month-calendar[data-month="2026-02"]', { timeout: 15000 });
+                await page.waitForTimeout(2500);
+              }
+            }
+            console.log('Diary navigation:', JSON.stringify({
+              status: nav?.status() || null,
+              url: page.url(),
+              title: await page.title()
+            }));
+
+            await page.waitForFunction(() => {
+              const imgs=[...document.querySelectorAll('.month-calendar[data-month="2026-02"] .day.has-memory img')];
+              return imgs.length > 0 && imgs.every(img => img.complete && img.naturalWidth > 0);
+            }, null, { timeout: 20000 });
+            const snapshot = await page.evaluate(() => ({
+              bodyText: document.body?.innerText?.slice(0, 800) || '',
+              monthSections: [...document.querySelectorAll('.month-section')].map(x => x.dataset.month),
+              calendarMonths: [...document.querySelectorAll('.month-calendar')].map(x => x.dataset.month),
+              memoryDays: document.querySelectorAll('.month-calendar[data-month="2026-02"] .day.has-memory').length,
+              entries: document.querySelectorAll('.month-section[data-month="2026-02"] .memory-entry').length,
+              photos: document.querySelectorAll('.month-section[data-month="2026-02"] img[data-path]').length,
+              calendarThumbs: [...document.querySelectorAll('.month-calendar[data-month="2026-02"] .day.has-memory img')].map(img => ({
+                path: img.dataset.path || '',
+                src: img.currentSrc || img.src || '',
+                naturalWidth: img.naturalWidth,
+                naturalHeight: img.naturalHeight,
+                complete: img.complete,
+                rect: (() => { const r=img.getBoundingClientRect(); return {width:r.width,height:r.height}; })()
+              })),
+              moduleScripts: [...document.querySelectorAll('script[type="module"]')].map(x => x.src),
+              stylesheets: [...document.querySelectorAll('link[rel="stylesheet"]')].map(x => x.href)
+            }));
+
+            console.log('Diary DOM snapshot:', JSON.stringify(snapshot));
+            console.log('Bad responses:', JSON.stringify(badResponses));
+            console.log('Failed requests:', JSON.stringify(failed));
+            console.log('Page errors:', JSON.stringify(pageErrors));
+            console.log('Console errors:', JSON.stringify(consoleErrors));
+
+            if ((await page.title()) === '风险提醒') throw new Error('CloudBase risk interstitial was not dismissed');
+            if (!snapshot.calendarMonths.includes('2026-02')) throw new Error('February calendar did not render');
+            if (snapshot.memoryDays < 1) throw new Error('February calendar has zero memory days');
+            if (snapshot.entries < 1) throw new Error('February stream has zero entries');
+            const loadedThumbs = snapshot.calendarThumbs.filter(x => x.complete && x.naturalWidth > 0);
+            if (snapshot.calendarThumbs.length < 1) throw new Error('February calendar has no thumbnail image nodes');
+            if (loadedThumbs.length !== snapshot.calendarThumbs.length) throw new Error('Not all February calendar thumbnails loaded');
+            if (loadedThumbs.some(x => x.rect.width < 20 || x.rect.height < 20)) throw new Error('February calendar thumbnails have invalid visual bounds');
+
+            // Homepage must remain usable even before optional CloudBase visual
+            // assets are uploaded; it falls back to the checked-in Hero.
+            await page.goto(site + '/index.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            await page.waitForSelector('#gardenTitle', { timeout: 15000 });
+            await page.waitForFunction(() => {
+              const hero=[...document.querySelectorAll('[data-scene-image]')];
+              const world=document.querySelector('#worldScene');
+              const wrap=document.querySelector('#worldSceneWrap');
+              return hero.length >= 2
+                && hero.every(img => (img.currentSrc || img.src).includes('/garden-site-assets/hero-main.webp') && img.complete && img.naturalWidth > 0)
+                && wrap && !wrap.hidden
+                && world && (world.currentSrc || world.src).includes('/garden-site-assets/world-section.webp')
+                && world.complete && world.naturalWidth > 0;
+            }, null, { timeout: 20000 });
+            const home = await page.evaluate(() => ({
+              title: document.querySelector('#gardenTitle')?.textContent?.replace(/\s+/g,' ').trim(),
+              sceneImages: [...document.querySelectorAll('[data-scene-image]')].map(x => ({
+                src:x.currentSrc||x.src,
+                naturalWidth:x.naturalWidth,
+                complete:x.complete
+              })),
+              worldHidden: document.querySelector('#worldSceneWrap')?.hidden,
+              world: (() => {
+                const x=document.querySelector('#worldScene');
+                return x ? {src:x.currentSrc||x.src,naturalWidth:x.naturalWidth,complete:x.complete} : null;
+              })()
+            }));
+            console.log('Homepage browser acceptance:', JSON.stringify(home));
+            if (!home.title?.includes('THEO')) throw new Error('Homepage Hero copy missing');
+            if (home.sceneImages.length < 2 || home.sceneImages.some(x => !x.src || !x.complete || x.naturalWidth < 1)) throw new Error('Homepage Hero image missing');
+            if (home.worldHidden !== false || !home.world?.complete || home.world.naturalWidth < 1) throw new Error('Homepage second scene missing');
+
+            await page.goto(site + '/upload.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            await page.waitForSelector('#picker', { timeout: 15000 });
+            await page.waitForSelector('#livePicker', { timeout: 15000 });
+            const pickerState = await page.evaluate(() => {
+              const photos=document.querySelector('#picker');
+              const live=document.querySelector('#livePicker');
+              return {
+                photosMultiple:photos?.multiple,
+                photosAccept:photos?.accept||'',
+                liveMultiple:live?.multiple,
+                liveAccept:live?.accept||'',
+                hasUploadButton:Boolean(document.querySelector('#uploadAll'))
+              };
+            });
+            console.log('Quick upload browser acceptance:', JSON.stringify(pickerState));
+            if (!pickerState.photosMultiple || !pickerState.liveMultiple || !pickerState.liveAccept.includes('.mov') || !pickerState.hasUploadButton) {
+              throw new Error('Quick upload photo/live pickers are not configured correctly');
+            }
+            await page.setInputFiles('#livePicker', [
+              {
+                name:'IMG_9001.jpg',
+                mimeType:'image/jpeg',
+                buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')
+              },
+              {
+                name:'IMG_9001.mov',
+                mimeType:'video/quicktime',
+                buffer:Buffer.from('synthetic-live-photo-motion')
+              }
+            ]);
+            await page.waitForFunction(() => document.querySelector('#summary')?.textContent?.includes('1 个 Live Photo'), null, {timeout:15000});
+            const uploadPreview=await page.evaluate(()=>({
+              summary:document.querySelector('#summary')?.textContent||'',
+              days:document.querySelectorAll('.day').length,
+              liveBadges:document.querySelectorAll('.live').length
+            }));
+            console.log('Quick upload pairing acceptance:',JSON.stringify(uploadPreview));
+            if(uploadPreview.liveBadges !== 1 || uploadPreview.days < 1) throw new Error('Live Photo pair was not detected');
+
+            // The visual-asset manager is intentionally unlinked and Evie-only.
+            await page.goto(site + '/assets-admin.html', { waitUntil: 'domcontentloaded', timeout: 30000 });
+            await page.waitForSelector('#grid .card', { timeout: 15000 });
+            await page.waitForTimeout(1000);
+            const admin = await page.evaluate(() => ({
+              title: document.title,
+              cards: document.querySelectorAll('#grid .card').length,
+              inputs: document.querySelectorAll('#grid input[type="file"]').length,
+              buttons: document.querySelectorAll('#grid button').length
+            }));
+            console.log('Asset admin browser acceptance:', JSON.stringify(admin));
+            if (admin.cards !== 3 || admin.inputs !== 3 || admin.buttons !== 3) {
+              throw new Error('Visual asset admin did not expose exactly three managed slots');
+            }
+
+            await browser.close();
+          })().catch(err => {
+            console.error(err);
+            process.exit(1);
+          });
+          NODE
