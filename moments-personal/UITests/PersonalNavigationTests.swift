@@ -1658,6 +1658,94 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testV4CreateTurnEditAndReopenSamePage() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup()
+        let run=UUID().uuidString
+        let app=app(run:run,backup:fixture.data,language:"en")
+        func centered(_ host:XCUIApplication,_ cover:XCUIElement,_ position:String) {
+            let counter=host.buttons["notebook-page-jump"]
+            let ready=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+                counter.exists && counter.label == position && cover.exists && cover.isHittable &&
+                    abs(cover.frame.midX-host.frame.midX) <= 3
+            },object:cover)
+            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:10),.completed,position)
+        }
+        // A newly saved blank page precedes the existing dated photo page.
+        let plus=app.buttons["write-today"]
+        XCTAssertTrue(plus.waitForExistence(timeout:8));plus.tap()
+        let blank=app.buttons["creation-blank"]
+        XCTAssertTrue(blank.waitForExistence(timeout:8));blank.tap()
+        let done=app.buttons["journal-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:12));done.tap()
+        let first=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","cover-book:")).firstMatch
+        centered(app,first,"1 / 2")
+        let firstID=first.identifier
+        let secondID="cover-"+fixture.day
+        first.tap()
+        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
+        let photos=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","notebook-reader-photo-"))
+        let viewport=app.scrollViews["paper-viewport"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout:5))
+        XCTAssertFalse(photos.firstMatch.exists)
+        viewport.swipeLeft()
+        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout:8))
+        enterNotebookEditor(app)
+        let placed=app.descendants(matching:.any).matching(
+            NSPredicate(format:"label == %@ AND identifier BEGINSWITH %@","Placed photo","paper-object-"))
+        XCTAssertTrue(placed.firstMatch.waitForExistence(timeout:5))
+        let before=r4MediaIDs(app,label:"Placed photo")
+        XCTAssertEqual(before.count,1)
+        placed.firstMatch.tap()
+        tapScrollableEditorDockButton(app,identifier:"editor-photo-more")
+        let duplicate=app.buttons["photo-duplicate"]
+        XCTAssertTrue(duplicate.waitForExistence(timeout:5));duplicate.tap()
+        XCTAssertTrue(placed.element(boundBy:1).waitForExistence(timeout:5))
+        let after=r4MediaIDs(app,label:"Placed photo")
+        XCTAssertEqual(after.count,2)
+        XCTAssertTrue(before.isSubset(of:after))
+        done.tap()
+        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
+        for id in after {
+            let readerID=id.replacingOccurrences(of:"paper-object-",with:"notebook-reader-photo-")
+            XCTAssertTrue(app.buttons[readerID].waitForExistence(timeout:5))
+        }
+        returnFromNotebookReader(app)
+        centered(app,app.buttons[secondID],"2 / 2")
+
+        app.terminate()
+        let reopened=self.app(run:run,language:"en")
+        openLibrary(reopened,section:"Journals")
+        centered(reopened,reopened.buttons[secondID],"2 / 2")
+        reopened.buttons[secondID].tap()
+        enterNotebookEditor(reopened)
+        for id in after {
+            XCTAssertTrue(reopened.descendants(matching:.any)[id].firstMatch.waitForExistence(timeout:5))
+        }
+        XCTAssertEqual(r4MediaIDs(reopened,label:"Placed photo"),after)
+        reopened.buttons["journal-done"].tap()
+        XCTAssertTrue(reopened.buttons["journal-reader-edit"].waitForExistence(timeout:8))
+        let visiblePhoto=reopened.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","notebook-reader-photo-")).firstMatch
+        XCTAssertTrue(visiblePhoto.waitForExistence(timeout:5))
+        let reader=reopened.scrollViews["paper-viewport"].firstMatch
+        let start=reader.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.45))
+        start.press(forDuration:0.05,thenDragTo:reader.coordinate(withNormalizedOffset:CGVector(dx:0.82,dy:0.45)))
+        let turned=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in !visiblePhoto.exists },object:reopened)
+        XCTAssertEqual(XCTWaiter.wait(for:[turned],timeout:6),.completed)
+        // No Back tap or idle sleep to save the new bookmark on our behalf.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(reopened.wait(for:.runningBackground,timeout:5) || reopened.state == .runningBackgroundSuspended)
+        reopened.terminate()
+        let restored=self.app(run:run,language:"en")
+        openLibrary(restored,section:"Journals")
+        let original=restored.buttons[firstID]
+        centered(restored,original,"1 / 2")
+        original.tap()
+        enterNotebookEditor(restored)
+        XCTAssertTrue(r4MediaIDs(restored,label:"Placed photo").isEmpty)
+    }
+
+    @MainActor
     func testReaderPageTurnsReturnToExactPageAndCancelShortDrag() throws {
         let fixture=try mixedJournalBackup()
         var backup=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])

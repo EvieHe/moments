@@ -1476,6 +1476,8 @@ struct PersonalRoot: View {
                 // waiting for a native scroll to settle when suspended.
                 if capture.route == .home,activeBook != nil,let key=currentCover {
                     perform {try store.rememberPage(key)}
+                } else if case .paper(let day) = capture.route {
+                    rememberNotebookReaderPage(day)
                 }
             }
             if phase != .active {
@@ -5830,8 +5832,8 @@ struct PersonalRoot: View {
         .task(id: day) {
             guard notebookReaderSession else{return}
             do {try await Task.sleep(for:.milliseconds(400))} catch {return}
-            guard capture.route == .paper(day),currentCover==day else{return}
-            perform {try store.rememberPage(day)}
+            guard !Task.isCancelled else{return}
+            rememberNotebookReaderPage(day)
         }
         .task(id:(!editing && coverFlight==nil && readerTurn==nil && capture.held==nil) ? day:nil) {
             guard !editing,coverFlight==nil,readerTurn==nil,capture.held==nil else{return}
@@ -12746,6 +12748,22 @@ struct PersonalRoot: View {
         returnToPaperOrigin(day)
     }
 
+    // A drag can expose two pages. Only the committed route owns the bookmark.
+    private func rememberNotebookReaderPage(_ day:String) {
+        guard notebookReaderSession, capture.route == .paper(day), currentCover == day,
+              activeBook == store.bookRef(day) else {return}
+        perform {try store.rememberPage(day)}
+    }
+
+    // A new page can be absent from the pager until its first successful save.
+    // Seed the same position for the first frame and the subsequent focus request.
+    private func restoreNotebookFocus(_ key:String?, keys:[String]) {
+        currentCover = key
+        if let key,let index=keys.firstIndex(of:key) { notebookPagerMotion.primeInitialPage(index:index) }
+        bookFocusRequest = key.map { NotebookFocusRequest(key:$0,density:bookDensity) }
+        notebookFrameCache.values = [:]
+    }
+
     // Back and Done have resolved pending edits and draft prompts already.
     // Do not run them twice or persist navigation for a cancelled draft.
     private func returnToPaperOrigin(_ day:String) {
@@ -12756,12 +12774,12 @@ struct PersonalRoot: View {
             store.cancelCreationDraft(day)
             if cancelled,let origin=draftReturn,origin.key==day {restoreDraftReturn(origin)}
             if draftReturn?.key==day {draftReturn=nil}
-            if !cancelled,activeBook != nil, store.pageKeys(store.bookRef(day)).contains(day) {
-                try store.rememberPage(day)
-                currentCover = day
-                // Restore the exact page when the cover hierarchy remounts.
-                notebookFrameCache.values = [:]
-                bookFocusRequest = NotebookFocusRequest(key: day, density: bookDensity)
+            if !cancelled,activeBook == store.bookRef(day) {
+                let keys=bookKeys
+                if keys.contains(day) {
+                    try store.rememberPage(day)
+                    restoreNotebookFocus(day,keys:keys)
+                }
             }
             stopPaperImports()
             store.endHistory()
@@ -12789,12 +12807,10 @@ struct PersonalRoot: View {
         let origin=notebookReaderOrigin(day)
         let readerRect=capture.frames[.paper(day)]
         resetReaderTurn()
-        let valid = bookKeys.contains(day) ? day : bookKeys.first
+        let keys=bookKeys
+        let valid = keys.contains(day) ? day : keys.first
         if let valid { perform { try store.rememberPage(valid) } }
-        currentCover = valid
-        if let valid,let index=bookKeys.firstIndex(of:valid) { notebookPagerMotion.primeInitialPage(index:index) }
-        bookFocusRequest = valid.map { NotebookFocusRequest(key:$0,density:bookDensity) }
-        notebookFrameCache.values = [:]
+        restoreNotebookFocus(valid,keys:keys)
         notebookReaderSession = false; notebookReaderViewport = nil; coverOrigin = nil
         notebookReaderCollapsing=false
         capture.reset()
@@ -12852,6 +12868,8 @@ struct PersonalRoot: View {
                 typing = false
                 if !store.page(day).hasContent && !PageRef.isCustom(day) { capture.reset() }
             }
+            // Done may beat the reader's delayed bookmark write.
+            rememberNotebookReaderPage(day)
             // Successful ordinary editing is intentionally silent.
         }
     }
