@@ -1479,8 +1479,12 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(newBook.waitForExistence(timeout:8));newBook.tap()
         let name=app.textFields["import-notebook-name"]
         XCTAssertTrue(name.waitForExistence(timeout:5));name.tap();name.typeText("Temporary book")
-        let create=app.buttons["Create"]
-        XCTAssertTrue(create.waitForExistence(timeout:5));create.tap()
+        // The home action behind the sheet is also labelled Create.
+        // Scope to the notebook form without changing either app control.
+        let create=app.collectionViews.cells.buttons["Create"]
+        XCTAssertTrue(create.waitForExistence(timeout:5))
+        XCTAssertTrue(create.isEnabled)
+        create.tap()
         let blank=app.buttons["creation-blank"]
         XCTAssertTrue(blank.waitForExistence(timeout:8));blank.tap()
         let back=app.buttons["journal-back"]
