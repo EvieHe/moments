@@ -1381,6 +1381,15 @@ struct PersonalRoot: View {
                 if let receipt=importedPageReceipt,receipt.key==day {
                     importedPageReceipt=nil
                     finishOrdinaryImport(receipt.layers,day:day)
+                    if let recipe=receipt.pendingTemplate {
+                        if store.displayPage(day)==receipt.expectedPage,editing {
+                            studioWorkspaceTab = .templates
+                            editorSession.editorInspector = .studio
+                            _=stageStudio(recipe,keeping:nil,day:day)
+                        } else {
+                            show(MomentL10n.text("Page changed. Start a new preview."))
+                        }
+                    }
                 }
             } else if next == .home {
                 notebookReaderSession=false; notebookReaderViewport=nil; notebookReaderCollapsing=false
@@ -12816,7 +12825,10 @@ struct PersonalRoot: View {
         case .free,.collage,.template,.extract:
             let automatic=submission.purpose == .collage
             let hasContent = !submission.originals.isEmpty || !submission.stickers.isEmpty || !submission.extracted.isEmpty
+            guard (submission.page == nil) == (submission.baseline == nil) else{throw PersonalStorageError.invalid}
             if let key=submission.page,let baseline=submission.baseline {
+                guard submission.newBook==nil,store.canOpen(key),store.bookRef(key)==submission.notebook,
+                      store.displayPage(key)==baseline else{throw PersonalStorageError.invalid}
                 let prepared=submission.originals.map{JournalLayoutPreparedMedia.photo($0)}+submission.extracted
                 if hasContent {
                     let added=try store.appendCreationMedia(prepared,stickerIDs:submission.stickers,day:key,
@@ -12824,8 +12836,9 @@ struct PersonalRoot: View {
                     importedPageReceipt=JournalImportedPage(key:key,layers:added)
                 } else {
                     guard store.canOpen(key),store.displayPage(key)==baseline else{throw PersonalStorageError.invalid}
-                    if let template=submission.template {try store.applyStudio(template,day:key,expected:baseline)}
-                    importedPageReceipt=JournalImportedPage(key:key,layers:[])
+                    // Blank opens the original page. A template on existing
+                    // content is an editor preview, never a silent manifest write.
+                    importedPageReceipt=JournalImportedPage(key:key,layers:[],pendingTemplate:submission.template,expectedPage:baseline)
                 }
             } else if hasContent {
                 let result=try store.createImportedPage(submission.originals,in:submission.notebook,day:request.day,

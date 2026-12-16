@@ -32,6 +32,20 @@ enum JournalCreationPurpose: String, CaseIterable, Identifiable {
     var extracts: Bool { self == .extract || self == .collect || self == .readySticker || self == .daily }
 }
 
+/// Maps selected media to the canonical store input without collapsing several
+/// extracted subjects from the same source. Equal keys retain ordinal order.
+enum JournalCreationSelectionOrder {
+    static func permutation<Key:Hashable>(preferred:[Key],canonical:[Key])->[Int] {
+        var rank:[Key:Int]=[:]
+        for key in preferred where rank[key]==nil {rank[key]=rank.count}
+        for key in canonical where rank[key]==nil {rank[key]=rank.count}
+        return canonical.indices.sorted { lhs,rhs in
+            let a=rank[canonical[lhs]] ?? Int.max,b=rank[canonical[rhs]] ?? Int.max
+            return a == b ? lhs < rhs : a < b
+        }
+    }
+}
+
 struct JournalCreationSubmission {
     let purpose: JournalCreationPurpose
     let notebook: NotebookRef
@@ -44,7 +58,7 @@ struct JournalCreationSubmission {
     var template: MomentTemplate?
     var alsoCollect = false
     var dailyMetadata:[DailyPhotoMetadata?]=[]
-    // A permutation of original media followed by selected collection stickers.
+    // A permutation of originals, prepared subjects (source/ordinal), then collection stickers.
     var mediaOrder:[Int]?=nil
 }
 

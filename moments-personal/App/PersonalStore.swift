@@ -2964,8 +2964,18 @@ final class PersonalStore: ObservableObject {
                             day:String=PersonalDay.today,newBook:JournalBook?=nil,automatic:Bool=true,
                             template:MomentTemplate?=nil,stickerIDs:[String]=[],
                             extracted:[JournalLayoutPreparedMedia]=[],collect:Bool=false,mediaOrder:[Int]?=nil)throws->(key:String,layers:[PersonalLayer]) {
+        let containsOriginal = !picked.isEmpty || extracted.contains { item in
+            if case .photo = item {return true}
+            return false
+        }
+        let limit=template != nil ? 100 : (!automatic && !containsOriginal ? JournalFreeStickerImport.limit : 12)
         guard PersonalDay.date(day) != nil,day<=PersonalDay.today,
-              picked.count+stickerIDs.count+extracted.count<=(template != nil ? 100 : (!automatic && picked.isEmpty ? JournalFreeStickerImport.limit : 12)) else{throw PersonalStorageError.invalid}
+              !stagingPlacement,pendingPlacement==nil,
+              picked.count+stickerIDs.count+extracted.count<=limit else{throw PersonalStorageError.invalid}
+        if !picked.isEmpty && !extracted.isEmpty {
+            let all=picked.map{JournalLayoutPreparedMedia.photo($0)}+extracted
+            guard JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(all)) else{throw PersonalStorageError.invalid}
+        }
         var (stills,movies,incoming)=picked.isEmpty ? ([:],[:],[]) : try prepareImportedMedia(picked,maximumCount:template == nil ? 12:100)
         let prepared=try prepareCreationMedia(extracted)
         stills.merge(prepared.stills){current,_ in current}

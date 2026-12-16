@@ -95,6 +95,8 @@ struct JournalImportRequest:Identifiable {
 struct JournalImportedPage {
     let key:String
     let layers:[PersonalLayer]
+    var pendingTemplate:MomentTemplate?=nil
+    var expectedPage:PersonalPage?=nil
 }
 
 /// Keep previews small and separate from original import bytes. The system
@@ -1192,8 +1194,16 @@ struct JournalNewPageImportFlow:View {
         let keys=originalIndices.compactMap{sourceOrder.indices.contains($0) ? TemplatePick.original(sourceOrder[$0]):nil}+stickers.map{.sticker($0)}
         let count=originalIndices.count+stickers.count
         guard keys.count==count,Set(keys).count==count else{return Array(0..<count)}
-        let kept=templatePickOrder.filter{keys.contains($0)}
-        return (kept+keys.filter{!kept.contains($0)}).compactMap{keys.firstIndex(of:$0)}
+        return JournalCreationSelectionOrder.permutation(preferred:templatePickOrder,canonical:keys)
+    }
+
+    private func subjectPermutation(stickers:[String])->[Int] {
+        let keys=selectedSubjectIDs.compactMap { id in
+            sourceOrder.indices.contains(id.source) ? TemplatePick.original(sourceOrder[id.source]):nil
+        }+stickers.map{TemplatePick.sticker($0)}
+        // A missing source cannot be silently reinterpreted by the store.
+        guard keys.count==selectedSubjectIDs.count+stickers.count else{return []}
+        return JournalCreationSelectionOrder.permutation(preferred:templatePickOrder,canonical:keys)
     }
 
     private func freezeCreationSources() {
@@ -1253,7 +1263,9 @@ struct JournalNewPageImportFlow:View {
             extracted:action.extracts ? selectedSubjectMedia:[],
             template:action == .template ? recipe:nil,alsoCollect:action == .extract && alsoCollect,
             dailyMetadata:action == .daily ? selectedSubjectIDs.map{originalSubjectSet[$0.source]?.importMetadata}:[],
-            mediaOrder:includeSelection && !action.extracts ? templatePermutation(originalIndices:originals.isEmpty ? []:ordered.entries.keys.sorted(),stickers:stickerIDs):nil)
+            mediaOrder:includeSelection ? (action == .extract
+                ? subjectPermutation(stickers:stickerIDs)
+                : (!action.extracts ? templatePermutation(originalIndices:originals.isEmpty ? []:ordered.entries.keys.sorted(),stickers:stickerIDs):nil)):nil)
     }
 
     private func submitCreation(_ submission:JournalCreationSubmission) {

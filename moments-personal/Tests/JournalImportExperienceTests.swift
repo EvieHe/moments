@@ -354,6 +354,39 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(store.displayPage(edited).text,"First line")
     }
 
+    func testV4SelectionPermutationKeepsRepeatedSubjectOrdinalsAndRetryOrder() {
+        // Store order: source A's two subjects, source C, then sticker B.
+        XCTAssertEqual(JournalCreationSelectionOrder.permutation(preferred:["A","B","C"],canonical:["A","A","C","B"]),[0,1,3,2])
+        XCTAssertEqual(JournalCreationSelectionOrder.permutation(preferred:["B","A","C"],canonical:["A","C","B"]),[2,0,1])
+        XCTAssertEqual(JournalCreationSelectionOrder.permutation(preferred:["A","B","C"],canonical:["A","C"]),[0,1])
+        XCTAssertEqual(JournalCreationSelectionOrder.permutation(preferred:["A","B","C"],canonical:["A","C","B"]),[0,2,1])
+        XCTAssertEqual(JournalCreationSelectionOrder.permutation(preferred:["B","B"],canonical:["A","B","B","C"]),[1,2,0,3])
+    }
+
+    @MainActor
+    func testV4FreeAndCollageCommitRespectMixedMediaPermutation() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let a=creationPhoto(CGSize(width:80,height:120))
+        let b=creationPhoto(CGSize(width:120,height:80))
+        let c=creationPhoto(CGSize(width:60,height:60))
+        let id=try XCTUnwrap(store.collectCreationStickers([.sticker(.still(original:c,cutout:c))],scope:nil,day:PersonalDay.today).first)
+        let originals=[PickedPaperBackground(still:a,movie:nil),PickedPaperBackground(still:b,movie:nil)]
+        let expected=[PersonalStore.digest(a),id,PersonalStore.digest(b)]
+        for automatic in [false,true] {
+            let created=try store.createImportedPage(originals,in:.diary,automatic:automatic,stickerIDs:[id],mediaOrder:[0,2,1])
+            XCTAssertEqual(created.layers.map(\.sticker),expected)
+            XCTAssertEqual(Set(PersonalStore(root:root).displayPage(created.key).retainedItems.filter(\.hasMedia).map(\.sticker)),Set(expected))
+        }
+        let before=store.notebook
+        XCTAssertThrowsError(try store.createImportedPage(originals,in:.diary,automatic:false,stickerIDs:[id],mediaOrder:[0,0,1]))
+        XCTAssertEqual(store.notebook,before)
+        // A photo fallback from subject review is not a pure-sticker selection.
+        XCTAssertThrowsError(try store.createImportedPage([],in:.diary,automatic:false,stickerIDs:Array(repeating:id,count:12),extracted:[.photo(originals[0])]))
+        XCTAssertEqual(store.notebook,before)
+    }
+
     @MainActor
     func testFreeCreationAndTemplateOverflowRetainEveryOriginal() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
