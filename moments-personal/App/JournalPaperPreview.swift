@@ -230,7 +230,7 @@ struct JournalStaticCanvas: View {
         return preparedArtwork(art,item:item,image:image,stamp:stamp,alreadyTrimmed:alreadyTrimmed)
             .frame(width:stamp.width,height:stamp.height,alignment:.top)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
-            .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:order,enabled:sampleTime != nil ? !item.isDecoration:NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe),sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil,layer:item))
+            .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:order,enabled:sampleTime != nil ? !item.isEmptyPhotoFrame:NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe),sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil,layer:item))
             .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
             .modifier(NotebookReaderLayerInertia(layer:item,order:order))
             .environment(\.notebookPlaybackScope,notebookPlaybackScope?.layer(item.id))
@@ -335,7 +335,7 @@ struct JournalCoverPreview: View {
                 let extent=page.boardExtent()
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
-                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface,preparationID:page.paperRatio != nil && pagerContext != nil ? day:nil,miniature:miniature)
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface,preparationID:pagerContext != nil ? day:nil,miniature:miniature)
                     .background {
                         if let pagerContext,page.basePaperMaterial?.active == true {
                             JournalPreparedRaster(store:store,identity:day+"|base|"+theme.rawValue,signature:.surface(page),size:board.size,inputs:[],canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { _ in

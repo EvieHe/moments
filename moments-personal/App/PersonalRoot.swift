@@ -1157,6 +1157,7 @@ struct PersonalRoot: View {
                                                destination: flight.readerRect, progress: progress,
                                                sourcePresentation:notebookBrowsePresentation)
                                 .environment(\.notebookPlaybackScope,notebookPlaybackScope(flight.origin.day))
+                                .environment(\.notebookArrivalEligible,false)
                         }
                         .modifier(NotebookReaderReturnLift(progress:progress,enabled:flight.upwardReturn))
                     }
@@ -1178,6 +1179,7 @@ struct PersonalRoot: View {
                             if let key=flight.page,let artwork=flight.artwork {
                                 JournalCoverPreview(day:key,page:artwork,theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
                                     .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
+                                    .environment(\.notebookArrivalEligible,false)
                                     .modifier(NotebookBrowsePaperEdge(presentation:notebookBrowsePresentation,width:inner.width))
                             } else {Color.clear}
                         }
@@ -4796,7 +4798,7 @@ struct PersonalRoot: View {
         let extent = page.compositionExtent()
         let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:fitViewport)/max(1,extent.width))
         return NotebookReadPaper(page:page,board:board,theme:theme,store:store,play:notebookReaderSession && !reduceMotion)
-            .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:notebookReaderSession))
+            .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:false))
             .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(key):nil)
             .environment(\.notebookDefaultArrivalEnabled,homeMotionEnabled)
             .frame(maxWidth:.infinity,alignment:.top)
@@ -6410,7 +6412,7 @@ struct PersonalRoot: View {
 
     private func paperReveal(_ layer:PersonalLayer,day:String)->JournalRevealPhase {
         guard capture.route == .paper(day),capture.held == nil,!paperPinching,
-              !paperTouches.blocked,selection == nil,!typing,!layer.isDecoration else { return .immediate }
+              !paperTouches.blocked,selection == nil,!typing,!layer.isEmptyPhotoFrame else { return .immediate }
         if editing {
             if (editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio),revealReplay != nil {
                 return .arrival
@@ -6422,7 +6424,7 @@ struct PersonalRoot: View {
         }
         // A notebook transition already presented the completed sheet.
         // Never start its authored arrival recipe again on a reader remount.
-        return notebookReaderSession ? .immediate:.reveal
+        return notebookReaderSession || layer.isDecoration ? .immediate:.reveal
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
@@ -12500,6 +12502,7 @@ struct PersonalRoot: View {
                                     playBackground:abs(d)<1.5 && !reduceMotion,playbackSurface:.notebookPager,
                                     playForeground:abs(d)<1.5 && !reduceMotion,playAuthoredEffects:abs(d)<2.25 && !reduceMotion)
                     .environment(\.notebookPlaybackScope,notebookPlaybackScope(neighbor.key))
+                    .environment(\.notebookArrivalEligible,false)
             }
             .zIndex(-Double(abs(d)))
         }

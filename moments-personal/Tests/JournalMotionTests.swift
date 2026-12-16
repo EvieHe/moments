@@ -181,6 +181,53 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertNil(continuity.lastSample("asset-99"))
     }
 
+    @MainActor func testArrivalAdmissionDoesNotConsumeNeighborOrCancelledTurn() {
+        let session=NotebookPlaybackContinuity()
+        let window=NotebookPagerWindow()
+        let original=session.sessionID
+        window.update(0.9,settled:false)
+        XCTAssertNil(window.arrivalIndex)
+        XCTAssertNil(session.arrivalEpoch("b"))
+        window.update(0,settled:true)
+        XCTAssertEqual(window.arrivalIndex,0)
+        XCTAssertEqual(session.beginArrival("a",now:10),10)
+        window.update(1.02,settled:true)
+        XCTAssertEqual(window.arrivalIndex,1)
+        XCTAssertEqual(session.beginArrival("b",now:11),11)
+        XCTAssertEqual(session.beginArrival("a",now:12),10)
+        session.releaseFrames()
+        XCTAssertTrue(session.arrivalFinished("a",duration:0.5,now:12))
+        XCTAssertEqual(session.sessionID,original)
+        session.reset()
+        XCTAssertNil(session.arrivalEpoch("a"))
+        XCTAssertNotEqual(session.sessionID,original)
+        XCTAssertEqual(session.beginArrival("a",now:13),13)
+    }
+
+    func testNativeArrivalTracksPreserveSavedRecipeAndDecoration() {
+        let asset=PersonalLayer(sticker:"photo",at:.center,kind:.photo)
+        for effect in JournalPageRevealRecipe.Effect.allCases where effect != .none {
+            var recipe=JournalPageRevealRecipe.initial;recipe.effect=effect
+            for speed in JournalPageRevealRecipe.Speed.allCases {
+                recipe.speed=speed
+                for order in [0,1,29,59] {
+                    let track=NotebookArrivalTrack(recipe:recipe,layer:asset,order:order)
+                    XCTAssertEqual(track.delay,recipe.delay(order))
+                    XCTAssertEqual(track.duration,recipe.duration)
+                    XCTAssertEqual(track.scale,recipe.scale)
+                    XCTAssertEqual(track.lift,recipe.lift)
+                    XCTAssertEqual(track.progress(elapsed:track.end+1),1)
+                    XCTAssertEqual(track.progress(elapsed:track.delay),0,accuracy:0.001)
+                }
+            }
+        }
+        var recipe=JournalPageRevealRecipe.initial
+        let decoration=PersonalLayer(sticker:"",at:.center,kind:.decoration)
+        XCTAssertTrue(NotebookArrivalPolicy.eligible(decoration,authored:recipe))
+        recipe.effect = .none
+        XCTAssertFalse(NotebookArrivalPolicy.eligible(decoration,authored:recipe))
+    }
+
     func testDefaultReaderArrivalDoesNotOverrideAuthoredNone() {
         XCTAssertEqual(NotebookArrivalPolicy.resolved(nil).effect,.together)
         var authored=JournalPageRevealRecipe.initial;authored.effect = .none

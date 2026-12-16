@@ -185,14 +185,25 @@ extension EnvironmentValues {
 /// collection builder; only quarter-page boundary changes do.
 @MainActor
 final class NotebookPagerWindow:ObservableObject {
-    @Published private(set) var position:CGFloat=0
+    private struct Snapshot:Equatable {
+        var position:CGFloat=0
+        var arrivalIndex:Int?
+    }
+    @Published private var snapshot=Snapshot()
+    var position:CGFloat {snapshot.position}
+    var arrivalIndex:Int? {snapshot.arrivalIndex}
+    static func admittedIndex(_ position:CGFloat,settled:Bool)->Int? {
+        guard settled,position.isFinite,position>=(-0.15),position<Double(Int.max/2),
+              abs(position-position.rounded())<=0.15 else{return nil}
+        return max(0,Int(position.rounded()))
+    }
     static func bucket(_ position:CGFloat)->CGFloat {
         guard position.isFinite else{return 0}
         return (position*4).rounded(.down)/4
     }
-    func update(_ value:CGFloat) {
-        let next=Self.bucket(value)
-        if position != next {position=next}
+    func update(_ value:CGFloat,settled:Bool=false) {
+        let next=Snapshot(position:Self.bucket(value),arrivalIndex:Self.admittedIndex(value,settled:settled))
+        if snapshot != next {snapshot=next}
     }
 }
 struct NotebookPagerLayerContext {
@@ -323,7 +334,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         lastScrollActivity=ProcessInfo.processInfo.systemUptime
         previousOffset = view.contentOffset.x + view.adjustedContentInset.left
         sample = Sample(position: previousOffset / self.stride)
-        window.update(sample.position)
+        window.update(sample.position,settled:false)
         let display = CADisplayLink(target: self, selector: #selector(tick(_:)))
         display.add(to: .main, forMode: .common)
         link = display
@@ -357,8 +368,9 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
             lastScrollActivity=ProcessInfo.processInfo.systemUptime
         }
         if next != sample { sample = next }
-        window.update(next.position)
-        if !moving && spring.displacement == 0 && spring.velocity == 0 { display.isPaused = true }
+        let settled = !moving && !scroll.isTracking && stripStart==nil
+        window.update(next.position,settled:settled)
+        if settled && spring.displacement == 0 && spring.velocity == 0 { display.isPaused = true }
     }
 }
 /// The native rail supplies real page targets and scroll physics; artwork
@@ -410,7 +422,7 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
                     let playback=NotebookPagePlayback.visible(distance:distance,opacity:1,enabled:playbackEnabled)
                     content(item.key,item.index,page)
                         .environment(\.notebookPagePlayback,playback)
-                        .environment(\.notebookArrivalEligible,abs(distance)<1.5)
+                        .environment(\.notebookArrivalEligible,window.arrivalIndex==item.index)
                         .environment(\.notebookDefaultArrivalEnabled,!reduced)
                         .environment(\.journalMotionLoad,max(1,load))
                         .environment(\.notebookPagerLayerContext,NotebookPagerLayerContext(motion:motion,index:item.index,reduced:reduced))
@@ -629,6 +641,12 @@ final class NotebookPlaybackContinuity {
     // Unlike a decoder cache, an authored arrival must not replay just
     // because many images were decoded. One timestamp per page/session.
     private var arrivalEpochs:[String:TimeInterval]=[:]
+    private(set) var sessionID=UUID()
+    func arrivalEpoch(_ page:String)->TimeInterval? {arrivalEpochs[page]}
+    func arrivalFinished(_ page:String,duration:Double,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->Bool {
+        guard let epoch=arrivalEpochs[page] else{return false}
+        return now-epoch>=duration
+    }
     private var recent:[String]=[]
     private var frameKeys:[String:String]=[:]
     private let images=NSCache<NSString,UIImage>()
@@ -677,6 +695,7 @@ final class NotebookPlaybackContinuity {
         frameKeys.removeAll();recent.removeAll();images.removeAllObjects()
     }
     func reset() {
+        sessionID=UUID()
         phases.reset();arrivalEpochs.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
     }
 }
