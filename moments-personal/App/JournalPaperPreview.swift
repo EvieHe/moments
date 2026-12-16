@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreImage
 
 /// Same date/title hierarchy in the editable board, preview and exported paper.
 struct JournalPaperHeader: View {
@@ -400,6 +401,97 @@ struct NotebookPagerPaper:View,Equatable {
     var body:some View {
         JournalCoverPreview(day:day,page:page,theme:theme,store:store,
             fullPage:true,revealPhase:.immediate,playBackground:false,playbackSurface:.notebookPager)
+    }
+}
+
+/// A tiny, preblurred still for the immersive rail. Immutable media digests
+/// share the same bounded cache; no full-resolution image, video or blur
+/// filter is evaluated during a scroll sample.
+@MainActor
+private final class NotebookAmbientRaster {
+    static let shared=NotebookAmbientRaster()
+    private let cache=NSCache<NSString,UIImage>()
+    private lazy var context=CIContext(options:[.useSoftwareRenderer:true])
+    private init(){cache.countLimit=48;cache.totalCostLimit=512*1024}
+    func cached(_ key:String)->UIImage? {cache.object(forKey:key as NSString)}
+    func image(_ source:UIImage,key:String)->UIImage? {
+        if let cached=cached(key) {return cached}
+        guard source.size.width>0,source.size.height>0 else{return nil}
+        // Draw oriented pixels at a maximum edge of 48px, then apply a
+        // strong Gaussian blur once; Core Animation scales the static result.
+        let scale=48/max(source.size.width,source.size.height)
+        let size=CGSize(width:max(1,(source.size.width*scale).rounded()),height:max(1,(source.size.height*scale).rounded()))
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        let small=UIGraphicsImageRenderer(size:size,format:format).image{_ in
+            source.draw(in:CGRect(origin:.zero,size:size))
+        }
+        guard let cg=small.cgImage else{return nil}
+        let input=CIImage(cgImage:cg)
+        let blurred=input.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:10.0]).cropped(to:input.extent)
+        guard let output=context.createCGImage(blurred,from:input.extent) else{return nil}
+        let result=UIImage(cgImage:output)
+        cache.setObject(result,forKey:key as NSString,cost:output.bytesPerRow*output.height)
+        return result
+    }
+}
+
+@MainActor
+private struct NotebookImmersiveBackdrop:View {
+    let page:PersonalPage
+    let theme:PaperTheme
+    let store:PersonalStore
+    let viewport:CGSize
+    @State private var loaded:UIImage?
+    @State private var loadedKey:String?
+    @Environment(\.accessibilityReduceTransparency) private var reduced
+    private var mediaKey:String? {
+        // Use only media already visible on this paper; never expose an
+        // untrimmed sticker's original photo or hidden/off-paper objects.
+        page.paperBackground?.still ?? page.items.first(where:{$0.isPhoto && $0.hasMedia})?.sticker
+    }
+    private var paperTone:Color {page.paperColor?.color ?? theme.tint}
+    var body:some View {
+        let key=mediaKey
+        ZStack {
+            paperTone
+            LinearGradient(colors:[paperTone,theme.ink.opacity(0.32)],startPoint:.top,endPoint:.bottom)
+            if !reduced,let key,let image=NotebookAmbientRaster.shared.cached(key) ?? (loadedKey==key ? loaded:nil) {
+                Image(uiImage:image).resizable().interpolation(.high).scaledToFill()
+                    .frame(width:viewport.width,height:viewport.height)
+                    .clipped().opacity(0.84)
+            }
+            LinearGradient(colors:[Color.black.opacity(0.16),.clear,Color.black.opacity(0.20)],
+                startPoint:.top,endPoint:.bottom)
+        }
+        .frame(width:viewport.width,height:viewport.height)
+        .clipped()
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .task(id:reduced ? nil:key) {
+            loaded=nil;loadedKey=nil
+            guard !reduced,let key else{return}
+            if let cached=NotebookAmbientRaster.shared.cached(key) {loaded=cached;loadedKey=key;return}
+            guard let image=await store.thumbnail(key,tier:.small),!Task.isCancelled else{return}
+            loaded=NotebookAmbientRaster.shared.image(image,key:key);loadedKey=key
+        }
+    }
+}
+
+/// Keep the paper's own measured frame/interaction inside a full-width
+/// screen slot. Ambient pixels travel with the corresponding page, never
+/// jump on a change of the selected ID.
+struct NotebookImmersivePageSurface:ViewModifier {
+    let presentation:NotebookBrowsePresentation
+    let viewport:CGSize
+    let page:PersonalPage
+    let theme:PaperTheme
+    let store:PersonalStore
+    @ViewBuilder func body(content:Content)->some View {
+        if presentation == .fullScreen {
+            content.frame(width:viewport.width,height:viewport.height)
+                .background {
+                    NotebookImmersiveBackdrop(page:page,theme:theme,store:store,viewport:viewport)
+                }
+        } else {content}
     }
 }
 

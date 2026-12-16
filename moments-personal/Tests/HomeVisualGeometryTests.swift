@@ -16,6 +16,20 @@ final class HomeVisualGeometryTests: XCTestCase {
         }
     }
 
+    func testImmersiveViewportIncludesSystemBarsAndPreservesPaperRatio() {
+        let safe=CGRect(x:0,y:0,width:390,height:760)
+        let screen=NotebookBrowseGeometry.screenViewport(in:safe,top:59,bottom:34)
+        XCTAssertEqual(screen,CGRect(x:0,y:-59,width:390,height:853))
+        for ratio in [CGFloat(0.5),0.75,1,1.5,2] {
+            let paper=NotebookBrowseGeometry.paperRect(in:screen,extent:CGSize(width:ratio*400,height:400),presentation:.fullScreen)
+            XCTAssertEqual(paper.width/paper.height,ratio,accuracy:0.001)
+            XCTAssertEqual(paper.midX,screen.midX,accuracy:0.001)
+            XCTAssertEqual(paper.midY,screen.midY,accuracy:0.001)
+            XCTAssertTrue(screen.insetBy(dx:-0.01,dy:-0.01).contains(paper))
+            XCTAssertTrue(abs(paper.width-screen.width)<0.01 || abs(paper.height-screen.height)<0.01)
+        }
+    }
+
     func testTideInspiredFirstFoldAndFullScreenRail() {
         XCTAssertEqual(HomeVisualGeometry.firstScreenMinimumHeight(590),0)
         XCTAssertEqual(HomeVisualGeometry.firstScreenMinimumHeight(780),694)

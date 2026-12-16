@@ -454,7 +454,7 @@ struct NotebookProjectedCard:ViewModifier {
         let weight = min(1,abs(distance))
         let spread = presentation == .fullScreen ? 0:(distance < 0 ? -1.0 : 1.0) * viewport.width * 0.25 * (1-reveal) * weight
         content.modifier(NotebookPageLighting(projection:p,radius:presentation == .fullScreen ? 0:HomeVisualGeometry.paperRadius(width:pageWidth)))
-            .opacity(p.opacity * Double(1 - (1-reveal)*weight))
+            .opacity(p.opacity * Double(presentation == .fullScreen ? reveal:(1 - (1-reveal)*weight)))
             .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width,reduced:reduced,presentation:presentation),y:viewport.height/2)
             .offset(x:p.offset + spread)
             .zIndex(p.depth)

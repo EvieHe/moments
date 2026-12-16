@@ -1166,7 +1166,11 @@ struct PersonalRoot: View {
             if let flight = homeNotebookFlight, !reduceMotion {
                 GeometryReader { geometry in
                     let viewport=CGRect(origin:.zero,size:geometry.size)
-                    let inner=flight.innerRect ?? notebookFlightInnerRect(flight.page,viewport:viewport)
+                    let immersiveViewport=NotebookBrowseGeometry.screenViewport(in:viewport,
+                        top:geometry.safeAreaInsets.top,bottom:geometry.safeAreaInsets.bottom,
+                        leading:geometry.safeAreaInsets.leading,trailing:geometry.safeAreaInsets.trailing)
+                    let inner=flight.innerRect ?? notebookFlightInnerRect(flight.page,viewport:
+                        immersiveNotebookBrowse ? immersiveViewport:viewport)
                     NotebookCoverProgressView(motion:shelfMotion) {progress in
                         NotebookCoverOpening(source:flight.origin.rect,inner:inner,progress:progress) {
                             flight.coverArt
@@ -3358,7 +3362,7 @@ struct PersonalRoot: View {
     }
 
     private func notebookFlightInnerRect(_ key:String?, viewport:CGRect)->CGRect {
-        let area=NotebookBrowseGeometry.viewport(in:viewport,stripHeight:bookStripHeight(in:viewport.size))
+        let area=immersiveNotebookBrowse ? viewport:NotebookBrowseGeometry.viewport(in:viewport,stripHeight:bookStripHeight(in:viewport.size))
         let extent=key.map { store.displayPage($0).compositionExtent() }
         return NotebookBrowseGeometry.paperRect(in:area,extent:CGSize(width:extent?.width ?? 340,height:extent?.height ?? 453),pageCount:bookKeys.count,presentation:notebookBrowsePresentation)
     }
@@ -3457,8 +3461,12 @@ struct PersonalRoot: View {
         })
     }
 
+    private var immersiveNotebookBrowse:Bool {
+        notebookBrowsePresentation == .fullScreen && bookDensity == 1 && !bookKeys.isEmpty
+    }
+
     private func bookBrowserContent(stripHeight: CGFloat) -> AnyView {
-        AnyView(VStack(spacing: 10) {
+        let header=AnyView(
             HStack {
                 tool("chevron.left", "Back to journal") {
                     closeNotebook()
@@ -3483,6 +3491,8 @@ struct PersonalRoot: View {
             }.padding(.horizontal, 12)
                 .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
                 .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
+        )
+        let pages=AnyView(Group {
             if bookKeys.isEmpty {
                 VStack(spacing: 12) {
                     Spacer()
@@ -3510,6 +3520,8 @@ struct PersonalRoot: View {
                     })
  
             }
+        })
+        let footer=AnyView(
             VStack(spacing:0) {
                 if stripHeight > 0 {
                     NotebookPageStrip(motion:notebookPagerMotion,keys:bookKeys,store:store,
@@ -3525,7 +3537,36 @@ struct PersonalRoot: View {
             }
             .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
             .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
-        }.foregroundStyle(.white)
+        )
+        // In immersive mode only the pager extends under the system bars.
+        // The original controls remain safe-area overlays, never layout
+        // reservations. Neither mode introduces another navigation level.
+        let layout=AnyView(Group {
+            if immersiveNotebookBrowse {
+                ZStack {
+                    pages.ignoresSafeArea(.container,edges:.all)
+                    VStack(spacing:0) {
+                        header
+                            .background {
+                                Capsule().fill(Color.black.opacity(reduceTransparency ? 0.95:0.70))
+                                    .allowsHitTesting(false)
+                            }
+                            .padding(.horizontal,12)
+                        Spacer(minLength:0)
+                        footer
+                            .background {
+                                Capsule().fill(Color.black.opacity(reduceTransparency ? 0.95:0.70))
+                                    .allowsHitTesting(false)
+                            }
+                            .padding(.horizontal,12)
+                    }
+                    .padding(.top,4)
+                }
+            } else {
+                VStack(spacing:10) {header;pages;footer}
+            }
+        }.foregroundStyle(.white))
+        return AnyView(layout
         .allowsHitTesting(homeNotebookFlight==nil)
         .overlay {
             if homeNotebookFlight != nil {Color.clear.contentShape(Rectangle()).accessibilityHidden(true)}
@@ -3705,6 +3746,8 @@ struct PersonalRoot: View {
                                                 if !bookMorphing && !bookTouches.blocked { pageActions(key) }
                                             }
                                             .background { notebookFrame(key) }
+                                            .modifier(NotebookImmersivePageSurface(presentation:presentation,
+                                                viewport:geometry.size,page:plan.page,theme:theme,store:store))
                                         }
                                 }
                                 .background {

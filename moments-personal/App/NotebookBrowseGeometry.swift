@@ -24,6 +24,13 @@ enum NotebookBrowseGeometry {
         return CGRect(x: viewport.midX - size.width / 2, y: viewport.midY - size.height / 2,
                       width: size.width, height: size.height)
     }
+    // Expand the safe-area coordinate space without moving its origin.
+    // Flight geometry and the rail use the same physical screen rectangle.
+    static func screenViewport(in bounds:CGRect,top:CGFloat,bottom:CGFloat,leading:CGFloat=0,trailing:CGFloat=0)->CGRect {
+        CGRect(x:bounds.minX-leading,y:bounds.minY-top,
+            width:max(1,bounds.width+leading+trailing),height:max(1,bounds.height+top+bottom))
+    }
+
     // Reserve a stable footer before mounting the pager. Measured frames take
     // precedence. This fallback also handles opening a never-mounted page.
     static func viewport(in bounds: CGRect, stripHeight: CGFloat) -> CGRect {

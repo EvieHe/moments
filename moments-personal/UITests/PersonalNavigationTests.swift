@@ -1228,6 +1228,11 @@ final class PersonalNavigationTests: XCTestCase {
         select("notebook-presentation-fullscreen")
         waitCentered(minWidth:cardWidth+2)
         XCTAssertFalse(app.buttons["journal-done"].exists)
+        let screen=app.descendants(matching:.any)["book-pages-viewport"].firstMatch
+        XCTAssertTrue(screen.waitForExistence(timeout:5))
+        XCTAssertGreaterThanOrEqual(screen.frame.height,app.frame.height-4,
+            "Immersive pager extends behind system and floating control areas")
+        XCTAssertEqual(cover.frame.width/max(1,cover.frame.height),0.75,accuracy:0.025)
         captureScreenshot(app,name:"Tide-full-screen-notebook")
         cover.tap()
         XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
