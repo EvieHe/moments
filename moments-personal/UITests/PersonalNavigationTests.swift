@@ -194,6 +194,8 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(camera.frame.width,44)
             XCTAssertGreaterThanOrEqual(camera.frame.height,44)
             XCTAssertTrue(app.staticTexts["import-selected-count"].exists)
+            XCTAssertFalse(app.buttons["creation-source-photos"].exists)
+            XCTAssertFalse(app.buttons["creation-source-stickers"].exists)
             for action in ["free","extract"] {
                 let button=app.buttons["creation-use-"+action]
                 XCTAssertTrue(button.exists)
@@ -1465,6 +1467,12 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(self.r4MediaIDs(app,label:"Placed photo").count,1)
         XCTAssertEqual(self.r4MediaIDs(app,label:"Placed sticker").count,1)
         captureScreenshot(app,name:"V4-mixed-layout-result")
+        // Finish directly, without closing the active layout drawer first.
+        XCTAssertTrue(app.buttons["Close Layout"].waitForExistence(timeout:5))
+        app.buttons["journal-done"].tap()
+        XCTAssertTrue(app.buttons["notebook-page-jump"].waitForExistence(timeout:10))
+        XCTAssertEqual(app.state,.runningForeground)
+        captureScreenshot(app,name:"V4-layout-done-with-drawer")
     }
 
     @MainActor
@@ -1545,6 +1553,11 @@ final class PersonalNavigationTests: XCTestCase {
         let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
         let export=app.buttons["creation-month-export"]
         XCTAssertTrue(export.waitForExistence(timeout:8))
+        let search=app.buttons["journal-search-direct"]
+        let today=app.buttons["Today"]
+        XCTAssertTrue(search.exists);XCTAssertTrue(today.exists)
+        XCTAssertLessThan(search.frame.midY,today.frame.midY)
+        XCTAssertLessThan(today.frame.midX,export.frame.midX)
         captureScreenshot(app,name:"V4-month-home-recorded")
         let started=Date()
         export.tap()

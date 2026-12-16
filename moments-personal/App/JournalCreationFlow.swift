@@ -238,7 +238,6 @@ struct JournalCreationStickerSelection: View {
     var canConfirmWithOtherMedia=false
     var confirmEnabled=true
     var selectionSummary:String?=nil
-    @State private var query = ""
     @State private var collection: UUID?
     @State private var sweep = StickerSweepController()
     @State private var sweepBaseline:[String]?
@@ -264,28 +263,41 @@ struct JournalCreationStickerSelection: View {
     }
 
     private var records: [PersonalSticker] {
-        store.notebook.stickers.values.filter {
-            (allowedIDs?.contains($0.id) ?? true) &&
-            (collection == nil || $0.collectionID == collection) &&
-            (query.isEmpty || ($0.name ?? "").localizedCaseInsensitiveContains(query))
+        let filter=store.collections.first(where:{$0.id==collection})?.id
+        return store.notebook.stickers.values.filter {
+            (allowedIDs?.contains($0.id) ?? true) && (filter==nil || $0.collectionID==filter)
         }.sorted { StickerLibraryScope.ordered($0, $1, oldestFirst: false) }
     }
 
+    private func category(_ name:String,id:UUID?)->some View {
+        let active=collection==id
+        return Button {
+            guard !sweep.active else{return}
+            collection=id
+        } label:{
+            Text(name).font(.subheadline.weight(active ? .semibold:.regular))
+                .foregroundStyle(active ? Color.primary:Color.secondary)
+                .lineLimit(1).padding(.horizontal,14).frame(minHeight:34)
+                .background(.thinMaterial,in:Capsule())
+                .overlay {Capsule().strokeBorder(Color.primary.opacity(active ? 0.28:0.04),lineWidth:1)}
+                .frame(minHeight:44).contentShape(Capsule())
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
+    }
+
     var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                TextField(studioText("搜索贴纸", "Search stickers"), text: $query)
-                    .textFieldStyle(.roundedBorder)
-                Menu {
-                    Button(studioText("全部贴纸", "All stickers")) { collection = nil }
-                    ForEach(store.collections) { item in
-                        Button(item.name) { collection = item.id }
-                    }
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease").frame(width: 44, height: 44)
+        let records=self.records
+        return VStack(spacing: 10) {
+            if !store.collections.isEmpty && allowedIDs==nil {
+                ScrollView(.horizontal,showsIndicators:false) {
+                    HStack(spacing:8) {
+                        category(studioText("全部贴纸","All stickers"),id:nil)
+                        ForEach(store.collections) {item in category(item.name,id:item.id)}
+                    }.padding(.horizontal,12)
                 }
-                .accessibilityLabel(studioText("筛选收藏夹", "Filter collections"))
-            }.padding(.horizontal, 16)
+                .onChange(of:store.collections.map(\.id)) {_,ids in
+                    if let collection,!ids.contains(collection) {self.collection=nil}
+                }
+            }
             if records.isEmpty {
                 ContentUnavailableView(studioText("没有符合条件的贴纸", "No matching stickers"), systemImage: "square.stack")
                 Button(studioText("制作贴纸", "Make stickers"), action: makeSticker).frame(minHeight: 44)
@@ -301,7 +313,7 @@ struct JournalCreationStickerSelection: View {
                                 else if next.count<limit {next.insert(record.id)}
                                 applySelection(next)
                             } label: {
-                                CollectionStickerArtwork(store: store, id: record.id, tier: .small)
+                                CollectionStickerArtwork(store:store,id:record.id,tier:.small,surfaceBackdrop:false)
                                     .frame(height: 78)
                                     .frame(maxWidth: .infinity)
                                     .overlay(alignment: .topTrailing) {
@@ -309,7 +321,8 @@ struct JournalCreationStickerSelection: View {
                                             Image(systemName: "checkmark.circle.fill").padding(4)
                                         }
                                     }
-                                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                                    .background(Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:12))
+                                    .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(record.name ?? MomentL10n.text("Sticker"))

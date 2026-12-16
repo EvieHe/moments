@@ -2576,7 +2576,8 @@ struct PersonalRoot: View {
     /// container, exactly as in the last passing implementation. The
     /// adjacent month is presentation only; it cannot own the recognizer.
     private var calendarMonthPager:AnyView {
-        AnyView(VStack(spacing:8) {
+        AnyView(VStack(spacing:4) {
+            StartupDeferredView { AnyView(homeCalendarIdentity) }
             StartupDeferredView { AnyView(browseMonthHeader(month)) }
                 .contentTransition(.opacity)
             StartupDeferredView { calendarGrid(month,target:false,reveal:monthSettling ? .concealed:.reveal) }
@@ -2702,6 +2703,16 @@ struct PersonalRoot: View {
         }
     }
 
+    private var homeCalendarIdentity:some View {
+        HStack(spacing:8) {
+            MomentIcon("brand",size:29).accessibilityHidden(true)
+            Text(verbatim:"Moments").font(.system(.title2,design:.serif).weight(.medium))
+                .lineLimit(1).minimumScaleFactor(0.75).accessibilityAddTraits(.isHeader)
+            Spacer(minLength:4)
+            journalBrowseActions
+        }.foregroundStyle(homeInk).padding(.horizontal,6)
+    }
+
     private func browseMonthHeader(_ date: Date,target:Bool=false) -> some View {
         HStack(spacing: 2) {
             Button {
@@ -2738,14 +2749,6 @@ struct PersonalRoot: View {
             .accessibilityValue(date.formatted(.dateTime.month(.wide).year().locale(MomentL10n.locale)))
             .accessibilityAction(named:Text("Previous month")) { shiftMonth(-1,target:target) }
             .accessibilityAction(named:Text("Next month")) { shiftMonth(1,target:target) }
-            if !target && !weekView {
-                Button {beginMonthCreation(date)} label:{
-                    Image(systemName:"square.and.arrow.up").font(.system(size:16,weight:.medium))
-                        .frame(width:44,height:44).contentShape(Rectangle())
-                }.buttonStyle(.plain).foregroundStyle(homeInk)
-                    .accessibilityLabel(studioText("导出月历","Create monthly calendar"))
-                    .accessibilityIdentifier("creation-month-export")
-            }
             Spacer(minLength:0)
             if target {
                 targetIcon(.month(-1),icon:"chevron.left",label:"Previous month")
@@ -2759,7 +2762,14 @@ struct PersonalRoot: View {
                         .frame(minWidth:44,minHeight:44).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .foregroundStyle(homeInk.opacity(0.75))
-                journalBrowseActions.foregroundStyle(homeInk)
+                if !weekView {
+                    Button {beginMonthCreation(date)} label:{
+                        Image(systemName:"calendar.badge.plus").font(.system(size:18,weight:.medium))
+                            .frame(width:44,height:44).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(homeInk)
+                        .accessibilityLabel(studioText("导出月历","Create monthly calendar"))
+                        .accessibilityIdentifier("creation-month-export")
+                }
             }
         }
         .padding(.horizontal, 6)
@@ -12925,7 +12935,7 @@ struct PersonalRoot: View {
                guard newPageImport?.id==request.id,capture.route == .home,scenePhase == .active,
                      !privacyEnabled || unlocked else{return}
                dailyJournalAfterCreation=request.day;closingCreation=true;newPageImport=nil
-           }:nil).tint(theme.ink)
+           }:nil).tint(spacePalette?.accent.color ?? theme.ink)
     }
 
     private func commitCreation(_ submission:JournalCreationSubmission,request:JournalImportRequest)throws->[String] {
