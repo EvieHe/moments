@@ -8,11 +8,23 @@ final class HomeVisualGeometryTests: XCTestCase {
                 let ink=MomentGlassTone.foreground(selected:selected,darkSurface:dark)
                 let backing=MomentGlassTone.background(selected:selected,darkSurface:dark)
                 for scene in [MomentGlassTone.black,MomentGlassTone.white] {
-                    let composed=backing.over(scene,opacity:selected ? 1:MomentGlassTone.inactiveOpacity)
+                    let composed=backing.over(scene,opacity:selected ? MomentGlassTone.selectedOpacity:MomentGlassTone.inactiveOpacity)
                     XCTAssertGreaterThanOrEqual(ink.contrast(composed),4.5)
                 }
                 XCTAssertGreaterThanOrEqual(ink.contrast(backing),4.5)
             }
+        }
+    }
+
+    func testGlassPaletteNeverInvertsToDarkPlateAndSelectionIsLuminous() {
+        for dark in [false,true] {
+            let inactive=MomentGlassTone.background(selected:false,darkSurface:dark)
+            let selected=MomentGlassTone.background(selected:true,darkSurface:dark)
+            XCTAssertGreaterThan(inactive.luminance,0.75)
+            XCTAssertGreaterThan(selected.luminance,inactive.luminance)
+            XCTAssertLessThan(MomentGlassTone.foreground(selected:true,darkSurface:dark).luminance,0.05)
+            XCTAssertLessThan(MomentGlassTone.inactiveOpacity,0.75)
+            XCTAssertLessThan(MomentGlassTone.selectedOpacity,1)
         }
     }
 
