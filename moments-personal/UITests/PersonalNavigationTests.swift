@@ -52,7 +52,7 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     func testTemplatePhotoPreviewOpensPopulatedEditor() throws {
         let app=app(run:UUID().uuidString)
-        for id in ["write-today","creation-journal","creation-template","creation-template-summer","creation-fill-photos"] {
+        for id in ["write-today","creation-template-summer","creation-fill-photos"] {
             let button=app.buttons[id]
             XCTAssertTrue(button.waitForExistence(timeout:8),id)
             button.tap()
@@ -71,12 +71,11 @@ final class PersonalNavigationTests: XCTestCase {
         else {app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()}
         let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in use.exists && use.isEnabled},object:nil)
         XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
+        captureScreenshot(app,name:"V4-template-selected-native-photos")
         use.tap()
         let apply=app.buttons["creation-apply-template"]
-        XCTAssertTrue(apply.waitForExistence(timeout:15))
-        captureScreenshot(app,name:"Summer-before-apply")
-        apply.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:15))
+        XCTAssertFalse(apply.exists,"Template fill must not require a second apply confirmation")
         let loaded=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
             !apply.exists && self.r4MediaIDs(app,label:"Placed photo").count==1
         },object:nil)
@@ -178,8 +177,11 @@ final class PersonalNavigationTests: XCTestCase {
             let photos=app.buttons["creation-album"]
             XCTAssertTrue(photos.waitForExistence(timeout:10),"Global + opens the creation sheet")
             XCTAssertTrue(app.buttons["creation-camera"].exists)
-            XCTAssertTrue(app.buttons["creation-journal"].exists)
+            XCTAssertTrue(app.buttons["creation-blank"].exists)
+            XCTAssertFalse(app.buttons["creation-journal"].exists)
             XCTAssertTrue(app.buttons["creation-make-sticker"].exists)
+            XCTAssertTrue(app.descendants(matching:.any)["creation-center-tabs"].firstMatch.exists)
+            captureScreenshot(app,name:"V4-global-center")
             photos.tap()
             let back=app.buttons["import-back"]
             XCTAssertTrue(back.waitForExistence(timeout:8))
@@ -188,7 +190,7 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(camera.frame.width,44)
             XCTAssertGreaterThanOrEqual(camera.frame.height,44)
             XCTAssertTrue(app.staticTexts["import-selected-count"].exists)
-            for action in ["free","collage","template","collect","extract"] {
+            for action in ["free","extract"] {
                 let button=app.buttons["creation-use-"+action]
                 XCTAssertTrue(button.exists)
                 XCTAssertFalse(button.isEnabled)
@@ -376,6 +378,11 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(add.isEnabled,"Returning from notebook selection must retain the selection")
         XCTAssertFalse(diary.exists)
         add.tap()
+        let free=app.buttons["creation-style-free"]
+        XCTAssertTrue(free.waitForExistence(timeout:20))
+        captureScreenshot(app,name:"V4-native-style-gallery")
+        XCTAssertFalse(app.buttons["journal-done"].exists,"Preparing styles is not a save")
+        free.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:20),"Free creation opens an independent Diary page directly")
         XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).count,1)
         XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,0)
@@ -775,14 +782,22 @@ final class PersonalNavigationTests: XCTestCase {
         let generate=app.buttons["daily-generate"]
         XCTAssertTrue(generate.isEnabled)
         generate.tap()
-        let destination=app.buttons["daily-destination-"+book.uuidString]
+        let free=app.buttons["creation-style-free"]
+        XCTAssertTrue(free.waitForExistence(timeout:8))
+        app.buttons["creation-target"].tap()
+        let destination=app.buttons["import-book-"+book.uuidString]
         XCTAssertTrue(destination.waitForExistence(timeout:5))
-        XCTAssertTrue(app.buttons["daily-destination-diary"].exists)
-        app.navigationBars["Choose notebook"].buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["import-book-diary"].exists)
+        app.buttons["import-back"].tap()
+        XCTAssertTrue(free.waitForExistence(timeout:5))
+        app.buttons["import-cancel"].tap()
         XCTAssertTrue(generate.waitForExistence(timeout:5))
         XCTAssertTrue(tile.exists)
         generate.tap()
+        XCTAssertTrue(free.waitForExistence(timeout:8))
+        app.buttons["creation-target"].tap()
         XCTAssertTrue(destination.waitForExistence(timeout:5));destination.tap()
+        XCTAssertTrue(free.waitForExistence(timeout:5));free.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:12))
         XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,1)
         captureScreenshot(app,name:"Daily-generated-custom-notebook")
@@ -4647,16 +4662,16 @@ final class PersonalNavigationTests: XCTestCase {
         let add = app.buttons["notebook-new-page"]
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         add.tap()
-        for entry in ["album","stickers","blank","template"] {
+        for entry in ["album","camera","blank","make-sticker"] {
             XCTAssertTrue(app.buttons["creation-"+entry].waitForExistence(timeout:8))
         }
-        app.buttons["creation-template"].tap()
+        XCTAssertFalse(app.buttons["creation-journal"].exists)
+        XCTAssertTrue(app.descendants(matching:.any)["creation-center-tabs"].firstMatch.exists)
         let summer=app.buttons["creation-template-summer"]
         XCTAssertTrue(summer.waitForExistence(timeout:5));summer.tap()
         XCTAssertTrue(app.buttons["creation-empty-template"].waitForExistence(timeout:5))
         app.buttons["import-back"].tap()
         XCTAssertTrue(summer.waitForExistence(timeout:5))
-        app.buttons["import-back"].tap()
         let blankChoice=app.buttons["creation-blank"]
         XCTAssertTrue(blankChoice.waitForExistence(timeout:5));blankChoice.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))

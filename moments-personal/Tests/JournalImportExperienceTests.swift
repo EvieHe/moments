@@ -364,6 +364,61 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    func testV4MonthSlotsKeepMissingDaysAndDailyRecordIdentity() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let data=creationPhoto(CGSize(width:70,height:100))
+        let media=JournalLayoutPreparedMedia.sticker(.still(original:data,cutout:data))
+        let days=["2024-02-01","2024-02-29"]
+        for day in days {XCTAssertEqual(try store.recordCreationStickers([media],day:day,metadata:[nil]),1)}
+        let records=try days.map{try XCTUnwrap(store.homeCalendarDailyMark($0))}
+        XCTAssertNotEqual(records[0].id,records[1].id)
+        XCTAssertEqual(records[0].asset,records[1].asset)
+        var calendar=Calendar(identifier:.gregorian)
+        calendar.timeZone=try XCTUnwrap(TimeZone(identifier:"Asia/Shanghai"))
+        let date=try XCTUnwrap(calendar.date(from:DateComponents(year:2024,month:2,day:29,hour:12)))
+        let period=JournalCreationMonth(date:date,calendar:calendar)
+        XCTAssertEqual(period.days.count,29)
+        let recipe=try XCTUnwrap(period.recipe(MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))))
+        XCTAssertNil(period.recipe(MomentTemplate(calendar:JournalCalendarRecipe(kind:.year,date:date))))
+        let before=store.notebook.dailyStickers
+        let result=try store.createImportedPage([],in:.diary,automatic:false,template:recipe,dailyRecords:records,month:period)
+        let reopened=PersonalStore(root:root)
+        let page=reopened.displayPage(result.key)
+        let layers=page.retainedItems.filter{$0.dailyPlacementEvent != nil}
+        XCTAssertEqual(Set(layers.compactMap(\.studioSlotIndex)),[0,28])
+        XCTAssertEqual(Set(layers.compactMap{$0.dailyPlacementEvent?.recordID}),Set(records.map(\.id)))
+        XCTAssertEqual(Set(layers.map(\.id)).count,2)
+        XCTAssertEqual(reopened.notebook.dailyStickers,before)
+        XCTAssertEqual(reopened.notebook.dailyRepresentatives,store.notebook.dailyRepresentatives)
+        try store.removeDailyRecords([records[0].id])
+        let manifest=store.notebook
+        XCTAssertThrowsError(try store.createImportedPage([],in:.diary,automatic:false,template:recipe,dailyRecords:records,month:period))
+        XCTAssertEqual(store.notebook,manifest)
+    }
+
+    @MainActor
+    func testV4DailyRecordReuseKeepsRecordIdentityAndDoesNotWriteNewDailyRecords() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let asset=creationPhoto(CGSize(width:60,height:90))
+        let first=creationPhoto(CGSize(width:90,height:60)),second=creationPhoto(CGSize(width:80,height:70))
+        let day=PersonalDay.today
+        XCTAssertEqual(try store.recordCreationStickers([.sticker(.still(original:first,cutout:asset)),.sticker(.still(original:second,cutout:asset))],day:day,metadata:[nil,nil]),2)
+        let records=store.dailyRecords(day)
+        let result=try store.createImportedPage([],in:.diary,automatic:false,dailyRecords:records)
+        XCTAssertEqual(result.layers.compactMap{$0.dailyPlacementEvent?.recordID},records.map(\.id))
+        XCTAssertEqual(Set(result.layers.map(\.id)).count,2)
+        XCTAssertEqual(result.layers.map(\.sourcePhoto),records.map{Optional($0.source)})
+        XCTAssertEqual(store.dailyRecords(day),records)
+        let baseline=store.displayPage(result.key)
+        XCTAssertThrowsError(try store.appendCreationMedia([],stickerIDs:[],day:result.key,expected:baseline,automatic:false,dailyRecords:[records[0],records[0]]))
+        XCTAssertEqual(store.displayPage(result.key),baseline)
+    }
+
+    @MainActor
     func testV4ExplicitLayoutChoiceIsCommittedOnceAndInvalidChoiceDoesNotWrite() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}

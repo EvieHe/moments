@@ -27,6 +27,7 @@ struct JournalInlinePhotoPicker: UIViewControllerRepresentable {
     let limit:Int
     let mixed:Bool
     var photosOnly=false
+    var preselected:[JournalImportSelection]=[]
     let changed:([JournalImportSelection])->Void
     final class Host:UIViewController {
         var picker:PHPickerViewController?
@@ -47,12 +48,17 @@ struct JournalInlinePhotoPicker: UIViewControllerRepresentable {
             cache=next;changed(providers)
         }
     }
-    func makeCoordinator()->Coordinator {Coordinator(limit:limit,changed:changed)}
+    func makeCoordinator()->Coordinator {
+        let coordinator=Coordinator(limit:limit,changed:changed)
+        for item in preselected {if let id=item.assetID {coordinator.cache[id]=item.provider}}
+        return coordinator
+    }
     func makeUIViewController(context:Context)->Host {
         let host=Host()
         var config=PHPickerConfiguration(photoLibrary:.shared())
         config.selectionLimit=max(1,limit)
         config.selection = .continuous
+        config.preselectedAssetIdentifiers=preselected.compactMap(\.assetID)
         config.filter=photosOnly ? .images : (mixed ? .any(of:[.images,.livePhotos,.videos]):.livePhotos)
         config.preferredAssetRepresentationMode = .current
         config.disabledCapabilities = .selectionActions
@@ -485,6 +491,29 @@ struct JournalNewPageImportFlow:View {
     @State private var styleAllowed:Set<String>=[]
     @State private var layoutRatio="all"
     @State private var layoutScrollID:String?
+    @State private var pickerEpoch=UUID()
+    private struct SuspendedMakerSelection {
+        let providers:[JournalImportSelection]
+        let shots:[JournalImportCapture]
+        let sourceOrder:[CreationSourceKey]
+        let pickOrder:[TemplatePick]
+        let loaded:PersonalStore.OrderedLayoutImport
+        let thumbnails:[Int:CGImage]
+        let prepared:[Int:[JournalLayoutPreparedMedia]]
+        let subjects:JournalSubjectReviewSelection
+        let sessions:[Int:DynamicStickerSession]
+        let motion:[JournalSubjectReviewID:JournalLayoutPreparedMedia]
+        let failedMotion:Set<JournalSubjectReviewID>
+        let subjectFailures:[Int]
+        let subjectPreviews:[JournalSubjectReviewID:CGImage]
+        let originals:[Int:PickedPaperBackground]
+        let alsoCollect:Bool
+        let directlyIngest:Bool
+        let purpose:JournalCreationPurpose
+        let recipe:MomentTemplate?
+        let depth:Int
+    }
+    @State private var suspendedMaker:SuspendedMakerSelection?
     @State private var creationScreens:[CreationScreen]=[]
     @State private var purpose:JournalCreationPurpose = .free
     @State private var recipe:MomentTemplate?
@@ -664,6 +693,8 @@ struct JournalNewPageImportFlow:View {
             if !camera && !preparingShot && subjectEdit==nil {
                 token=UUID();task?.cancel();task=nil
                 for session in dynamicSubjects.values {session.cancel()}
+                if let suspendedMaker {for session in suspendedMaker.sessions.values {session.cancel()}}
+                suspendedMaker=nil
                 dynamicSubjects=[:];motionResults=[:];trackingSubjects=false
             }
         }
@@ -719,7 +750,8 @@ struct JournalNewPageImportFlow:View {
     private var pickerPage:some View {
         VStack(spacing:0) {
             if v4Work && creationScreen == .album && !purpose.extracts {sourceTabs}
-            JournalInlinePhotoPicker(limit:capacity.pickerLimit,mixed:mixed,photosOnly:photosOnly,changed:{if step==0 && !reviewingSubjects && !busy && !finished && (!inCreation || creationScreen == .album) {acceptProviders($0)}})
+            JournalInlinePhotoPicker(limit:capacity.pickerLimit,mixed:mixed,photosOnly:photosOnly,preselected:providers,changed:{if step==0 && !reviewingSubjects && !busy && !finished && (!inCreation || creationScreen == .album) {acceptProviders($0)}})
+                .id(pickerEpoch)
                 .allowsHitTesting(shots.count<itemLimit && !preparingShot)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             if !shots.isEmpty || preparingShot {captureStrip}
@@ -803,7 +835,7 @@ struct JournalNewPageImportFlow:View {
     }
     private var selectionSummary:some View {
         VStack(alignment:.leading,spacing:3) {
-            Text(MomentL10n.format("%lld selected",Int64(count))).font(.subheadline.weight(.semibold))
+            Text(MomentL10n.format("%lld selected",Int64(count+(v4Work && !purpose.extracts ? stickerIDs.count:0)))).font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("import-selected-count")
             if let remaining=templateFillRemaining ?? (templateFillAlbum ? recipe.map{max(0,$0.capacity-stickerIDs.count)}:nil) {
                 Text(studioText("还需","Remaining")+" "+String(max(0,remaining-count))+" / "+String(remaining))
@@ -863,6 +895,15 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func openAlbum(for next:JournalCreationPurpose = .free,camera takePhoto:Bool=false) {
+        if v4Work && next == .collect && suspendedMaker==nil {
+            suspendedMaker=SuspendedMakerSelection(providers:providers,shots:shots,sourceOrder:sourceOrder,
+                pickOrder:templatePickOrder,loaded:ordered,thumbnails:templateThumbnails,prepared:preparedSubjects,
+                subjects:subjectSelection,sessions:dynamicSubjects,motion:motionResults,failedMotion:failedMotion,
+                subjectFailures:subjectFailures,subjectPreviews:subjectPreviews,originals:originalSubjectSet,
+                alsoCollect:alsoCollect,directlyIngest:directlyIngest,purpose:purpose,recipe:recipe,depth:creationScreens.count)
+            token=UUID();providers=[];shots=[];sourceOrder=[];templatePickOrder=[]
+            resetPreparedSelection(preservingMotion:true);pickerEpoch=UUID()
+        }
         purpose=next
         pushCreation(.album)
         if takePhoto {openCamera()}
@@ -926,7 +967,17 @@ struct JournalNewPageImportFlow:View {
                 Image(systemName:"checkmark.circle").font(.system(size:32)).accessibilityHidden(true)
                 targetChip
                 Button(studioText("贴到手帐","Add to journal")) {
-                    if collectedIDs.count<=JournalFreeStickerImport.limit {
+                    if v4Work, suspendedMaker != nil {
+                        let added=collectedIDs
+                        resumeMaker()
+                        if added.count+stickerIDs.count<=(fillSelection ? 100 : JournalFreeStickerImport.limit) {
+                            stickerIDs += added.filter{!stickerIDs.contains($0)}
+                            syncTemplatePickOrder()
+                            if !fillSelection {prepareStyles()}
+                        } else {
+                            if creationScreen != .stickers {pushCreation(.stickers)}
+                        }
+                    } else if collectedIDs.count<=JournalFreeStickerImport.limit {
                         stickerIDs=collectedIDs
                         if v4Work {presentStyles()} else {submitCreation(creationSubmission(using:.free))}
                     } else {
@@ -934,7 +985,8 @@ struct JournalNewPageImportFlow:View {
                     }
                 }.buttonStyle(.borderedProminent).frame(minHeight:44)
                 Button(MomentL10n.text("Done")) {
-                    if creationScreens.contains(.stickers) {
+                    if v4Work,suspendedMaker != nil {resumeMaker()}
+                    else if creationScreens.contains(.stickers) {
                         while creationScreens.last != .stickers {_=creationScreens.popLast()}
                     } else {finished=true;close()}
                 }.frame(minHeight:44)
@@ -954,7 +1006,7 @@ struct JournalNewPageImportFlow:View {
             Picker("",selection:$centerTab) {
                 Text(studioText("模板","Templates")).tag(CreationTab.templates)
                 Text(MomentL10n.text("Stickers")).tag(CreationTab.stickers)
-            }.pickerStyle(.segmented).padding(.horizontal,16)
+            }.pickerStyle(.segmented).padding(.horizontal,16).accessibilityIdentifier("creation-center-tabs")
             if centerTab == .templates {templateList}
             else {v4StickerSelection}
         }.background(Color(uiColor:.systemBackground))
@@ -973,8 +1025,10 @@ struct JournalNewPageImportFlow:View {
     private var sourceTabs:some View {
         HStack(spacing:12) {
             Button(MomentL10n.text("Photos")) {switchSource(.album)}
+                .accessibilityIdentifier("creation-source-photos")
                 .accessibilityAddTraits(creationScreen == .album ? .isSelected:[])
             Button(MomentL10n.text("Stickers")) {switchSource(.stickers)}
+                .accessibilityIdentifier("creation-source-stickers")
                 .accessibilityAddTraits(creationScreen == .stickers ? .isSelected:[])
         }.buttonStyle(.bordered).frame(minHeight:44)
     }
@@ -999,8 +1053,29 @@ struct JournalNewPageImportFlow:View {
             canConfirmWithOtherMedia:count>0)
     }
 
+    private func resumeMaker() {
+        guard let saved=suspendedMaker else{return}
+        token=UUID();task?.cancel();task=nil
+        resetPreparedSelection()
+        providers=saved.providers;shots=saved.shots;sourceOrder=saved.sourceOrder;templatePickOrder=saved.pickOrder
+        ordered=saved.loaded;templateThumbnails=saved.thumbnails
+        preparedSubjects=saved.prepared;subjectSelection=saved.subjects;dynamicSubjects=saved.sessions
+        motionResults=saved.motion;failedMotion=saved.failedMotion;subjectFailures=saved.subjectFailures
+        subjectPreviews=saved.subjectPreviews;originalSubjectSet=saved.originals
+        alsoCollect=saved.alsoCollect;directlyIngest=saved.directlyIngest;purpose=saved.purpose;recipe=saved.recipe
+        creationScreens=Array(creationScreens.prefix(saved.depth))
+        suspendedMaker=nil;pickerEpoch=UUID();draftRetry=nil
+        syncTemplatePickOrder()
+    }
+
     private func restoreCreationRoute() {
+        guard v4Work else{return}
         loadingStyles=false;loadingTemplatePreview=false;draftRetry=nil
+        if let saved=suspendedMaker {
+            if creationScreens.count<=saved.depth {resumeMaker()}
+            else {purpose = .collect}
+            return
+        }
         if creationScreen == .subjects {purpose = .extract;styleFromSubjects=false}
         else if creationScreen == .templatePreview || fillSelection {purpose = .template}
         else if creationScreen == .styles {purpose = .free}
@@ -1055,7 +1130,7 @@ struct JournalNewPageImportFlow:View {
             Picker("",selection:$styleTab) {
                 Text(studioText("布局","Layouts")).tag(CreationTab.stickers)
                 Text(studioText("模板","Templates")).tag(CreationTab.templates)
-            }.pickerStyle(.segmented).padding(.horizontal,16)
+            }.pickerStyle(.segmented).padding(.horizontal,16).accessibilityIdentifier("creation-style-tabs")
             if styleTab == .templates {templateList}
             else {
                 ScrollView {
@@ -1071,9 +1146,7 @@ struct JournalNewPageImportFlow:View {
                     }.padding(16)
                 }
             }
-        }.onChange(of:creationRef){_,_ in refreshStylePreview()}
-         .onChange(of:existingPage){_,_ in refreshStylePreview()}
-         .onChange(of:newBook?.id){_,_ in refreshStylePreview()}
+        }
     }
 
     private var styleFreeAvailable:Bool {
@@ -1186,13 +1259,13 @@ struct JournalNewPageImportFlow:View {
                 .padding(.horizontal,10).padding(.vertical,6)
                 .frame(maxWidth:.infinity,minHeight:44)
         }.buttonStyle(.bordered).buttonBorderShape(.capsule)
-            .disabled(!capacity.canContinue || permission || preparingShot || busy || finished)
+            .disabled((!capacity.canContinue && !(v4Work && !action.extracts && !stickerIDs.isEmpty && count==0)) || permission || preparingShot || busy || finished)
             .accessibilityIdentifier("creation-use-"+action.id)
     }
 
     private var templateList:some View {
         VStack(spacing:0) {
-            StudioCatalogTabs(category:$templateCategory).padding(.horizontal,16)
+            if !isMonth {StudioCatalogTabs(category:$templateCategory).padding(.horizontal,16)}
             ScrollView {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:135),spacing:14)],spacing:16) {
                     if templateCategory == .all,let preferred=try? JSONDecoder().decode(MomentTemplate.self,from:preferredTemplate),preferred.valid,(!isMonth || request.month?.recipe(preferred) != nil) {
@@ -1906,7 +1979,9 @@ struct JournalNewPageImportFlow:View {
     }
     private func dismissFlow() {
         guard !committing else{return}
-        cancelLoad();clearSubjectResults();preparingShot=false;permission=false;close()
+        cancelLoad();clearSubjectResults()
+        if let suspendedMaker {for session in suspendedMaker.sessions.values {session.cancel()}}
+        suspendedMaker=nil;preparingShot=false;permission=false;close()
     }
     private func openCamera() {
         guard !permission,!camera,!preparingShot,!busy,capacity.remaining>0 else{return}
