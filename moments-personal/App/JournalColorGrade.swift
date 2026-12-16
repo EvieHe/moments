@@ -307,9 +307,9 @@ struct JournalMaterialPresets:View {
         guard let filter=layer.stickerFilter,filter.valid,!filter.grade.isNeutral else{return image}
         let refinement=layer.refinement.flatMap{try? JSONEncoder().encode($0)}?.base64EncodedString() ?? ""
         let source: String = frameKey ?? layer.sticker
-        let width: String = String(image.size.width)
-        let height: String = String(image.size.height)
-        let scale: String = String(image.scale)
+        let width: String = String(Double(image.size.width))
+        let height: String = String(Double(image.size.height))
+        let scale: String = String(Double(image.scale))
         let trim: String = String(describing: layer.templateStickerTrim)
         let preset: String = filter.preset.rawValue
         let intensity: String = String(filter.intensity)
