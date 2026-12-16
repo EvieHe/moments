@@ -853,6 +853,99 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    func testV4SmallCutoutFillsTheSameSlotAtBothZoomLimits() throws {
+        let paper=JournalPaperRatio.portrait.extent
+        var layer=PersonalLayer(sticker:"test",at:.center)
+        layer.stickerAspect=0.5
+        layer.templateStickerBaseEdge=5.44
+        let hero=MomentTemplate(cafe:.moonNotes)
+        let large=try hero.arranged(layer,index:0,in:paper)
+        XCTAssertEqual(large.logicalSize().height,paper.height,accuracy:0.001)
+        XCTAssertEqual(large.logicalSize().width,paper.height/2,accuracy:0.001)
+        XCTAssertTrue(large.stickerSizeValid)
+        XCTAssertEqual(layer.templateStickerBaseEdge,5.44)
+        let clock=MomentTemplate(pet:.hours)
+        let small=try clock.arranged(large,index:2,in:paper)
+        XCTAssertEqual(small.logicalSize().height,0.15*paper.height,accuracy:0.001)
+        let again=try hero.arranged(small,index:0,in:paper)
+        XCTAssertEqual(again.logicalSize().height,large.logicalSize().height,accuracy:0.001)
+        var oversized=layer;oversized.templateStickerBaseEdge=800
+        let compact=try clock.arranged(oversized,index:2,in:paper)
+        XCTAssertEqual(compact.logicalSize().height,small.logicalSize().height,accuracy:0.001)
+    }
+
+    @MainActor
+    func testV4TemplateChoiceAndFillProgressDistinguishCapacityAndType() {
+        let cutout=MomentTemplate(pet:.adventure),photo=MomentTemplate(cafe:.moonNotes)
+        for stickers in [true,false] {
+            let best=JournalTemplateSelection.priority(stickers ? cutout:photo,count:1,stickersOnly:stickers)
+            let other=JournalTemplateSelection.priority(stickers ? photo:cutout,count:1,stickersOnly:stickers)
+            XCTAssertLessThan(best,other)
+        }
+        let exact=JournalTemplateSelection.priority(MomentTemplate(winter:.quiet),count:3,stickersOnly:true)
+        let partial=JournalTemplateSelection.priority(MomentTemplate(pet:.hours),count:3,stickersOnly:true)
+        let overflow=JournalTemplateSelection.priority(cutout,count:3,stickersOnly:true)
+        XCTAssertLessThan(exact,partial)
+        XCTAssertLessThan(partial,overflow)
+        XCTAssertTrue(JournalTemplateSelection.fillProgress(selected:4,capacity:4).hasSuffix("4 / 4"))
+        XCTAssertTrue(JournalTemplateSelection.fillProgress(selected:3,capacity:4).hasSuffix("3 / 4"))
+    }
+
+    @MainActor
+    func testV4SparseClockPreviewMatchesPersistedOrderWithoutSampleMedia() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        var page=PersonalPage();page.paperRatio = .portrait
+        let originals=[60,80,100].map {creationPhoto(CGSize(width:CGFloat($0),height:100))}
+        let media=originals.map{JournalLayoutPreparedMedia.sticker(.still(original:$0,cutout:$0))}
+        for kind in [PetLifeTemplate.hours,.busyDay] {
+            let recipe=MomentTemplate(pet:kind)
+            let pair=try store.creationTemplateSlotPlan(recipe,source:page,incomingCount:2)
+            XCTAssertEqual(pair.incoming,[0:0,1:6])
+            let three=try store.creationTemplateSlotPlan(recipe,source:page,incomingCount:3)
+            XCTAssertEqual(three.incoming,[0:0,1:4,2:8])
+            let result=try store.createImportedPage([],in:.diary,automatic:false,template:recipe,extracted:media)
+            let saved=PersonalStore(root:root).displayPage(result.key)
+            let layers=saved.items.filter{$0.studioSlotIndex != nil && $0.isSticker}
+            XCTAssertEqual(layers.count,3)
+            XCTAssertTrue(saved.offPaperMedia.isEmpty)
+            for (offset,bytes) in originals.enumerated() {
+                let item=try XCTUnwrap(layers.first{$0.sticker==PersonalStore.digest(bytes)})
+                XCTAssertEqual(item.studioSlotIndex,three.incoming[offset])
+            }
+        }
+    }
+
+    @MainActor
+    func testV4FutureDailyStickerSurvivesReopenWithoutOpeningAFutureJournal() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=PersonalDay.key(try XCTUnwrap(PersonalDay.calendar.date(byAdding:.day,value:7,to:Date())))
+        let data=creationPhoto(CGSize(width:90,height:120))
+        let media=JournalLayoutPreparedMedia.sticker(.still(original:data,cutout:data))
+        XCTAssertFalse(store.canOpen(day))
+        XCTAssertThrowsError(try store.recordCreationStickers([media],day:"2026-02-31",metadata:[nil]))
+        XCTAssertEqual(try store.recordCreationStickers([media],day:day,metadata:[nil]),1)
+        XCTAssertEqual(try store.recordCreationStickers([media],day:day,metadata:[nil]),0)
+        let reopened=PersonalStore(root:root)
+        XCTAssertTrue(reopened.dailyRecords(PersonalDay.today).isEmpty)
+        XCTAssertFalse(reopened.canOpen(day))
+        XCTAssertTrue(reopened.pageKeys(.diary).isEmpty)
+        XCTAssertEqual(reopened.nearestDailyDate(PersonalDay.today,direction:1),day)
+        XCTAssertNil(reopened.nearestDailyDate(PersonalDay.today,direction:1,today:PersonalDay.today))
+        let days=DailyPageWindow.keys(around:day)
+        XCTAssertEqual(days.count,361)
+        XCTAssertEqual(days.dropFirst(180).first,day)
+        let record=try XCTUnwrap(reopened.homeCalendarDailyMark(day))
+        let created=try reopened.createImportedPage([],in:.diary,day:day,automatic:false,dailyRecords:[record])
+        XCTAssertEqual(created.layers.first?.dailyPlacementEvent?.day,day)
+        XCTAssertEqual(reopened.dailyRecords(day),[record])
+        XCTAssertThrowsError(try reopened.beginCreationDraft(in:.diary,day:day))
+    }
+
+    @MainActor
     private func creationPhoto(_ size:CGSize)->Data {
         UIGraphicsImageRenderer(size:size).image {context in
             UIColor.systemBlue.setFill()

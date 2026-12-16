@@ -427,10 +427,11 @@ struct StudioInstanceTransform: Codable, Equatable {
         next.at=point(item.at)
         next.angle=(item.angle+angle).truncatingRemainder(dividingBy:360)
         let desired=item.displayScale*factor
-        if item.isSticker && desired<0.25 {
-            next.templateStickerBaseEdge=max(0.5,(item.templateStickerBaseEdge ?? 108.8)*desired/0.25)
-        }
         next.scale=min(2.5,max(0.25,desired))
+        if item.isSticker && (desired<0.25 || desired>2.5) {
+            next.templateStickerBaseEdge=max(JournalFreeStickerImport.minimumStoredEdge,
+                (item.templateStickerBaseEdge ?? 108.8)*desired/next.displayScale)
+        }
         guard next.editorPropertiesValid else{throw PersonalStorageError.invalid}
         return next
     }
@@ -826,8 +827,12 @@ struct MomentTemplate: Codable, Equatable {
             let size = result.logicalSize()
             let factor = min(w/size.width,h/size.height)
             result.scale = min(2.5,max(0.25,factor))
-            if factor < 0.25 {
-                result.templateStickerBaseEdge = max(0.5, max(size.width,size.height)*factor/0.25)
+            // A small subject may occupy only a few percent of its source.
+            // Rebase the instance at *both* zoom limits so it still fits its
+            // authored frame. Never change the collection's original size.
+            if factor < 0.25 || factor > 2.5 {
+                result.templateStickerBaseEdge = max(JournalFreeStickerImport.minimumStoredEdge,
+                    max(size.width,size.height)*factor/result.displayScale)
             }
         }
         guard result.editorPropertiesValid else {throw PersonalStorageError.invalid}

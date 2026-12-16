@@ -1465,6 +1465,34 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testV4GlobalBlankDoneReturnsToOnePersistedPage() throws {
+        let run=UUID().uuidString
+        let app=app(run:run)
+        let plus=app.buttons["write-today"]
+        XCTAssertTrue(plus.waitForExistence(timeout:8));plus.tap()
+        let blank=app.buttons["creation-blank"]
+        XCTAssertTrue(blank.waitForExistence(timeout:8));blank.tap()
+        let done=app.buttons["journal-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:12))
+        XCTAssertFalse(blank.exists)
+        XCTAssertEqual(app.state,.runningForeground)
+        captureScreenshot(app,name:"V4-global-blank-before-done")
+        done.tap()
+        let position=app.buttons["notebook-page-jump"]
+        XCTAssertTrue(position.waitForExistence(timeout:10))
+        XCTAssertEqual(position.label,"1 / 1")
+        XCTAssertEqual(app.state,.runningForeground)
+        captureScreenshot(app,name:"V4-global-blank-after-done")
+        app.terminate()
+        let reopened=self.app(run:run)
+        openLibrary(reopened,section:"Journals")
+        let saved=reopened.buttons["notebook-page-jump"]
+        XCTAssertTrue(saved.waitForExistence(timeout:10))
+        XCTAssertEqual(saved.label,"1 / 1")
+        XCTAssertEqual(reopened.state,.runningForeground)
+    }
+
+    @MainActor
     func testV4MonthExportWithRecordedStickerCreatesPageInTwoActions() throws {
         let fixture=try mixedJournalBackup()
         var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])

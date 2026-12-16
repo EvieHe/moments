@@ -2981,7 +2981,11 @@ final class PersonalStore: ObservableObject {
             return false
         }
         let limit=template != nil ? 100 : (!automatic && !containsOriginal ? JournalFreeStickerImport.limit : 12)
-        guard PersonalDay.date(day) != nil,day<=PersonalDay.today,
+        // A collection may contain planned stickers. Generating a notebook
+        // page from that day's own records must preserve their day key.
+        let fromDaily = !dailyRecords.isEmpty && picked.isEmpty && extracted.isEmpty &&
+            stickerIDs.isEmpty && dailyRecords.allSatisfy{$0.day==day}
+        guard PersonalDay.date(day) != nil,day<=PersonalDay.today || fromDaily,
               !stagingPlacement,pendingPlacement==nil,
               picked.count+stickerIDs.count+extracted.count+dailyRecords.count<=limit,
               month==nil || (template != nil && picked.isEmpty && stickerIDs.isEmpty && extracted.isEmpty && !dailyRecords.isEmpty)
@@ -3339,7 +3343,10 @@ final class PersonalStore: ObservableObject {
         // remain recoverable in the tray rather than filling missing days.
         if month==nil {
             for prior in previous where !slots.isEmpty {result.previous[prior.id]=slots.removeFirst()}
-            for offset in 0..<incomingCount where !slots.isEmpty {result.incoming[offset]=slots.removeFirst()}
+            if previous.isEmpty {
+                slots=JournalTemplateSelection.slots(slots,for:recipe,count:incomingCount)
+            }
+            for (offset,slot) in slots.prefix(incomingCount).enumerated() {result.incoming[offset]=slot}
         }
         return result
     }
@@ -3479,7 +3486,8 @@ final class PersonalStore: ObservableObject {
     @discardableResult
     func recordCreationStickers(_ prepared:[JournalLayoutPreparedMedia],day:String,
                                 metadata:[DailyPhotoMetadata?])throws->Int {
-        guard PersonalDay.date(day) != nil,canOpen(day),(1...30).contains(prepared.count),
+        // A calendar sticker does not open or edit a dated journal.
+        guard PersonalDay.date(day) != nil,(1...30).contains(prepared.count),
               prepared.count==metadata.count,!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
         let staged=try prepareCreationMedia(prepared)
         guard staged.records.count==prepared.count else{throw PersonalStorageError.invalid}
@@ -6716,12 +6724,12 @@ final class PersonalStore: ObservableObject {
     func placeExtractedBatch(_ sources: [JournalBatchSource], day: String, workspace: URL,
                              libraryOnly: Bool = false, collection: UUID? = nil,
                              assignDefault: Bool = false, recordDaily: Bool = false, expectedRevision:UInt64?=nil) async throws -> BatchReceipt {
-        guard !recordDaily || (libraryOnly && PersonalDay.date(day) != nil && day <= PersonalDay.today) else {
+        guard !recordDaily || (libraryOnly && PersonalDay.date(day) != nil) else {
             throw PersonalStorageError.invalid
         }
         func validDestination() -> Bool {
             if libraryOnly {
-                return !historyActive && PageRef.targetSyntax(day) &&
+                return !historyActive && (recordDaily ? PersonalDay.date(day) != nil : PageRef.targetSyntax(day)) &&
                     (collection == nil || collections.contains { $0.id == collection })
             }
             return canOpen(day)
@@ -6883,7 +6891,7 @@ final class PersonalStore: ObservableObject {
         return dailyRibbonIndex[day] ?? []
     }
 
-    func nearestDailyDate(_ day: String, direction: Int, today: String = PersonalDay.today) -> String? {
+    func nearestDailyDate(_ day: String, direction: Int, today: String? = nil) -> String? {
         guard direction == -1 || direction == 1 else { return nil }
         refreshDailyIndex()
         var lo = 0, hi = dailyDateIndex.count
@@ -6893,8 +6901,8 @@ final class PersonalStore: ObservableObject {
             else { hi = mid }
         }
         if direction < 0 {
-            // A future selection should still find the nearest recorded date not after today.
-            if day > today {
+            // Historical queries can still supply an explicit upper bound.
+            if let today,day > today {
                 var left = 0, right = lo
                 while left < right {
                     let mid = left + (right - left) / 2
@@ -6904,7 +6912,8 @@ final class PersonalStore: ObservableObject {
             }
             return lo > 0 ? dailyDateIndex[lo - 1] : nil
         }
-        guard lo < dailyDateIndex.count, dailyDateIndex[lo] <= today else { return nil }
+        guard lo < dailyDateIndex.count else { return nil }
+        if let today,dailyDateIndex[lo] > today {return nil}
         return dailyDateIndex[lo]
     }
 

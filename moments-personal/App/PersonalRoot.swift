@@ -12,7 +12,7 @@ import UniformTypeIdentifiers
 // stack is much smaller than on the simulator. State still owns the lifetime
 // and invalidation; immutable boxes preserve snapshot/value semantics.
 @propertyWrapper
-private struct EditorHeapState<Value>: DynamicProperty {
+struct EditorHeapState<Value>: DynamicProperty {
     private final class Box {
         let value: Value
         init(_ value: Value) { self.value = value }
@@ -3332,8 +3332,8 @@ struct PersonalRoot: View {
             .contentShape(Rectangle())
         }
         .modifier(CalendarDateActivation(target: target))
-        .disabled(day > PersonalDay.today)
-        .opacity(day > PersonalDay.today ? (target ? 0.45:0.71) : 1)
+        .disabled(target && day > PersonalDay.today)
+        .opacity(target && day > PersonalDay.today ? 0.45 : 1)
         .accessibilityLabel("\(PersonalDay.label(day))\(hasContent ? ", journal" : "")\(dailyMark != nil ? ", "+MomentL10n.text("Daily stickers") : "")")
         .accessibilityIdentifier("day-\(day)")
         .accessibilityHint(store.notebook.drafts[day] == nil ? "" : "Unfinished draft")
@@ -3352,17 +3352,17 @@ struct PersonalRoot: View {
         }
     }
 
-    private func enterBook(_ ref: NotebookRef, source: CGRect? = nil) {
+    private func enterBook(_ ref: NotebookRef, source: CGRect? = nil, preferredPage:String? = nil) {
         guard homeNotebookFlight == nil else { return }
         notebookPlaybackContinuity.reset()
         calendarScrollMemory.remember()
         tab = .time
         activeBook = ref
         let keys = store.pageKeys(ref)
-        currentCover = store.lastPage(ref) ?? keys.first
+        currentCover = preferredPage ?? store.lastPage(ref) ?? keys.first
         if let key=currentCover,let index=keys.firstIndex(of:key) { notebookPagerMotion.primeInitialPage(index:index) }
         bookDensity = 1
-        bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: 1) }
+        bookFocusRequest = currentCover.flatMap { keys.contains($0) ? NotebookFocusRequest(key: $0, density: 1) : nil }
         homeNotebookOrigin = source.flatMap { $0.width > 1 && $0.height > 1 ? HomeNotebookOrigin(ref:ref,rect:$0) : nil }
         if let origin=homeNotebookOrigin, homeMotionEnabled, capture.held == nil {
             runHomeNotebookFlight(origin, page:currentCover, opening:true, inner:nil)
@@ -12732,6 +12732,7 @@ struct PersonalRoot: View {
     }
 
     private func finishPaper(_ day: String) {
+        guard capture.route == .paper(day),editing else{return}
         guard !promptBeforeDraftExit(day,{finishPaper(day)}) else{return}
         if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
         if store.isCreationDraft(day) {
@@ -12766,7 +12767,10 @@ struct PersonalRoot: View {
     /// destination; showing or cancelling a picker never writes a page.
     private func beginGlobalCapture() {beginCreation(.global,day:PersonalDay.today)}
 
-    private func beginDailyCapture(_ day:String) {beginCreation(.date,day:day)}
+    private func beginDailyCapture(_ day:String) {
+        if day>PersonalDay.today {beginDailyStickerCapture(day)}
+        else {beginCreation(.date,day:day)}
+    }
 
     private func beginMonthCreation(_ date:Date) {
         let period=JournalCreationMonth(date:date,calendar:PersonalDay.calendar)
@@ -12786,7 +12790,7 @@ struct PersonalRoot: View {
                                dailyRecords:[DailyStickerRecord]=[],month:JournalCreationMonth?=nil) {
         guard capture.route == .home,newPageImport==nil,importedPageReceipt==nil,
               !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto,batchTask==nil,dailyDraft==nil,
-              PersonalDay.date(day) != nil,day<=PersonalDay.today else{return}
+              PersonalDay.date(day) != nil,day<=PersonalDay.today || entry == .dailyWork else{return}
         closeLibraryMenu();librarySearchFocused=false
         libraryImportTarget=nil;replacementID=nil;picker=[];pickerDay=nil;globalCaptureDay=nil
         batchImportMessage=nil
@@ -12796,7 +12800,7 @@ struct PersonalRoot: View {
     private func beginDailyStickerCapture(_ day:String) {
         guard capture.route == .home,activeBook==nil,newPageImport==nil,importedDailyReceipt==nil,
               !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto,batchTask==nil,dailyDraft==nil,
-              PersonalDay.date(day) != nil,day<=PersonalDay.today else{return}
+              PersonalDay.date(day) != nil else{return}
         newPageImport=JournalImportRequest(day:day,preferred:nil,creation:.dailyRecord)
     }
 
@@ -12820,7 +12824,9 @@ struct PersonalRoot: View {
             }
         },close:{
             guard newPageImport?.id==request.id else{return}
-            if importedPageReceipt != nil {openImportedPage()}
+            // Consume the receipt exactly once, in the sheet's onDismiss.
+            // Do not mount a paper and a notebook while the picker or camera
+            // still owns the presentation and all of its preview resources.
             newPageImport=nil
         },requiresNotebook:request.creation==nil && !request.collectsStickers && !request.recordsDaily,
            mixed:true,limit:(request.creation == .collection || request.creation == .dailyRecord || request.collectsStickers || request.recordsDaily) ? 30:12,
@@ -12838,6 +12844,12 @@ struct PersonalRoot: View {
         case .daily:
             guard tab == .time,activeBook==nil else{throw PersonalStorageError.invalid}
             let added=try store.recordCreationStickers(submission.extracted,day:request.day,metadata:submission.dailyMetadata)
+            // The active selection may have moved during permission or
+            // camera presentation. Always reveal the actual committed day.
+            dailyDay=request.day
+            if let date=PersonalDay.date(request.day),!displayedCalendarDay(request.day) {month=date}
+            dailyRibbonAnchor=store.dailyRibbonRecords(request.day).first?.id
+            dailyRibbonTailDay=nil
             show(added>0 ? studioText("已记录","Recorded"):studioText("这些贴纸已记录在当日","These stickers are already recorded for this day."))
         case .collect,.readySticker:
             guard request.collectionScope==nil || validCollectionScope(request.collectionScope)==request.collectionScope else {
@@ -12898,7 +12910,7 @@ struct PersonalRoot: View {
             startBatch(day:PersonalDay.today,sourceID:nil,count:receipt.data.count,libraryTarget:receipt.target) {index in receipt.data[index]}
             return
         }
-        if capture.route == .home {openImportedPage()}
+        openImportedPage()
     }
 
     private func openImportedPage() {
@@ -12906,7 +12918,10 @@ struct PersonalRoot: View {
         guard capture.route == .home,store.canOpen(receipt.key) else{importedPageReceipt=nil;return}
         dailyExpanded=false;dailySelection.removeAll()
         selectingLibrary=false;librarySelection.removeAll()
-        enterBook(store.bookRef(receipt.key));currentCover=receipt.key
+        let ref=store.bookRef(receipt.key)
+        // A fresh draft has no persisted cover. Avoid priming the pager with
+        // a previous page and publishing a second focus request on entry.
+        enterBook(ref,preferredPage:receipt.key)
         open(receipt.key)
     }
 

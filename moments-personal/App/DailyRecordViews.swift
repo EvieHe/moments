@@ -503,17 +503,23 @@ private struct DailyPagingLock:UIViewRepresentable {
 }
 
 /// Keep a bounded native paging window around the selected date. Refresh
-/// both ends so historical visits can page toward today as well as the past.
+/// both ends. Calendar stickers can be planned beyond today, independently
+/// of the dated journal editor. An explicit history cutoff remains supported.
 enum DailyPageWindow {
-    static func keys(around day:String,today:String)->[String] {
-        guard day<=today,let date=PersonalDay.date(day) else {return []}
-        return (-180...180).compactMap {
-            PersonalDay.calendar.date(byAdding:.day,value:$0,to:date).map(PersonalDay.key)
-        }.filter{$0<=today}
+    static func keys(around day:String,today:String?=nil)->[String] {
+        guard let date=PersonalDay.date(day) else {return []}
+        if let today,day>today {return []}
+        let calendar=PersonalDay.calendar
+        return (-180...180).compactMap { delta -> String? in
+            guard let next=calendar.date(byAdding:.day,value:delta,to:date) else{return nil}
+            let key=PersonalDay.key(next)
+            if let today,key>today {return nil}
+            return key
+        }
     }
-    static func needsRefresh(_ keys:[String],day:String,today:String)->Bool {
+    static func needsRefresh(_ keys:[String],day:String,today:String?=nil)->Bool {
         guard let index=keys.firstIndex(of:day),let last=keys.last else {return true}
-        return index<7 || (last<today && keys.count-index<=7)
+        return index<7 || ((today.map{last < $0} ?? true) && keys.count-index<=7)
     }
 }
 
@@ -614,18 +620,17 @@ struct DailyCollectionBrowser: View {
         return (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start).map(PersonalDay.key) }
     }
     private func updateRange() {
-        let today=PersonalDay.today
-        guard DailyPageWindow.needsRefresh(days,day:day,today:today) else {return}
-        days=DailyPageWindow.keys(around:day,today:today)
+        guard DailyPageWindow.needsRefresh(days,day:day) else {return}
+        days=DailyPageWindow.keys(around:day)
     }
     private func change(_ next: String) {
-        guard !selecting,!densitySettling,next <= PersonalDay.today, next != day else { return }
+        guard !selecting,!densitySettling,PersonalDay.date(next) != nil, next != day else { return }
         selected.removeAll()
         if !days.contains(next) {
             // A distant jump must establish the target before asking the
             // native pager to scroll. Adjacent/weekly moves stay in-place.
             var tx=Transaction(animation:nil);tx.disablesAnimations=true
-            withTransaction(tx) {days=DailyPageWindow.keys(around:next,today:PersonalDay.today);day=next;position=next}
+            withTransaction(tx) {days=DailyPageWindow.keys(around:next);day=next;position=next}
         } else {
             withAnimation(reduced ? nil : .easeOut(duration:0.26)) {position=next;day=next}
         }
@@ -682,7 +687,7 @@ struct DailyCollectionBrowser: View {
     private func shift(_ delta: Int) {
         guard let date = PersonalDay.date(day),
               let next = PersonalDay.calendar.date(byAdding: .day, value: delta, to: date) else { return }
-        change(min(PersonalDay.key(next),PersonalDay.today))
+        change(PersonalDay.key(next))
     }
     private var header:some View {
         HStack {
@@ -695,7 +700,7 @@ struct DailyCollectionBrowser: View {
             Menu {
                 Toggle(MomentL10n.text("Time stamp"),isOn:$showTime)
                 Toggle(MomentL10n.text("Place stamp"),isOn:$showPlace)
-                if !selecting, let openJournal {
+                if !selecting,day<=PersonalDay.today,let openJournal {
                     Button(MomentL10n.text(store.hasVisibleContent(day) ? "Open journal" : "New journal"),action:openJournal)
                         .accessibilityIdentifier("daily-open-journal")
                 }
@@ -748,12 +753,12 @@ struct DailyCollectionBrowser: View {
                             .frame(minWidth:26,minHeight:26)
                             .background(key == day ? ink.opacity(0.12):.clear,in:Circle())
                     }.frame(maxWidth:.infinity,minHeight:44)
-                }.disabled(key>PersonalDay.today)
+                }
                     .accessibilityAddTraits(key == day ? .isSelected:[])
                     .accessibilityIdentifier("daily-date-"+key)
             }
             Button {shift(7)} label:{Image(systemName:"chevron.right").font(.caption).frame(width:44,height:44)}
-                .accessibilityLabel(MomentL10n.text("Next week")).disabled(day == PersonalDay.today)
+                .accessibilityLabel(MomentL10n.text("Next week"))
         }.buttonStyle(.plain).padding(.horizontal,8).disabled(selecting)
             .simultaneousGesture(DragGesture(minimumDistance:28).onEnded {value in
                 guard !selecting,abs(value.translation.width)>abs(value.translation.height)*1.5 else{return}
@@ -807,7 +812,7 @@ struct DailyCollectionBrowser: View {
                 let arrived=day
                 if !reduced {try? await Task.sleep(for:.milliseconds(360))}
                 guard !Task.isCancelled,day==arrived,position==arrived,
-                      DailyPageWindow.needsRefresh(days,day:arrived,today:PersonalDay.today) else{return}
+                      DailyPageWindow.needsRefresh(days,day:arrived) else{return}
                 var tx=Transaction(animation:nil);tx.disablesAnimations=true
                 withTransaction(tx) {updateRange();position=arrived}
             }

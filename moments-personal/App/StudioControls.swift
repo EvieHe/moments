@@ -626,7 +626,8 @@ struct StudioPicker: View {
                 let media=mediaCandidates
                 let count=min(recipe.capacity,31)
                 let shown=Array(0..<count).filter{i in media.isEmpty ? (recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil && (recipe.kind != .lamp || i%3 == 1)):i<media.count}
-                StudioTemplateArt(recipe:recipe,store:store,paper:page.fixedBounds ?? JournalPaperRatio.portrait.extent,filledSlots:shown,catalogPoster:catalogSample && media.isEmpty) {i in
+                StudioTemplateArt(recipe:recipe,store:store,paper:page.fixedBounds ?? JournalPaperRatio.portrait.extent,filledSlots:shown,catalogPoster:catalogSample && media.isEmpty,
+                    stickerSlots:Set(shown.filter {media.indices.contains($0) && media[$0].isSticker})) {i in
                     if i<media.count {
                         if let image=stagedImage(media[i].sticker) {
                             Image(uiImage:image).resizable().aspectRatio(contentMode:media[i].isSticker ? .fit:.fill)
@@ -654,9 +655,12 @@ struct StudioTemplateArt<Media:View>:View {
     let paper:CGRect
     let filledSlots:[Int]
     let catalogPoster:Bool
+    let stickerSlots:Set<Int>
     let media:(Int)->Media
-    init(recipe:MomentTemplate,store:PersonalStore,paper:CGRect,filledSlots:[Int],catalogPoster:Bool=false,@ViewBuilder media:@escaping(Int)->Media) {
+    init(recipe:MomentTemplate,store:PersonalStore,paper:CGRect,filledSlots:[Int],catalogPoster:Bool=false,
+         stickerSlots:Set<Int>=[],@ViewBuilder media:@escaping(Int)->Media) {
         self.recipe=recipe;self.store=store;self.paper=paper;self.filledSlots=filledSlots;self.catalogPoster=catalogPoster;self.media=media
+        self.stickerSlots=stickerSlots
     }
     @ViewBuilder var body:some View {
         if catalogPoster,let pet=recipe.petLife,PetLifeTemplate.assetsReady,UIImage(named:pet.posterName) != nil {
@@ -729,7 +733,13 @@ struct StudioTemplateArt<Media:View>:View {
                         let positionX = CGFloat(center.x) * proxy.size.width
                         let positionY = CGFloat(center.y * 340.0 / paperHeight) * proxy.size.height
                         Group {
-                            if spec.contour?.kind == .rainPair {
+                            if stickerSlots.contains(index) {
+                                // Cutouts keep their alpha silhouette, just like
+                                // MomentTemplate.arranged. A photo mask (or the
+                                // split rain mask) must not recrop the subject.
+                                media(index)
+                                    .frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor)
+                            } else if spec.contour?.kind == .rainPair {
                                 VStack(spacing:0) {
                                     media(index).frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor/2)
                                         .clipped().mask{JournalRainPairMask(positive:true).fill(.white,style:FillStyle(eoFill:true))}

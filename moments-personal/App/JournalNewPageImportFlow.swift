@@ -492,7 +492,7 @@ struct JournalNewPageImportFlow:View {
     @State private var styleTab:CreationTab = .stickers
     @State private var styleFromSubjects=false
     @State private var loadingStyles=false
-    @State private var stylePreview:PersonalPage?
+    @EditorHeapState private var stylePreview:PersonalPage? = nil
     @State private var frozenReferences:JournalCreationReferenceSnapshot?
     @State private var frozenTargetRatio:JournalPaperRatio?
     @State private var styleAllowed:Set<String>=[]
@@ -534,10 +534,10 @@ struct JournalNewPageImportFlow:View {
         let recipe:MomentTemplate?
         let depth:Int
     }
-    @State private var suspendedMaker:SuspendedMakerSelection?
+    @EditorHeapState private var suspendedMaker:SuspendedMakerSelection? = nil
     @State private var creationScreens:[CreationScreen]=[]
     @State private var purpose:JournalCreationPurpose = .free
-    @State private var recipe:MomentTemplate?
+    @EditorHeapState private var recipe:MomentTemplate? = nil
     @State private var templateCategory:StudioCatalogCategory = .all
     @AppStorage(MomentTemplate.savedKey) private var savedTemplate=Data()
     @AppStorage(MomentTemplate.libraryKey) private var templateLibrary=Data()
@@ -546,7 +546,7 @@ struct JournalNewPageImportFlow:View {
     @State private var collectedIDs:[String]=[]
     @State private var proposedExistingBook:NotebookRef?
     @State private var existingPage:String?
-    @State private var existingBaseline:PersonalPage?
+    @EditorHeapState private var existingBaseline:PersonalPage? = nil
     @State private var alsoCollect=false
     @State private var directlyIngest=false
     @State private var preparedSubjects:[Int:[JournalLayoutPreparedMedia]]=[:]
@@ -561,7 +561,7 @@ struct JournalNewPageImportFlow:View {
     @State private var subjectPreviews:[JournalSubjectReviewID:CGImage]=[:]
     @State private var originalSubjectSet:[Int:PickedPaperBackground]=[:]
     @State private var destinationName:String?
-    @State private var draftRetry:JournalCreationSubmission?
+    @EditorHeapState private var draftRetry:JournalCreationSubmission? = nil
     private struct SubjectEdit:Identifiable {
         let index:Int
         let source:PickedPaperBackground
@@ -891,9 +891,11 @@ struct JournalNewPageImportFlow:View {
         VStack(alignment:.leading,spacing:3) {
             Text(MomentL10n.format("%lld selected",Int64(count+(v4Work && !purpose.extracts ? stickerIDs.count:0)))).font(.subheadline.weight(.semibold))
                 .accessibilityIdentifier("import-selected-count")
-            if let remaining=templateFillRemaining ?? (templateFillAlbum ? recipe.map{max(0,$0.capacity-stickerIDs.count)}:nil) {
-                Text(studioText("还需","Remaining")+" "+String(max(0,remaining-count))+" / "+String(remaining))
+            if let slots=templateFillRemaining ?? (templateFillAlbum ? recipe?.capacity:nil) {
+                let selected=count+(templateFillRemaining == nil ? stickerIDs.count:0)
+                Text(JournalTemplateSelection.fillProgress(selected:selected,capacity:slots))
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("import-filled-count")
             } else {
                 Text(count>=itemLimit ? MomentL10n.text("Selection is full."):MomentL10n.format("Up to %lld items",Int64(itemLimit)))
                     .font(.caption).foregroundStyle(.secondary)
@@ -1401,8 +1403,18 @@ struct JournalNewPageImportFlow:View {
         let mediaCount=request.dailyRecords.isEmpty ? (styleFromSubjects ? selectedSubjectMedia.count:ordered.entries.count)+stickerIDs.count:request.dailyRecords.count
         let slotPlan=try? store.creationTemplateSlotPlan(actual,source:creationTemplateSource,incomingCount:mediaCount,
             month:request.dailyRecords.isEmpty ? nil:request.month,dateKeys:request.dailyRecords.map(\.day))
-        let canApply=slotPlan != nil
         return Button {
+            guard inputSettled,!finished else{return}
+            guard let slotPlan else {
+                // A locked date or unsupported paper cannot silently swallow
+                // a tap. Keep the selection, and use the existing retry UI.
+                if direct {
+                    draftRetry=styleSubmission(.template,template:actual)
+                    saveError=true
+                }
+                errorMessage=studioText("当前纸页没有合适的空位，请更换纸页。","Choose a page with room for this template.")
+                return
+            }
             recipe=actual;purpose = .template
             if direct {
                 var submission=styleSubmission(.template,template:actual)
@@ -1417,20 +1429,28 @@ struct JournalNewPageImportFlow:View {
                 creationTemplateArt(actual,withSelection:direct,catalogSample:!direct && !isMonth && id==candidate.catalogID,
                     sharedPlan:slotPlan,planWasComputed:true)
                 Text(title).font(.subheadline.weight(.medium))
-            }.frame(minHeight:44)
-        }.buttonStyle(.plain).disabled(!canApply || busy || finished).accessibilityIdentifier("creation-template-"+id)
+                if direct,let slotPlan,slotPlan.incoming.count<mediaCount {
+                    let extra=mediaCount-slotPlan.incoming.count
+                    Text(studioText("入页 \(slotPlan.incoming.count) · 素材区 \(extra)",
+                                    "\(slotPlan.incoming.count) on page · \(extra) in tray"))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(busy || finished).accessibilityIdentifier("creation-template-"+id)
     }
 
     private var templateCandidates:[MomentTemplate] {
         let amount=styleFromSubjects ? selectedSubjectMedia.count+stickerIDs.count:count+stickerIDs.count+request.dailyRecords.count
         let raw=MomentTemplate.catalog()
         let catalog=isMonth ? raw.compactMap{request.month?.recipe($0)}:raw
-        guard amount>0 else{return catalog}
+        guard amount>0,!isMonth else{return catalog}
+        let stickersOnly=styleFromSubjects ? !selectedSubjectMedia.contains { media in
+            if case .photo = media {return true}
+            return false
+        } : count==0
         return catalog.sorted {
-            let lhs=$0.capacity,rhs=$1.capacity
-            let lhsScore=lhs < amount ? 100+amount-lhs:lhs-amount
-            let rhsScore=rhs < amount ? 100+amount-rhs:rhs-amount
-            return lhsScore<rhsScore
+            JournalTemplateSelection.priority($0,count:amount,stickersOnly:stickersOnly) <
+            JournalTemplateSelection.priority($1,count:amount,stickersOnly:stickersOnly)
         }
     }
 
@@ -1484,30 +1504,43 @@ struct JournalNewPageImportFlow:View {
         })
         let filled=planned ? (Array(incoming.keys)+Array(previous.keys)).sorted():
             Array(0..<min(recipe.capacity,31)).filter{recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
-        return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample) { index in
+        // Resolve media type after applying the same permutation as commit.
+        // "Use original" can appear next to true cutouts in the same batch.
+        let subjects=styleFromSubjects ? selectedSubjectMedia:[]
+        var stickerSlots=Set(previous.compactMap { entry in entry.value.isSticker ? entry.key : nil })
+        for (slot,offset) in incoming {
+            if request.dailyRecords.indices.contains(offset) {stickerSlots.insert(slot);continue}
+            guard order.indices.contains(offset) else{continue}
+            let i=order[offset]
+            if i>=previews.count {stickerSlots.insert(slot)}
+            else if subjects.indices.contains(i),case .sticker = subjects[i] {stickerSlots.insert(slot)}
+        }
+        let cutouts=stickerSlots
+        return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample,
+                                 stickerSlots:cutouts) { index in
             if let offset=incoming[index] {
                 if request.dailyRecords.indices.contains(offset) {
                     if let layer=frozenReferences?.layers.dropFirst(stickerIDs.count).dropFirst(offset).first {
                         JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) {image in
-                            Image(uiImage:image).resizable().scaledToFill()
+                            Image(uiImage:image).resizable().aspectRatio(contentMode:.fit)
                         }
                     }
                 } else if order.indices.contains(offset) {
                     let mediaIndex=order[offset]
                     if previews.indices.contains(mediaIndex),let preview=previews[mediaIndex] {
-                        Image(decorative:preview,scale:1).resizable().scaledToFill()
+                        Image(decorative:preview,scale:1).resizable().aspectRatio(contentMode:cutouts.contains(index) ? .fit:.fill)
                     } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
                         let stickerIndex=mediaIndex-previews.count
                         if let snapshot=frozenReferences,snapshot.layers.indices.contains(stickerIndex) {
                             JournalThumbnail(store:store,key:snapshot.layers[stickerIndex].sticker,tier:.small,showProgress:false) {image in
-                                Image(uiImage:image).resizable().scaledToFill()
+                                Image(uiImage:image).resizable().aspectRatio(contentMode:.fit)
                             }
                         }
                     }
                 }
             } else if let layer=previous[index] {
                 JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) { image in
-                    Image(uiImage:image).resizable().scaledToFill()
+                    Image(uiImage:image).resizable().aspectRatio(contentMode:layer.isSticker ? .fit:.fill)
                 }
             } else if !planned {
                 Image(index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
@@ -2018,7 +2051,8 @@ struct JournalNewPageImportFlow:View {
             }
         }
         if !missing.isEmpty {
-            Button(studioText("重试未加载素材","Retry unavailable items")) {startLoad(indices:missing)}
+            let positions=missing.sorted().map{String($0+1)}.joined(separator:", ")
+            Button(studioText("重试未加载的第 \(positions) 项","Retry unavailable items \(positions)")) {startLoad(indices:missing)}
                 .frame(minHeight:44).disabled(busy)
         }
     }

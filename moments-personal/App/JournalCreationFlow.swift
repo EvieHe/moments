@@ -118,6 +118,32 @@ struct JournalCreationTemplateSlotPlan:Equatable {
     }
 }
 
+/// Keep the physical order of selected subjects around an incomplete
+/// clock. A template on an existing page keeps its occupied/locked slots.
+enum JournalTemplateSelection {
+    static func slots(_ available:[Int],for recipe:MomentTemplate,count:Int)->[Int] {
+        guard recipe.petLife == .hours || recipe.petLife == .busyDay,
+              count>0,count<available.count,available.count==recipe.capacity else{return available}
+        return (0..<count).map{available[$0*available.count/count]}
+    }
+
+    static func priority(_ recipe:MomentTemplate,count:Int,stickersOnly:Bool)->Int {
+        let capacity=recipe.capacity
+        let overflow=capacity<count
+        // Do not recommend throwing selected items into the tray simply
+        // because the media type matches. Respect exact counts first.
+        let distance=abs(capacity-count)
+        let subjectDesign=recipe.petLife != nil && recipe.petLife != .issue
+        let mismatch=subjectDesign != stickersOnly
+        return (overflow ? 1000:0) + distance*2 + (mismatch ? 1:0)
+    }
+
+    static func fillProgress(selected:Int,capacity:Int)->String {
+        let filled=min(capacity,selected)
+        return studioText("已填入 ","Filled ") + "\(filled) / \(capacity)"
+    }
+}
+
 /// The original mixed-photo limit is independent of the sticker-only limit.
 enum JournalCreationCapacity {
     static func photoLimit(stickers:Int,templateCapacity:Int?=nil)->Int {

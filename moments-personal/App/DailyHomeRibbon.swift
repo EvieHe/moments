@@ -521,7 +521,11 @@ struct DailyHomeRibbon: View {
             }
             .accessibilityAction(named: Text(MomentL10n.text("Previous day"))) { if !edgeSettling {stepDay(-1)} }
             .accessibilityAction(named: Text(MomentL10n.text("Next day"))) { if !edgeSettling {stepDay(1)} }
-            .accessibilityAction(named: Text(MomentL10n.text("Open journal"))) { if !edgeSettling {openJournal?()} }
+            .accessibilityActions {
+                if day<=PersonalDay.today,let openJournal {
+                    Button(MomentL10n.text("Open journal")) {if !edgeSettling {openJournal()}}
+                }
+            }
             .onChange(of: width, initial: true) { _, next in
                 var tx=Transaction(animation:nil);tx.disablesAnimations=true
                 withTransaction(tx) {viewportWidth=next}
