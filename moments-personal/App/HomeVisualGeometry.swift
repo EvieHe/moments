@@ -96,6 +96,24 @@ enum HomeVisualGeometry {
         return rail + (reader - rail) * q
     }
 
+    /// Approved Material Lab B: a 2–4pt neutral page block, never
+    /// the thick, beige physical simulation. Shared by shelf and flight.
+    struct NotebookBindingGeometry {
+        let frontSize:CGSize
+        let edge:CGFloat
+        let spine:CGFloat
+        let radius:CGFloat
+    }
+    static func notebookBinding(size:CGSize)->NotebookBindingGeometry {
+        let w=size.width.isFinite ? max(1,size.width):1
+        let h=size.height.isFinite ? max(1,size.height):1
+        let edge=min(max(0,min(w,h)-1),min(4,max(2,w*0.025)))
+        let front=CGSize(width:w-edge,height:h-edge)
+        let spine=min(front.width*0.16,min(12,max(3,front.width*0.075)))
+        return .init(frontSize:front,edge:edge,spine:spine,
+                     radius:min(cardCornerRadius(width:front.width),front.height/2))
+    }
+
     struct CoverFlight {
         let travel: CGFloat
         let angle: Double
@@ -103,7 +121,6 @@ enum HomeVisualGeometry {
         let coverOpacity: Double
         let lift: CGFloat
         let tilt: Double
-        let hinge: Double
         let progress: CGFloat
 
         // Reverse along the same path. A book low on the shelf must first
@@ -119,17 +136,16 @@ enum HomeVisualGeometry {
     }
 
     static func coverFlight(_ progress: CGFloat, referenceWidth: CGFloat) -> CoverFlight {
-        let p = min(1, max(0, progress))
+        let p = progress.isFinite ? min(1, max(0, progress)) : 0
         let travel = phase(p, from: 0, to: 1)
-        let turn = phase(p, from: 0.16, to: 0.89)
+        let bend: CGFloat = p == 0 || p == 1 ? 0 : sin(p * .pi)
         let arc = sin(phase(p, from: 0, to: 0.77) * CGFloat.pi)
         return CoverFlight(travel: travel,
-                           angle: -12 * Double(turn),
+                           angle: -25 * Double(bend),
                            paperOpacity: Double(phase(p, from: 0.11, to: 0.33)),
                            coverOpacity: Double(1 - phase(p, from: 0.59, to: 0.84)),
                            lift: -10 * max(0, referenceWidth) / 403 * arc,
                            tilt: -Double(arc),
-                           hinge: -66 * Double(phase(p, from: 0.24, to: 0.87)),
                            progress: p)
     }
 }

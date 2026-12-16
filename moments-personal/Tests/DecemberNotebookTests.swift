@@ -10,15 +10,16 @@ final class DecemberNotebookTests: XCTestCase {
             XCTAssertEqual(final.centerY(from: shelf, to: 390), 390, accuracy: 0.001)
             XCTAssertLessThan(HomeVisualGeometry.coverFlight(0.93, referenceWidth: 390)
                 .centerY(from: shelf, to: 390), 390)
-            var angle = 0.0
+            var peak = 0.0
             for step in 0...500 {
                 let pose = HomeVisualGeometry.coverFlight(CGFloat(step)/500, referenceWidth: 390)
-                XCTAssertLessThanOrEqual(pose.hinge + pose.angle, angle)
-                angle = pose.hinge + pose.angle
-                XCTAssertGreaterThan(angle, -80)
+                let reverse=HomeVisualGeometry.coverFlight(CGFloat(500-step)/500,referenceWidth:390)
+                XCTAssertEqual(pose.angle,reverse.angle,accuracy:0.00001)
+                peak=max(peak,abs(pose.angle))
+                XCTAssertLessThanOrEqual(abs(pose.angle),25)
                 XCTAssertEqual(max(pose.coverOpacity,pose.paperOpacity), 1, accuracy: 0.00001)
             }
-            XCTAssertEqual(angle, -78, accuracy: 0.001)
+            XCTAssertEqual(peak, 25, accuracy: 0.001)
         }
     }
 

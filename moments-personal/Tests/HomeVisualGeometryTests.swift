@@ -24,7 +24,8 @@ final class HomeVisualGeometryTests: XCTestCase {
         XCTAssertEqual(start.coverOpacity, 1)
         XCTAssertEqual(start.paperOpacity, 0)
         XCTAssertEqual(end.travel, 1)
-        XCTAssertEqual(end.angle, -12)
+        XCTAssertEqual(end.angle, 0)
+        XCTAssertEqual(HomeVisualGeometry.coverFlight(0.5,referenceWidth:403).angle,-25,accuracy:0.0001)
         XCTAssertEqual(end.coverOpacity, 0)
         XCTAssertEqual(end.paperOpacity, 1)
         XCTAssertEqual(end.lift, 0, accuracy: 0.0001)
@@ -32,13 +33,14 @@ final class HomeVisualGeometryTests: XCTestCase {
         for index in 1...1000 {
             let pose = HomeVisualGeometry.coverFlight(CGFloat(index) / 1000, referenceWidth: 403)
             XCTAssertGreaterThanOrEqual(pose.travel, previous.travel)
-            XCTAssertLessThanOrEqual(pose.angle, previous.angle)
+            XCTAssertLessThanOrEqual(pose.angle,0.0001)
+            XCTAssertLessThanOrEqual(abs(pose.angle-previous.angle),0.1)
             XCTAssertGreaterThanOrEqual(pose.paperOpacity, previous.paperOpacity)
             XCTAssertLessThanOrEqual(pose.coverOpacity, previous.coverOpacity)
             XCTAssertGreaterThanOrEqual(pose.lift, -10.001)
             XCTAssertLessThanOrEqual(abs(pose.tilt), 1.001)
             XCTAssertGreaterThanOrEqual(pose.paperOpacity+pose.coverOpacity,0.999)
-            XCTAssertLessThanOrEqual(abs(pose.angle),12.001)
+            XCTAssertLessThanOrEqual(abs(pose.angle),25.001)
             previous = pose
         }
     }
@@ -63,6 +65,25 @@ final class HomeVisualGeometryTests: XCTestCase {
             XCTAssertGreaterThan(radius,0)
             XCTAssertLessThanOrEqual(radius,min(30,width/2))
         }
+    }
+
+    func testApprovedThinBindingRetainsBookIdentityWithoutChangingOuterSize() {
+        for width:CGFloat in [1,2,40,80,128,160,300,768] {
+            let size=CGSize(width:width,height:width*4/3)
+            let b=HomeVisualGeometry.notebookBinding(size:size)
+            XCTAssertGreaterThanOrEqual(b.frontSize.width,1)
+            XCTAssertGreaterThanOrEqual(b.frontSize.height,1)
+            XCTAssertGreaterThanOrEqual(b.edge,0)
+            XCTAssertLessThanOrEqual(b.edge,4)
+            XCTAssertEqual(b.frontSize.width+b.edge,size.width,accuracy:0.0001)
+            XCTAssertEqual(b.frontSize.height+b.edge,size.height,accuracy:0.0001)
+            XCTAssertLessThanOrEqual(b.spine,12)
+            XCTAssertLessThanOrEqual(b.radius,min(b.frontSize.width,b.frontSize.height)/2)
+        }
+        let b=HomeVisualGeometry.notebookBinding(size:CGSize(width:160,height:213))
+        XCTAssertEqual(b.edge,4)
+        XCTAssertEqual(b.frontSize.width,156)
+        XCTAssertEqual(b.radius,19.5)
     }
 
     func testReferenceBrowseProjectionAndReduceMotion() {

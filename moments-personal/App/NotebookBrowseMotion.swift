@@ -474,7 +474,7 @@ struct NotebookPaperEdge:ViewModifier {
             // One composited shadow, no simulated stacked paper edges.
             .background {
                 shape.fill(.white)
-                    .shadow(color:.black.opacity(0.10*d),radius:9,y:4)
+                    .shadow(color:.black.opacity(0.10*d),radius:12,y:6)
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
     }
@@ -587,11 +587,9 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
                 .offset(x:paperRect.midX-inner.midX,y:y-inner.midY)
                 .opacity(pose.paperOpacity)
             cover.frame(width:max(1,source.width),height:max(1,source.height))
-                .rotation3DEffect(.degrees(pose.hinge + pose.angle),axis:(x:0,y:1,z:0),
-                                  anchor:.leading,perspective:0.32)
+                .environment(\.notebookCoverBend,pose.angle)
                 .scaleEffect(x:rect.width/max(1,source.width),y:rect.height/max(1,source.height))
                 .rotationEffect(.degrees(pose.tilt))
-                .colorMultiply(Color(white:1-0.035*abs(pose.angle)/12))
                 .opacity(pose.coverOpacity)
                 .position(x:source.midX,y:source.midY)
                 .offset(x:rect.midX-source.midX,y:y-source.midY)

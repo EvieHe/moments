@@ -141,43 +141,60 @@ struct DecemberMistSurface: View {
     }
 }
 
-/// Same trim for automatic, material and custom covers, including their
-/// settings previews. No decoration becomes part of the underlying artwork.
+/// Only the front board bends during the shared-element flight.
+private struct NotebookCoverBendKey:EnvironmentKey {
+    static let defaultValue:Double=0
+}
+extension EnvironmentValues {
+    var notebookCoverBend:Double {
+        get {self[NotebookCoverBendKey.self]}
+        set {self[NotebookCoverBendKey.self]=newValue}
+    }
+}
+
+/// Material Lab B: a smooth, thin notebook rather than either a flat
+/// photograph card or a heavy simulated book. The 2–4pt page edge and
+/// subtle spine describe the object without introducing paper texture.
+/// All user-authored cover art is still rendered by the original front.
 struct NotebookBindingSurface<Front:View>:View {
     let front:(CGSize)->Front
+    @Environment(\.notebookCoverBend) private var bend
     init(@ViewBuilder front:@escaping (CGSize)->Front) {self.front=front}
     var body:some View {
         GeometryReader { geometry in
-            let size=CGSize(width:max(1,geometry.size.width),height:max(1,geometry.size.height))
-            let radius=HomeVisualGeometry.cardCornerRadius(width:size.width)
-            let spine = radius * 0.58
-            let shell=UnevenRoundedRectangle(topLeadingRadius:spine,bottomLeadingRadius:spine,
-                                             bottomTrailingRadius:radius,topTrailingRadius:radius,style:.continuous)
-            let thickness = min(4,max(1,size.width*0.023))
-            front(size)
-                .frame(width:size.width,height:size.height)
-                .overlay {
-                    LinearGradient(stops:[
-                        .init(color:.black.opacity(0.13),location:0),
-                        .init(color:.white.opacity(0.12),location:0.03),
-                        .init(color:.clear,location:0.05),
-                        .init(color:.black.opacity(0.12),location:0.067),
-                        .init(color:.white.opacity(0.20),location:0.076),
-                        .init(color:.clear,location:0.09),
-                        .init(color:.clear,location:0.96),
-                        .init(color:.black.opacity(0.065),location:1)
-                    ],startPoint:.leading,endPoint:.trailing)
+            let binding=HomeVisualGeometry.notebookBinding(size:geometry.size)
+            let size=binding.frontSize
+            let edge=binding.edge
+            let shell=RoundedRectangle(cornerRadius:binding.radius,style:.continuous)
+            ZStack(alignment:.topLeading) {
+                // Neutral back board, visible only as a hairline edge.
+                shell.fill(Color(red:0.89,green:0.90,blue:0.88))
+                    .frame(width:size.width,height:size.height)
+                    .offset(x:edge,y:edge)
+                    .shadow(color:.black.opacity(0.10),radius:10,x:0,y:5)
                     .allowsHitTesting(false)
-                }
-                .clipShape(shell)
-                .overlay { shell.strokeBorder(Color.white.opacity(0.46),lineWidth:0.7).allowsHitTesting(false) }
-                .background {
-                    shell.fill(Color(red:0.96,green:0.95,blue:0.91))
-                        .overlay {shell.strokeBorder(Color.black.opacity(0.16),lineWidth:0.65)}
-                        .offset(x:thickness*0.28,y:thickness)
-                        .shadow(color:.black.opacity(0.17),radius:9,x:1,y:6)
-                        .allowsHitTesting(false).accessibilityHidden(true)
-                }
+                // One restrained page block, no procedural paper texture.
+                shell.fill(Color(red:0.985,green:0.988,blue:0.979))
+                    .overlay {shell.strokeBorder(Color(red:0.84,green:0.86,blue:0.83),lineWidth:0.5)}
+                    .frame(width:size.width,height:size.height)
+                    .offset(x:edge*0.62,y:edge*0.62)
+                    .allowsHitTesting(false)
+                front(size)
+                    .frame(width:size.width,height:size.height)
+                    .overlay(alignment:.leading) {
+                        LinearGradient(colors:[Color(red:0.42,green:0.49,blue:0.41).opacity(0.10),.clear],
+                                       startPoint:.leading,endPoint:.trailing)
+                            .frame(width:binding.spine)
+                            .overlay(alignment:.trailing) {
+                                Rectangle().fill(.black.opacity(0.055)).frame(width:0.5)
+                            }
+                            .allowsHitTesting(false)
+                    }
+                    .clipShape(shell)
+                    .overlay {shell.strokeBorder(.white.opacity(0.62),lineWidth:0.7).allowsHitTesting(false)}
+                    .rotation3DEffect(.degrees(bend),axis:(x:0,y:1,z:0),anchor:.leading,perspective:0.4)
+            }
+            .frame(width:geometry.size.width,height:geometry.size.height,alignment:.topLeading)
         }.aspectRatio(3.0/4.0,contentMode:.fit)
     }
 }
