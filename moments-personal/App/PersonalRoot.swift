@@ -1152,7 +1152,7 @@ struct PersonalRoot: View {
                             notebookFlightNeighbors(flight,progress:progress)
                             JournalCoverFlight(day: flight.origin.day, page: flight.page, theme: flight.theme, store: store,
                                                source: flight.origin.rect,
-                                               destination: flight.readerRect, progress: progress)
+                                               destination: flight.readerRect, flightID:flight.id, progress: progress)
                                 .environment(\.notebookPlaybackScope,notebookPlaybackScope(flight.origin.day))
                         }
                         .modifier(NotebookReaderReturnLift(progress:progress,enabled:flight.upwardReturn))
@@ -1169,7 +1169,8 @@ struct PersonalRoot: View {
                             flight.coverArt
                         } paper: {
                             if let key=flight.page,let artwork=flight.artwork {
-                                JournalCoverPreview(day:key,page:artwork,theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
+                                NotebookFlightPaper(flightID:flight.id,day:key,page:artwork,theme:theme,store:store,
+                                    mediaEpoch:store.previewCacheEpoch).equatable()
                                     .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
                                     .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.paperRadius(width:inner.width)))
                             } else {Color.clear}
@@ -3316,7 +3317,9 @@ struct PersonalRoot: View {
         calendarScrollMemory.remember()
         tab = .time
         activeBook = ref
-        currentCover = store.lastPage(ref) ?? store.pageKeys(ref).first
+        let keys = store.pageKeys(ref)
+        currentCover = store.lastPage(ref) ?? keys.first
+        if let key=currentCover,let index=keys.firstIndex(of:key) { notebookPagerMotion.primeInitialPage(index:index) }
         bookDensity = 1
         bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: 1) }
         homeNotebookOrigin = source.flatMap { $0.width > 1 && $0.height > 1 ? HomeNotebookOrigin(ref:ref,rect:$0) : nil }
@@ -3543,20 +3546,17 @@ struct PersonalRoot: View {
             }
         }
         .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
-            // Warm the actual target and its neighbours while the shelf
-            // is opening. Visible requests still take precedence, and
-            // the existing bounded/cancellable loader coalesces duplicates.
-            guard coverFlight==nil,homeNotebookFlight?.opening != false,let key=currentCover else{return}
-            // Do not prepare a new batch for each transient native scroll
-            // target. Opening may warm immediately; regular paging waits
-            // for the stable selection and releases cancelled work.
-            if homeNotebookFlight==nil && bookDensity==1 {
+            // The mounted flight and rail already request their visible
+            // assets. Do not compete with opening or transient scroll targets
+            // for decode/cache capacity. Warm neighbours only after settling.
+            guard coverFlight==nil,homeNotebookFlight==nil,let key=currentCover else{return}
+            if bookDensity==1 {
                 do {try await Task.sleep(for:.milliseconds(180))} catch {return}
                 while notebookPagerMotion.isScrolling {
                     do {try await Task.sleep(for:.milliseconds(80))} catch {return}
                 }
             }
-            guard !Task.isCancelled,currentCover==key,coverFlight==nil else{return}
+            guard !Task.isCancelled,currentCover==key,coverFlight==nil,homeNotebookFlight==nil else{return}
             await store.prefetchBookCovers(bookKeys,around:key)
         }
         .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
@@ -12406,9 +12406,9 @@ struct PersonalRoot: View {
             let d=neighbor.distance
             NotebookNeighborZoom(distance:d,viewport:flight.origin.viewport,browseSize:neighbor.size,centerBrowseWidth:flight.origin.rect.width,
                                  readerRect:flight.readerRect,progress:progress) {
-                JournalCoverPreview(day:neighbor.key,page:neighbor.page,theme:flight.theme,store:store,fullPage:true,
-                                    playBackground:abs(d)<1.5 && !reduceMotion,playbackSurface:.notebookPager,
-                                    playForeground:abs(d)<1.5 && !reduceMotion,playAuthoredEffects:abs(d)<2.25 && !reduceMotion)
+                NotebookFlightPaper(flightID:flight.id,day:neighbor.key,page:neighbor.page,theme:flight.theme,store:store,
+                                    mediaEpoch:store.previewCacheEpoch,playMedia:abs(d)<1.5 && !reduceMotion,
+                                    playEffects:abs(d)<2.25 && !reduceMotion).equatable()
                     .environment(\.notebookPlaybackScope,notebookPlaybackScope(neighbor.key))
             }
             .zIndex(-Double(abs(d)))
@@ -12521,6 +12521,7 @@ struct PersonalRoot: View {
         let valid = bookKeys.contains(day) ? day : bookKeys.first
         if let valid { perform { try store.rememberPage(valid) } }
         currentCover = valid
+        if let valid,let index=bookKeys.firstIndex(of:valid) { notebookPagerMotion.primeInitialPage(index:index) }
         bookFocusRequest = valid.map { NotebookFocusRequest(key:$0,density:bookDensity) }
         notebookFrameCache.values = [:]
         notebookReaderSession = false; notebookReaderViewport = nil; coverOrigin = nil
