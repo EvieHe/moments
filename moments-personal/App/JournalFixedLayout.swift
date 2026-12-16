@@ -818,11 +818,18 @@ enum JournalDirectLayout {
         guard next.fitsPaper else{throw PersonalStorageError.paperOverflow}
         return next
     }
-    static func initial(_ incoming:[PersonalLayer],on page:PersonalPage)throws->[PersonalLayer] {
+    static func initial(_ incoming:[PersonalLayer],on page:PersonalPage,choice explicit:Choice?=nil)throws->[PersonalLayer] {
         guard !incoming.isEmpty else{return []}
         let paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
-        let preferred=incoming.count==1 ? [recommended(incoming,in:paper)].compactMap{$0}:preferred(incoming,in:paper,ratio:Double(paper.width/paper.height))
-        let options=preferred.isEmpty ? allCatalogChoices(count:incoming.count).filter{$0.recipe?.isWhitespace != true}:preferred
+        let options:[Choice]
+        if let explicit {
+            let available=incoming.count==1 ? singleChoices(incoming[0],in:paper):allCatalogChoices(count:incoming.count)
+            guard available.contains(explicit) else{throw PersonalStorageError.invalid}
+            options=[explicit]
+        } else {
+            let preferred=incoming.count==1 ? [recommended(incoming,in:paper)].compactMap{$0}:preferred(incoming,in:paper,ratio:Double(paper.width/paper.height))
+            options=preferred.isEmpty ? allCatalogChoices(count:incoming.count).filter{$0.recipe?.isWhitespace != true}:preferred
+        }
         guard !options.isEmpty else{throw PersonalStorageError.paperOverflow}
         let safe=paper.insetBy(dx:13.6,dy:13.6)
         let obstacles=page.items.map{PaperBoardGeometry.occupied([$0])}.filter{!$0.isNull}

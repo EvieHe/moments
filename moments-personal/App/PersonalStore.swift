@@ -2963,7 +2963,9 @@ final class PersonalStore: ObservableObject {
     func createImportedPage(_ picked:[PickedPaperBackground],in ref:NotebookRef,
                             day:String=PersonalDay.today,newBook:JournalBook?=nil,automatic:Bool=true,
                             template:MomentTemplate?=nil,stickerIDs:[String]=[],
-                            extracted:[JournalLayoutPreparedMedia]=[],collect:Bool=false,mediaOrder:[Int]?=nil)throws->(key:String,layers:[PersonalLayer]) {
+                            extracted:[JournalLayoutPreparedMedia]=[],collect:Bool=false,mediaOrder:[Int]?=nil,
+                            layoutChoice:JournalDirectLayout.Choice?=nil)throws->(key:String,layers:[PersonalLayer]) {
+        guard layoutChoice==nil || (automatic && template==nil) else{throw PersonalStorageError.invalid}
         let containsOriginal = !picked.isEmpty || extracted.contains { item in
             if case .photo = item {return true}
             return false
@@ -3014,7 +3016,7 @@ final class PersonalStore: ObservableObject {
                     let ids=Set(incoming.map(\.id))
                     added=page.retainedItems.filter{ids.contains($0.id)}
                 } else {
-                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic,natural:!automatic)
+                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic,natural:!automatic,layoutChoice:layoutChoice)
                 }
                 guard added.count==incoming.count else{throw PersonalStorageError.invalid}
                 for key in stickerIDs {value.stickers[key]?.lastUsed = .now}
@@ -3335,7 +3337,9 @@ final class PersonalStore: ObservableObject {
     }
 
     func appendCreationMedia(_ prepared:[JournalLayoutPreparedMedia],stickerIDs:[String],day:String,
-                             expected:PersonalPage,automatic:Bool,template:MomentTemplate?=nil,collect:Bool=false,mediaOrder:[Int]?=nil)throws->[PersonalLayer] {
+                             expected:PersonalPage,automatic:Bool,template:MomentTemplate?=nil,collect:Bool=false,mediaOrder:[Int]?=nil,
+                             layoutChoice:JournalDirectLayout.Choice?=nil)throws->[PersonalLayer] {
+        guard layoutChoice==nil || (automatic && template==nil) else{throw PersonalStorageError.invalid}
         guard canOpen(day),displayPage(day)==expected,
               (1...(template != nil ? 100 : (!automatic ? JournalFreeStickerImport.limit : 12))).contains(prepared.count+stickerIDs.count),
               !stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
@@ -3359,7 +3363,7 @@ final class PersonalStore: ObservableObject {
                     page=try studioProposal(template,source:page,keeping:selected,participating:participating)
                     added=page.retainedItems.filter{ids.contains($0.id)}
                 } else {
-                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic,natural:!automatic)
+                    added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic,natural:!automatic,layoutChoice:layoutChoice)
                 }
                 let namedDay=value.pageNames?[day]
                 let recordDay=PersonalDay.date(day) != nil ? day :
@@ -3477,18 +3481,27 @@ final class PersonalStore: ObservableObject {
     /// Add media and its first layout in the same write. Preserve existing
     /// artwork; if there is no non-overlapping fit, retain the new batch in
     /// the page's existing recoverable off-paper tray.
-    private func insertOrdinaryBatch(_ incoming:[PersonalLayer],page:inout PersonalPage,stickers:Bool=false,automatic:Bool,natural:Bool=false)throws->[PersonalLayer] {
+    private func insertOrdinaryBatch(_ incoming:[PersonalLayer],page:inout PersonalPage,stickers:Bool=false,automatic:Bool,natural:Bool=false,
+                                     layoutChoice:JournalDirectLayout.Choice?=nil)throws->[PersonalLayer] {
         guard !incoming.isEmpty else{return []}
         if !automatic && incoming.contains(where: \.isSticker) {
             let stickerLayers=incoming.filter(\.isSticker)
             let other=incoming.filter{!$0.isSticker}
             guard stickerLayers.count<=JournalFreeStickerImport.limit else{throw PersonalStorageError.invalid}
             guard other.count<=12 else{throw PersonalStorageError.invalid}
+            let start=page.items.count
             let others=other.isEmpty ? [] : try insertOrdinaryBatch(other,page:&page,automatic:false,natural:natural)
             let placed=try JournalFreeStickerImport.place(stickerLayers,on:page)
             page.items.append(contentsOf:placed)
             let byID=Dictionary(uniqueKeysWithValues:(others+placed).map{($0.id,$0)})
-            return incoming.compactMap{byID[$0.id]}
+            let ordered=incoming.compactMap{byID[$0.id]}
+            // Preserve original layers and the established photo/sticker
+            // geometry, but retain an explicitly ordered batch on disk.
+            if natural && !other.isEmpty {
+                let onPaper=Set(page.items.dropFirst(start).map(\.id))
+                page.items.replaceSubrange(start..<page.items.count,with:ordered.filter{onPaper.contains($0.id)})
+            }
+            return ordered
         }
         let empty = !page.hasContent && page.items.isEmpty
         if natural {
@@ -3504,7 +3517,7 @@ final class PersonalStore: ObservableObject {
         if automatic {
             guard incoming.count<=12 else{throw PersonalStorageError.paperOverflow}
             do {
-                let placed=try JournalDirectLayout.initial(incoming,on:page)
+                let placed=try JournalDirectLayout.initial(incoming,on:page,choice:layoutChoice)
                 if empty && page.paperColor==nil && page.paperBackground==nil && page.compositionPaper==nil {
                     page.paperColor=JournalRGB(r:1,g:1,b:1)
                 }
@@ -3512,7 +3525,7 @@ final class PersonalStore: ObservableObject {
                 return placed
             } catch {
                 // An empty page should never silently present an empty result.
-                guard !empty else{throw error}
+                guard !empty,layoutChoice==nil else{throw error}
                 page.offPaperMedia.append(contentsOf:incoming)
                 return incoming
             }

@@ -12832,7 +12832,7 @@ struct PersonalRoot: View {
                 let prepared=submission.originals.map{JournalLayoutPreparedMedia.photo($0)}+submission.extracted
                 if hasContent {
                     let added=try store.appendCreationMedia(prepared,stickerIDs:submission.stickers,day:key,
-                        expected:baseline,automatic:automatic,template:submission.template,collect:submission.alsoCollect,mediaOrder:submission.mediaOrder)
+                        expected:baseline,automatic:automatic,template:submission.template,collect:submission.alsoCollect,mediaOrder:submission.mediaOrder,layoutChoice:submission.layoutChoice)
                     importedPageReceipt=JournalImportedPage(key:key,layers:added)
                 } else {
                     guard store.canOpen(key),store.displayPage(key)==baseline else{throw PersonalStorageError.invalid}
@@ -12843,7 +12843,7 @@ struct PersonalRoot: View {
             } else if hasContent {
                 let result=try store.createImportedPage(submission.originals,in:submission.notebook,day:request.day,
                     newBook:submission.newBook,automatic:automatic,template:submission.template,
-                    stickerIDs:submission.stickers,extracted:submission.extracted,collect:submission.alsoCollect,mediaOrder:submission.mediaOrder)
+                    stickerIDs:submission.stickers,extracted:submission.extracted,collect:submission.alsoCollect,mediaOrder:submission.mediaOrder,layoutChoice:submission.layoutChoice)
                 importedPageReceipt=JournalImportedPage(key:result.key,layers:result.layers)
             } else {
                 let key=try store.beginCreationDraft(in:submission.notebook,day:request.day,

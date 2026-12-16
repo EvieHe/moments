@@ -56,6 +56,7 @@ struct JournalCreationSubmission {
     var stickers: [String] = []
     var extracted: [JournalLayoutPreparedMedia] = []
     var template: MomentTemplate?
+    var layoutChoice:JournalDirectLayout.Choice?=nil
     var alsoCollect = false
     var dailyMetadata:[DailyPhotoMetadata?]=[]
     // A permutation of originals, prepared subjects (source/ordinal), then collection stickers.

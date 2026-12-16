@@ -364,6 +364,27 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    func testV4ExplicitLayoutChoiceIsCommittedOnceAndInvalidChoiceDoesNotWrite() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let photos=[CGSize(width:80,height:120),CGSize(width:120,height:80)].map {
+            PickedPaperBackground(still:creationPhoto($0),movie:nil)
+        }
+        let choice=try XCTUnwrap(JournalDirectLayout.allCatalogChoices(count:2).last)
+        let result=try store.createImportedPage(photos,in:.diary,layoutChoice:choice)
+        XCTAssertEqual(result.layers.map(\.directLayoutChoice),Array(repeating:Optional(choice.id),count:2))
+        XCTAssertEqual(store.pageKeys(.diary),[result.key])
+        XCTAssertEqual(PersonalStore(root:root).displayPage(result.key).items.map(\.directLayoutChoice),result.layers.map(\.directLayoutChoice))
+        let invalid=try XCTUnwrap(JournalDirectLayout.allCatalogChoices(count:3).first)
+        let before=store.notebook
+        XCTAssertThrowsError(try store.createImportedPage(photos,in:.diary,layoutChoice:invalid))
+        XCTAssertEqual(store.notebook,before)
+        XCTAssertThrowsError(try store.createImportedPage(photos,in:.diary,automatic:false,layoutChoice:choice))
+        XCTAssertEqual(store.notebook,before)
+    }
+
+    @MainActor
     func testV4FreeAndCollageCommitRespectMixedMediaPermutation() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}
