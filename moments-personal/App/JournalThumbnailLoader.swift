@@ -24,7 +24,7 @@ enum NotebookReaderImageBudget {
         let media=layers.filter(\.hasMedia)
         let candidates=media.map{($0.id,pixelEdge($0.logicalSize(),unit:unit,scale:scale))}
         let detailLimit=media.count>12 ? 2:4
-        let detailIDs=allowDetail ? Set(candidates.filter{$0.1>CGFloat(JournalPreviewTier.medium.rawValue)}
+        let detailIDs:Set<UUID>=allowDetail ? Set(candidates.filter{$0.1>CGFloat(JournalPreviewTier.medium.rawValue)}
             .sorted{$0.1>$1.1}.prefix(detailLimit).map{$0.0}):[]
         return Dictionary(candidates.map{($0.0,tier(edge:$0.1,detailAllowed:detailIDs.contains($0.0)))},
             uniquingKeysWith:{first,_ in first})
@@ -133,6 +133,9 @@ final class JournalThumbnailLoader {
             request.task.cancel()
         } else { requests[key]=request }
     }
+
+    /// Evict resident cache entries without cancelling visible decodes.
+    func releaseMemory() {cache.removeAllObjects()}
 
     func clear() {
         generation += 1

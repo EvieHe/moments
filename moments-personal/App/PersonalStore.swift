@@ -2754,7 +2754,7 @@ final class PersonalStore: ObservableObject {
 
     func releasePaperPreviewMemory() {
         cache.removeAllObjects()
-        thumbnailLoader.clear()
+        thumbnailLoader.releaseMemory()
     }
 
     func cachedPaperImage(_ key: String) -> UIImage? {

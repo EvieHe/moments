@@ -67,8 +67,10 @@ struct JournalRotatedArtwork:ViewModifier {
 }
 
 extension View {
-    func journalRotatedArtwork(size:CGSize,angle:Double,scale:CGFloat=1)->some View {
-        modifier(JournalRotatedArtwork(size:size,angle:angle,scale:scale))
+    func journalRotatedArtwork(size:CGSize,angle:Double,scale:CGFloat=1)->AnyView {
+        // Same geometry and transform, with bounded generic metadata on
+        // both sides. Port the independent feature-branch stack safeguard.
+        AnyView(AnyView(self).modifier(JournalRotatedArtwork(size:size,angle:angle,scale:scale)))
     }
 }
 
