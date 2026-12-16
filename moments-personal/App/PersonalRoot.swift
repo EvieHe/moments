@@ -2080,18 +2080,16 @@ struct PersonalRoot: View {
         }
         .startupBoundSheet(isPresented: $paperChooser, onDismiss: { paperPreview = nil }) { paperChooserView }
         .startupBoundSheet(isPresented: $transferOpen) { transferView }
-        .startupBoundSheet(isPresented: Binding(
-            get: { collectionAddID != nil },
-            set: { if !$0 { collectionAddID = nil } }
-        )) {
-            if let id = collectionAddID, let group = store.collections.first(where: { $0.id == id }) {
-                CollectionAddSheet(store: store, group: group) {
-                    collectionAddID = nil
-                    libraryAnchor = nil
-                    libraryQuery = ""
-                    recentOnly = false
-                    librarySearchFocused = false
-                }
+        .startupBoundSheet(item: Binding<StickerCollection?>(
+            get: { collectionAddID.flatMap { id in store.collections.first(where: { $0.id == id }) } },
+            set: { collectionAddID = $0?.id }
+        )) { group in
+            CollectionAddSheet(store: store, group: group) {
+                collectionAddID = nil
+                libraryAnchor = nil
+                libraryQuery = ""
+                recentOnly = false
+                librarySearchFocused = false
             }
         }
         )
@@ -10252,14 +10250,20 @@ struct PersonalRoot: View {
             // A different visible object above the group keeps its existing hit priority.
             let eligible=JournalLayoutHitTest.eligibleSwapSlots(visibleHit:topHit,members:ids)
             let slotHit=directSlotHit(point,page:source,ids:eligible)
-            let seed=DirectGroupGesture(day:day,revision:store.manifestRevision,source:source,ids:ids,box:box,unit:unit,
+            let seed=DirectGroupGesture(day:day,revision:store.contentRevision,source:source,ids:ids,box:box,unit:unit,
                 started:value.time,hit:body ? (browsingDirectSlots ? slotHit:topHit):nil,corner:corner,
                 slotBrowsing:body && browsingDirectSlots,wholeStudio:activeTemplateGroup && source.studio != nil)
             directGroupGesture=seed
         }
-        if holdRecognized {recognizeDirectSlotSwap(day)}
+        // A coalesced drag can cross the slop before SwiftUI delivers the
+        // simultaneous hold callback. Only an untouched seed can qualify:
+        // an already moving crop must never become a swap mid-drag.
+        if let pending=directGroupGesture,pending.slotBrowsing,!pending.moving,!pending.swapping,
+           holdRecognized || value.time.timeIntervalSince(pending.started)>=0.35 {
+            recognizeDirectSlotSwap(day)
+        }
         guard var seed=directGroupGesture,seed.day==day,seed.corner==corner,
-              seed.revision==store.manifestRevision,(seed.wholeStudio ? studioWorkspacePage(day):store.displayPage(day))==seed.source else{return}
+              seed.revision==store.contentRevision,(seed.wholeStudio ? studioWorkspacePage(day):store.displayPage(day))==seed.source else{return}
         let dx=value.translation.width/seed.unit,dy=value.translation.height/seed.unit
         let tapSlop:CGFloat = seed.slotBrowsing || (seed.wholeStudio && body && seed.hit != nil) ? 8:3
         if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=tapSlop {
@@ -10314,7 +10318,7 @@ struct PersonalRoot: View {
         guard var seed=directGroupGesture,seed.day==day,seed.slotBrowsing,
               let hit=seed.hit,seed.ids.contains(hit),!seed.moving,!seed.swapping,
               capture.route == .paper(day),activeDirectGroup != nil,
-              !paperTouches.blocked,!paperPinching,store.manifestRevision==seed.revision,
+              !paperTouches.blocked,!paperPinching,store.contentRevision==seed.revision,
               store.displayPage(day)==seed.source else{return}
         seed.swapping=true;directGroupGesture=seed
         calendarSlotDragID=hit
@@ -10324,7 +10328,7 @@ struct PersonalRoot: View {
     private func endDirectGroupDrag(_ value:DragGesture.Value,day:String,corner:Int?,body:Bool) {
         guard let initial=directGroupGesture,initial.day==day,initial.corner==corner else{return}
         guard !paperTouches.blocked,!paperPinching,capture.route == .paper(day),
-              initial.revision==store.manifestRevision,(initial.wholeStudio ? studioWorkspacePage(day):store.displayPage(day))==initial.source else{
+              initial.revision==store.contentRevision,(initial.wholeStudio ? studioWorkspacePage(day):store.displayPage(day))==initial.source else{
             clearDirectGroupInteraction();return
         }
         // SwiftUI may deliver the final translation only to onEnded. Recompute

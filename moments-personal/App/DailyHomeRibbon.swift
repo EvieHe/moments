@@ -156,7 +156,20 @@ struct DailyHomeRibbon: View {
     @State private var position: UUID?
     @State private var viewportWidth: CGFloat = 350
     @State private var scrollPresentation = DailyRibbonOffsetPresentation()
-    private var scrollAnchor: Binding<UUID?> { rememberedPosition ?? $position }
+    private var scrollAnchor: Binding<UUID?> {rememberedPosition ?? $position}
+    private var mountedAnchor:Binding<UUID?> {
+        let retained=scrollAnchor
+        // Give the native scroll view its target before the first layout.
+        // A stale ID from another date must not turn the new day's second
+        // visible cell into an implicit selection on return from the browser.
+        return Binding(get:{
+            if let id=retained.wrappedValue,records.contains(where:{$0.id==id}) {return id}
+            return records.first?.id
+        },set:{id in
+            guard let id,records.contains(where:{$0.id==id}) else{return}
+            retained.wrappedValue=id
+        })
+    }
     private var rowHeight: CGFloat {
         DailyRibbonGeometry.rowHeight(viewport:viewportWidth,density:pinchDensity ?? density,spacing:gap,inset:inset)
     }
@@ -411,7 +424,7 @@ struct DailyHomeRibbon: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.always, axes: .horizontal)
         .coordinateSpace(name: "dailyRibbonViewport")
-        .scrollPosition(id: scrollAnchor, anchor: .center)
+        .scrollPosition(id: mountedAnchor, anchor: .center)
         .scrollTargetBehavior(DailyRibbonSnap(cellWidth: cellWidth, spacing: gap, inset: DailyRibbonGeometry.centeredInset(count:records.count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset),
             enabled: scrollable && !pinching))
         .scrollDisabled(pinching)

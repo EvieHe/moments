@@ -162,9 +162,10 @@ struct PageStyleDraft {
         } else {page.paperColor=value}
     }
     mutating func paperArtwork(_ value:CompositionPaperStyle.Background) {
-        guard selected.isEmpty,page.paperRatio == .portrait else {return}
+        guard selected.isEmpty,let ratio=page.paperRatio,
+              let paper=CompositionPaperStyle.Ratio(rawValue:ratio.rawValue) else{return}
         var style=CompositionPaperStyle()
-        style.background=value;style.ratio = CompositionPaperStyle.Ratio(rawValue:page.paperRatio?.rawValue ?? "3:4") ?? .portrait;style.sectionTops=[0];style.grain=0
+        style.background=value;style.ratio=paper;style.sectionTops=[0];style.grain=0
         style.color=CompositionPaperStyle.rgb(value == .ocean ? 0x216A92:0x4C5830)
         page.compositionPaper=style;page.paperColor=nil;page.paperBackground=nil;page.backgroundFraming=nil
     }
@@ -674,7 +675,7 @@ struct PageStylePanel: View {
                 HStack(spacing:4) {
                     ForEach(PaperSection.allCases.filter { section in
                         switch section {
-                        case .patterns:return draft.page.paperRatio == .portrait
+                        case .patterns:return draft.page.paperRatio != nil
                         case .photos,.live:return backgroundStore != nil
                         default:return true
                         }
@@ -749,7 +750,7 @@ struct PageStylePanel: View {
                     }
                 }
             }
-            if includesPaper(.patterns),draft.page.paperRatio == .portrait {
+            if includesPaper(.patterns),draft.page.paperRatio != nil {
                 HStack {
                     ForEach([CompositionPaperStyle.Background.ocean,.forest]) {background in
                         Button {var next=draft;next.paperArtwork(background);publish(next)} label:{

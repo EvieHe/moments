@@ -14,16 +14,19 @@ UNIT_TARGET = "MomentsPersonalTests"
 # Weights schedule tests only; never affect selection or acceptance.
 UNIT_RESERVE = 120  # Integrated 160 native units took 98.9s (117.9s wall) in 47961528685.
 WEIGHTS = {
-    "testAddIndependentTextUndoRedoAndRestart": 155,
+    # 49896273182, ui-2: a previously unweighted 335s case cost over
+    # five default slots. Rebalance by observed duration, keeping all tests.
+    "testDailyRibbonThirtyRecordsPinchAndSettings": 335,
+    "testAddIndependentTextUndoRedoAndRestart": 190,
     "testAppliedMultiLayoutRestoresIndividualPhotoAndStickerEditing": 185,
-    "testAppliedStudioTemplateFirstTapRestoresIndependentEditing": 65,
+    "testAppliedStudioTemplateFirstTapRestoresIndependentEditing": 155,
     "testAutoLayoutArtRecipeSurvivesTemplateSwitchAndAppliesOnce": 80,
     "testAutoLayoutPreviewCancelApplyAndUndo": 140,
-    "testBlankSecondaryTextDoesNotCreateAStoredObject": 120,
+    "testBlankSecondaryTextDoesNotCreateAStoredObject": 180,
     "testCalendarBannerReturnRestoresBrowsePosition": 50,
     "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 70,
     "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 70,
-    "testCanvasArtNormalEditorPreviewApplyUndoAndOriginal": 165,
+    "testCanvasArtNormalEditorPreviewApplyUndoAndOriginal": 205,
     "testChinesePreviewUsesStableNavigationAndDirectSearch": 15,
     "testCollectionSearchRenameAndReuseToday": 105,
     "testCompositionCurrentPagePreviewCancelApplyUndo": 55,
@@ -67,7 +70,7 @@ WEIGHTS = {
     "testPhysicalStickerPinchDoesNotOpenOrSelectTile": 20,
     "testPrimaryTextSpecialistUsesSameCancelableInput": 45,
     "testR6FixedWorkspaceAcrossEmptyFrameAndShapePanel": 85,
-    "testR6GlobalGradePersistsAndUndoDoesNotResizePaper": 65,
+    "testR6GlobalGradePersistsAndUndoDoesNotResizePaper": 90,
     "testReaderEditorWorkspaceKeepsSamePaperAndNoChromeSeam": 55,
     "testReaderPageTurnsReturnToExactPageAndCancelShortDrag": 35,
     "testReuseStickerRotateAndRemoveCollectionWithoutDeletingPlacement": 80,

@@ -1563,6 +1563,23 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.bytes(original.sticker), media)
     }
 
+    func testPaperArtworkPreservesEveryFixedRatioAndItsObjects() throws {
+        for ratio in JournalPaperRatio.allCases {
+            var page=PersonalPage()
+            page.paperRatio=ratio
+            page.items=[PersonalLayer(sticker:"",at:.center,kind:.text,content:"Keep me")]
+            var draft=PageStyleDraft(source:page,selected:[])
+            for background in [CompositionPaperStyle.Background.ocean,.forest] {
+                draft.paperArtwork(background)
+                let paper=try XCTUnwrap(draft.page.compositionPaper)
+                XCTAssertEqual(paper.background,background)
+                XCTAssertEqual(paper.ratio.rawValue,ratio.rawValue)
+                XCTAssertTrue(draft.page.paperGeometryValid)
+                XCTAssertEqual(draft.page.items,page.items)
+            }
+        }
+    }
+
     func testNightBatchPaperArtworkRoundTripAndUndo() throws {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
@@ -4352,7 +4369,13 @@ final class PersonalStoreTests: XCTestCase {
         let root=directory(),destination=directory()
         defer { try? FileManager.default.removeItem(at:root);try? FileManager.default.removeItem(at:destination) }
         let store=PersonalStore(root:root),day=PersonalDay.today
-        let existing=try checked("addText"){try store.addText("Keep me",day:day)}
+        // Keep the original constrained 3:4 case explicit after the notebook
+        // default moved to 9:16. On a tall page d-10 can fit at full scale.
+        let added=try checked("addText"){try store.addText("Keep me",day:day)}
+        try store.applyPageRatio(.portrait,day:day)
+        XCTAssertEqual(store.displayPage(day).paperRatio,.portrait)
+        let existing=try XCTUnwrap(store.displayPage(day).items.first{$0.id==added.id})
+        XCTAssertEqual(existing.content,added.content)
         let source=store.displayPage(day),before=store.notebook
         let assets=try checked("catalog"){try VectorKitBundle.catalog()}.assets.filter { $0.kind=="layout" }
         XCTAssertEqual(assets.count,10)

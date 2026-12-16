@@ -660,9 +660,6 @@ struct StudioPicker: View {
     }
 }
 
-/// One bounded thumbnail scan per decoded static cutout, shared by cards.
-/// Dynamic sources keep their complete canvas across every frame.
-@MainActor
 private struct StudioPortraitPreviewKey:EnvironmentKey {static let defaultValue=false}
 private extension EnvironmentValues {
     var studioPortraitPreview:Bool {
@@ -670,6 +667,9 @@ private extension EnvironmentValues {
         set{self[StudioPortraitPreviewKey.self]=newValue}
     }
 }
+/// One bounded thumbnail scan per decoded static cutout, shared by cards.
+/// Dynamic sources keep their complete canvas across every frame.
+@MainActor
 struct StudioSlotPreview:View {
     @Environment(\.studioPortraitPreview) private var portraitPreview
     private static let crops:NSCache<CGImage,UIImage> = {

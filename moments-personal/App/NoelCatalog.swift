@@ -96,7 +96,12 @@ struct NoelDesign:Decodable {
                 item.alignment=n.align=="right" ? .trailing:n.align=="left" ? .leading:.center
                 if let spacing=n.spacing {item.letterSpacing=min(5,max(-5,spacing*u/item.displayScale))}
             } else if let asset=n.asset {
-                var decor=JournalDecoration(kind:.rectangle,width:rect.width,height:rect.height)
+                // Keep hairlines at their designed width on square pages.
+                // Rebase both dimensions so the stored geometry is representable.
+                let baseScale=min(1.0,2.0*min(rect.width,rect.height))
+                guard baseScale>=0.25 else{return nil}
+                var decor=JournalDecoration(kind:.rectangle,width:rect.width/baseScale,height:rect.height/baseScale)
+                item.scale=baseScale
                 decor.studioBitmap=asset;decor.studioStretched=n.stretch;decor.studioAmbient=n.passive
                 item.decoration=decor
                 item.decorationMotion=n.loop.map{JournalDecorationMotion(studio:$0,phase:n.phase)}

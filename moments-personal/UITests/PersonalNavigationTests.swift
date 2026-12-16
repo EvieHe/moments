@@ -533,6 +533,10 @@ final class PersonalNavigationTests: XCTestCase {
         let cards = strip.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","daily-ribbon-record-"))
         let first=cards.firstMatch
         XCTAssertTrue(first.exists)
+        let newestCentered=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
+            first.identifier=="daily-ribbon-record-"+recordIDs[4] && abs(first.frame.midX-strip.frame.midX)<=6
+        },object:first)
+        XCTAssertEqual(XCTWaiter.wait(for:[newestCentered],timeout:5),.completed)
         XCTAssertEqual(first.frame.midX,strip.frame.midX,accuracy:6,"Newest sticker must be centered")
         XCTAssertEqual(first.identifier,"daily-ribbon-record-"+recordIDs[4])
         XCTAssertFalse(app.buttons["daily-open-collection"].exists)
@@ -2419,7 +2423,11 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     func testChinesePreviewUsesStableNavigationAndDirectSearch() throws {
         let app = app(run: UUID().uuidString, backup: try stickerBackup(includeSource: true), language: "zh-Hans")
-        XCTAssertTrue(app.staticTexts["手帐"].waitForExistence(timeout: 5))
+        let journal=app.buttons["tab-Journal"]
+        XCTAssertTrue(journal.waitForExistence(timeout:5))
+        XCTAssertEqual(journal.label,"手帐")
+        XCTAssertTrue(journal.isSelected)
+        XCTAssertTrue(app.staticTexts["Moments"].exists)
         let journalSearch = app.buttons["journal-search-direct"]
         XCTAssertTrue(journalSearch.exists)
         XCTAssertEqual(journalSearch.label, "搜索手帐")
@@ -3937,7 +3945,10 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["journal-back"].tap()
         // Text-only journal entry is now the date route. The existing
         // library filter must still survive the trip through that route.
+        XCTAssertTrue(app.scrollViews["calendar-browse-scroll"].firstMatch.waitForExistence(timeout:5))
         openLibrary(app,section:"Stickers")
+        XCTAssertTrue(app.buttons["library-options"].waitForExistence(timeout:5))
+        XCTAssertEqual(app.buttons["library-options"].value as? String,"Recently used")
         XCTAssertTrue(app.staticTexts["No matching stickers"].waitForExistence(timeout: 5))
     }
 
@@ -4355,6 +4366,10 @@ final class PersonalNavigationTests: XCTestCase {
         app.buttons["Redo edit"].tap()
         XCTAssertEqual(target.count,2)
         delete.tap()
+        let removed=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
+            target.count==1 && !transform.exists
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[removed],timeout:5),.completed)
         XCTAssertEqual(target.count,1)
         XCTAssertFalse(transform.exists)
         app.buttons["Undo edit"].tap()
@@ -4905,7 +4920,9 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertGreaterThan(paper.frame.width,0)
             close.tap()
             let settled=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
-                paper.exists && abs(paper.frame.width-initial.width)<=1 && abs(paper.frame.height-initial.height)<=1
+                // Both dimensions must belong to the same accessibility snapshot.
+                let frame=paper.frame
+                return !frame.isEmpty && abs(frame.width-initial.width)<=1 && abs(frame.height-initial.height)<=1
             },object:paper)
             XCTAssertEqual(XCTWaiter.wait(for:[settled],timeout:3),.completed,"Closed panel must settle at the exact primary fit")
             XCTAssertEqual(paper.frame.width,initial.width,accuracy:1)
