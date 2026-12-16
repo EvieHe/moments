@@ -96,6 +96,7 @@ struct JournalStaticCanvas: View {
     var sampleTime:Double?=nil
     var readActions:NotebookReadActions?=nil
     var readerResolution:JournalPreviewTier?=nil
+    @Environment(\.displayScale) private var readerDisplayScale
     var preparationID:String?=nil
     var miniature = false
     @Environment(\.notebookPagerLayerContext) private var pagerContext
@@ -117,11 +118,12 @@ struct JournalStaticCanvas: View {
     var body: some View {
         let visible=Self.visibleItems(page.items,board:board,height:visibleHeight)
         let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
+        let readerTiers=readerResolution.map{NotebookReaderImageBudget.tiers(visible,unit:board.unit,scale:readerDisplayScale,allowDetail:$0 == .detail)} ?? [:]
         let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:playbackSurface,visibleIDs:Set(visible.map(\.id))) : []
         let activeEffects=visible.filter{(playAuthoredEffects ?? playForeground) && JournalPlaybackBudget.playsAuthoredEffect($0)}
         let prepare=preparationID != nil && pagerContext != nil && readActions == nil && !rasterGrade && sampleTime == nil && revealPhase == .immediate
         let runs=JournalPreparedLayerRun.partition(visible,enabled:prepare && page.revealRecipe == nil)
-        let orderByID=Dictionary(uniqueKeysWithValues:visible.enumerated().map{($0.element.id,ranks[$0.element.id] ?? $0.offset)})
+        let orderByID=Dictionary(visible.enumerated().map{($0.element.id,ranks[$0.element.id] ?? $0.offset)},uniquingKeysWith:{first,_ in first})
         ZStack(alignment: .topLeading) {
             if let actions=readActions {
                 Color.clear.contentShape(Rectangle()).onTapGesture(perform:actions.blank)
@@ -141,19 +143,19 @@ struct JournalStaticCanvas: View {
                     } fallback: {
                         ZStack(alignment:.topLeading) {
                             ForEach(run.layers) {item in
-                                liveItem(item,order:orderByID[item.id] ?? 0,active:activeIDs.contains(item.id))
+                                liveItem(item,order:orderByID[item.id] ?? 0,active:activeIDs.contains(item.id),readerTier:readerTiers[item.id])
                             }
                         }.frame(width:board.size.width,height:visibleHeight)
                     }
                 } else {
                     ForEach(run.layers) {item in
-                        liveItem(item,order:orderByID[item.id] ?? 0,active:activeIDs.contains(item.id))
+                        liveItem(item,order:orderByID[item.id] ?? 0,active:activeIDs.contains(item.id),readerTier:readerTiers[item.id])
                     }
                 }
             }
             } else {
                 ForEach(Array(visible.enumerated()),id:\.element.id) {index,item in
-                    liveItem(item,order:ranks[item.id] ?? index,active:activeIDs.contains(item.id))
+                    liveItem(item,order:ranks[item.id] ?? index,active:activeIDs.contains(item.id),readerTier:readerTiers[item.id])
                 }
             }
         }
@@ -190,14 +192,14 @@ struct JournalStaticCanvas: View {
         }
     }
 
-    @ViewBuilder private func liveItem(_ item:PersonalLayer,order:Int,active:Bool)->some View {
+    @ViewBuilder private func liveItem(_ item:PersonalLayer,order:Int,active:Bool,readerTier:JournalPreviewTier?=nil)->some View {
         if let cropped=trimmedImages[item.id] {
             positioned(item,image:cropped,alreadyTrimmed:true,order:order,active:active)
         } else if let original=images[item.sticker],item.hasMedia {
             positioned(item,image:original,order:order,active:active)
         } else if let store,item.hasMedia {
             if let readerResolution {
-                JournalPaperMedia(store:store,key:item.sticker,tier:readerResolution) {image in
+                JournalPaperMedia(store:store,key:item.sticker,tier:readerTier ?? readerResolution,boundedPreview:true) {image in
                     positioned(item,image:image,order:order,active:active)
                 }
             } else {
@@ -215,7 +217,7 @@ struct JournalStaticCanvas: View {
                                                displayScale: previewPixelScale) ? .small : .medium
     }
 
-    private func positioned(_ item:PersonalLayer,image:UIImage?,alreadyTrimmed:Bool=false,order:Int=0,active:Bool=false) -> some View {
+    private func positioned(_ item:PersonalLayer,image:UIImage?,alreadyTrimmed:Bool=false,order:Int=0,active:Bool=false) -> AnyView {
         let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
         let size = item.logicalSize(aspect: aspect)
         var rendered=item
@@ -226,14 +228,14 @@ struct JournalStaticCanvas: View {
                               dynamicStore:(active || retain) ? store:nil,playDecoration:(playAuthoredEffects ?? playForeground) && item.motionPaused != true,
                               decorationSampleTime:sampleTime,playMedia:active)
         let stamp=CGSize(width:size.width*board.unit,height:size.height*board.unit)
-        return preparedArtwork(art,item:item,image:image,stamp:stamp,alreadyTrimmed:alreadyTrimmed)
+        return AnyView(preparedArtwork(art,item:item,image:image,stamp:stamp,alreadyTrimmed:alreadyTrimmed)
             .frame(width:stamp.width,height:stamp.height,alignment:.top)
             .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
             .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:order,enabled:sampleTime != nil ? !item.isDecoration:NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe),sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil,layer:item))
             .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
             .modifier(NotebookReaderLayerInertia(layer:item,order:order))
             .environment(\.notebookPlaybackScope,notebookPlaybackScope?.layer(item.id))
-            .position(board.local(item.at))
+            .position(board.local(item.at)))
     }
 
     /// Keep moving objects independent, but precompose their expensive
@@ -283,9 +285,9 @@ struct NotebookReadPaper:View {
     var actions:NotebookReadActions?=nil
     var detail=false
     var body:some View {
-        JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,
+        AnyView(JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,
             playBackground:play,playForeground:play,playAuthoredEffects:play,
-            playbackSurface:.readingPage,readActions:actions,readerResolution:detail ? .detail:.medium)
+            playbackSurface:.readingPage,readActions:actions,readerResolution:detail ? .detail:.medium))
             .background {
                 if page.compositionPaper == nil {
                     Group {if let color=page.paperColor {color.color} else {PersonalPaper(theme:theme,finish:page.finish)}}
