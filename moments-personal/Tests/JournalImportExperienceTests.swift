@@ -354,6 +354,17 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(store.displayPage(edited).text,"First line")
     }
 
+    func testV4MixedSourceCapacityDoesNotPermitThirteenthItem() {
+        XCTAssertEqual(JournalCreationCapacity.photoLimit(stickers:12),0)
+        XCTAssertEqual(JournalCreationCapacity.photoLimit(stickers:30),0)
+        XCTAssertEqual(JournalCreationCapacity.stickerLimit(photos:12),0)
+        XCTAssertEqual(JournalCreationCapacity.stickerLimit(photos:1),11)
+        XCTAssertTrue(JournalCreationCapacity.canSelectStyle(photos:0,stickers:30))
+        XCTAssertFalse(JournalCreationCapacity.canSelectStyle(photos:1,stickers:30))
+        XCTAssertFalse(JournalCreationCapacity.canSelectStyle(photos:2,stickers:11))
+        XCTAssertEqual(JournalCreationCapacity.photoLimit(stickers:3,templateCapacity:29),26)
+    }
+
     func testV4SelectionPermutationKeepsRepeatedSubjectOrdinalsAndRetryOrder() {
         // Store order: source A's two subjects, source C, then sticker B.
         XCTAssertEqual(JournalCreationSelectionOrder.permutation(preferred:["A","B","C"],canonical:["A","A","C","B"]),[0,1,3,2])

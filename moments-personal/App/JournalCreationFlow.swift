@@ -101,6 +101,20 @@ struct JournalCreationTemplateSlotPlan {
     }
 }
 
+/// The original mixed-photo limit is independent of the sticker-only limit.
+enum JournalCreationCapacity {
+    static func photoLimit(stickers:Int,templateCapacity:Int?=nil)->Int {
+        max(0,min(100,templateCapacity ?? 12)-stickers)
+    }
+    static func stickerLimit(photos:Int,templateCapacity:Int?=nil)->Int {
+        max(0,min(100,templateCapacity ?? (photos>0 ? 12:JournalFreeStickerImport.limit))-photos)
+    }
+    static func canSelectStyle(photos:Int,stickers:Int)->Bool {
+        photos>=0 && stickers>=0 && photos+stickers>0 &&
+        photos+stickers<=(photos>0 ? 12:JournalFreeStickerImport.limit)
+    }
+}
+
 struct JournalCreationSubmission {
     let purpose: JournalCreationPurpose
     let notebook: NotebookRef
@@ -220,7 +234,7 @@ struct JournalCreationStickerSelection: View {
             if Set(next) != selected {selected=Set(next)}
         }
         .onChange(of: selected) { _, next in
-            if next.count > limit {
+            if next.count > limit && next.count>=ids.count {
                 selected = Set(ids)
                 return
             }

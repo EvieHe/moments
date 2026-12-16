@@ -461,8 +461,8 @@ struct JournalNewPageImportFlow:View {
     private var count:Int {providers.count+shots.count}
     private var itemLimit:Int {
         if inCreation && purpose.extracts {return JournalFreeStickerImport.limit}
-        if v4Work && fillSelection {return max(count,min(100,max(0,(recipe?.capacity ?? limit)-stickerIDs.count)))}
-        if v4Work {return max(count,limit-stickerIDs.count)}
+        if v4Work && fillSelection {return JournalCreationCapacity.photoLimit(stickers:stickerIDs.count,templateCapacity:recipe?.capacity ?? limit)}
+        if v4Work {return JournalCreationCapacity.photoLimit(stickers:stickerIDs.count)}
         guard inCreation,purpose == .template,let recipe,creationScreens.contains(.templatePreview) else{return limit}
         return max(count,min(100,max(0,recipe.capacity-stickerIDs.count)))
     }
@@ -470,6 +470,7 @@ struct JournalNewPageImportFlow:View {
     @State private var targetUnavailable=false
     @State private var reselectLoaded=false
     private var busy:Bool {task != nil || committing}
+    private var inputSettled:Bool {!busy && !permission && !preparingShot && !camera && scenePhase == .active}
     private var total:Int {inCreation || reviewingExistingSubjects ? frozenSources.count:frozenProviders.count+frozenShots.count}
     private var importProgress:JournalImportProgress {JournalImportProgress(total:total,completed:progress)}
     private var refs:[NotebookRef] {
@@ -637,7 +638,9 @@ struct JournalNewPageImportFlow:View {
                     pickerPage.opacity(showPicker ? 1:0).allowsHitTesting(showPicker && !busy).accessibilityHidden(!showPicker || busy)
                 }
                 if reviewingSubjects {subjectPreview}
-                else if inCreation && step==0 && creationScreen != .album {creationPage.accessibilityHidden(busy)}
+                else if inCreation && step==0 && creationScreen != .album {
+                    creationPage.allowsHitTesting(inputSettled).accessibilityHidden(busy)
+                }
                 if step==1 {notebookPage.accessibilityHidden(busy)}
                 if step==2 {newNotebookPage.accessibilityHidden(busy)}
                 if step==3 {existingPages.accessibilityHidden(busy)}
@@ -712,6 +715,7 @@ struct JournalNewPageImportFlow:View {
                 // Invalidate it rather than allowing it to resume after unlock.
                 if committing {token=UUID()}
                 if permission || preparingShot {token=UUID();permission=false;preparingShot=false}
+                pickerEpoch=UUID()
             }
         }
     }
@@ -911,6 +915,8 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func openAlbum(for next:JournalCreationPurpose = .free,camera takePhoto:Bool=false) {
+        guard inputSettled else{return}
+        pickerEpoch=UUID()
         if v4Work && next == .collect && suspendedMaker==nil {
             suspendedMaker=SuspendedMakerSelection(pickerMounted:pickerMounted,providers:providers,shots:shots,sourceOrder:sourceOrder,
                 pickOrder:templatePickOrder,loaded:ordered,thumbnails:templateThumbnails,prepared:preparedSubjects,
@@ -1013,7 +1019,7 @@ struct JournalNewPageImportFlow:View {
     private var creationCenter:some View {
         VStack(spacing:8) {
             targetChip
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:4),spacing:6) {
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:dynamicTypeSize.isAccessibilitySize ? 2:4),spacing:6) {
                 centerShortcut("album",MomentL10n.text("Photos"),"photo.on.rectangle"){openAlbum()}
                 centerShortcut("camera",MomentL10n.text("Camera"),"camera"){openAlbum(camera:true)}
                 centerShortcut("make-sticker",studioText("制作贴纸","Make stickers"),"scissors"){openAlbum(for:.collect)}
@@ -1046,11 +1052,12 @@ struct JournalNewPageImportFlow:View {
             Button(MomentL10n.text("Stickers")) {switchSource(.stickers)}
                 .accessibilityIdentifier("creation-source-stickers")
                 .accessibilityAddTraits(creationScreen == .stickers ? .isSelected:[])
-        }.buttonStyle(.bordered).frame(minHeight:44)
+        }.buttonStyle(.bordered).frame(minHeight:44).disabled(!inputSettled)
     }
 
     private func switchSource(_ screen:CreationScreen) {
-        guard !busy,creationScreen != screen else{return}
+        guard inputSettled,creationScreen != screen else{return}
+        token=UUID();pickerEpoch=UUID()
         if screen == .album {pickerMounted=true}
         if creationScreen == .album || creationScreen == .stickers {
             creationScreens[creationScreens.count-1]=screen
@@ -1059,9 +1066,9 @@ struct JournalNewPageImportFlow:View {
     }
 
     private var v4StickerSelection:some View {
-        let maxCount=fillSelection ? min(100,recipe?.capacity ?? limit):(count>0 ? 12:JournalFreeStickerImport.limit)
+        let maximum=JournalCreationCapacity.stickerLimit(photos:count,templateCapacity:fillSelection ? (recipe?.capacity ?? limit):nil)
         return JournalCreationStickerSelection(store:store,ids:$stickerIDs,
-            limit:max(stickerIDs.count,max(0,maxCount-count)),
+            limit:maximum,
             allowedIDs:nil,confirm:{
                 syncTemplatePickOrder()
                 if fillSelection {finishTemplateFill()}
@@ -1100,7 +1107,8 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func prepareStyles() {
-        guard !busy,!finished,count+stickerIDs.count>0 else{return}
+        guard inputSettled,!finished,
+              JournalCreationCapacity.canSelectStyle(photos:count,stickers:stickerIDs.count) else{return}
         styleFromSubjects=false
         syncTemplatePickOrder()
         if count>0 {
@@ -1179,7 +1187,8 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func finishTemplateFill() {
-        guard recipe != nil,!busy,count+stickerIDs.count>0 else{return}
+        guard recipe != nil,inputSettled,count+stickerIDs.count>0,count<=itemLimit,
+              count+stickerIDs.count<=100 else{return}
         if count>0 {loadCreation(.template)}
         else {submitCreation(creationSubmission(using:.template))}
     }
@@ -1352,6 +1361,7 @@ struct JournalNewPageImportFlow:View {
         ScrollView {
             if let recipe {
                 VStack(spacing:10) {
+                    if isMonth {targetChip}
                     creationTemplateArt(recipe,withSelection:true).frame(maxWidth:300)
                     if recipe.periodDriven && !isMonth {StudioTemplatePeriodBar(recipe:recipe){self.recipe=$0}}
                     Text(studioText("已选素材 ","Selected ")+"\(min(count+stickerIDs.count,recipe.capacity))/\(recipe.capacity)").font(.caption).foregroundStyle(.secondary)
@@ -1438,6 +1448,13 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func acceptProviders(_ items:[JournalImportSelection]) {
+        guard scenePhase == .active,!finished else{return}
+        if v4Work && !purpose.extracts && items.count+shots.count>itemLimit && items.count>=providers.count {
+            // PHPicker requires a positive selectionLimit. Restore existing
+            // selection rather than accepting a disallowed extra asset.
+            pickerEpoch=UUID()
+            return
+        }
         providers=items
         if inCreation || onSubjectSelection != nil {updateSourceOrder()}
     }
@@ -1552,7 +1569,7 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func loadCreation(_ action:JournalCreationPurpose,previewOnly:Bool=false) {
-        guard !busy,!finished,capacity.canContinue else{return}
+        guard inputSettled,!finished,capacity.canContinue else{return}
         if directlyIngest != (action == .readySticker) {
             clearSubjectResults()
         }
@@ -1581,7 +1598,7 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func submitCreation(_ submission:JournalCreationSubmission) {
-        guard let onCreation,!committing,!finished,scenePhase == .active else{return}
+        guard let onCreation,inputSettled,!finished else{return}
         committing=true;errorMessage=nil;saveError=false
         let epoch=token
         Task { @MainActor in
@@ -1927,7 +1944,8 @@ struct JournalNewPageImportFlow:View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:0) {
                 VStack(alignment:.leading,spacing:5) {
-                    Text(MomentL10n.format("%lld selected",Int64(reselectLoaded ? ordered.entries.count:count))).font(.title2.weight(.semibold))
+                    Text(MomentL10n.format("%lld selected",Int64(!request.dailyRecords.isEmpty ? request.dailyRecords.count:
+                        (styleFromSubjects ? selectedSubjectIDs.count:(reselectLoaded ? ordered.entries.count:count))+stickerIDs.count))).font(.title2.weight(.semibold))
                     Text(MomentL10n.text("Choose where to create your new page.")).font(.subheadline).foregroundStyle(.secondary)
                 }.padding(.bottom,18)
                 ForEach(bookRows) {row in
