@@ -494,6 +494,13 @@ struct JournalNewPageImportFlow:View {
     @State private var styleTab:CreationTab = .stickers
     @State private var styleFromSubjects=false
     @State private var loadingStyles=false
+    @State private var layoutPreparation:Task<Void,Never>?
+    @State private var layoutGeneration=UUID()
+    private func stopLayoutPreparation() {
+        layoutGeneration=UUID()
+        layoutPreparation?.cancel()
+        layoutPreparation=nil
+    }
     @EditorHeapState private var stylePreview:PersonalPage? = nil
     @State private var frozenReferences:JournalCreationReferenceSnapshot?
     @State private var frozenTargetRatio:JournalPaperRatio?
@@ -583,6 +590,11 @@ struct JournalNewPageImportFlow:View {
     private var v4Center:Bool {request.creation == .global || request.creation == .journal}
     private var v4Work:Bool {v4Center || request.creation == .reuse || request.creation == .dailyWork || request.creation == .monthExport}
     private var isMonth:Bool {request.creation == .monthExport}
+    private var calendarDays:[String] {request.dailyRecords.map(\.day)+(request.month?.journalDays ?? [])}
+    private var calendarLayers:[PersonalLayer] {
+        let daily=Array((frozenReferences?.layers ?? []).dropFirst(stickerIDs.count))
+        return daily+(request.month?.journalDays.compactMap{request.month?.journalMarks[$0]} ?? [])
+    }
     private var fillSelection:Bool {creationScreens.dropLast().last == .templatePreview}
     private var choosingWork:Bool {request.creation == .journal || creationScreens.contains(.journal)}
     private var collectionMode:Bool {request.creation == .collection || purpose == .collect || purpose == .readySticker}
@@ -732,6 +744,7 @@ struct JournalNewPageImportFlow:View {
         }
         .onDisappear {
             if !camera && !preparingShot && subjectEdit==nil {
+                stopLayoutPreparation()
                 token=UUID();task?.cancel();task=nil
                 for session in dynamicSubjects.values {session.cancel()}
                 if let suspendedMaker {for session in suspendedMaker.sessions.values {session.cancel()}}
@@ -745,6 +758,7 @@ struct JournalNewPageImportFlow:View {
         }
         .onChange(of:scenePhase) {_,phase in
             if phase == .background {
+                stopLayoutPreparation()
                 if task != nil {stopPreparing()}
                 // A yielded commit has not begun its synchronous transaction.
                 // Invalidate it rather than allowing it to resume after unlock.
@@ -1163,6 +1177,7 @@ struct JournalNewPageImportFlow:View {
 
     private func restoreCreationRoute() {
         guard v4Work else{return}
+        stopLayoutPreparation()
         loadingStyles=false;loadingTemplatePreview=false;draftRetry=nil
         pickerEpoch=UUID()
         if let saved=suspendedMaker {
@@ -1200,7 +1215,7 @@ struct JournalNewPageImportFlow:View {
             result.extracted=selectedSubjectMedia;result.alsoCollect=alsoCollect
             result.mediaOrder=subjectPermutation(stickers:stickerIDs)
         }
-        if !request.dailyRecords.isEmpty {result.mediaOrder=nil}
+        if !calendarDays.isEmpty {result.mediaOrder=nil}
         return result
     }
 
@@ -1210,20 +1225,24 @@ struct JournalNewPageImportFlow:View {
         let previous=reuseLayers ? stylePreview:nil
         freezeReferencesIfNeeded()
         let plan=styleSubmission(.free),epoch=UUID()
-        task?.cancel();token=epoch;stylePreview=nil;styleAllowed=[];stylePlacementBounds=[:]
-        task=Task { @MainActor in
+        // The template cards already have their input. A slow layout solve
+        // must not intercept a tap on a completely different style.
+        stopLayoutPreparation();layoutGeneration=epoch
+        stylePreview=nil;styleAllowed=[];stylePlacementBounds=[:]
+        layoutPreparation=Task { @MainActor in
             let span=JournalTrace.begin("CreationStylePrepare")
             defer {
                 JournalTrace.end(span)
-                if token==epoch {task=nil}
+                if layoutGeneration==epoch {layoutPreparation=nil}
             }
             do {
                 let result=try await store.prepareCreationStylePreview(plan,reusing:previous)
-                guard !Task.isCancelled,token==epoch,creationScreen == .styles else{return}
+                guard !Task.isCancelled,layoutGeneration==epoch,creationScreen == .styles else{return}
+                if result.allowed.isEmpty && result.page.items.count>12 && result.page.items.contains(where:{!$0.isSticker}) && existingPage==nil {styleTab = .templates}
                 stylePreview=result.page;styleAllowed=result.allowed;stylePlacementBounds=result.placementBounds
             } catch {
-                guard !Task.isCancelled,token==epoch else{return}
-                errorMessage=error.localizedDescription
+                guard !Task.isCancelled,layoutGeneration==epoch else{return}
+                if styleTab != .templates {errorMessage=error.localizedDescription}
             }
         }
     }
@@ -1242,6 +1261,7 @@ struct JournalNewPageImportFlow:View {
                         creationRow("style-free",JournalCreationPurpose.free.title,"rectangle.on.rectangle") {
                             submitCreation(styleSubmission(.free))
                         }.disabled(!styleFreeAvailable)
+                        if layoutPreparation != nil {ProgressView().frame(maxWidth:.infinity)}
                         if let preview=stylePreview,!styleAllowed.isEmpty {
                             JournalDirectLayoutLibrary(page:preview,ids:Set(preview.items.map(\.id)),choose:{choice in
                                 submitCreation(styleSubmission(.collage,choice:choice))
@@ -1411,16 +1431,16 @@ struct JournalNewPageImportFlow:View {
     // Loaded items, not all checked PHPicker placeholders, make up the
     // submission after the user explicitly chooses "Use loaded items".
     private var preparedTemplateCount:Int {
-        if !request.dailyRecords.isEmpty {return request.dailyRecords.count}
+        if !calendarDays.isEmpty {return calendarDays.count}
         return (styleFromSubjects ? selectedSubjectMedia.count:ordered.entries.count)+stickerIDs.count
     }
 
     private func creationTemplateCard(_ candidate:MomentTemplate,title:String,id:String)->some View {
         let actual=request.month?.recipe(candidate) ?? candidate
-        let direct=creationScreen == .styles || (isMonth && !request.dailyRecords.isEmpty)
+        let direct=creationScreen == .styles || (isMonth && !calendarDays.isEmpty)
         let mediaCount=preparedTemplateCount
         let slotPlan=try? store.creationTemplateSlotPlan(actual,source:creationTemplateSource,incomingCount:mediaCount,
-            month:request.dailyRecords.isEmpty ? nil:request.month,dateKeys:request.dailyRecords.map(\.day))
+            month:calendarDays.isEmpty ? nil:request.month,dateKeys:calendarDays)
         return Button {
             guard inputSettled,!finished else{return}
             guard let slotPlan else {
@@ -1510,12 +1530,13 @@ struct JournalNewPageImportFlow:View {
         let previews=styleFromSubjects ? selectedSubjectIDs.map{subjectPreviews[$0]}:indices.map{templateThumbnails[$0]}
         let order=styleFromSubjects ? subjectPermutation(stickers:stickerIDs):templatePermutation(originalIndices:indices,stickers:stickerIDs)
         let planned=withSelection || isMonth
-        let count=request.dailyRecords.isEmpty ? order.count:request.dailyRecords.count
+        let count=calendarDays.isEmpty ? order.count:calendarDays.count
+        let monthMedia=calendarLayers
         let plan:JournalCreationTemplateSlotPlan?
         if !planned {plan=nil}
         else if planWasComputed {plan=sharedPlan}
         else {plan=try? store.creationTemplateSlotPlan(recipe,source:source,incomingCount:count,
-            month:request.dailyRecords.isEmpty ? nil:request.month,dateKeys:request.dailyRecords.map(\.day))}
+            month:calendarDays.isEmpty ? nil:request.month,dateKeys:calendarDays)}
         let incoming=Dictionary(uniqueKeysWithValues:(plan?.incoming ?? [:]).map{($0.value,$0.key)})
         let previousByID=Dictionary(uniqueKeysWithValues:source.studioMediaCandidates.map{($0.id,$0)})
         let previous=Dictionary(uniqueKeysWithValues:(plan?.previous ?? [:]).compactMap{entry in
@@ -1528,7 +1549,7 @@ struct JournalNewPageImportFlow:View {
         let subjects=styleFromSubjects ? selectedSubjectMedia:[]
         var stickerSlots=Set(previous.compactMap { entry in entry.value.isSticker ? entry.key : nil })
         for (slot,offset) in incoming {
-            if request.dailyRecords.indices.contains(offset) {stickerSlots.insert(slot);continue}
+            if monthMedia.indices.contains(offset) {stickerSlots.insert(slot);continue}
             guard order.indices.contains(offset) else{continue}
             let i=order[offset]
             if i>=previews.count {stickerSlots.insert(slot)}
@@ -1538,8 +1559,9 @@ struct JournalNewPageImportFlow:View {
         return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample,
                                  stickerSlots:cutouts) { index in
             if let offset=incoming[index] {
-                if request.dailyRecords.indices.contains(offset) {
-                    if let layer=frozenReferences?.layers.dropFirst(stickerIDs.count).dropFirst(offset).first {
+                if monthMedia.indices.contains(offset) {
+                    Group {
+                        let layer=monthMedia[offset]
                         JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) {image in
                             Image(uiImage:image).resizable().aspectRatio(contentMode:.fit)
                         }
@@ -1789,7 +1811,7 @@ struct JournalNewPageImportFlow:View {
             baseline:existingBaseline,originals:originals,stickers:includeSelection ? stickerIDs:[],
             extracted:action.extracts && includeSelection ? selectedSubjectMedia:[],
             template:action == .template ? recipe:nil,dailyRecords:includeSelection ? request.dailyRecords:[],
-            month:includeSelection && !request.dailyRecords.isEmpty ? request.month:nil,
+            month:includeSelection && !calendarDays.isEmpty ? request.month:nil,
             referenceSnapshot:v4Work && includeSelection && work ? frozenReferences:nil,
             expectedPaperRatio:v4Work && work ? frozenTargetRatio:nil,alsoCollect:action == .extract && alsoCollect,
             dailyMetadata:action == .daily ? selectedSubjectIDs.map{originalSubjectSet[$0.source]?.importMetadata}:[],
@@ -1799,7 +1821,11 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func submitCreation(_ input:JournalCreationSubmission) {
-        guard let onCreation,inputSettled,!finished else{return}
+        guard let onCreation,!finished,!busy,!permission,!camera,!preparingShot else{return}
+        guard scenePhase == .active else {
+            draftRetry=input;saveError=true;errorMessage=PersonalStorageError.unavailable.localizedDescription
+            return
+        }
         clearImportFailure()
         var submission=input
         let work=submission.purpose == .free || submission.purpose == .collage || submission.purpose == .template || submission.purpose == .extract
@@ -1811,20 +1837,25 @@ struct JournalNewPageImportFlow:View {
                 }
                 if let recipe=submission.template,submission.expectedSlots==nil {
                     let amount=submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count
-                    submission.expectedSlots=try store.creationTemplateSlotPlan(recipe,source:creationTemplateSource,incomingCount:amount,
-                        month:submission.month,dateKeys:submission.dailyRecords.map(\.day))
+                    submission.expectedSlots=try store.creationTemplateSlotPlan(recipe,source:creationTemplateSource,incomingCount:amount+(submission.month?.journalMarks.count ?? 0),
+                        month:submission.month,dateKeys:submission.dailyRecords.map(\.day)+(submission.month?.journalDays ?? []))
                 }
                 try store.validateCreationIntent(submission)
             } catch {
                 draftRetry=submission;saveError=true;errorMessage=error.localizedDescription;return
             }
         }
+        stopLayoutPreparation()
         committing=true;errorMessage=nil;saveError=false
         let epoch=token
         Task { @MainActor in
             await Task.yield()
             defer {committing=false}
-            guard epoch==token,scenePhase == .active,!finished else{return}
+            guard epoch==token,!finished else{return}
+            guard scenePhase == .active else {
+                draftRetry=submission;saveError=true;errorMessage=PersonalStorageError.unavailable.localizedDescription
+                return
+            }
             do {
                 let ids=try onCreation(submission)
                 // The selected originals already have validated content keys.
@@ -2172,7 +2203,7 @@ struct JournalNewPageImportFlow:View {
         }
     }
     private var destinationMediaCount:Int {
-        if creationScreen == .styles || creationScreen == .templatePreview || !request.dailyRecords.isEmpty {
+        if creationScreen == .styles || creationScreen == .templatePreview || !calendarDays.isEmpty {
             return preparedTemplateCount
         }
         return (styleFromSubjects ? selectedSubjectIDs.count:(reselectLoaded ? ordered.entries.count:count))+stickerIDs.count
@@ -2276,6 +2307,7 @@ struct JournalNewPageImportFlow:View {
     }
     private func dismissFlow() {
         guard !committing else{return}
+        stopLayoutPreparation()
         cancelLoad();clearSubjectResults()
         if let suspendedMaker {for session in suspendedMaker.sessions.values {session.cancel()}}
         suspendedMaker=nil;preparingShot=false;permission=false;close()

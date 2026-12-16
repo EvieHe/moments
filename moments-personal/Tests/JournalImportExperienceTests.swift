@@ -948,6 +948,37 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    func testLegacyNovemberStickerExportsWithoutInventingDailyRecords() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day="2024-11-07"
+        let month=JournalCreationMonth(date:try XCTUnwrap(PersonalDay.date(day)),calendar:PersonalDay.calendar)
+        let data=creationPhoto(CGSize(width:52,height:69))
+        let original=try store.place(data,original:nil,day:day,at:.center).layer
+        let (period,records)=store.monthSources(month)
+        XCTAssertTrue(records.isEmpty)
+        XCTAssertEqual(period.journalDays,[day])
+        let recipe=try XCTUnwrap(period.recipe(MomentTemplate(.lamp,date:Date())))
+        let created=try store.createImportedPage([],in:.diary,automatic:false,template:recipe,month:period)
+        let page=PersonalStore(root:root).displayPage(created.key)
+        let item=try XCTUnwrap(page.items.first{$0.studioSlotIndex==6 && $0.isSticker})
+        XCTAssertNotEqual(item.id,original.id)
+        XCTAssertEqual(item.sticker,original.sticker)
+        XCTAssertNil(item.dailyPlacementEvent)
+        XCTAssertTrue(store.dailyRecords(day).isEmpty)
+        XCTAssertEqual(store.representativeLayer(day)?.id,original.id)
+        let media=JournalLayoutPreparedMedia.sticker(.still(original:data,cutout:data))
+        XCTAssertEqual(try store.recordCreationStickers([media],day:day,metadata:[nil]),1)
+        let (updated,current)=store.monthSources(month)
+        XCTAssertTrue(updated.journalMarks.isEmpty)
+        XCTAssertEqual(current.count,1)
+        let before=store.pageKeys(.diary)
+        XCTAssertThrowsError(try store.createImportedPage([],in:.diary,automatic:false,template:recipe,month:period))
+        XCTAssertEqual(store.pageKeys(.diary),before)
+    }
+
+    @MainActor
     func testFullNovemberExportUsesBrowsedMonthAndKeepsEveryDate() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}

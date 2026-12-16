@@ -2856,7 +2856,9 @@ final class PersonalStore: ObservableObject {
         return JournalFreeStickerImport.baseEdge(subjectPixels: cutoutEdge, sourcePixels: sourceEdge)
     }
 
+    private let originalAspectCache=NSCache<NSString,NSNumber>()
     private func mediaAspect(_ key: String,preferCache:Bool=true) -> Double? {
+        if !preferCache,let aspect=originalAspectCache.object(forKey:key as NSString) {return aspect.doubleValue}
         if preferCache,let image = cachedPaperImage(key) {
             return Double(image.size.width / max(1, image.size.height))
         }
@@ -2866,7 +2868,10 @@ final class PersonalStore: ObservableObject {
               let h = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
               w > 0, h > 0 else { return nil }
         let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
-        return (5...8).contains(orientation) ? h / w : w / h
+        let aspect=(5...8).contains(orientation) ? h / w : w / h
+        originalAspectCache.countLimit=512
+        originalAspectCache.setObject(NSNumber(value:aspect),forKey:key as NSString)
+        return aspect
     }
 
     func image(_ key: String) -> UIImage? {
@@ -2987,8 +2992,8 @@ final class PersonalStore: ObservableObject {
             stickerIDs.isEmpty && dailyRecords.allSatisfy{$0.day==day}
         guard PersonalDay.date(day) != nil,day<=PersonalDay.today || fromDaily,
               !stagingPlacement,pendingPlacement==nil,
-              picked.count+stickerIDs.count+extracted.count+dailyRecords.count<=limit,
-              month==nil || (template != nil && picked.isEmpty && stickerIDs.isEmpty && extracted.isEmpty && !dailyRecords.isEmpty)
+              picked.count+stickerIDs.count+extracted.count+dailyRecords.count+(month?.journalMarks.count ?? 0)<=limit,
+              month==nil || (template != nil && picked.isEmpty && stickerIDs.isEmpty && extracted.isEmpty && (!dailyRecords.isEmpty || month?.journalMarks.isEmpty == false) && mediaOrder==nil)
               else{throw PersonalStorageError.invalid}
         if !picked.isEmpty && !extracted.isEmpty {
             let all=picked.map{JournalLayoutPreparedMedia.photo($0)}+extracted
@@ -3001,6 +3006,7 @@ final class PersonalStore: ObservableObject {
         incoming.append(contentsOf:prepared.layers)
         incoming.append(contentsOf:try creationStickerLayers(stickerIDs))
         incoming.append(contentsOf:try creationDailyLayers(dailyRecords))
+        incoming.append(contentsOf:try journalMonthLayers(month))
         incoming=try Self.orderedCreationLayers(incoming,order:mediaOrder)
         guard !incoming.isEmpty || template != nil else{throw PersonalStorageError.invalid}
         let id:UUID
@@ -3029,7 +3035,7 @@ final class PersonalStore: ObservableObject {
                 page.paperRatio=ref == .diary ? .portrait:book.fixedPaperRatio
                 if let template {
                     let slots=try creationTemplateSlotPlan(template,source:page,incomingCount:incoming.count,
-                        month:month,dateKeys:incoming.compactMap{$0.dailyPlacementEvent?.day})
+                        month:month,dateKeys:dailyRecords.map(\.day)+(month?.journalDays ?? []))
                     let assigned=slots.assignments(for:incoming)
                     page.items=incoming
                     page=try studioProposal(template,source:page,keeping:Set(assigned.keys),slotAssignments:assigned)
@@ -3269,14 +3275,22 @@ final class PersonalStore: ObservableObject {
     /// A collection deletion retains the daily asset; a record deletion fails.
     private func creationDailyLayers(_ records:[DailyStickerRecord],preview:Bool=false)throws->[PersonalLayer] {
         guard Set(records.map(\.id)).count==records.count else{throw PersonalStorageError.invalid}
+        guard !records.isEmpty else{return []}
         let live=Dictionary(grouping:notebook.dailyStickers ?? [],by:\.id)
+        var checked=Set<String>()
+        func available(_ key:String)->Bool {
+            if checked.contains(key) {return true}
+            guard creationAssetAvailable(key,preview:preview) else{return false}
+            checked.insert(key)
+            return true
+        }
         return try records.map { snapshot in
-            guard let record=live[snapshot.id]?.first,record==snapshot,creationAssetAvailable(record.asset,preview:preview),
-                  creationAssetAvailable(record.source,preview:preview) else{throw PersonalStorageError.invalid}
+            guard let record=live[snapshot.id]?.first,record==snapshot,available(record.asset),
+                  available(record.source) else{throw PersonalStorageError.invalid}
             let sticker=notebook.stickers[record.asset] ?? notebook.retainedDailyStickers?[record.asset]
             var layer=sticker?.snapshotLayer(source:record.source,at:.center) ??
                 PersonalLayer(sticker:record.asset,at:.center,sourcePhoto:record.source)
-            guard creationAssetAvailable(layer.sticker,preview:preview) else{throw PersonalStorageError.invalid}
+            guard available(layer.sticker) else{throw PersonalStorageError.invalid}
             layer.stickerAspect=mediaAspect(layer.sticker,preferCache:false).map{min(100,max(0.01,$0))}
             layer.dailyPlacementEvent=DailyPlacementEvent(record)
             return layer
@@ -3312,7 +3326,8 @@ final class PersonalStore: ObservableObject {
             var source=submission.baseline ?? PersonalPage()
             if submission.baseline==nil {source.paperRatio=creationTargetRatio(submission)}
             let count=submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count
-            let actual=try creationTemplateSlotPlan(recipe,source:source,incomingCount:count,month:submission.month,dateKeys:submission.dailyRecords.map(\.day))
+            let days=submission.dailyRecords.map(\.day)+(submission.month?.journalDays ?? [])
+            let actual=try creationTemplateSlotPlan(recipe,source:source,incomingCount:count+(submission.month?.journalMarks.count ?? 0),month:submission.month,dateKeys:days)
             guard actual==expected else{throw PersonalStorageError.invalid}
         }
     }
@@ -3521,13 +3536,15 @@ final class PersonalStore: ObservableObject {
                              expected:PersonalPage,automatic:Bool,template:MomentTemplate?=nil,collect:Bool=false,mediaOrder:[Int]?=nil,
                              layoutChoice:JournalDirectLayout.Choice?=nil,dailyRecords:[DailyStickerRecord]=[],
                              month:JournalCreationMonth?=nil)throws->[PersonalLayer] {
-        guard month==nil || (template != nil && prepared.isEmpty && stickerIDs.isEmpty && !dailyRecords.isEmpty) else{throw PersonalStorageError.invalid}
+        guard month==nil || (template != nil && prepared.isEmpty && stickerIDs.isEmpty && (!dailyRecords.isEmpty || month?.journalMarks.isEmpty == false) && mediaOrder==nil) else{throw PersonalStorageError.invalid}
         guard layoutChoice==nil || (automatic && template==nil) else{throw PersonalStorageError.invalid}
         guard canOpen(day),displayPage(day)==expected,
-              (1...(template != nil ? 100 : (!automatic ? JournalFreeStickerImport.limit : 12))).contains(prepared.count+stickerIDs.count+dailyRecords.count),
+              (1...(template != nil ? 100 : (!automatic ? JournalFreeStickerImport.limit : 12))).contains(prepared.count+stickerIDs.count+dailyRecords.count+(month?.journalMarks.count ?? 0)),
               !stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
         let staged=try prepareCreationMedia(prepared)
-        let incoming=try Self.orderedCreationLayers(staged.layers + creationStickerLayers(stickerIDs) + creationDailyLayers(dailyRecords),order:mediaOrder)
+        var entries=try staged.layers + creationStickerLayers(stickerIDs) + creationDailyLayers(dailyRecords)
+        entries.append(contentsOf:try journalMonthLayers(month))
+        let incoming=try Self.orderedCreationLayers(entries,order:mediaOrder)
         var added:[PersonalLayer]=[]
         let historyCount=undoHistory.count
         try withDurableMediaFiles(stills:staged.stills,movies:staged.movies,recoverableImport:true) {
@@ -3536,7 +3553,7 @@ final class PersonalStore: ObservableObject {
                 guard page==expected else{throw PersonalStorageError.invalid}
                 if let template {
                     let slots=try creationTemplateSlotPlan(template,source:page,incomingCount:incoming.count,
-                        month:month,dateKeys:incoming.compactMap{$0.dailyPlacementEvent?.day})
+                        month:month,dateKeys:dailyRecords.map(\.day)+(month?.journalDays ?? []))
                     let assigned=slots.assignments(for:incoming)
                     let ids=Set(incoming.map(\.id))
                     let previous=page.studio == nil ? []:page.studioMediaCandidates.filter{
@@ -6947,6 +6964,39 @@ final class PersonalStore: ObservableObject {
     /// a template media assignment. Never hide a populated date merely
     /// because the user has not explicitly chosen its representative.
     /// Use durable record order as the default; do not write a selection.
+    func monthSources(_ period:JournalCreationMonth)->(JournalCreationMonth,[DailyStickerRecord]) {
+        var result=period
+        result.journalMarks=[:]
+        var records:[DailyStickerRecord]=[]
+        for day in period.days {
+            if let mark=homeCalendarDailyMark(day) {records.append(mark)}
+            else if let item=legacyMonthMark(day) {result.journalMarks[day]=item}
+        }
+        return (result,records)
+    }
+
+    private func legacyMonthMark(_ day:String)->PersonalLayer? {
+        guard hasVisibleContent(day),let layer=representativeLayer(day),
+              layer.isSticker,!layer.isDecoration,layer.displayOpacity>0.04,
+              creationAssetAvailable(layer.sticker,preview:true) else{return nil}
+        return layer
+    }
+
+    private func journalMonthLayers(_ month:JournalCreationMonth?)throws->[PersonalLayer] {
+        guard let month,!month.journalMarks.isEmpty else{return []}
+        let days=Set(month.days)
+        return try month.journalDays.map {day in
+            guard days.contains(day),homeCalendarDailyMark(day)==nil,
+                  var item=legacyMonthMark(day),item==month.journalMarks[day] else{throw PersonalStorageError.invalid}
+            item.id=UUID();item.at = .center;item.locked=nil
+            item.dailyPlacementEvent=nil;item.compositionGenerated=nil
+            item.studioSlotIndex=nil;item.studioInstanceMember=nil;item.studioOrnament=nil
+            item.calendarGeometryEdited=nil;item.calendarSlotDate=nil
+            item.clearDirectLayoutGroup()
+            return item
+        }
+    }
+
     func homeCalendarDailyMark(_ day:String)->DailyStickerRecord? {
         let records=dailyRecords(day)
         return JournalCalendarRecipe.resolveDailyRepresentative(records,representativeID:notebook.dailyRepresentatives?[day]) ?? records.first

@@ -63,6 +63,10 @@ struct JournalCreationMonth:Equatable {
     let year:Int
     let month:Int
     let timeZoneID:String
+    // Legacy journal marks and daily records are distinct. Keep the original
+    // page layer for validation, never turn it into a new daily event.
+    var journalMarks:[String:PersonalLayer]=[:]
+    var journalDays:[String] {journalMarks.keys.sorted()}
 
     init(date:Date,calendar:Calendar) {
         let components=calendar.dateComponents([.year,.month],from:date)

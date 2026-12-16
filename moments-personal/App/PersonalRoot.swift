@@ -1334,7 +1334,6 @@ struct PersonalRoot: View {
                 return
             }
             if case .paper(let original)=previous,next != .paper(original) {
-                discardArrangementDraft()
                 pendingDraftExit=nil;confirmingDraftExit=false
             }
             paperMultiSelection=nil;paperMultiPrevious=nil
@@ -12736,6 +12735,7 @@ struct PersonalRoot: View {
                 notebookFrameCache.values = [:]
                 bookFocusRequest = NotebookFocusRequest(key: day, density: bookDensity)
             }
+            stopPaperImports()
             store.endHistory()
             let origin = coverOrigin
             let readerRect = capture.frames[.paper(day)]
@@ -12789,6 +12789,12 @@ struct PersonalRoot: View {
         editing = true
     }
 
+    private func stopPaperImports() {
+        photoReadTask?.cancel();livePhotoImportTask?.cancel();batchTask?.cancel()
+        livePhotoImportSession=nil
+        invalidateArrangementImports()
+    }
+
     private func finishPaper(_ day: String) {
         guard capture.route == .paper(day),editing else{return}
         guard !promptBeforeDraftExit(day,{finishPaper(day)}) else{return}
@@ -12810,8 +12816,7 @@ struct PersonalRoot: View {
             try store.finish(day)
             // Done can keep the same paper route in reading mode. Cancel imports
             // before ending history so a late result cannot mutate the saved page.
-            photoReadTask?.cancel();livePhotoImportTask?.cancel();batchTask?.cancel()
-            invalidateArrangementImports()
+            stopPaperImports()
             store.endHistory()
             withAnimation(JournalMotion.local(reduced: reduceMotion)) {
                 editing = false
@@ -12833,8 +12838,7 @@ struct PersonalRoot: View {
     }
 
     private func beginMonthCreation(_ date:Date) {
-        let period=JournalCreationMonth(date:date,calendar:PersonalDay.calendar)
-        let records=period.days.compactMap{store.homeCalendarDailyMark($0)}
+        let (period,records)=store.monthSources(JournalCreationMonth(date:date,calendar:PersonalDay.calendar))
         beginCreation(.monthExport,day:PersonalDay.today,dailyRecords:records,month:period)
     }
 
@@ -12846,9 +12850,17 @@ struct PersonalRoot: View {
         beginCreation(.dailyWork,day:dailyDay,dailyRecords:records)
     }
 
+    // Sheet identity remains reserved between setting its binding to nil
+    // and consuming the result in onDismiss, including a cancelled sheet.
+    @State private var closingCreation=false
+    private var canBeginCreation:Bool {
+        !closingCreation && newPageImport==nil && importedPageReceipt==nil &&
+        importedCollectionReceipt==nil && importedDailyReceipt==nil && dailyJournalAfterCreation==nil
+    }
+
     private func beginCreation(_ entry:JournalCreationEntry,day:String,preferred:NotebookRef?=nil,scope:UUID?=nil,reuse:[String]=[],
                                dailyRecords:[DailyStickerRecord]=[],month:JournalCreationMonth?=nil) {
-        guard capture.route == .home,newPageImport==nil,importedPageReceipt==nil,
+        guard capture.route == .home,canBeginCreation,
               !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto,batchTask==nil,dailyDraft==nil,
               PersonalDay.date(day) != nil,day<=PersonalDay.today || entry == .dailyWork else{return}
         closeLibraryMenu();librarySearchFocused=false
@@ -12858,7 +12870,7 @@ struct PersonalRoot: View {
     }
 
     private func beginDailyStickerCapture(_ day:String) {
-        guard capture.route == .home,activeBook==nil,newPageImport==nil,importedDailyReceipt==nil,
+        guard capture.route == .home,activeBook==nil,canBeginCreation,
               !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto,batchTask==nil,dailyDraft==nil,
               PersonalDay.date(day) != nil else{return}
         newPageImport=JournalImportRequest(day:day,preferred:nil,creation:.dailyRecord)
@@ -12887,13 +12899,15 @@ struct PersonalRoot: View {
             // Consume the receipt exactly once, in the sheet's onDismiss.
             // Do not mount a paper and a notebook while the picker or camera
             // still owns the presentation and all of its preview resources.
-            newPageImport=nil
+            closingCreation=true;newPageImport=nil
         },requiresNotebook:request.creation==nil && !request.collectsStickers && !request.recordsDaily,
            mixed:true,limit:(request.creation == .collection || request.creation == .dailyRecord || request.collectsStickers || request.recordsDaily) ? 30:12,
            photosOnly:request.collectsStickers || request.recordsDaily,
            onCreation:{submission in try commitCreation(submission,request:request)},
            onOpenDailyJournal:request.creation == .date ? {
-               dailyJournalAfterCreation=request.day;newPageImport=nil
+               guard newPageImport?.id==request.id,capture.route == .home,scenePhase == .active,
+                     !privacyEnabled || unlocked else{return}
+               dailyJournalAfterCreation=request.day;closingCreation=true;newPageImport=nil
            }:nil).tint(theme.ink)
     }
 
@@ -12920,7 +12934,7 @@ struct PersonalRoot: View {
         case .free,.collage,.template,.extract:
             try store.validateCreationIntent(submission)
             let automatic=submission.purpose == .collage
-            let hasContent = !submission.originals.isEmpty || !submission.stickers.isEmpty || !submission.extracted.isEmpty || !submission.dailyRecords.isEmpty
+            let hasContent = !submission.originals.isEmpty || !submission.stickers.isEmpty || !submission.extracted.isEmpty || !submission.dailyRecords.isEmpty || submission.month?.journalMarks.isEmpty == false
             guard (submission.page == nil) == (submission.baseline == nil) else{throw PersonalStorageError.invalid}
             if let key=submission.page,let baseline=submission.baseline {
                 guard submission.newBook==nil,store.canOpen(key),store.bookRef(key)==submission.notebook,
@@ -12953,6 +12967,8 @@ struct PersonalRoot: View {
     }
 
     private func finishNewPageImport() {
+        guard newPageImport==nil else{return}
+        closingCreation=false
         if let day=dailyJournalAfterCreation {
             dailyJournalAfterCreation=nil
             guard capture.route == .home,store.canOpen(day) else{return}
