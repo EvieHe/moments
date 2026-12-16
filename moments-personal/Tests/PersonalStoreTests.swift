@@ -706,6 +706,46 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.dailyRecords(day).count,1)
     }
 
+    func testRecordedTemplateMediaGesturesPersistOnceAndRejectStaleEnds() throws {
+        let root=directory(),day=PersonalDay.today
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let red=try png(.red),blue=try png(.blue)
+        let sticker=JournalLayoutPreparedMedia.sticker(.still(original:red,cutout:red))
+        let ids=try store.collectCreationStickers([sticker],scope:nil,day:day)
+        let pet=try store.createImportedPage([],in:.diary,automatic:false,
+            template:MomentTemplate(pet:.trouble),stickerIDs:ids)
+        let photos=[red,blue].map {PickedPaperBackground(still:$0,movie:nil)}
+        let night=try store.createImportedPage(photos,in:.diary,automatic:false,
+            template:MomentTemplate(winter:.goodnight))
+        for key in [pet.key,night.key] {
+            let before=store.displayPage(key)
+            let media=before.items.filter { key==pet.key ? $0.isSticker:$0.isPhoto }
+            XCTAssertEqual(media.count,key==pet.key ? 1:2)
+            let old=try XCTUnwrap(media.last)
+            var revised=old
+            if key==pet.key {
+                revised.scale=old.displayScale*0.91
+            } else {
+                revised=old.studioPhotoReframe(delta:CGSize(width:14,height:5),
+                    frame:CGSize(width:120,height:180),zoom:1.2)
+            }
+            XCTAssertNotEqual(old,revised)
+            store.beginHistory()
+            try store.update(revised,day:key,expected:old)
+            let after=store.displayPage(key)
+            XCTAssertNotEqual(after,before)
+            XCTAssertThrowsError(try store.update(revised,day:key,expected:old))
+            try store.undoEdit()
+            XCTAssertEqual(store.displayPage(key),before)
+            XCTAssertFalse(store.canUndoEdit)
+            try store.redoEdit()
+            XCTAssertEqual(store.displayPage(key),after)
+            store.endHistory()
+            XCTAssertEqual(PersonalStore(root:root).displayPage(key),after)
+        }
+    }
+
     func testStudioPhotoReframePreservesAuthoredFrame() throws {
         var layer=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center,kind:.photo)
         layer.studioSlotIndex=0;layer.photoAspect=2
