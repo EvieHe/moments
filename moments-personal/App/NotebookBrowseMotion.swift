@@ -55,7 +55,8 @@ struct NotebookReaderLayerInertia:ViewModifier {
         else if let reader,displacement==nil {
             content.modifier(NotebookReaderLiveLayerInertia(motion:reader,layer:layer,order:order,enabled:true))
         } else if let pager,displacement==nil {
-            content.modifier(NotebookPagerLayerProjection(motion:pager.motion,index:pager.index,layer:layer,order:order,reduced:pager.reduced))
+            content.modifier(NotebookPagerLayerProjection(driver:pager.motion.layerDriver,index:pager.index,
+                weight:NotebookStickerMotion.zero.weight(layer,order:order),order:order,reduced:pager.reduced))
         } else {
             let motion=NotebookStickerMotion(displacement:displacement ?? inherited.displacement)
             content.rotationEffect(.degrees(motion.rotation(layer,order:order)))
@@ -193,7 +194,7 @@ final class NotebookPagerWindow:ObservableObject {
     var position:CGFloat {snapshot.position}
     var arrivalIndex:Int? {snapshot.arrivalIndex}
     static func admittedIndex(_ position:CGFloat,settled:Bool)->Int? {
-        guard settled,position.isFinite,position>=(-0.15),position<Double(Int.max/2),
+        guard settled,position.isFinite,position>=(-0.15),position<CGFloat(Int.max/2),
               abs(position-position.rounded())<=0.15 else{return nil}
         return max(0,Int(position.rounded()))
     }
@@ -220,17 +221,81 @@ extension EnvironmentValues {
         set {self[NotebookPagerLayerContextKey.self]=newValue}
     }
 }
+/// One dispatch per native pager sample. Prepared static textures register
+/// their presentation layers directly; no per-texture SwiftUI observer.
+/// Unsupported/live artwork uses the same narrowly scoped pose publication.
+@MainActor
+final class NotebookPagerLayerDriver:ObservableObject {
+    struct Sample:Equatable {
+        var position:CGFloat=0
+        var displacement:CGFloat=0
+    }
+    struct Pose:Equatable {
+        let offset:CGSize
+        let angle:Double
+        var affine:CGAffineTransform {
+            CGAffineTransform(translationX:offset.width,y:offset.height)
+                .rotated(by:CGFloat(angle * .pi/180))
+        }
+    }
+    private final class Entry {
+        weak var layer:CALayer?
+        let index:Int
+        let weight:CGFloat
+        let order:Int
+        let reduced:Bool
+        init(layer:CALayer,index:Int,weight:CGFloat,order:Int,reduced:Bool) {
+            self.layer=layer;self.index=index;self.weight=weight;self.order=order;self.reduced=reduced
+        }
+    }
+    @Published private(set) var sample=Sample()
+    private var entries:[ObjectIdentifier:Entry]=[:]
+    var registeredCount:Int {entries.values.filter{$0.layer != nil}.count}
+    static func pose(_ sample:Sample,index:Int,weight:CGFloat,order:Int,reduced:Bool)->Pose {
+        let distance=abs(CGFloat(index)-sample.position)
+        let d=reduced ? 0:sample.displacement*max(0.18,1-distance*0.23)
+        return Pose(offset:CGSize(width:d*weight*0.7,height:-abs(d)*weight*0.18),
+                    angle:Double(d*weight*(order%2==0 ? -0.39:0.5)))
+    }
+    func register(_ layer:CALayer,index:Int,weight:CGFloat,order:Int,reduced:Bool) {
+        let key=ObjectIdentifier(layer)
+        if let old=entries[key],old.layer===layer,old.index==index,old.weight==weight,old.order==order,old.reduced==reduced {return}
+        entries[key]=Entry(layer:layer,index:index,weight:weight,order:order,reduced:reduced)
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        layer.setAffineTransform(Self.pose(sample,index:index,weight:weight,order:order,reduced:reduced).affine)
+        CATransaction.commit()
+    }
+    func remove(_ layer:CALayer) {
+        entries.removeValue(forKey:ObjectIdentifier(layer))
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        layer.setAffineTransform(.identity)
+        CATransaction.commit()
+    }
+    func update(position:CGFloat,displacement:CGFloat) {
+        // Pure rail position updates at rest must not wake every live asset.
+        let next=displacement==0 ? Sample():Sample(position:position,displacement:displacement)
+        guard sample != next else{return}
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        var stale:[ObjectIdentifier]=[]
+        for (key,entry) in entries {
+            guard let layer=entry.layer else{stale.append(key);continue}
+            layer.setAffineTransform(Self.pose(next,index:entry.index,weight:entry.weight,order:entry.order,reduced:entry.reduced).affine)
+        }
+        CATransaction.commit()
+        for key in stale {entries.removeValue(forKey:key)}
+        sample=next
+    }
+}
+
 struct NotebookPagerLayerProjection:ViewModifier {
-    @ObservedObject var motion:NotebookPagerMotion
+    @ObservedObject var driver:NotebookPagerLayerDriver
     let index:Int
-    let layer:PersonalLayer
+    let weight:CGFloat
     let order:Int
     let reduced:Bool
     func body(content:Content)->some View {
-        let distance=abs(CGFloat(index)-motion.sample.position)
-        let spring=NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-distance*0.23))
-        content.rotationEffect(.degrees(spring.rotation(layer,order:order)))
-            .offset(spring.offset(layer,order:order))
+        let pose=NotebookPagerLayerDriver.pose(driver.sample,index:index,weight:weight,order:order,reduced:reduced)
+        content.rotationEffect(.degrees(pose.angle)).offset(pose.offset)
     }
 }
 
@@ -252,6 +317,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     }
     @Published private(set) var sample = Sample()
     let window=NotebookPagerWindow()
+    let layerDriver=NotebookPagerLayerDriver()
     private weak var scroll: UIScrollView?
     private(set) var stripStart: CGFloat?
 
@@ -287,13 +353,18 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     }
     private var lastScrollActivity=ProcessInfo.processInfo.systemUptime
     private var preparationPaused=false
+    private var preparationQuietUntil:TimeInterval=0
+    func deferPreparation(until deadline:TimeInterval) {
+        preparationQuietUntil=max(preparationQuietUntil,deadline)
+    }
     func pausePreparation(_ paused:Bool) {
         guard paused != preparationPaused else{return}
         preparationPaused=paused;lastScrollActivity=ProcessInfo.processInfo.systemUptime
     }
     func canPrepare(index:Int)->Bool {
         guard !preparationPaused,scroll?.window != nil,!isScrolling,sample.displacement==0,
-              ProcessInfo.processInfo.systemUptime-lastScrollActivity>=0.35 else{return false}
+              ProcessInfo.processInfo.systemUptime-lastScrollActivity>=0.35,
+              ProcessInfo.processInfo.systemUptime>=preparationQuietUntil else{return false}
         return abs(CGFloat(index)-sample.position)<1.5
     }
     private var link: CADisplayLink?
@@ -353,6 +424,8 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         offsetObservation?.invalidate(); offsetObservation = nil
         link?.invalidate(); link = nil; scroll = nil
         previousTime = 0; spring = NotebookStickerSpring()
+        layerDriver.update(position:0,displacement:0)
+        preparationQuietUntil=0
     }
     @objc private func tick(_ display: CADisplayLink) {
         guard let scroll, scroll.window != nil else { stop(); return }
@@ -367,6 +440,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         if moving || spring.displacement != 0 || spring.velocity != 0 {
             lastScrollActivity=ProcessInfo.processInfo.systemUptime
         }
+        layerDriver.update(position:next.position,displacement:next.displacement)
         if next != sample { sample = next }
         let settled = !moving && !scroll.isTracking && stripStart==nil
         window.update(next.position,settled:settled)

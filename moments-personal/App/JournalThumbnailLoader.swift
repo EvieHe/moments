@@ -128,6 +128,7 @@ struct JournalThumbnail<Content: View>: View {
     let key: String
     let tier: JournalPreviewTier
     var showProgress = true
+    var useMediumFallback=false
     @ViewBuilder let content: (UIImage) -> Content
     @State private var loaded: UIImage?
     @State private var loadedKey: String?
@@ -135,7 +136,8 @@ struct JournalThumbnail<Content: View>: View {
 
     var body: some View {
         Group {
-            if let image = store.cachedThumbnail(key, tier: tier) ?? (loadedKey == requestID ? loaded : nil) {
+            if let image = store.cachedThumbnail(key, tier: tier) ?? (loadedKey == requestID ? loaded : nil) ??
+                (useMediumFallback && tier == .small ? store.cachedThumbnail(key,tier:.medium):nil) {
                 content(image)
             } else {
                 Color.clear

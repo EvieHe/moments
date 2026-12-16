@@ -102,6 +102,7 @@ struct JournalStaticCanvas: View {
     @Environment(\.notebookPagerLayerContext) private var pagerContext
     @Environment(\.journalMotionLoad) private var inheritedMotionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
+    @Environment(\.notebookArrivalPresentation) private var arrivalPhase
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -202,7 +203,7 @@ struct JournalStaticCanvas: View {
                     positioned(item,image:image,order:order,active:active)
                 }
             } else {
-                JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false) {image in
+                JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false,useMediumFallback:pagerContext != nil) {image in
                     positioned(item,image:image,order:order,active:active)
                 }
             }
@@ -227,36 +228,67 @@ struct JournalStaticCanvas: View {
                               dynamicStore:(active || retain) ? store:nil,playDecoration:(playAuthoredEffects ?? playForeground) && item.motionPaused != true,
                               decorationSampleTime:sampleTime,playMedia:active)
         let stamp=CGSize(width:size.width*board.unit,height:size.height*board.unit)
-        return preparedArtwork(art,item:item,image:image,stamp:stamp,alreadyTrimmed:alreadyTrimmed)
-            .frame(width:stamp.width,height:stamp.height,alignment:.top)
-            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
-            .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:order,enabled:sampleTime != nil ? !item.isEmptyPhotoFrame:NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe),sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil,layer:item))
-            .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
-            .modifier(NotebookReaderLayerInertia(layer:item,order:order))
+        return presentedArtwork(art,item:item,image:image,stamp:stamp,alreadyTrimmed:alreadyTrimmed,order:order)
             .environment(\.notebookPlaybackScope,notebookPlaybackScope?.layer(item.id))
             .position(board.local(item.at))
     }
 
-    /// Keep moving objects independent, but precompose their expensive
-    /// intrinsic artwork once. Rotation, reveal and inertia remain outside
-    /// the cached pixels, exactly as on the live path.
-    @ViewBuilder private func preparedArtwork(_ art:PaperObjectArt,item:PersonalLayer,image:UIImage?,stamp:CGSize,alreadyTrimmed:Bool)->some View {
+    private func livePresentation<Artwork:View>(_ art:Artwork,item:PersonalLayer,stamp:CGSize,order:Int)->some View {
+        art.frame(width:stamp.width,height:stamp.height,alignment:.top)
+            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
+            .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:order,enabled:sampleTime != nil ? !item.isEmptyPhotoFrame:NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe),sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil,layer:item))
+            .journalRotatedArtwork(size:stamp,angle:item.angle)
+            .modifier(NotebookReaderLayerInertia(layer:item,order:order))
+    }
+
+    /// Preserve the exact original artwork, alpha, edge overflow, z-order and
+    /// geometry. A warm ordinary texture gets direct native layer transforms.
+    /// Complex/filter/mask/media cases retain their existing renderer.
+    @ViewBuilder private func presentedArtwork(_ art:PaperObjectArt,item:PersonalLayer,image:UIImage?,stamp:CGSize,alreadyTrimmed:Bool,order:Int)->some View {
         if let store,let preparationID,let pagerContext,readActions==nil,!rasterGrade,!alreadyTrimmed,sampleTime==nil,revealPhase == .immediate,
            JournalPreparedLayerRun.artworkEligible(item),
-           (item.isPhoto || item.isSticker),let image,
-           item.outlinePattern==nil,
-           item.displayShadow || item.material?.active==true || item.isPhoto || item.displayEdge != .original {
+           (!item.hasMedia || image != nil),item.outlinePattern==nil,
+           stamp.width>0,stamp.height>0,stamp.width.isFinite,stamp.height.isFinite,
+           page.pageGrade==nil,page.revealRecipe?.coastalWipe != true {
             let margin:CGFloat=24
             let extent=CGSize(width:stamp.width+2*margin,height:stamp.height+2*margin)
-            // Do not crop shadow/edge overflow at the intrinsic object frame.
-            JournalPreparedRaster(store:store,identity:preparationID+"|object|"+item.id.uuidString+"|"+String(image.cgImage?.width ?? 0)+"|"+String(image.cgImage?.height ?? 0),
-                signature:.objects([item]),size:extent,inputs:[],canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { _ in
+            let envelope=JournalArtworkRotationGeometry.envelope(stamp,angle:item.angle)
+            let track:NotebookArrivalTrack? = notebookPlaybackScope != nil && NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe)
+                ? NotebookArrivalTrack(recipe:page.revealRecipe,layer:item,order:order):nil
+            let identity=preparationID+"|object|"+item.id.uuidString+"|"+String(image?.cgImage?.width ?? 0)+"|"+String(image?.cgImage?.height ?? 0)
+            JournalPreparedRaster(store:store,identity:identity,signature:.objects([item]),size:extent,inputs:[],
+                canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},
+                priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)},
+                cachedArtwork:{texture in
+                    AnyView(NotebookPreparedTexture(image:texture,stamp:stamp,margin:margin,angle:item.angle,
+                        driver:pagerContext.motion.layerDriver,index:pagerContext.index,
+                        weight:NotebookStickerMotion.zero.weight(item,order:order),order:order,reduced:pagerContext.reduced,
+                        phase:arrivalPhase,track:track)
+                        .frame(width:max(1,envelope.width),height:max(1,envelope.height))
+                        .allowsHitTesting(false).accessibilityHidden(true))
+                }) { _ in
+                art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
+            } fallback: {
+                livePresentation(art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
+                    .frame(width:stamp.width,height:stamp.height,alignment:.center),
+                    item:item,stamp:stamp,order:order)
+            }
+        } else if let store,let preparationID,let pagerContext,readActions==nil,!rasterGrade,!alreadyTrimmed,sampleTime==nil,revealPhase == .immediate,
+                  JournalPreparedLayerRun.artworkEligible(item),(item.isPhoto || item.isSticker),let image,item.outlinePattern==nil,
+                  item.displayShadow || item.material?.active==true || item.isPhoto || item.displayEdge != .original {
+            // Wipes and page-wide grading use the existing SwiftUI texture
+            // path so their masks and color effects remain exact.
+            let margin:CGFloat=24
+            let extent=CGSize(width:stamp.width+2*margin,height:stamp.height+2*margin)
+            let raster=JournalPreparedRaster(store:store,identity:preparationID+"|object|"+item.id.uuidString+"|"+String(image.cgImage?.width ?? 0)+"|"+String(image.cgImage?.height ?? 0),
+                signature:.objects([item]),size:extent,inputs:[],canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},
+                priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { _ in
                 art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
             } fallback: {
                 art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
             }
-            .frame(width:stamp.width,height:stamp.height,alignment:.center)
-        } else {readerArtwork(art,item:item,image:image)}
+            livePresentation(raster.frame(width:stamp.width,height:stamp.height,alignment:.center),item:item,stamp:stamp,order:order)
+        } else {livePresentation(readerArtwork(art,item:item,image:image),item:item,stamp:stamp,order:order)}
     }
 
     @ViewBuilder private func readerArtwork<Art:View>(_ art:Art,item:PersonalLayer,image:UIImage?)->some View {

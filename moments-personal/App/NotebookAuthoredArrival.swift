@@ -86,6 +86,7 @@ struct NotebookAuthoredArrival:ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.notebookDefaultArrivalEnabled) private var defaultEnabled
+    @Environment(\.notebookPagerLayerContext) private var pagerContext
     @State private var publication:NotebookArrivalPresentation = .pending
 
     private struct Trigger:Equatable {
@@ -100,7 +101,7 @@ struct NotebookAuthoredArrival:ViewModifier {
         let recipe=NotebookArrivalPolicy.resolved(authored)
         if let scope,recipe.effect != .none,itemCount>0,authored != nil || defaultEnabled {
             let active=enabled && !reduced && scenePhase == .active
-            let duration=authored == nil ? NotebookArrivalPolicy.defaultDuration:recipe.delay(itemCount-1)+recipe.duration
+            let duration=authored == nil ? NotebookArrivalPolicy.defaultDuration:recipe.delay(itemCount-1)+recipe.duration+(recipe.effect == .pop ? 0.25:0)
             // A remounted reader or cached page samples the existing epoch
             // immediately. Only the eligible primary surface may create one.
             let epoch=scope.continuity.arrivalEpoch(scope.page)
@@ -116,6 +117,7 @@ struct NotebookAuthoredArrival:ViewModifier {
                     let start=scope.continuity.beginArrival(scope.page)
                     let remaining=max(0,duration-(scope.continuity.arrivalElapsed(scope.page) ?? 0))
                     guard remaining>0 else{publication = .complete;return}
+                    pagerContext?.motion.deferPreparation(until:start+duration+0.12)
                     publication = .admitted(start)
                     do {try await Task.sleep(for:.seconds(remaining))} catch{return}
                     guard !Task.isCancelled else{return}

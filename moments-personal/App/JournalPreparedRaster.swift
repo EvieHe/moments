@@ -160,7 +160,7 @@ private final class JournalPreparedRasterCache {
         let bytes=cg.bytesPerRow*cg.height
         guard bytes>0,bytes<=limit else{return}
         if let old=entries.removeValue(forKey:request.key){cost-=old.cost}
-        while cost+bytes>limit || entries.count>=32 {
+        while cost+bytes>limit || entries.count>=160 {
             guard let key=entries.min(by:{$0.value.access<$1.value.access})?.key,
                   let old=entries.removeValue(forKey:key) else{break}
             cost-=old.cost
@@ -189,6 +189,7 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
     let inputs:[JournalRasterInput]
     let canPrepare:()->Bool
     var priority:()->CGFloat = {0}
+    var cachedArtwork:((UIImage)->AnyView)?=nil
     @ViewBuilder let snapshot:([String:UIImage])->Snapshot
     @ViewBuilder let fallback:()->Fallback
     @Environment(\.displayScale) private var displayScale
@@ -215,8 +216,11 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
         let _=resolvedRequest
         Group {
             if !suspended,let image=JournalPreparedRasterCache.shared.image(request) {
-                Image(uiImage:image).resizable().interpolation(.high).frame(width:size.width,height:size.height)
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                if let cachedArtwork {cachedArtwork(image)}
+                else {
+                    Image(uiImage:image).resizable().interpolation(.high).frame(width:size.width,height:size.height)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
             } else {fallback()}
         }
         .task(id:JournalRasterTaskID(request:request,enabled:!suspended && scenePhase == .active)) {
@@ -273,5 +277,145 @@ struct JournalFixedRunArtwork:View {
                     .position(board.local(item.at))
             }
         }.frame(width:board.size.width,height:height).clipped()
+    }
+}
+
+
+/// Fixed-size, noninteractive texture host. It owns no document state,
+/// display link, decoding, gesture or layout work on the scrolling clock.
+/// Separate layer transforms retain arrival -> authored rotation -> inertia.
+@MainActor
+struct NotebookPreparedTexture:UIViewRepresentable {
+    let image:UIImage
+    let stamp:CGSize
+    let margin:CGFloat
+    let angle:Double
+    let driver:NotebookPagerLayerDriver
+    let index:Int
+    let weight:CGFloat
+    let order:Int
+    let reduced:Bool
+    let phase:NotebookArrivalPresentation
+    let track:NotebookArrivalTrack?
+
+    func makeUIView(context:Context)->NotebookPreparedTextureView {NotebookPreparedTextureView()}
+    func updateUIView(_ view:NotebookPreparedTextureView,context:Context) {
+        view.configure(image:image,stamp:stamp,margin:margin,angle:angle,
+                       driver:driver,index:index,weight:weight,order:order,reduced:reduced,phase:phase,track:track)
+    }
+    static func dismantleUIView(_ view:NotebookPreparedTextureView,coordinator:()) {view.detach()}
+}
+
+@MainActor
+final class NotebookPreparedTextureView:UIView {
+    private let inertiaLayer=CALayer()
+    private let rotationLayer=CALayer()
+    private let arrivalLayer=CALayer()
+    private let pixels=CALayer()
+    private weak var driver:NotebookPagerLayerDriver?
+    private var stamp=CGSize.zero
+    private var margin:CGFloat=0
+    private var angle:Double=0
+    private var lastImage:UIImage?
+    private var lastPhase:NotebookArrivalPresentation?
+    private var lastTrack:NotebookArrivalTrack?
+
+    init() {
+        super.init(frame:.zero)
+        isUserInteractionEnabled=false;isAccessibilityElement=false
+        backgroundColor = .clear;isOpaque=false;clipsToBounds=false
+        [inertiaLayer,rotationLayer,arrivalLayer,pixels].forEach{$0.masksToBounds=false}
+        layer.addSublayer(inertiaLayer)
+        inertiaLayer.addSublayer(rotationLayer)
+        rotationLayer.addSublayer(arrivalLayer)
+        arrivalLayer.addSublayer(pixels)
+        pixels.contentsGravity = .resize
+        pixels.minificationFilter = .linear
+        pixels.magnificationFilter = .linear
+    }
+    required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        inertiaLayer.bounds=CGRect(origin:.zero,size:bounds.size)
+        inertiaLayer.position=CGPoint(x:bounds.midX,y:bounds.midY)
+        rotationLayer.bounds=CGRect(origin:.zero,size:stamp)
+        rotationLayer.position=CGPoint(x:bounds.width/2,y:bounds.height/2)
+        rotationLayer.setAffineTransform(CGAffineTransform(rotationAngle:CGFloat(angle * .pi/180)))
+        arrivalLayer.bounds=CGRect(origin:.zero,size:stamp)
+        arrivalLayer.position=CGPoint(x:stamp.width/2,y:stamp.height/2)
+        pixels.bounds=CGRect(x:0,y:0,width:stamp.width+2*margin,height:stamp.height+2*margin)
+        pixels.position=CGPoint(x:stamp.width/2,y:stamp.height/2)
+        CATransaction.commit()
+    }
+    func configure(image:UIImage,stamp:CGSize,margin:CGFloat,angle:Double,driver:NotebookPagerLayerDriver,
+                   index:Int,weight:CGFloat,order:Int,reduced:Bool,phase:NotebookArrivalPresentation,track:NotebookArrivalTrack?) {
+        if lastImage !== image {
+            CATransaction.begin();CATransaction.setDisableActions(true)
+            pixels.contents=image.cgImage
+            pixels.contentsScale=max(1,image.scale)
+            CATransaction.commit()
+            lastImage=image
+        }
+        if self.stamp != stamp || self.margin != margin || self.angle != angle {
+            self.stamp=stamp;self.margin=margin;self.angle=angle;setNeedsLayout()
+        }
+        if self.driver !== driver {self.driver?.remove(inertiaLayer);self.driver=driver}
+        driver.register(inertiaLayer,index:index,weight:weight,order:order,reduced:reduced)
+        let effective:NotebookArrivalPresentation=track==nil ? .complete:phase
+        guard lastPhase != effective || lastTrack != track else{return}
+        lastPhase=effective;lastTrack=track
+        applyArrival(effective,track:track)
+    }
+    private func transform(_ track:NotebookArrivalTrack,progress:Double)->CATransform3D {
+        let q=CGFloat(progress),scale=track.scale+(1-track.scale)*q
+        return CATransform3DMakeAffineTransform(CGAffineTransform(translationX:0,y:track.lift*(1-q)).scaledBy(x:scale,y:scale))
+    }
+    private func applyArrival(_ phase:NotebookArrivalPresentation,track:NotebookArrivalTrack?) {
+        arrivalLayer.removeAnimation(forKey:"notebook.arrival")
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        defer{CATransaction.commit()}
+        guard let track else {arrivalLayer.opacity=1;arrivalLayer.transform=CATransform3DIdentity;return}
+        switch phase {
+        case .pending:
+            arrivalLayer.opacity=0;arrivalLayer.transform=transform(track,progress:0)
+        case .complete:
+            arrivalLayer.opacity=1;arrivalLayer.transform=CATransform3DIdentity
+        case .admitted(let epoch):
+            let elapsed=max(0,ProcessInfo.processInfo.systemUptime-epoch)
+            let q=track.progress(elapsed:elapsed)
+            arrivalLayer.opacity=1;arrivalLayer.transform=CATransform3DIdentity
+            guard elapsed<track.end else{return}
+            let duration=max(0.001,track.end-max(track.delay,elapsed))
+            let fade=CABasicAnimation(keyPath:"opacity")
+            fade.fromValue=q;fade.toValue=1;fade.duration=duration
+            fade.timingFunction=CAMediaTimingFunction(name:.easeOut)
+            let movement:CABasicAnimation
+            if track.pop {
+                let spring=CASpringAnimation(keyPath:"transform")
+                let response=max(0.05,duration),frequency=2*Double.pi/response
+                spring.mass=1;spring.stiffness=frequency*frequency
+                spring.damping=2*0.68*frequency;spring.initialVelocity=0
+                spring.duration=min(duration+0.25,spring.settlingDuration)
+                movement=spring
+            } else {
+                movement=CABasicAnimation(keyPath:"transform")
+                movement.duration=duration;movement.timingFunction=CAMediaTimingFunction(name:.easeOut)
+            }
+            movement.fromValue=NSValue(caTransform3D:transform(track,progress:q))
+            movement.toValue=NSValue(caTransform3D:CATransform3DIdentity)
+            // Freeze the final opacity/transform in the model layer. During
+            // a delayed start the backwards fill holds only the initial pose.
+            let group=CAAnimationGroup()
+            group.animations=[fade,movement]
+            group.duration=max(fade.duration,movement.duration)
+            group.beginTime=arrivalLayer.convertTime(CACurrentMediaTime(),from:nil)+max(0,track.delay-elapsed)
+            group.fillMode = .backwards
+            arrivalLayer.add(group,forKey:"notebook.arrival")
+        }
+    }
+    func detach() {
+        driver?.remove(inertiaLayer);driver=nil
+        arrivalLayer.removeAllAnimations();pixels.contents=nil;lastImage=nil
     }
 }
