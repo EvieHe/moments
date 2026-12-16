@@ -270,9 +270,11 @@ enum PaperBackgroundLoader {
                 do {return try await loadStill(provider,type:first)}
                 catch {
                     try Task.checkCancellation()
-                    let stillTypes=[UTType.png.identifier,UTType.heic.identifier,UTType.jpeg.identifier]
-                    guard stillTypes.contains(first) || first==UTType.image.identifier,
-                          let alternate=types.dropFirst().first(where:{$0 != first && stillTypes.contains($0)})
+                    // A JPEG fallback would flatten a transparent source.
+                    let allowed=first==UTType.jpeg.identifier
+                        ? [UTType.png.identifier,UTType.heic.identifier]:[UTType.png.identifier]
+                    guard [UTType.jpeg.identifier,UTType.heic.identifier,UTType.image.identifier].contains(first),
+                          let alternate=allowed.first(where:{types.dropFirst().contains($0)})
                     else {throw error}
                     return try await loadStill(provider,type:alternate)
                 }

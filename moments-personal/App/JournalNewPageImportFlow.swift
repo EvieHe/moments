@@ -2366,7 +2366,7 @@ struct JournalNewPageImportFlow:View {
                     case .provider(let source):
                         if photosOnly {
                             picked=try await PaperBackgroundLoader.load(source.provider,kind:.photo)
-                        } else {picked=try await PaperBackgroundLoader.loadForeground(source.provider,mixed:mixed,creation:inCreation)}
+                        } else {picked=try await PaperBackgroundLoader.loadForeground(source.provider,mixed:mixed,creation:inCreation && purpose != .readySticker)}
                         if request.recordsDaily || (inCreation && purpose == .daily),let id=source.assetID,
                            PHPhotoLibrary.authorizationStatus(for:.readWrite) == .authorized || PHPhotoLibrary.authorizationStatus(for:.readWrite) == .limited,
                            let asset=PHAsset.fetchAssets(withLocalIdentifiers:[id],options:nil).firstObject {

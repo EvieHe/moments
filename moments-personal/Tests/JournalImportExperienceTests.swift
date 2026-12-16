@@ -1035,7 +1035,6 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
-    @MainActor
     func testV4ThreeSelectedPhotosKeepOrderWhenOneRepresentationFails() async throws {
         let inputs=[41,52,63].map {creationPhoto(CGSize(width:CGFloat($0),height:60))}
         var batch=PersonalStore.OrderedLayoutImport()
@@ -1061,12 +1060,18 @@ final class JournalImportExperienceTests:XCTestCase {
             done(Data([0]),nil)
             return nil
         }
+        let flattened=try XCTUnwrap(UIImage(data:inputs[0])?.jpegData(compressionQuality:0.9))
+        unreadable.registerDataRepresentation(forTypeIdentifier:"public.jpeg",visibility:.all) {done in
+            done(flattened,nil)
+            return nil
+        }
         do {
             _=try await PaperBackgroundLoader.loadForeground(unreadable,mixed:true,creation:true)
             XCTFail("An unreadable source must remain eligible for explicit retry")
         } catch PersonalStorageError.invalid {}
     }
 
+    @MainActor
     private func creationPhoto(_ size:CGSize)->Data {
         UIGraphicsImageRenderer(size:size).image {context in
             UIColor.systemBlue.setFill()
