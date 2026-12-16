@@ -428,7 +428,12 @@ struct JournalNewPageImportFlow:View {
     @ViewBuilder private var creationSurface:some View {
         if inCreation && !reduceTransparency {
             let tone=store.notebook.spacePalette?.control.color ?? store.notebook.theme.tint
-            Rectangle().fill(.regularMaterial).overlay(tone.opacity(0.14)).ignoresSafeArea()
+            Rectangle().fill(.ultraThinMaterial)
+                .overlay(tone.opacity(0.07))
+                .overlay(alignment:.top) {
+                    LinearGradient(colors:[Color.white.opacity(0.32),.clear],startPoint:.top,endPoint:.bottom)
+                        .frame(height:1).allowsHitTesting(false)
+                }.ignoresSafeArea()
         } else {Color(uiColor:.systemBackground).ignoresSafeArea()}
     }
     @State private var reviewingExistingSubjects=false
@@ -684,7 +689,7 @@ struct JournalNewPageImportFlow:View {
                 }
                 if reviewingSubjects {subjectPreview}
                 else if inCreation && step==0 && creationScreen != .album {
-                    creationPage.allowsHitTesting(inputSettled).accessibilityHidden(busy)
+                    creationPage.transition(.identity).allowsHitTesting(inputSettled).accessibilityHidden(busy)
                 }
                 if step==1 {notebookPage.accessibilityHidden(busy)}
                 if step==2 {newNotebookPage.accessibilityHidden(busy)}
@@ -998,7 +1003,14 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func pushCreation(_ screen:CreationScreen) {
-        withAnimation(JournalMotion.local(reduced:reduceMotion)) {creationScreens.append(screen)}
+        // A sheet detent change already supplies the movement. Do not blend
+        // two independent control trees during the collected → styles handoff.
+        if creationScreen == .collected {
+            var tx=Transaction(animation:nil);tx.disablesAnimations=true
+            withTransaction(tx) {creationScreens.append(screen)}
+        } else {
+            withAnimation(JournalMotion.local(reduced:reduceMotion)) {creationScreens.append(screen)}
+        }
     }
 
     private func openAlbum(for next:JournalCreationPurpose = .free,camera takePhoto:Bool=false) {

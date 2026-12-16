@@ -268,6 +268,7 @@ struct JournalCreationSubmission {
 
 @MainActor
 struct JournalCreationStickerSelection: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceStickerTransparency
     @ObservedObject var store: PersonalStore
     @Binding var ids: [String]
     let limit: Int
@@ -362,7 +363,13 @@ struct JournalCreationStickerSelection: View {
                                             Image(systemName: "checkmark.circle.fill").padding(4)
                                         }
                                     }
-                                    .background(Color.primary.opacity(0.035),in:RoundedRectangle(cornerRadius:12))
+                                    .background {
+                            RoundedRectangle(cornerRadius:12,style:.continuous)
+                                .fill(reduceStickerTransparency ? Color(uiColor:.secondarySystemBackground):Color.white.opacity(0.12))
+                                .overlay(RoundedRectangle(cornerRadius:12,style:.continuous)
+                                    .strokeBorder(Color.white.opacity(0.22),lineWidth:0.5))
+                                .allowsHitTesting(false)
+                        }
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)

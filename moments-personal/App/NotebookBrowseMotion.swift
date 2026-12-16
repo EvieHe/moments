@@ -592,6 +592,14 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
 
 /// Projection is the sole per-frame card subscriber; artwork, asset
 /// selection and page preparation remain outside the moving modifier.
+enum NotebookPagingRetreat {
+    static func progress(distance:CGFloat,reduced:Bool)->CGFloat {
+        guard !reduced,distance.isFinite else{return 0}
+        let t=min(1,abs(distance)*2)
+        return t*t*(3-2*t)
+    }
+}
+
 struct NotebookProjectedCard:ViewModifier {
     @ObservedObject var motion:NotebookPagerMotion
     let index:Int
@@ -620,9 +628,10 @@ struct NotebookProjectedCard:ViewModifier {
         let spread = presentation == .fullScreen ? 0:(distance < 0 ? -1.0 : 1.0) * viewport.width * 0.25 * (1-reveal) * weight
         Group {
             if presentation == .fullScreen {
-                // The native rail already owns translation, clipping and snap.
-                // No perspective, lighting mask or moving z-order on a full display.
-                content
+                // Transform the paper and ambient fill together, keeping native paging geometry.
+                let retreat=NotebookPagingRetreat.progress(distance:distance,reduced:reduced)
+                content.clipShape(RoundedRectangle(cornerRadius:24*retreat,style:.continuous))
+                    .scaleEffect(1-0.046*retreat)
             } else {
                 content.modifier(NotebookPageLighting(projection:p,radius:HomeVisualGeometry.paperRadius(width:pageWidth)))
             }

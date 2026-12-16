@@ -814,6 +814,17 @@ struct PersonalRoot: View {
         let guides: PaperAlignment.Guides
         let page: PersonalPage
     }
+    // Keep the final media values off the SwiftUI recognizer stack. Drain
+    // exactly once, including a Done/back or suspension in the same turn.
+    private final class MediaGestureEdit {
+        let day:String
+        let previous:PersonalLayer
+        let revised:PersonalLayer
+        init(_ day:String,_ previous:PersonalLayer,_ revised:PersonalLayer) {
+            self.day=day;self.previous=previous;self.revised=revised
+        }
+    }
+    @State private var mediaGestureEdit:MediaGestureEdit?
     @State private var paperPreview: PaperFinish?
     @State private var stickerStyle = false
     @State private var objectStyle = false
@@ -1005,6 +1016,7 @@ struct PersonalRoot: View {
         .onChange(of:librarySelection) { _,next in if next.isEmpty {librarySelectionOrder=[]} }
         .momentsTypeBoundary()
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active {flushMediaGesture()}
             if phase != .active,let restored=librarySweep.cancel() { librarySelection=restored }
             if phase == .background && privacyEnabled {
                 if capture.held != nil { capture.cancel() }
@@ -2597,7 +2609,7 @@ struct PersonalRoot: View {
             StartupDeferredView { AnyView(homeCalendarIdentity) }
             StartupDeferredView { AnyView(browseMonthHeader(month)) }
                 .contentTransition(.opacity)
-            StartupDeferredView { calendarGrid(month,target:false,reveal:monthSettling ? .concealed:.reveal) }
+            StartupDeferredView { calendarGrid(month,target:false,reveal:monthSettling ? .immediate:.reveal) }
                 .offset(x:reduceMotion ? 0:monthDrag.offset)
                 .overlay {
                     GeometryReader { geo in
@@ -2610,7 +2622,7 @@ struct PersonalRoot: View {
                             } else if monthDrag.isDragging && abs(monthDrag.offset)>0.5 {
                                 let direction=monthDrag.offset<0 ? 1:-1
                                 if let adjacent=adjacentCalendarPeriod(direction) {
-                                    calendarGrid(adjacent,target:false,reveal:.concealed)
+                                    calendarGrid(adjacent,target:false,reveal:.immediate)
                                         .frame(width:geo.size.width,height:geo.size.height,alignment:.top)
                                         .offset(x:monthDrag.offset+CGFloat(direction)*geo.size.width)
                                         .allowsHitTesting(false).accessibilityHidden(true)
@@ -6773,7 +6785,7 @@ struct PersonalRoot: View {
                     guard editing,capture.route == .paper(day),!paperTouches.blocked,!paperPinching,
                           capture.held==nil,selection==layer.id,session.revision==store.manifestRevision,
                           store.displayPage(day).items.contains(session.original) else{return}
-                    _=changeSticker(next,previous:session.original,day:day)
+                    finishObjectGesture(next,previous:session.original,day:day)
                     return
                 }
                 let rect=CGRect(x:session.center.x+raw.width-session.bounds.width*u/2,
@@ -6802,9 +6814,42 @@ struct PersonalRoot: View {
                         revised.at.x += Double(max(0,paper.minX-box.minX)+min(0,paper.maxX-box.maxX))/340
                         revised.at.y += Double(max(0,paper.minY-box.minY)+min(0,paper.maxY-box.maxY))/340
                     }
-                    _=changeSticker(revised,previous:current,day:day)
+                    finishObjectGesture(revised,previous:current,day:day)
                 }
             }
+        let handleDoubleTap = {
+            guard !paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true else { return }
+            if layer.isText {
+                if editing {beginInline(layer,day:day)}
+            }
+            else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
+            else if layer.isPhoto && editing {beginEditorCrop(layer,day:day,keepingFrame:true)}
+            else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
+        }
+        let handleSingleTap = {
+            if notebookReaderSession && !editing { beginNotebookReaderEdit(day); return }
+            guard editing,capture.route == .paper(day),store.displayPage(day).items.contains(where:{$0.id==layer.id}),!paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true,
+                  transformOwner==nil,!objectGestureActive,!objectHandleActive else{return}
+            selectDirectObject(layer.id,day:day)
+            if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
+        }
+        // Resolve a stationary touch on the same hit surface as the drag.
+        // A drag that crosses the threshold owns the entire sequence.
+        let tap:AnyGesture<Void>
+        if layer.isText || layer.isPhoto || !editing {
+            tap=AnyGesture(TapGesture(count:2).exclusively(before:TapGesture()).onEnded { result in
+                switch result {
+                case .first:handleDoubleTap()
+                case .second:handleSingleTap()
+                }
+            }.map { _ in () })
+        } else {
+            tap=AnyGesture(TapGesture().onEnded { _ in handleSingleTap() })
+        }
+        let bodyGesture:AnyGesture<Void>
+        if editing && layer.locked != true && editorSession.editorInspector?.isErase != true {
+            bodyGesture=AnyGesture(transform.exclusively(before:tap).map { _ in () })
+        } else {bodyGesture=tap}
         var visibleLayer=layer
         if comparingPhotoID==layer.id && layer.isPhoto {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
@@ -6829,7 +6874,7 @@ struct PersonalRoot: View {
             )
             // Artwork owns its body drag; corner handles are separate overlay
             // siblings so their higher-priority gestures remain independent.
-            .highPriorityGesture(transform, including: editing && layer.locked != true && editorSession.editorInspector?.isErase != true ? .all : .none)
+            .highPriorityGesture(bodyGesture)
             .overlay {
                 if chosen && !detachedChrome && editorSession.editorInspector?.isErase != true {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
@@ -6847,38 +6892,7 @@ struct PersonalRoot: View {
             .journalRotatedArtwork(size:stamp,angle:angle,scale:objectScale*landing)
             .contentShape(JournalRotatedObjectHitShape(layer:layer,chosen:chosen,size:stamp,angle:angle,scale:objectScale*landing))
             .modifier(EditorObjectDragPosition(presentation:objectDragPresentation,enabled:chosen,center:center)))
-        let handleDoubleTap = {
-            guard !paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true else { return }
-            if layer.isText {
-                if editing {beginInline(layer,day:day)}
-            }
-            else if layer.isEmptyPhotoFrame && editing {beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
-            else if layer.isPhoto && editing {beginEditorCrop(layer,day:day,keepingFrame:true)}
-            else if let data = store.bytes(layer.isPhoto ? layer.sticker : (layer.sourcePhoto ?? "")) { openPhoto(data, day: day) }
-        }
-        let handleSingleTap = {
-            if notebookReaderSession && !editing { beginNotebookReaderEdit(day); return }
-            guard editing,!paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true,
-                  transformOwner==nil,!objectGestureActive,!objectHandleActive else{return}
-            selectDirectObject(layer.id,day:day)
-            if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
-        }
-        let tapTarget: AnyView
-        if layer.isText || layer.isPhoto || !editing {
-            // Decide single vs. double tap in one recognizer. A completed
-            // single tap must reach the same selection toggle each time; a
-            // double tap crops/edits without also changing selection.
-            let tap=TapGesture(count:2).exclusively(before:TapGesture()).onEnded { value in
-                switch value {
-                case .first:handleDoubleTap()
-                case .second:handleSingleTap()
-                }
-            }
-            tapTarget=AnyView(positioned.gesture(tap))
-        } else {
-            tapTarget=AnyView(positioned.onTapGesture(perform:handleSingleTap))
-        }
-        let tapped=AnyView(tapTarget
+        let tapped=AnyView(positioned
             .onLongPressGesture(minimumDuration:0.4) {
                 guard editing,layer.isPrimary,selection != layer.id,!(layer.content ?? "").isEmpty,
                       inlineText==nil,!typing,!paperTouches.blocked,!paperPinching,!objectGestureActive,
@@ -7393,7 +7407,7 @@ struct PersonalRoot: View {
                 var transaction = Transaction(animation:nil); transaction.disablesAnimations = true
                 withTransaction(transaction) {
                     resetTransform()
-                    _ = changeSticker(next, previous: original, day: day)
+                    finishObjectGesture(next,previous:original,day:day)
                 }
             }
         let artwork=AnyView(Group {
@@ -7501,6 +7515,35 @@ struct PersonalRoot: View {
             if actual.entersGuide(from:activeAlignment) {UISelectionFeedbackGenerator().selectionChanged()}
             objectDragPresentation.update(translation:.zero,alignment:actual)
             widthProposal = next
+        }
+    }
+
+    @inline(never)
+    private func finishObjectGesture(_ next:PersonalLayer,previous:PersonalLayer,day:String) {
+        guard next != previous else{return}
+        guard previous.isSticker || previous.isPhoto else {
+            _=changeSticker(next,previous:previous,day:day);return
+        }
+        flushMediaGesture()
+        guard pendingDirectSave==nil else{return}
+        let edit=MediaGestureEdit(day,previous,next)
+        mediaGestureEdit=edit
+        Task { @MainActor in
+            guard mediaGestureEdit === edit else{return}
+            flushMediaGesture()
+        }
+    }
+
+    @inline(never)
+    private func flushMediaGesture() {
+        guard let edit=mediaGestureEdit else{return}
+        mediaGestureEdit=nil
+        guard capture.route == .paper(edit.day),editing,pendingDirectSave==nil,
+              store.displayPage(edit.day).items.contains(edit.previous) else{return}
+        var transaction=Transaction(animation:nil)
+        transaction.disablesAnimations=true
+        withTransaction(transaction) {
+            _=changeSticker(edit.revised,previous:edit.previous,day:edit.day)
         }
     }
 
@@ -11018,6 +11061,7 @@ struct PersonalRoot: View {
     }
     @discardableResult
     private func commitEditorProposal(_ day: String,applyArrangement:Bool=false) -> Bool {
+        flushMediaGesture()
         guard flushDirectParameter(day),pendingDirectSave==nil else{return false}
         // Generic selection, gestures and immediate inspectors must never apply a draft.
         guard applyArrangement || (studioDraft == nil && calendarDraft == nil && layoutDraft == nil && stagedLayoutMedia == nil) else{return false}
@@ -13079,6 +13123,11 @@ struct PersonalRoot: View {
             // Consume the receipt exactly once, in the sheet's onDismiss.
             // Do not mount a paper and a notebook while the picker or camera
             // still owns the presentation and all of its preview resources.
+            if let key=importedPageReceipt?.key,let book=activeBook,
+               store.bookRef(key)==book,store.pageKeys(book).contains(key) {
+                // Center the committed page under the dismissing sheet.
+                enterBook(book,preferredPage:key)
+            }
             closingCreation=true;newPageImport=nil
         },requiresNotebook:request.creation==nil && !request.collectsStickers && !request.recordsDaily,
            mixed:true,limit:(request.creation == .collection || request.creation == .dailyRecord || request.collectsStickers || request.recordsDaily) ? 30:12,

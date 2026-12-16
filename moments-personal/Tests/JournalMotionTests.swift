@@ -3,6 +3,15 @@ import SwiftUI
 @testable import MomentsPersonal
 
 final class JournalMotionTests: XCTestCase {
+    func testFullScreenRetreatKeepsRestingPageFlushAndHonorsReducedMotion() {
+        XCTAssertEqual(NotebookPagingRetreat.progress(distance:0,reduced:false),0)
+        XCTAssertEqual(NotebookPagingRetreat.progress(distance:0.5,reduced:false),1)
+        XCTAssertEqual(NotebookPagingRetreat.progress(distance:0.25,reduced:false),0.5)
+        XCTAssertEqual(NotebookPagingRetreat.progress(distance:-0.25,reduced:false),0.5)
+        XCTAssertEqual(NotebookPagingRetreat.progress(distance:0.5,reduced:true),0)
+        XCTAssertEqual(NotebookPagingRetreat.progress(distance:.nan,reduced:false),0)
+    }
+
     func testReaderTurnTitleAndReleaseFollowVisiblePaperInBothDirections() {
         for direction in [-1,1] {
             let turn=ReaderPageTurn(source:"a",destination:"b",direction:direction,width:390)

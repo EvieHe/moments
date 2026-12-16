@@ -512,28 +512,22 @@ struct NotebookImmersiveBackdrop:View {
         // Use only media already visible on this paper; never expose an
         // untrimmed sticker's original photo or hidden/off-paper objects.
         if let background=page.paperBackground {return background.still}
-        let bounds=page.boardExtent()
-        return page.items.first(where:{item in
-            guard item.isPhoto,item.hasMedia,item.displayOpacity>0.04 else{return false}
-            return PaperBoardGeometry.occupied([item]).intersects(bounds)
-        })?.sticker
+        // A foreground photo is never the paper's background.
+        return nil
     }
     private var paperTone:Color {page.paperColor?.color ?? theme.tint}
     var body:some View {
         let key=mediaKey
         ZStack {
             paperTone
-            LinearGradient(colors:[paperTone,theme.ink.opacity(0.32)],startPoint:.top,endPoint:.bottom)
+            if page.paperBackground == nil, page.paperColor == nil, let recipe=page.studio {
+                StudioArtwork(recipe:recipe)
+            }
             if !reduced,let key,let image=NotebookAmbientRaster.shared.cached(key) ?? (loadedKey==key ? loaded:nil) {
                 Image(uiImage:image).resizable().interpolation(.high).scaledToFill()
                     .frame(width:viewport.width,height:viewport.height)
-                    .clipped().opacity(0.84)
+                    .clipped().opacity(0.96)
             }
-            LinearGradient(stops:[
-                .init(color:.black.opacity(0.60),location:0),.init(color:.black.opacity(0.50),location:0.10),
-                .init(color:.clear,location:0.27),.init(color:.clear,location:0.73),
-                .init(color:.black.opacity(0.38),location:1)
-            ],startPoint:.top,endPoint:.bottom)
         }
         .frame(width:viewport.width,height:viewport.height)
         .clipped()
