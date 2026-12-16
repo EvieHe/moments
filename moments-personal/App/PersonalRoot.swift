@@ -1085,9 +1085,10 @@ struct PersonalRoot: View {
     private var startupHomeColumn: AnyView {
         AnyView(ZStack(alignment:.bottom) {
             StartupDeferredView { home }.frame(maxWidth:.infinity,maxHeight:.infinity)
-                // The library keeps its reserved space; the time scroll has
-                // a permanent bottom content margin and flows behind glass.
-                .padding(.bottom,tab == .library ? 76:0)
+                // Both browse routes share the full-height background and
+                // scroll behind the floating dock. Reserve space only for
+                // the separate batch-action toolbar when it is present.
+                .padding(.bottom,tab == .library && selectingLibrary ? 76:0)
             StartupDeferredView { navigation }
                 .padding(.bottom,6)
                 .modifier(HomeDirectionalDock(motion:homeScrollMotion,enabled:tab == .time && homeMotionEnabled && capture.held == nil))
@@ -3546,6 +3547,16 @@ struct PersonalRoot: View {
             // is opening. Visible requests still take precedence, and
             // the existing bounded/cancellable loader coalesces duplicates.
             guard coverFlight==nil,homeNotebookFlight?.opening != false,let key=currentCover else{return}
+            // Do not prepare a new batch for each transient native scroll
+            // target. Opening may warm immediately; regular paging waits
+            // for the stable selection and releases cancelled work.
+            if homeNotebookFlight==nil && bookDensity==1 {
+                do {try await Task.sleep(for:.milliseconds(180))} catch {return}
+                while notebookPagerMotion.isScrolling {
+                    do {try await Task.sleep(for:.milliseconds(80))} catch {return}
+                }
+            }
+            guard !Task.isCancelled,currentCover==key,coverFlight==nil else{return}
             await store.prefetchBookCovers(bookKeys,around:key)
         }
         .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
@@ -4057,8 +4068,7 @@ struct PersonalRoot: View {
                 collectionTab(nil, name: MomentL10n.text("All"), samples: [], inTray: inTray,target:target,namespace:namespace)
                 collectionTab(StickerLibraryScope.defaultID,name:MomentL10n.text("Default"),samples:[],inTray:inTray,target:target,namespace:namespace)
                 ForEach(store.collections) { group in
-                    let samples = Array(store.notebook.stickers.values.filter { $0.collectionID == group.id }
-                        .sorted { $0.created > $1.created }.prefix(3))
+                    let samples = store.libraryStickerSamples(group.id)
                     collectionTab(group.id, name: group.name, samples: samples, inTray: inTray,target:target,namespace:namespace)
                 }
                 if !inTray && !target {
@@ -4156,19 +4166,7 @@ struct PersonalRoot: View {
         let requested = inTray ? trayCollectionID : collectionID
         let activeCollection = validCollectionScope(requested)
         let oldestFirst = inTray ? trayOldestFirst : libraryOldestFirst
-        let items = store.notebook.stickers.values.filter { item in
-            StickerLibraryScope.matches(item.collectionID,scope:activeCollection) &&
-            (!recent || item.lastUsed != nil) &&
-            (query.isEmpty || (item.name ?? "").localizedCaseInsensitiveContains(query) ||
-             item.day.localizedCaseInsensitiveContains(query) ||
-             store.pageLabel(item.day).localizedCaseInsensitiveContains(query))
-        }.sorted {
-            if recent {
-                let a=$0.lastUsed ?? .distantPast,b=$1.lastUsed ?? .distantPast
-                if a != b { return a>b }
-            }
-            return StickerLibraryScope.ordered($0,$1,oldestFirst:oldestFirst)
-        }
+        let items = store.libraryStickerItems(scope:activeCollection,query:query,recent:recent,oldestFirst:oldestFirst)
         return VStack(spacing: 8) {
             if inTray {
                 HStack(spacing: 0) {
@@ -11474,7 +11472,12 @@ struct PersonalRoot: View {
         let token=UUID()
         libraryScopeTransitionToken=token
         libraryScopeSettling=true
-        withAnimation(JournalContentTransition.settleAnimation(reducedMotion:reduceMotion)) {
+        // A scope replacement is a data transaction, not a layout
+        // animation of every outgoing/incoming grid cell. The selection
+        // capsule owns its own animation; the swipe owns its presentation.
+        var transaction=Transaction(animation:nil)
+        transaction.disablesAnimations=true
+        withTransaction(transaction) {
             collectionID=id
             libraryAnchor=libraryScopeAnchors[libraryScopeKey(id)]
         }
@@ -11499,6 +11502,7 @@ struct PersonalRoot: View {
         let scope=libraryScopeKey(collectionID)
         return SharedStickerGrid(keys:keys,scope:scope,columns:$libraryColumns,anchor:$libraryAnchor,settling:$libraryMorphing,
             gate:libraryTouches,enabled:detail==nil && capture.route == .home && !libraryScopeSettling,
+            bottomContentMargin:selectingLibrary ? 0:82,edgeFade:!reduceTransparency,
             cancelSweep:{if let restored=librarySweep.cancel(){librarySelection=restored}},
              touchBegan:{libraryTouchScope=scope;libraryTouchSelectingSnapshot=selectingLibrary;libraryTouchSelectionSnapshot=librarySelection;libraryTouchOrderSnapshot=librarySelectionOrder},
              pinchBegan:{if libraryTouchScope==libraryScopeKey(collectionID) {selectingLibrary=libraryTouchSelectingSnapshot;librarySelection=libraryTouchSelectionSnapshot;librarySelectionOrder=libraryTouchOrderSnapshot}},
@@ -11506,8 +11510,9 @@ struct PersonalRoot: View {
                 if key == StickerLibraryScope.importKey {libraryImportTile()}
                 else if let item=records[key] {
                     stickerTile(item,columns:columns,inTray:false,pick:pick,
-                        reveal:selectingLibrary || libraryMorphing || libraryTouches.blocked ? .immediate:.reveal,
-                        revealOrder:0)
+                        // Static thumbnail cells should not start a new
+                        // animation when recycled or when a scope changes.
+                        reveal:.immediate,revealOrder:0)
                         .background {if selectingLibrary {StickerSweepFrame(id:key)}}
                 }
             },morphTile:{key,frame in
@@ -11640,7 +11645,6 @@ struct PersonalRoot: View {
             VStack(spacing: 6) {
                 StickerGridArtwork(store:store,asset:item.id,tier:tier,selected:librarySelection.contains(item.id),reveal:reveal,revealOrder:revealOrder)
                     .journalScrollReveal(enabled:!reduceMotion && reveal == .reveal)
-                    .id(collectionID)
                 if inTray {
                     Text(item.created.formatted(.dateTime.month(.abbreviated).day().locale(PersonalDay.displayLocale)))
                         .font(.system(size: 10)).foregroundStyle(.secondary)

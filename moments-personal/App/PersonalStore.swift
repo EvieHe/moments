@@ -1813,14 +1813,76 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    private var browserLabelRevision:UInt64?
+    private var browserLabelKeys:[String]=[]
+    private var browserLabelCache:[String:String]=[:]
+
     /// Resolve browser labels once for bulk search rather than computing the
     /// full live page order for each result row.
     func browserLabels(_ keys: [String]) -> [String: String] {
-        Dictionary(keys.enumerated().map { index, key in
+        if browserLabelRevision==contentRevision && browserLabelKeys==keys {return browserLabelCache}
+        let result=Dictionary(keys.enumerated().map { index, key in
             let named = notebook.pageNames?[key]
             let fallback = PageRef.isCustom(key) ? MomentL10n.format("Page %lld", Int64(index + 1)) : PersonalDay.label(key)
             return (key, named.flatMap { $0.isEmpty ? nil : $0 } ?? fallback)
         }, uniquingKeysWith: { first, _ in first })
+        browserLabelRevision=contentRevision;browserLabelKeys=keys;browserLabelCache=result
+        return result
+    }
+
+    // Browse indices are disposable, revision-keyed projections of the
+    // canonical notebook, never another source of truth. Keep search/scope
+    // caching bounded even while a user types many distinct queries.
+    private struct LibraryStickerQuery:Hashable {
+        let scope:UUID?
+        let query:String
+        let recent:Bool
+        let oldestFirst:Bool
+    }
+    private var libraryIndexRevision:UInt64?
+    private var libraryItemCache:[LibraryStickerQuery:[PersonalSticker]]=[:]
+    private var librarySampleCache:[UUID:[PersonalSticker]]?
+    private func refreshLibraryIndex() {
+        guard libraryIndexRevision != contentRevision else{return}
+        libraryIndexRevision=contentRevision
+        libraryItemCache.removeAll()
+        librarySampleCache=nil
+    }
+    func libraryStickerItems(scope:UUID?,query:String,recent:Bool,oldestFirst:Bool)->[PersonalSticker] {
+        refreshLibraryIndex()
+        let key=LibraryStickerQuery(scope:scope,query:query,recent:recent,oldestFirst:oldestFirst)
+        if let cached=libraryItemCache[key] {return cached}
+        let items=notebook.stickers.values.filter {item in
+            StickerLibraryScope.matches(item.collectionID,scope:scope) &&
+            (!recent || item.lastUsed != nil) &&
+            (query.isEmpty || (item.name ?? "").localizedCaseInsensitiveContains(query) ||
+             item.day.localizedCaseInsensitiveContains(query) || pageLabel(item.day).localizedCaseInsensitiveContains(query))
+        }.sorted {
+            if recent {
+                let a=$0.lastUsed ?? .distantPast,b=$1.lastUsed ?? .distantPast
+                if a != b {return a>b}
+            }
+            return StickerLibraryScope.ordered($0,$1,oldestFirst:oldestFirst)
+        }
+        if libraryItemCache.count>=12 {libraryItemCache.removeAll(keepingCapacity:true)}
+        libraryItemCache[key]=items
+        return items
+    }
+    func libraryStickerSamples(_ id:UUID)->[PersonalSticker] {
+        refreshLibraryIndex()
+        if librarySampleCache==nil {
+            var groups:[UUID:[PersonalSticker]]=[:]
+            for item in notebook.stickers.values {
+                guard let group=item.collectionID else{continue}
+                var top=groups[group] ?? []
+                top.append(item)
+                top.sort {$0.created>$1.created}
+                if top.count>3 {top.removeLast()}
+                groups[group]=top
+            }
+            librarySampleCache=groups
+        }
+        return librarySampleCache?[id] ?? []
     }
 
     func pageLabel(_ key: String) -> String {

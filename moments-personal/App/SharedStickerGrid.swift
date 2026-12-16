@@ -29,6 +29,8 @@ struct SharedStickerGrid<Tile:View,Morph:View,Sweep:View>:View {
     var enabled=true
     var captionHeight:CGFloat=0
     var landingKey:String?=nil
+    var bottomContentMargin:CGFloat=0
+    var edgeFade=false
     let cancelSweep:()->Void
     var touchBegan:()->Void={}
     var pinchBegan:()->Void={}
@@ -67,6 +69,8 @@ struct SharedStickerGrid<Tile:View,Morph:View,Sweep:View>:View {
                             sweep()
                         }
                 }
+                .contentMargins(.bottom,bottomContentMargin,for:.scrollContent)
+                .modifier(HomeScrollEdgeFade(enabled:edgeFade))
                 .coordinateSpace(name:StickerSweepFrame.space)
                 .coordinateSpace(name:"sharedStickerViewport")
                 .scrollPosition(id:$anchor)
