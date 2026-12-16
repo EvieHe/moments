@@ -127,8 +127,43 @@ struct JournalCreationTemplateSlotPlan:Equatable {
 enum JournalTemplateSelection {
     static func slots(_ available:[Int],for recipe:MomentTemplate,count:Int)->[Int] {
         guard recipe.petLife == .hours || recipe.petLife == .busyDay,
-              count>0,count<available.count,available.count==recipe.capacity else{return available}
-        return (0..<count).map{available[$0*available.count/count]}
+              count>0,count<available.count else{return available}
+        if available.count==recipe.capacity {
+            return (0..<count).map{available[$0*available.count/count]}
+        }
+        // Fill the largest remaining arc without moving an occupied hour.
+        let capacity=recipe.capacity
+        var occupied=Set(0..<capacity).subtracting(available)
+        var remaining=available,chosen:[Int]=[]
+        for _ in 0..<count {
+            var best=0,distance = -1
+            for (index,slot) in remaining.enumerated() {
+                let nearest=occupied.map{min(abs($0-slot),capacity-abs($0-slot))}.min() ?? capacity
+                if nearest>distance {best=index;distance=nearest}
+            }
+            let slot=remaining.remove(at:best)
+            occupied.insert(slot);chosen.append(slot)
+        }
+        return chosen.sorted()
+    }
+
+    // Entries are in media order, even when an earlier swap changed slot order.
+    static func positions(_ available:[Int],for recipe:MomentTemplate,existing:[PersonalLayer],
+                          sameTemplate:Bool,additional:Int=0)->[Int] {
+        let count=min(available.count,existing.count+additional)
+        guard count>0 else{return []}
+        var free=available
+        var kept=[Int?](repeating:nil,count:count)
+        if sameTemplate {
+            for (index,layer) in existing.prefix(count).enumerated() {
+                if let slot=layer.studioSlotIndex,let i=free.firstIndex(of:slot) {
+                    kept[index]=free.remove(at:i)
+                }
+            }
+        }
+        let needed=kept.filter{$0==nil}.count
+        var replacements=slots(free,for:recipe,count:needed).makeIterator()
+        return kept.compactMap { $0 ?? replacements.next() }
     }
 
     static func priority(_ recipe:MomentTemplate,count:Int,stickersOnly:Bool)->Int {
@@ -137,10 +172,10 @@ enum JournalTemplateSelection {
 
     // Earlier choices keep their order. Score actual occupied slots, with
     // capacity before fit. A template that fits cannot lose to overflow.
-    static func priority(_ recipe:MomentTemplate,subjects:[Bool])->Int {
-        let capacity=recipe.capacity
+    static func priority(_ recipe:MomentTemplate,subjects:[Bool],availableCount:Int?=nil,positions:[Int]?=nil)->Int {
+        let capacity=availableCount ?? recipe.capacity
         let count=subjects.count
-        let selected=slots(Array(0..<capacity),for:recipe,count:count)
+        let selected=positions ?? slots(Array(0..<capacity),for:recipe,count:count)
         let pet=recipe.petLife != nil && recipe.petLife != .issue
         var penalty=0
         for (slot,subject) in zip(selected,subjects) {
@@ -219,6 +254,7 @@ struct JournalCreationSubmission {
     var referenceSnapshot:JournalCreationReferenceSnapshot?=nil
     var expectedPaperRatio:JournalPaperRatio?=nil
     var expectedSlots:JournalCreationTemplateSlotPlan?=nil
+    var previewedTrayCount:Int?=nil
     var alsoCollect = false
     var dailyMetadata:[DailyPhotoMetadata?]=[]
     // A permutation of originals, prepared subjects (source/ordinal), then collection stickers.

@@ -2601,6 +2601,14 @@ final class PersonalNavigationTests: XCTestCase {
         let group=app.buttons["editor-template-group"]
         XCTAssertTrue(group.exists)
         XCTAssertLessThan(group.frame.midX,replace.frame.midX)
+        group.tap()
+        XCTAssertTrue(app.buttons["studio-group-position"].waitForExistence(timeout:5))
+        let center=photo.frame
+        app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.midX-app.frame.minX,dy:center.midY-app.frame.minY)).tap()
+        XCTAssertTrue(replace.waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["studio-group-position"].exists)
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        XCTAssertEqual(r4MediaIDs(app),stickers)
         // Exercise the original photo-library route. The dock's Replace
         // action stays capture-first for an already filled frame.
         let more=app.buttons["paper-object-more-actions"]

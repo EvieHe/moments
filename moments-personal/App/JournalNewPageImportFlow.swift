@@ -105,6 +105,7 @@ struct JournalImportedPage {
     let layers:[PersonalLayer]
     var pendingTemplate:MomentTemplate?=nil
     var expectedPage:PersonalPage?=nil
+    var previewedTrayCount:Int?=nil
 }
 
 /// Keep previews small and separate from original import bytes. The system
@@ -763,6 +764,13 @@ struct JournalNewPageImportFlow:View {
                 if let suspendedMaker {for session in suspendedMaker.sessions.values {session.cancel()}}
                 suspendedMaker=nil
                 dynamicSubjects=[:];motionResults=[:];trackingSubjects=false
+                // Only after a terminal dismissal. Keep review and retry
+                // inputs alive while a camera or subject editor is on top.
+                if finished {
+                    resetPreparedSelection()
+                    providers=[];shots=[];draftRetry=nil;stylePreview=nil
+                    frozenReferences=nil;existingBaseline=nil
+                }
             }
         }
         .onChange(of:stickerIDs) {_,_ in
@@ -1126,9 +1134,13 @@ struct JournalNewPageImportFlow:View {
     private var sourceTabs:some View {
         HStack(spacing:12) {
             Button(MomentL10n.text("Photos")) {switchSource(.album)}
+                .fontWeight(creationScreen == .album ? .semibold:.regular)
+                .tint(creationScreen == .album ? Color.accentColor:Color.secondary)
                 .accessibilityIdentifier("creation-source-photos")
                 .accessibilityAddTraits(creationScreen == .album ? .isSelected:[])
             Button(MomentL10n.text("Stickers")) {switchSource(.stickers)}
+                .fontWeight(creationScreen == .stickers ? .semibold:.regular)
+                .tint(creationScreen == .stickers ? Color.accentColor:Color.secondary)
                 .accessibilityIdentifier("creation-source-stickers")
                 .accessibilityAddTraits(creationScreen == .stickers ? .isSelected:[])
         }.buttonStyle(.bordered).frame(minHeight:44).disabled(!inputSettled)
@@ -1484,6 +1496,7 @@ struct JournalNewPageImportFlow:View {
             if direct {
                 var submission=styleSubmission(.template,template:actual)
                 submission.expectedSlots=slotPlan
+                if mediaCount>slotPlan.incoming.count {submission.previewedTrayCount=mediaCount-slotPlan.incoming.count}
                 submitCreation(submission)
             } else {
                 pushCreation(.templatePreview)
@@ -1518,8 +1531,21 @@ struct JournalNewPageImportFlow:View {
             templatePermutation(originalIndices:originals,stickers:stickerIDs)
         let subjects=calendarDays.isEmpty ? order.compactMap{sources.indices.contains($0) ? sources[$0]:nil}:
             Array(repeating:true,count:amount)
-        return catalog.map{($0,JournalTemplateSelection.priority($0,subjects:subjects))}
-            .sorted{$0.1<$1.1}.map{$0.0}
+        guard let source=existingBaseline else {
+            return catalog.map{($0,JournalTemplateSelection.priority($0,subjects:subjects))}
+                .sorted{$0.1<$1.1}.map{$0.0}
+        }
+        let prior=source.studio == nil ? []:source.studioMediaCandidates.filter{
+            $0.studioSlotIndex != nil || $0.studioInstanceMember == true
+        }
+        return catalog.map { candidate in
+            let free=store.studioAvailableSlots(candidate,source:source)
+            let positions=JournalTemplateSelection.positions(free,for:candidate,existing:prior,
+                sameTemplate:source.studio==candidate,additional:subjects.count)
+            let used=Array(positions.dropFirst(prior.count))
+            let visible=max(0,free.count-prior.count)
+            return (candidate,JournalTemplateSelection.priority(candidate,subjects:subjects,availableCount:visible,positions:used))
+        }.sorted{$0.1<$1.1}.map{$0.0}
     }
 
     private var templatePreview:some View {
@@ -1550,6 +1576,12 @@ struct JournalNewPageImportFlow:View {
                 }.padding(16)
             }
         }.frame(maxWidth:.infinity).background(sheetSurface)
+    }
+
+    private func selectionCrop(_ media:PickedPaperBackground?,fallback:PhotoCrop?)->PhotoCrop? {
+        guard let media,let aspect=media.importGeometry?.aspect,
+              let rect=media.cameraAspect?.window(source:aspect) else{return fallback}
+        return PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
     }
 
     private func creationTemplateArt(_ recipe:MomentTemplate,withSelection:Bool=false,catalogSample:Bool=false,
@@ -1597,13 +1629,15 @@ struct JournalNewPageImportFlow:View {
                     Group {
                         let layer=monthMedia[offset]
                         JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) {image in
-                            StudioSlotPreview(image:image,layer:layer)
+                            StudioSlotPreview(image:image,layer:layer,fallbackCrop:layer.isPhoto ? recipe.slot(index,in:paper).crop:nil)
                         }
                     }
                 } else if order.indices.contains(offset) {
                     let mediaIndex=order[offset]
                     if previews.indices.contains(mediaIndex),let preview=previews[mediaIndex] {
-                        StudioSlotPreview(image:UIImage(cgImage:preview),sticker:cutouts.contains(index),trimAlpha:staticSubjects.contains(mediaIndex))
+                        let original = !styleFromSubjects && indices.indices.contains(mediaIndex) ? ordered.entries[indices[mediaIndex]]:nil
+                        let crop=cutouts.contains(index) ? nil:selectionCrop(original,fallback:recipe.slot(index,in:paper).crop)
+                        StudioSlotPreview(image:UIImage(cgImage:preview),sticker:cutouts.contains(index),trimAlpha:staticSubjects.contains(mediaIndex),photoCrop:crop)
                     } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
                         let stickerIndex=mediaIndex-previews.count
                         if let snapshot=frozenReferences,snapshot.layers.indices.contains(stickerIndex) {
@@ -1615,7 +1649,7 @@ struct JournalNewPageImportFlow:View {
                 }
             } else if let layer=previous[index] {
                 JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) { image in
-                    StudioSlotPreview(image:image,layer:layer)
+                    StudioSlotPreview(image:image,layer:layer,fallbackCrop:layer.isPhoto ? recipe.slot(index,in:paper).crop:nil)
                 }
             } else if !planned {
                 Image(index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
@@ -1873,6 +1907,10 @@ struct JournalNewPageImportFlow:View {
                     let amount=submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count
                     submission.expectedSlots=try store.creationTemplateSlotPlan(recipe,source:creationTemplateSource,incomingCount:amount+(submission.month?.journalMarks.count ?? 0),
                         month:submission.month,dateKeys:submission.dailyRecords.map(\.day)+(submission.month?.journalDays ?? []))
+                }
+                if creationScreen == .templatePreview,let slots=submission.expectedSlots,
+                   preparedTemplateCount>slots.incoming.count {
+                    submission.previewedTrayCount=preparedTemplateCount-slots.incoming.count
                 }
                 try store.validateCreationIntent(submission)
             } catch {

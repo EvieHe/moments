@@ -235,17 +235,38 @@ enum PaperBackgroundLoader {
         let type=provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.image)==true}) ?? UTType.image.identifier
         return try await loadStill(provider,type:type)
     }
-    private static func loadStill(_ provider:NSItemProvider,type:String) async throws -> PickedPaperBackground {
+    private static func loadStill(_ provider:NSItemProvider,type:String,allowFileRetry:Bool=false) async throws -> PickedPaperBackground {
         try Task.checkCancellation()
-        let still:Data=try await withCheckedThrowingContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier:type) { data,error in
-                if let data {continuation.resume(returning:data)}
-                else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
+        do {
+            let bytes:Data=try await withCheckedThrowingContinuation { continuation in
+                provider.loadDataRepresentation(forTypeIdentifier:type) { data,error in
+                    if let data,!data.isEmpty {continuation.resume(returning:data)}
+                    else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
+                }
             }
+            return try await validatedStill(bytes)
+        } catch {
+            try Task.checkCancellation()
+            guard allowFileRetry else {throw error}
+            let originalError=error
+            // The Photos file URL expires as soon as its callback returns.
+            // Read the same representation under the original deadline. Do
+            // not request permissions, transcode, or turn Live media into stills.
+            let bytes:Data=try await withCheckedThrowingContinuation { continuation in
+                provider.loadFileRepresentation(forTypeIdentifier:type) { url,_ in
+                    guard let url else {continuation.resume(throwing:originalError);return}
+                    do {continuation.resume(returning:try Self.bounded(url))}
+                    catch {continuation.resume(throwing:error)}
+                }
+            }
+            return try await validatedStill(bytes)
         }
+    }
+    private static func validatedStill(_ still:Data) async throws -> PickedPaperBackground {
         try Task.checkCancellation()
         guard still.count<=40_000_000 else{throw PersonalStorageError.invalid}
         let valid=await Task.detached(priority:.userInitiated){PaperBackgroundAsset.validImage(still)}.value
+        try Task.checkCancellation()
         guard valid else{throw PersonalStorageError.invalid}
         return PickedPaperBackground(still:still,movie:nil)
     }
@@ -267,7 +288,7 @@ enum PaperBackgroundLoader {
         if creation {
             let types=provider.registeredTypeIdentifiers.filter{UTType($0)?.conforms(to:.image)==true}
             if let first=types.first {
-                do {return try await loadStill(provider,type:first)}
+                do {return try await loadStill(provider,type:first,allowFileRetry:true)}
                 catch {
                     try Task.checkCancellation()
                     // A JPEG fallback would flatten a transparent source.
@@ -276,7 +297,7 @@ enum PaperBackgroundLoader {
                     guard [UTType.jpeg.identifier,UTType.heic.identifier,UTType.image.identifier].contains(first),
                           let alternate=allowed.first(where:{types.dropFirst().contains($0)})
                     else {throw error}
-                    return try await loadStill(provider,type:alternate)
+                    return try await loadStill(provider,type:alternate,allowFileRetry:true)
                 }
             }
         }

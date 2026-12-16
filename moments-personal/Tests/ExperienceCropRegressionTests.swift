@@ -18,6 +18,29 @@ final class ExperienceCropRegressionTests:XCTestCase {
             }
         }
     }
+    func testOverdragAndReverseUseFrozenCropAndOppositeEdge() {
+        let start=PhotoCrop(x:0.12,y:0.18,width:0.7,height:0.6)
+        let frame=PhotoCrop(x:0.1,y:0.1,width:0.8,height:0.8)
+        let content=CGSize(width:120,height:80)
+        for handle in PhotoCrop.Handle.allCases {
+            let sx=Double(handle.xSide),sy=Double(handle.ySide)
+            for offset in [-300.0,-0.16,0,0.1,300] {
+                let result=EditorV3Geometry.resizeCrop(source:start,window:frame,handle:handle,
+                    dx:sx*offset,dy:sy*offset,content:content)
+                XCTAssertTrue(result.source.valid && result.window.valid)
+                let w=120*result.window.width/frame.width,h=80*result.window.height/frame.height
+                XCTAssertGreaterThanOrEqual(w,12-0.000001)
+                XCTAssertGreaterThanOrEqual(h,12-0.000001)
+                if offset == -300 {
+                    XCTAssertEqual(w,sx==0 ? 120:12,accuracy:0.00001)
+                    XCTAssertEqual(h,sy==0 ? 80:12,accuracy:0.00001)
+                }
+                XCTAssertEqual(result.source.x+(sx<0 ? result.source.width:0),start.x+(sx<0 ? start.width:0),accuracy:0.000001)
+                XCTAssertEqual(result.source.y+(sy<0 ? result.source.height:0),start.y+(sy<0 ? start.height:0),accuracy:0.000001)
+            }
+        }
+    }
+
     func testVirtualCropSurfaceUsesVisibleViewportAndPreservesCoordinateMapping() {
         let full=CGSize(width:100_000,height:400_000),center=CGPoint(x:200,y:300)
         let visible=CGRect(x:0,y:0,width:390,height:700)

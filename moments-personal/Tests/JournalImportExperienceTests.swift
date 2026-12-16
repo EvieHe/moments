@@ -912,6 +912,11 @@ final class JournalImportExperienceTests:XCTestCase {
             let layers=saved.items.filter{$0.studioSlotIndex != nil && $0.isSticker}
             XCTAssertEqual(layers.count,3)
             XCTAssertTrue(saved.offPaperMedia.isEmpty)
+            XCTAssertEqual(saved.paperRatio,.story)
+            let extra=try store.creationTemplateSlotPlan(recipe,source:saved,incomingCount:1)
+            XCTAssertEqual(extra.incoming,[0:2])
+            for layer in layers {XCTAssertEqual(extra.previous[layer.id],layer.studioSlotIndex)}
+            XCTAssertEqual(JournalTemplateSelection.slots(Array(1..<12),for:recipe,count:1),[6])
             for (offset,bytes) in originals.enumerated() {
                 let item=try XCTUnwrap(layers.first{$0.sticker==PersonalStore.digest(bytes)})
                 XCTAssertEqual(item.studioSlotIndex,three.incoming[offset])
@@ -1088,6 +1093,54 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(last.logicalSize().height,size.height,accuracy:0.01)
         XCTAssertEqual(last.studioSlotIndex,target.studioSlotIndex)
         XCTAssertEqual(saved.items.filter{$0.id != target.id},other)
+    }
+
+    @MainActor
+    func testBreakingMewsFinishReopenAndBlankCancellationKeepOneOriginal() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let source=creationPhoto(CGSize(width:90,height:150))
+        let cutout=creationPhoto(CGSize(width:57,height:82))
+        let subject=JournalLayoutPreparedMedia.sticker(.still(original:source,cutout:cutout))
+        let recipe=MomentTemplate(pet:.mews)
+        let commit=JournalCreationSubmission(purpose:.template,notebook:.diary,extracted:[subject],template:recipe)
+        await store.prepareTemplateSubjects(commit)
+        let page=try store.createImportedPage([],in:.diary,automatic:false,template:recipe,extracted:[subject])
+        try store.finish(page.key)
+        try store.rememberPage(page.key)
+        let blank=try store.beginCreationDraft(in:.diary,day:PersonalDay.today)
+        store.cancelCreationDraft(blank)
+        let restored=PersonalStore(root:root)
+        XCTAssertEqual(restored.pageKeys(.diary),[page.key])
+        XCTAssertEqual(restored.lastPage(.diary),page.key)
+        let saved=restored.displayPage(page.key)
+        XCTAssertEqual(saved.paperRatio,.story)
+        XCTAssertEqual(saved.items.filter{$0.studioSlotIndex==0 && $0.isSticker}.count,1)
+        XCTAssertEqual(restored.bytes(PersonalStore.digest(source)),source)
+        XCTAssertEqual(restored.bytes(PersonalStore.digest(cutout)),cutout)
+        XCTAssertEqual(restored.dailyRecords(PersonalDay.today).count,1)
+    }
+
+    @MainActor
+    func testSameSourceHonoursRemovedPlaceWithoutChangingAnotherDay() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day="2024-11-07",next="2024-11-08"
+        let original=creationPhoto(CGSize(width:125,height:145))
+        let a=JournalLayoutPreparedMedia.sticker(.still(original:original,cutout:creationPhoto(CGSize(width:31,height:42))))
+        let b=JournalLayoutPreparedMedia.sticker(.still(original:original,cutout:creationPhoto(CGSize(width:43,height:54))))
+        let location=DailyPhotoMetadata(latitude:22.5,longitude:114.0)
+        try store.recordCreationStickers([a],day:day,metadata:[location])
+        let first=try XCTUnwrap(store.dailyRecords(day).first)
+        try store.setDailyPlace(first.id,name:"",removeLocation:true)
+        try store.recordCreationStickers([a,b],day:day,metadata:[location,location])
+        try store.recordCreationStickers([b],day:next,metadata:[location])
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.dailyRecords(day).count,2)
+        XCTAssertTrue(reopened.dailyRecords(day).allSatisfy{$0.metadata.latitude==nil && $0.metadata.longitude==nil})
+        XCTAssertEqual(reopened.dailyRecords(next).first?.metadata.latitude,location.latitude)
     }
 
     @MainActor

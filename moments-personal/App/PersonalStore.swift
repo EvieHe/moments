@@ -3149,9 +3149,12 @@ final class PersonalStore: ObservableObject {
                 if recordDaily,PersonalDay.date(day) != nil {
                     var daily=value.dailyStickers ?? []
                     var seen=Set(daily.filter{$0.day==day}.map{"\($0.asset):\($0.source)"})
+                    var bySource=Self.dailySourceMetadata(daily,day:day)
                     for (key,still,_) in records where seen.insert("\(key):\(still)").inserted {
+                        let details=bySource[still] ?? DailyPhotoMetadata.camera(at:.now,zone:.current)
+                        bySource[still]=details
                         daily.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:still,
-                            recorded:.now,metadata:DailyPhotoMetadata.camera(at:.now,zone:.current)))
+                            recorded:.now,metadata:details))
                     }
                     value.dailyStickers=daily
                 }
@@ -3377,11 +3380,10 @@ final class PersonalStore: ObservableObject {
         // replacing an existing template with a month, its prior members
         // remain recoverable in the tray rather than filling missing days.
         if month==nil {
-            for prior in previous where !slots.isEmpty {result.previous[prior.id]=slots.removeFirst()}
-            if previous.isEmpty {
-                slots=JournalTemplateSelection.slots(slots,for:recipe,count:incomingCount)
-            }
-            for (offset,slot) in slots.prefix(incomingCount).enumerated() {result.incoming[offset]=slot}
+            let positions=JournalTemplateSelection.positions(slots,for:recipe,existing:previous,
+                sameTemplate:source.studio==recipe,additional:incomingCount)
+            for (prior,slot) in zip(previous,positions) {result.previous[prior.id]=slot}
+            for (offset,slot) in positions.dropFirst(previous.count).enumerated() {result.incoming[offset]=slot}
         }
         return result
     }
@@ -3475,6 +3477,14 @@ final class PersonalStore: ObservableObject {
         }
     }
 
+    // Re-extracting another subject from the same original must not undo a
+    // place edit (including a removal). Never share metadata between days.
+    private static func dailySourceMetadata(_ records:[DailyStickerRecord],day:String)->[String:DailyPhotoMetadata] {
+        var result:[String:DailyPhotoMetadata]=[:]
+        for record in records where record.day==day && result[record.source]==nil {result[record.source]=record.metadata}
+        return result
+    }
+
     // Called inside the same durable page transaction. The daily collection
     // records new extraction, not every ordinary photo or library reference.
     private func recordNewPageExtractions(_ extracted:[CreationStickerRecord],stills:[String:Data],
@@ -3484,6 +3494,7 @@ final class PersonalStore: ObservableObject {
         var records=value.dailyStickers ?? []
         var seen=Set(records.filter{$0.day==day}.map{$0.asset+":"+$0.source})
         var retained=value.retainedDailyStickers ?? [:]
+        var bySource=Self.dailySourceMetadata(records,day:day)
         for (key,source,motion) in extracted {
             if let existing=value.stickers[key] ?? retained[key] {
                 guard existing.dynamicSticker==motion,motion==nil || existing.sourcePhoto==source else{throw PersonalStorageError.invalid}
@@ -3497,8 +3508,9 @@ final class PersonalStore: ObservableObject {
                 sticker.dynamicSticker=motion
                 retained[key]=sticker
             }
-            records.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:source,recorded:now,
-                metadata:DailyPhotoMetadata.read(original,override:nil)))
+            let details=bySource[source] ?? DailyPhotoMetadata.read(original,override:nil)
+            bySource[source]=details
+            records.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:source,recorded:now,metadata:details))
         }
         value.dailyStickers=records
         if !retained.isEmpty {value.retainedDailyStickers=retained}
@@ -3533,6 +3545,7 @@ final class PersonalStore: ObservableObject {
                 try registerCreationStickers(newRecords,in:&value,scope:nil,day:day)
                 var records=value.dailyStickers ?? []
                 var seen=Set(records.filter{$0.day==day}.map{$0.asset+":"+$0.source})
+                var bySource=Self.dailySourceMetadata(records,day:day)
                 for (index,entry) in staged.records.enumerated() {
                     let (key,source,motion)=entry
                     if let retained=value.retainedDailyStickers?[key] {
@@ -3541,8 +3554,9 @@ final class PersonalStore: ObservableObject {
                         }
                     }
                     guard seen.insert(key+":"+source).inserted,let bytes=staged.stills[source] else{continue}
-                    records.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:source,recorded:.now,
-                        metadata:DailyPhotoMetadata.read(bytes,override:metadata[index])))
+                    let details=bySource[source] ?? DailyPhotoMetadata.read(bytes,override:metadata[index])
+                    bySource[source]=details
+                    records.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:source,recorded:.now,metadata:details))
                     added+=1
                 }
                 value.dailyStickers=records
@@ -4030,9 +4044,11 @@ final class PersonalStore: ObservableObject {
                 if recordDaily,PersonalDay.date(day) != nil {
                     var daily=value.dailyStickers ?? []
                     var seen=Set(daily.filter{$0.day==day}.map{$0.asset+":"+$0.source})
+                    var bySource=Self.dailySourceMetadata(daily,day:day)
                     for (key,source,_) in staged.records where seen.insert(key+":"+source).inserted {
-                        daily.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:source,recorded:.now,
-                            metadata:DailyPhotoMetadata.camera(at:.now,zone:.current)))
+                        let details=bySource[source] ?? DailyPhotoMetadata.camera(at:.now,zone:.current)
+                        bySource[source]=details
+                        daily.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:source,recorded:.now,metadata:details))
                     }
                     value.dailyStickers=daily
                 }
@@ -5102,7 +5118,7 @@ final class PersonalStore: ObservableObject {
                 return (index,item)
             }
         } else {
-            let chosen=JournalTemplateSelection.slots(slots,for:recipe,count:selected.count)
+            let chosen=JournalTemplateSelection.positions(slots,for:recipe,existing:selected,sameTemplate:source.studio==recipe)
             placement=Array(zip(chosen,selected))
         }
         let byID=Dictionary(uniqueKeysWithValues:try placement.map { index,item in
@@ -6914,10 +6930,7 @@ final class PersonalStore: ObservableObject {
                         // Subjects from the same original on the same day
                         // share edited metadata. A retry must not resurrect
                         // a location the user has removed.
-                        var metadataBySource:[String:DailyPhotoMetadata]=[:]
-                        for existing in records where existing.day==day {
-                            if metadataBySource[existing.source]==nil {metadataBySource[existing.source]=existing.metadata}
-                        }
+                        var metadataBySource=Self.dailySourceMetadata(records,day:day)
                         for item in prepared where seen.insert(item.key + ":" + item.source).inserted {
                             let metadata=metadataBySource[item.source] ?? item.metadata
                             metadataBySource[item.source]=metadata

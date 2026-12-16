@@ -279,17 +279,23 @@ struct StudioPicker: View {
     private var current:MomentTemplate? {target.studio}
     private var mediaCandidates:[PersonalLayer] {target.studioMediaCandidates}
     private var browsing:Bool {workspaceTab == .templates || current == nil}
+    // Free additions on an existing template stay independent unless
+    // explicitly included in its media selection.
+    private var catalogMedia:[PersonalLayer] {
+        if target.studio != nil {return mediaCandidates.filter{$0.studioSlotIndex != nil || $0.studioInstanceMember == true}}
+        if target.calendarSheet != nil {return mediaCandidates.filter{$0.calendarSlotDate != nil}}
+        return mediaCandidates
+    }
     private var catalog:[MomentTemplate] {
         let recipes=MomentTemplate.catalog()
-        let count=mediaCandidates.count
-        guard count>0 else{return recipes}
-        // Recommend a close fit without hiding smaller templates or changing their identities.
-        return recipes.enumerated().sorted { lhs,rhs in
-            let l=lhs.element.capacity,r=rhs.element.capacity
-            let ls=(l<count ? 1:0,abs(l-count),lhs.offset)
-            let rs=(r<count ? 1:0,abs(r-count),rhs.offset)
-            return ls<rs
-        }.map{$0.element}
+        let media=catalogMedia
+        guard !media.isEmpty else{return recipes}
+        let subjects=media.map(\.isSticker)
+        return recipes.map { recipe in
+            let free=store.studioAvailableSlots(recipe,source:target)
+            let positions=JournalTemplateSelection.positions(free,for:recipe,existing:media,sameTemplate:target.studio==recipe)
+            return (recipe,JournalTemplateSelection.priority(recipe,subjects:subjects,availableCount:free.count,positions:positions))
+        }.sorted{$0.1<$1.1}.map{$0.0}
     }
     private func request(_ value:MomentTemplate, keeping:Set<UUID>?=nil,package:StudioPackage?=nil,preserveGrid:Bool=false) {
         drawing=false;slotEditing=false
@@ -623,26 +629,29 @@ struct StudioPicker: View {
             request(target)
         } label:{
             VStack(spacing:5) {
-                let media=mediaCandidates
-                let count=min(recipe.capacity,31)
-                let positions=JournalTemplateSelection.slots(Array(0..<count),for:recipe,count:media.count)
+                let media=catalogMedia
+                let paper=target.fixedBounds ?? JournalPaperRatio.portrait.extent
+                let free=store.studioAvailableSlots(recipe,source:target)
+                let positions=media.isEmpty ? Array(free.prefix(31)):JournalTemplateSelection.positions(free,for:recipe,existing:media,sameTemplate:target.studio==recipe)
                 let shown=media.isEmpty ? positions.filter{i in recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil && (recipe.kind != .lamp || i%3 == 1)}:Array(positions.prefix(media.count))
                 let subjects=Set(zip(shown,media).compactMap{entry in entry.1.isSticker ? entry.0:nil})
-                StudioTemplateArt(recipe:recipe,store:store,paper:page.fixedBounds ?? JournalPaperRatio.portrait.extent,filledSlots:shown,catalogPoster:catalogSample && media.isEmpty,
+                StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:shown,catalogPoster:catalogSample && media.isEmpty,
                     stickerSlots:subjects) {slot in
                     if let i=shown.firstIndex(of:slot),i<media.count {
                         if let image=stagedImage(media[i].sticker) {
-                            StudioSlotPreview(image:image,layer:media[i])
+                            StudioSlotPreview(image:image,layer:media[i],fallbackCrop:media[i].isPhoto ? recipe.slot(slot,in:paper).crop:nil)
                         } else {
                             JournalThumbnail(store:store,key:media[i].sticker,tier:.small,showProgress:false){ image in
-                                StudioSlotPreview(image:image,layer:media[i])
+                                StudioSlotPreview(image:image,layer:media[i],fallbackCrop:media[i].isPhoto ? recipe.slot(slot,in:paper).crop:nil)
                             }
                         }
                     } else {
                         Image(slot%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
                     }
-                }.frame(width:66,height:88).clipShape(RoundedRectangle(cornerRadius:7))
+                }.frame(width:min(66,88*paper.width/paper.height),height:min(88,66*paper.height/paper.width))
+                 .clipShape(RoundedRectangle(cornerRadius:7))
                  .overlay {if recipe == (selectedTemplate ?? page.studio) {RoundedRectangle(cornerRadius:7).strokeBorder(lineWidth:2)}}
+                 .frame(width:66,height:88)
                 Text(verbatim:name).font(.caption)
             }
         }.accessibilityLabel(Text(verbatim:name))
@@ -662,15 +671,26 @@ struct StudioSlotPreview:View {
     let sticker:Bool
     let trimAlpha:Bool
     var trim:TemplateStickerTrim?
-    init(image:UIImage,sticker:Bool,trimAlpha:Bool) {
-        self.image=image;self.sticker=sticker;self.trimAlpha=trimAlpha
+    let photoCrop:PhotoCrop?
+    init(image:UIImage,sticker:Bool,trimAlpha:Bool,photoCrop:PhotoCrop?=nil) {
+        self.image=image;self.sticker=sticker;self.trimAlpha=trimAlpha;self.photoCrop=photoCrop
     }
-    init(image:UIImage,layer:PersonalLayer) {
+    init(image:UIImage,layer:PersonalLayer,fallbackCrop:PhotoCrop?=nil) {
         self.image=image;sticker=layer.isSticker;trim=layer.templateStickerTrim
+        photoCrop=layer.crop ?? fallbackCrop
         trimAlpha=layer.dynamicSticker==nil && layer.refinement==nil && layer.elementMask==nil && layer.stickerMask==nil
     }
     private var artwork:UIImage {
-        guard sticker else{return image}
+        guard sticker else{
+            // Apply only the authored source crop. The destination frame
+            // still performs its own aspect fill, just as in the saved slot.
+            guard let crop=photoCrop,crop.valid,image.imageOrientation == .up,let cg=image.cgImage else{return image}
+            let w=CGFloat(cg.width),h=CGFloat(cg.height)
+            let rect=CGRect(x:crop.x*w,y:crop.y*h,width:crop.width*w,height:crop.height*h)
+                .integral.intersection(CGRect(x:0,y:0,width:w,height:h))
+            guard !rect.isEmpty,let pixels=cg.cropping(to:rect) else{return image}
+            return UIImage(cgImage:pixels,scale:image.scale,orientation:.up)
+        }
         if let trim {return JournalStickerAlpha.crop(image,trim:trim) ?? image}
         guard trimAlpha,let cg=image.cgImage,cg.width<=512,cg.height<=512 else{return image}
         if let cached=Self.crops.object(forKey:cg) {return cached}

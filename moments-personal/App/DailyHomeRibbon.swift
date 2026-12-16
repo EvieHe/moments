@@ -278,7 +278,8 @@ struct DailyHomeRibbon: View {
         motionGeometry.frames=frames
         if let pending=handoff,pending.day==day,let frame=frames[pending.target],!viewport.isEmpty {
             let overlap=frame.intersection(viewport)
-            if !overlap.isNull,overlap.width>=frame.width*0.8 {
+            if frame.width>0,!overlap.isNull,overlap.width>=frame.width*0.8,
+               abs(frame.midX-viewport.midX)<=2 {
                 var tx=Transaction(animation:nil);tx.disablesAnimations=true
                 withTransaction(tx) {handoff=nil}
             }

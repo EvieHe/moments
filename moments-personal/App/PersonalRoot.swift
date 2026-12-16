@@ -299,7 +299,8 @@ struct PersonalRoot: View {
                                   action:@escaping () throws -> Void,success:@escaping ()->Void={}) -> Bool {
         guard pendingDirectSave==nil,capture.route == .paper(day),editing else{return false}
         guard store.displayPage(day)==source else{show(studioText("作品已变化，请重新编辑","The page changed. Edit again."));return false}
-        let revision=store.manifestRevision
+        // Bookmark writes are independent of this page's edit transaction.
+        let revision=store.contentRevision
         do {try action();success();return true}
         catch {
             pendingDirectSave=PendingDirectSave(day:day,source:source,revision:revision,preview:preview,
@@ -310,7 +311,7 @@ struct PersonalRoot: View {
     private func retryDirectSave() {
         guard var pending=pendingDirectSave else{return}
         guard capture.route == .paper(pending.day),editing,
-              store.manifestRevision==pending.revision,store.displayPage(pending.day)==pending.source else {
+              store.contentRevision==pending.revision,store.displayPage(pending.day)==pending.source else {
             pending.message=studioText("作品已变化，不能覆盖新版本。请放弃旧操作。","The page changed. Discard this edit to preserve the newer version.")
             pendingDirectSave=pending;return
         }
@@ -326,7 +327,7 @@ struct PersonalRoot: View {
         let value=directParameterValue,preview=directParameterPreview
         directParameterSource=nil;directParameterCommit=nil;directParameterValue=nil;directParameterPreview=nil
         guard let value else{return true}
-        guard command.day==day,command.revision==store.manifestRevision else{
+        guard command.day==day,command.revision==store.contentRevision,store.displayPage(day)==source else{
             show(studioText("作品已变化，请重新调整","The page changed. Adjust again."));return false
         }
         return commitDirectSave(day,source:source,preview:preview,action:{
@@ -337,10 +338,10 @@ struct PersonalRoot: View {
         if let pending=pendingDirectSave {
             VStack(alignment:.leading,spacing:6) {
                 Text(studioText("未能保存编辑","Edit could not be saved")).font(.caption.weight(.semibold))
-                Text(pending.day != day || store.manifestRevision != pending.revision ? studioText("作品已变化，请放弃旧操作以保留新版本。","The page changed. Discard this edit to preserve the newer version."):pending.message).font(.caption2).foregroundStyle(.secondary)
+                Text(pending.day != day || store.contentRevision != pending.revision ? studioText("作品已变化，请放弃旧操作以保留新版本。","The page changed. Discard this edit to preserve the newer version."):pending.message).font(.caption2).foregroundStyle(.secondary)
                 HStack {
                     Button(studioText("重试","Retry")){retryDirectSave()}
-                        .disabled(pending.day != day || store.manifestRevision != pending.revision)
+                        .disabled(pending.day != day || store.contentRevision != pending.revision)
                         .accessibilityIdentifier("direct-save-retry")
                     Spacer()
                     Button(studioText("放弃本次编辑","Discard this edit"),role:.cancel){pendingDirectSave=nil}
@@ -644,7 +645,7 @@ struct PersonalRoot: View {
     @State private var bookCreation = false
     @State private var pendingCreatedBookPage: String?
     @EditorHeapState private var templateThemeRemovalDay:String? = nil
-    @State private var newPageImport:JournalImportRequest?
+    @EditorHeapState private var newPageImport:JournalImportRequest? = nil
     private struct DraftReturn {
         let key:String
         let tab:Tab
@@ -652,6 +653,7 @@ struct PersonalRoot: View {
         let cover:String?
         let density:Int
         let homeOrigin:HomeNotebookOrigin?
+        let playback:NotebookPlaybackContinuity
         let daily:Bool
         let dailyIDs:Set<UUID>
     }
@@ -704,7 +706,7 @@ struct PersonalRoot: View {
     @State private var workReceive = false
     @State private var pendingWorkOpen:WorkOpenRequest?
     @State private var workOpen:WorkOpenRequest?
-    @State private var journalExportPreview: JournalExportPreview?
+    @EditorHeapState private var journalExportPreview: JournalExportPreview? = nil
     @EditorHeapState private var layoutReview: JournalLayoutRequest? = nil
     @EditorHeapState private var vectorTemplateReview: JournalTemplateRequest? = nil
     @EditorHeapState private var kitPhotoLayoutReview: KitPhotoLayoutRequest? = nil
@@ -721,6 +723,7 @@ struct PersonalRoot: View {
     @State private var restoreDeletedDate = Date()
     @State private var recoveryMessage: String?
     @State private var currentCover: String?
+    @State private var openedCoverIndex:Int?
     @State private var notebookPagerMotion = NotebookPagerMotion()
     @State private var notebookPlaybackContinuity = NotebookPlaybackContinuity()
     private func notebookPlaybackScope(_ day:String)->NotebookPlaybackScope {
@@ -845,7 +848,7 @@ struct PersonalRoot: View {
     @State private var transferDate = Date()
     @State private var transferOpen = false
     @State private var transferMoving = false
-    @State private var detail: PersonalSticker?
+    @EditorHeapState private var detail: PersonalSticker? = nil
     @State private var libraryMenuOpen=false
     @State private var libraryMenuGrid=false
     @State private var settings = false
@@ -1397,7 +1400,7 @@ struct PersonalRoot: View {
                 if capture.held != nil { editing = true; store.beginHistory() }
                 if let receipt=importedPageReceipt,receipt.key==day {
                     importedPageReceipt=nil
-                    finishOrdinaryImport(receipt.layers,day:day)
+                    finishOrdinaryImport(receipt.layers,day:day,previewedTrayCount:receipt.previewedTrayCount)
                     if let recipe=receipt.pendingTemplate {
                         if store.displayPage(day)==receipt.expectedPage,editing {
                             studioWorkspaceTab = .templates
@@ -1421,6 +1424,7 @@ struct PersonalRoot: View {
                     draftReturn=nil
                 }
                 notebookReaderSession=false; notebookReaderViewport=nil; notebookReaderCollapsing=false
+                openedCoverIndex=nil
                 paperViewDay = nil; paperZoom = 1; boardReserve = nil; paperWorkspaceSize = .zero
                 photoBrowseDay = nil; photoBrowseKey = nil
                 if returnToSearch {
@@ -2007,7 +2011,11 @@ struct PersonalRoot: View {
                     finishOrdinaryImport(added,day:day)
                 case .daily(let day):
                     guard capture.route == .home,PersonalDay.date(day) != nil else{throw PersonalStorageError.invalid}
-                    _=try store.keepReviewedStickers(results,day:day,insertIntoPage:false,recordDaily:true)
+                    let camera=DailyPhotoMetadata.camera(at:.now,zone:.current)
+                    let count=try store.recordCreationStickers(results,day:day,metadata:Array(repeating:camera,count:results.count))
+                    if dailyDay==day,count>0,let latest=store.dailyRibbonRecords(day).first?.id {
+                        dailyRibbonAnchor=latest;dailyRibbonTailDay=nil
+                    }
                 case .library(let collection,let assignDefault):
                     guard capture.route == .home,tab == .library else{throw PersonalStorageError.invalid}
                     _=try store.keepReviewedStickers(results,day:PersonalDay.today,collection:collection,
@@ -2148,8 +2156,10 @@ struct PersonalRoot: View {
                         store.endHistory()
                         if capture.route != .home { capture.reset(); editing=false; selection=nil; typing=false; inlineText=nil; editorSession.editorInspector=nil }
                         if currentCover == day {
-                            currentCover = bookKeys.isEmpty ? nil : bookKeys[min(previousIndex, bookKeys.count - 1)]
-                            bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: bookDensity) }
+                            let keys=bookKeys
+                            let next=keys.isEmpty ? nil:keys[min(previousIndex,keys.count-1)]
+                            restoreNotebookFocus(next,keys:keys)
+                            if let next {perform {try store.rememberPage(next)}}
                         }
                         deleteDay = nil
                         show(MomentL10n.text("Journal deleted. Restore in Settings → Recently deleted."))
@@ -2852,10 +2862,12 @@ struct PersonalRoot: View {
             showTime: false, showPlace: false, ink: homeInk,
             openCollection: { dailyRibbonFocusID=nil;openDailyCollection() },
             add: { beginDailyCapture(dailyDay) }, stepDay: stepHomeRibbon,
-            focusRecord: { id in dailyRibbonFocusID=id;openDailyCollection() },
+            focusRecord: { id in
+                dailyRibbonAnchor=id;dailyRibbonFocusID=id;openDailyCollection()
+            },
             rememberedPosition: Binding(get:{dailyRibbonAnchor},set:{ id in
                 // Ignore disappearing scroll-view reports and old-day IDs.
-                guard let id,store.dailyRecords(dailyDay).contains(where:{$0.id==id}) else{return}
+                guard !dailyExpanded,let id,store.dailyRecords(dailyDay).contains(where:{$0.id==id}) else{return}
                 dailyRibbonAnchor=id
             }), openJournal: { open(dailyDay) },touchGate:dailyRibbonTouches,
             playbackAllowed:!settings && !dailyExpanded && capture.route == .home && tab == .time && activeBook == nil && detail == nil && newPageImport == nil && dailyDraft == nil && !workReceive,
@@ -2892,11 +2904,16 @@ struct PersonalRoot: View {
 
     private var dailyCollectionView: some View {
         DailyCollectionBrowser(store: store, day: $dailyDay, selected: $dailySelection,
-            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, landingHandoff:dailyLandingHandoff, ink: browseInk, paper: ivory.opacity(reduceTransparency ? 1:0.74),
+            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, landingHandoff:dailyLandingHandoff, ink:dockDarkSurface ? .white:browseInk,
+            paper:(dockDarkSurface ? MomentGlassChrome.deep:ivory).opacity(reduceTransparency ? 1:0.74),
             close: {
                 dailySelection.removeAll()
                 dailyRibbonFocusID=nil
-                month = PersonalDay.date(dailyDay) ?? .now
+                let visible=store.dailyRibbonRecords(dailyDay)
+                if !visible.contains(where:{$0.id==dailyRibbonAnchor}) {
+                    dailyRibbonAnchor=visible.first?.id;dailyRibbonTailDay=nil
+                }
+                if !displayedCalendarDay(dailyDay),let date=PersonalDay.date(dailyDay) {month=date}
                 withAnimation(JournalMotion.route(reduced: reduceMotion)) { dailyExpanded = false }
             },
             add: { beginDailyStickerCapture(dailyDay) },
@@ -3394,8 +3411,11 @@ struct PersonalRoot: View {
 
     private func enterBook(_ ref: NotebookRef, source: CGRect? = nil, preferredPage:String? = nil) {
         guard homeNotebookFlight == nil else { return }
-        notebookPlaybackContinuity.reset()
-        calendarScrollMemory.remember()
+        let sameBook = activeBook == ref && source == nil
+        if !sameBook {
+            notebookPlaybackContinuity = NotebookPlaybackContinuity()
+            if activeBook == nil {calendarScrollMemory.remember()}
+        }
         tab = .time
         activeBook = ref
         let keys = store.pageKeys(ref)
@@ -3403,6 +3423,9 @@ struct PersonalRoot: View {
         if let key=currentCover,let index=keys.firstIndex(of:key) { notebookPagerMotion.primeInitialPage(index:index) }
         bookDensity = 1
         bookFocusRequest = currentCover.flatMap { keys.contains($0) ? NotebookFocusRequest(key: $0, density: 1) : nil }
+        // Creating inside the open book only changes the page. It must not
+        // replay the shelf flight or forget the return frame.
+        guard !sameBook else {return}
         homeNotebookOrigin = source.flatMap { $0.width > 1 && $0.height > 1 ? HomeNotebookOrigin(ref:ref,rect:$0) : nil }
         if let origin=homeNotebookOrigin, homeMotionEnabled, capture.held == nil {
             runHomeNotebookFlight(origin, page:currentCover, opening:true, inner:nil)
@@ -3499,6 +3522,9 @@ struct PersonalRoot: View {
                 shelfDragBase=NotebookBrowseGeometry.regrabBase(presentation:shelfMotion.sample.offset,translation:value.translation.height,travel:270)
             } else {
                 guard value.translation.height<0,let origin=homeNotebookOrigin else{return}
+                if let key=currentCover,let index=bookKeys.firstIndex(of:key) {
+                    guard abs(notebookPagerMotion.sample.position-CGFloat(index))<=0.12 else{return}
+                }
                 let key=currentCover
                 let inner=key.flatMap{capture.frames[.cover($0)]}
                 guard key==nil || inner != nil else{return}
@@ -3611,7 +3637,7 @@ struct PersonalRoot: View {
                 Text(activeBook.map { store.bookName($0) } ?? MomentL10n.text("Notebook"))
                     .font(MomentSpaceTypography.section).lineLimit(1)
                 Spacer(minLength: 0)
-                notebookOptions
+                StartupDeferredView {AnyView(notebookOptions)}
             }.padding(.horizontal, 12)
                 .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
                 .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
@@ -3668,7 +3694,7 @@ struct PersonalRoot: View {
             if immersiveNotebookBrowse {
                 ZStack(alignment:.topTrailing) {
                     pages.ignoresSafeArea(.container,edges:.all)
-                    notebookOptions
+                    StartupDeferredView {AnyView(notebookOptions)}
                         .buttonStyle(.plain)
                         .foregroundStyle(Color.white)
                         .shadow(color:.black.opacity(0.8),radius:2,y:1)
@@ -4651,7 +4677,7 @@ struct PersonalRoot: View {
 
     private func paper(_ day: String) -> AnyView {
         let stagedSource = editorSession.editorInspector == .pageLayout ? layoutBaseline(day) : store.displayPage(day)
-        let failedPreview=pendingDirectSave.flatMap{ $0.day==day && $0.revision==store.manifestRevision && $0.source==store.displayPage(day) ? $0.preview:nil }
+        let failedPreview=pendingDirectSave.flatMap{ $0.day==day && $0.revision==store.contentRevision && $0.source==store.displayPage(day) ? $0.preview:nil }
         var page=failedPreview ?? legacyPaperPairPreview ?? directParameterPreview ?? legacyMultiTransformPreview ?? pageStyleDraft?.previewPage ?? (calendarDraft?.day==day ? calendarDraft?.proposed:nil) ?? (layoutDraft?.day==day ? layoutDraft?.proposed:nil) ?? (studioDraft?.day==day ? studioDraft?.proposed:nil) ?? stagedSource
         if comparingBatchPhotoGrade,let draft=pageStyleDraft {page=draft.photoComparisonPage}
         if comparingPageGrade {page.pageGrade=nil}
@@ -5294,7 +5320,7 @@ struct PersonalRoot: View {
         templateSelectionID=id;selectingLibrary=true;palette=true
     }
 
-    private func finishOrdinaryImport(_ added:[PersonalLayer],day:String,preserveCurrentTool:Bool=false) {
+    private func finishOrdinaryImport(_ added:[PersonalLayer],day:String,preserveCurrentTool:Bool=false,previewedTrayCount:Int?=nil) {
         let page=store.displayPage(day)
         let ids=Set(added.map(\.id))
         let onPaper=page.items.filter{ids.contains($0.id)}
@@ -5309,7 +5335,8 @@ struct PersonalRoot: View {
         } else {
             selection=onPaper.last?.id
         }
-        if onPaper.count<added.count {
+        let extra=added.count-onPaper.count
+        if extra>0,previewedTrayCount != extra {
             show(studioText("纸面空间不足，素材已保留在本页素材区","Not enough space. Items are retained in this page's media tray."))
         }
     }
@@ -5540,6 +5567,8 @@ struct PersonalRoot: View {
                     .font(.caption2).foregroundStyle(.secondary)
             }
             Slider(value:Binding(get:{min(range.upperBound,max(range.lowerBound,directParameterValue ?? initial))},set:{value in
+                guard editing,capture.route == .paper(day),editorSession.editorInspector == .pageLayout,
+                      !confirmingDraftExit,value.isFinite else{return}
                 if let source=directParameterSource {
                     guard directParameterCommit?.day==day,directParameterCommit?.ids==ids,directParameterCommit?.parameter==parameter else{return}
                     if let next=try? JournalDirectLayout.styled(source,ids:ids,parameter:parameter,value:value) {
@@ -5557,10 +5586,11 @@ struct PersonalRoot: View {
                 }
             }),in:range,onEditingChanged:{active in
                 if active {
-                    guard pendingDirectSave==nil else{return}
+                    guard editing,capture.route == .paper(day),editorSession.editorInspector == .pageLayout,
+                          pendingDirectSave==nil else{return}
                     directParameterLimited=false
                     directParameterSource=store.displayPage(day)
-                    directParameterCommit=DirectParameterCommit(day:day,ids:ids,parameter:parameter,revision:store.manifestRevision)
+                    directParameterCommit=DirectParameterCommit(day:day,ids:ids,parameter:parameter,revision:store.contentRevision)
                 } else if directParameterCommit?.day==day,directParameterCommit?.ids==ids,directParameterCommit?.parameter==parameter {_ = flushDirectParameter(day)}
             }).accessibilityIdentifier("direct-parameter-"+directLayoutTool.rawValue)
         }.padding(.horizontal,8)
@@ -8223,7 +8253,13 @@ struct PersonalRoot: View {
             }).foregroundStyle(theme.ink).padding(.horizontal,4))
         }
         if activeTemplateGroup {
-            return AnyView(StartupDeferredView {AnyView(templateGroupDock(day))}.padding(.horizontal,4))
+            return AnyView(TemplateGroupDockSurface(ink:theme.ink,adjust:{factor,alignment in
+                guard editing,capture.route == .paper(day),activeTemplateGroup else{return}
+                adjustTemplateGroup(day,factor:factor,alignment:alignment)
+            },deselect:{
+                guard capture.route == .paper(day),activeTemplateGroup else{return}
+                templateGroupSelected=false;clearDirectGroupInteraction()
+            }).padding(.horizontal,4))
         }
         if activeDirectGroup != nil {
             return AnyView(StartupDeferredView {directGroupDock(day)}.padding(.horizontal,4))
@@ -8337,22 +8373,36 @@ struct PersonalRoot: View {
         templateGroupSelected=true
     }
 
-    private func templateGroupDock(_ day:String)->some View {
-        HStack(spacing:2) {
-            Text(studioText("模板整体","Template group")).font(.caption.weight(.medium)).padding(.horizontal,8)
-            editorDockButton("minus.magnifyingglass","Smaller","Scale template down"){adjustTemplateGroup(day,factor:0.9)}
-            editorDockButton("plus.magnifyingglass","Larger","Scale template up"){adjustTemplateGroup(day,factor:1.1)}
-            Menu {
-                Button(studioText("居中","Center")){adjustTemplateGroup(day,factor:1,alignment:.center)}
-                Button(studioText("靠左","Align left")){adjustTemplateGroup(day,factor:1,alignment:.left)}
-                Button(studioText("靠右","Align right")){adjustTemplateGroup(day,factor:1,alignment:.right)}
-                Button(studioText("靠上","Align top")){adjustTemplateGroup(day,factor:1,alignment:.top)}
-                Button(studioText("靠下","Align bottom")){adjustTemplateGroup(day,factor:1,alignment:.bottom)}
-            } label:{
-                EditorV3DockGlyph(icon:"viewfinder",title:studioText("位置","Position"),active:false,ink:theme.ink)
-                    .frame(width:58,height:48)
-            }.accessibilityIdentifier("studio-group-position")
-            editorDockButton("xmark.circle","Deselect","Deselect"){templateGroupSelected=false;clearDirectGroupInteraction()}
+    // A native Menu with five actions must not capture the entire root
+    // and its editor state separately for each result-builder branch.
+    private struct TemplateGroupDockSurface:View {
+        let ink:Color
+        let adjust:(Double,StudioGroupAlignment?)->Void
+        let deselect:()->Void
+        private func tool(_ icon:String,_ title:String,_ label:String,action:@escaping()->Void)->some View {
+            Button(action:action) {
+                EditorV3DockGlyph(icon:icon,title:title,active:false,ink:ink)
+                    .frame(width:58,height:48).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel(MomentL10n.text(label))
+        }
+        var body:some View {
+            let _=EditorStackProbe.check("template group dock")
+            HStack(spacing:2) {
+                Text(studioText("模板整体","Template group")).font(.caption.weight(.medium)).padding(.horizontal,8)
+                tool("minus.magnifyingglass","Smaller","Scale template down"){adjust(0.9,nil)}
+                tool("plus.magnifyingglass","Larger","Scale template up"){adjust(1.1,nil)}
+                Menu {
+                    Button(studioText("居中","Center")){adjust(1,.center)}
+                    Button(studioText("靠左","Align left")){adjust(1,.left)}
+                    Button(studioText("靠右","Align right")){adjust(1,.right)}
+                    Button(studioText("靠上","Align top")){adjust(1,.top)}
+                    Button(studioText("靠下","Align bottom")){adjust(1,.bottom)}
+                } label:{
+                    EditorV3DockGlyph(icon:"viewfinder",title:studioText("位置","Position"),active:false,ink:ink)
+                        .frame(width:58,height:48)
+                }.accessibilityIdentifier("studio-group-position")
+                tool("xmark.circle","Deselect","Deselect"){deselect()}
+            }
         }
     }
 
@@ -8530,7 +8580,7 @@ struct PersonalRoot: View {
             editorSession.cropDisplayWindow=sample.window
         }
         realtimePreview.clearCrop()
-        guard var draft = editorSession.cropDraft else { return true }
+        guard var draft = editorSession.cropDraft else { return editorSession.cropOriginal == nil }
         guard capture.route == .paper(day),editorSession.cropDay==day,let baseline=editorSession.cropOriginal,
               store.displayPage(day).items.first(where:{$0.id==draft.id})==baseline else {
             editorSession.cropSaveFailed=true
@@ -8839,7 +8889,8 @@ struct PersonalRoot: View {
             let tx=Double(offset.width),ty=Double(offset.height)
             let dx=(tx*cos(angle)+ty*sin(angle))/max(1,Double(full.width))
             let dy=(-tx*sin(angle)+ty*cos(angle))/max(1,Double(full.height))
-            return EditorV3Geometry.resizeCrop(source:start.normalizedCrop,window:initial,handle:handle,dx:dx,dy:dy)
+            return EditorV3Geometry.resizeCrop(source:start.normalizedCrop,window:initial,handle:handle,dx:dx,dy:dy,
+                content:CGSize(width:start.photoContentWidth,height:start.photoContentHeight))
         }
         func point(_ window:PhotoCrop)->CGPoint {
             let x=handle.xSide<0 ? window.x:handle.xSide>0 ? window.x+window.width:window.x+window.width/2
@@ -8851,9 +8902,10 @@ struct PersonalRoot: View {
             guard result.source.valid,result.window.valid else{return nil}
             var next=start
             next.crop=result.source
-            let w=start.photoContentWidth*result.window.width/initial.width
-            let h=start.photoContentHeight*result.window.height/initial.height
-            guard (12...680).contains(w),(12...680).contains(h) else{return nil}
+            let width=start.photoContentWidth*result.window.width/initial.width
+            let height=start.photoContentHeight*result.window.height/initial.height
+            guard (11.999999...680.000001).contains(width),(11.999999...680.000001).contains(height) else{return nil}
+            let w=min(680,max(12,width)),h=min(680,max(12,height))
             let dx=(result.window.x+result.window.width/2-initial.x-initial.width/2)*start.photoContentWidth/initial.width*start.displayScale
             let dy=(result.window.y+result.window.height/2-initial.y-initial.height/2)*start.photoContentHeight/initial.height*start.displayScale
             let shift=EditorV3Geometry.rotatedVector(CGPoint(x:dx,y:dy),angle:start.angle)
@@ -9934,6 +9986,20 @@ struct PersonalRoot: View {
         }
     }
 
+    private func selectStudioMedia(_ id:UUID,day:String,page:PersonalPage) {
+        guard editing,capture.route == .paper(day),studioSlotSourceIsCurrent(day,page:page),
+              !paperPinching,!paperTouches.blocked,pendingDirectSave==nil,
+              page.items.contains(where:{$0.id==id && $0.studioMedia && $0.studioSlotIndex != nil}) else{return}
+        let select = {
+            guard editing,capture.route == .paper(day),
+                  store.displayPage(day).items.contains(where:{$0.id==id && $0.studioMedia}) else{return}
+            selectDirectObject(id,day:day)
+        }
+        // A tap must never implicitly apply or discard a changed preview.
+        guard !promptBeforeDraftExit(day,select) else{return}
+        select()
+    }
+
     private func studioSlotDragControl(_ layer:PersonalLayer,day:String,page:PersonalPage,board:PaperBoardGeometry)->some View {
         let center=board.local(layer.at),size=layer.rotatedSize(layer.logicalSize())
         let origin=layer.studioSlotIndex ?? -1
@@ -9962,7 +10028,10 @@ struct PersonalRoot: View {
                     if let target=studioSlotTarget(at:point,page:page,excluding:origin) {
                         completeStudioSlotMove(day,page:page,id:layer.id,target:target)
                     }
-                })
+                }.exclusively(before:TapGesture().onEnded {
+                    guard studioSlotEditing,studioSlotDragSource==nil,calendarSlotDragID==nil else{return}
+                    selectStudioMedia(layer.id,day:day,page:page)
+                }))
             .accessibilityLabel(studioText("移动模板素材","Move template media")+" "+String(origin+1))
             .accessibilityIdentifier("studio-swap-media-"+layer.id.uuidString)
     }
@@ -10164,7 +10233,8 @@ struct PersonalRoot: View {
         guard var seed=directGroupGesture,seed.day==day,seed.corner==corner,
               seed.revision==store.manifestRevision,(seed.wholeStudio ? studioWorkspacePage(day):store.displayPage(day))==seed.source else{return}
         let dx=value.translation.width/seed.unit,dy=value.translation.height/seed.unit
-        if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=(seed.slotBrowsing ? 8:3) {
+        let tapSlop:CGFloat = seed.slotBrowsing || (seed.wholeStudio && body && seed.hit != nil) ? 8:3
+        if !seed.moving && !seed.swapping && hypot(value.translation.width,value.translation.height)>=tapSlop {
             seed.moving=true
             directGroupGesture=seed
         }
@@ -10260,7 +10330,12 @@ struct PersonalRoot: View {
             } else if !JournalDirectLayout.outerBounds(seed.source.items.filter{seed.ids.contains($0.id)},choice:JournalDirectLayout.choice(seed.source.items.first(where:{seed.ids.contains($0.id)})?.directLayoutChoice)).contains(point),directGroupHit(point,page:seed.source)==nil {
                 clearPaperTapSelection()
             }
-        } else if body && !seed.slotBrowsing {
+        } else if body && !seed.slotBrowsing && !seed.moving {
+            if seed.wholeStudio,let hit=seed.hit,
+               seed.source.items.contains(where:{$0.id==hit && $0.studioMedia && $0.studioSlotIndex != nil}) {
+                selectStudioMedia(hit,day:day,page:seed.source)
+                return
+            }
             if seed.wholeStudio,studioDraft != nil {return}
             if let hit=seed.hit {selectDirectObject(hit,day:day)}
             else {templateGroupSelected=false;editorSession.editorInspector=nil;selection=nil}
@@ -11461,6 +11536,10 @@ struct PersonalRoot: View {
                         dailyLandingProgress=false
                     }
                     withAnimation(JournalMotion.route(reduced: reduceMotion)) {
+                        let recent=store.dailyRibbonRecords(day)
+                        if let first=recent.first(where:{!existing.contains($0.id)}) {
+                            dailyRibbonAnchor=first.id;dailyRibbonTailDay=nil
+                        } else if day != dailyDay {dailyRibbonAnchor=recent.first?.id;dailyRibbonTailDay=nil}
                         dailyDraft = nil; globalCaptureDay = nil; dailyDay = day
                         dailyExpanded = true; tab = .time; dailySelection.removeAll()
                         month = PersonalDay.date(day) ?? .now
@@ -12586,6 +12665,7 @@ struct PersonalRoot: View {
         // Paging belongs to the notebook. The centered page has one tap target,
         // independent of the selected presentation or draft recovery.
         JournalTrace.event("NotebookEditRequested")
+        openedCoverIndex=bookKeys.firstIndex(of:day)
         open(day,edit:true,rememberImmediately:false)
     }
 
@@ -12736,7 +12816,7 @@ struct PersonalRoot: View {
 
     private func rememberDraftReturn(_ key:String) {
         draftReturn=DraftReturn(key:key,tab:tab,book:activeBook,cover:currentCover,
-            density:bookDensity,homeOrigin:homeNotebookOrigin,daily:dailyExpanded,dailyIDs:dailySelection)
+            density:bookDensity,homeOrigin:homeNotebookOrigin,playback:notebookPlaybackContinuity,daily:dailyExpanded,dailyIDs:dailySelection)
     }
 
     private func restoreDraftReturn(_ origin:DraftReturn) {
@@ -12747,7 +12827,8 @@ struct PersonalRoot: View {
         let key=saved ?? book.flatMap{store.lastPage($0)} ?? keys.first
         tab=origin.tab;activeBook=book;currentCover=key;bookDensity=origin.density
         homeNotebookOrigin=book==nil ? nil:origin.homeOrigin
-        notebookPlaybackContinuity.reset();notebookFrameCache.values=[:]
+        notebookPlaybackContinuity=origin.playback
+        notebookFrameCache.values=[:]
         if let key,let index=keys.firstIndex(of:key) {notebookPagerMotion.primeInitialPage(index:index)}
         bookFocusRequest=key.map{NotebookFocusRequest(key:$0,density:origin.density)}
         dailyExpanded=origin.daily;dailySelection=origin.dailyIDs
@@ -12783,6 +12864,7 @@ struct PersonalRoot: View {
 
     // Back and Done have resolved pending edits and draft prompts already.
     // Do not run them twice or persist navigation for a cancelled draft.
+    @inline(never)
     private func returnToPaperOrigin(_ day:String) {
         guard capture.route == .paper(day) else{return}
         perform {
@@ -12793,10 +12875,11 @@ struct PersonalRoot: View {
             if draftReturn?.key==day {draftReturn=nil}
             if !cancelled,activeBook == store.bookRef(day) {
                 let keys=bookKeys
-                if keys.contains(day) {
-                    try store.rememberPage(day)
-                    restoreNotebookFocus(day,keys:keys)
-                }
+                // Erasing the final object can remove a dated page while
+                // the pager is unmounted. Return to its nearest neighbour.
+                let key=keys.contains(day) ? day:keys.isEmpty ? nil:keys[min(openedCoverIndex ?? 0,keys.count-1)]
+                restoreNotebookFocus(key,keys:keys)
+                if let key {perform {try store.rememberPage(key)}}
             }
             stopPaperImports()
             store.endHistory()
@@ -12856,8 +12939,9 @@ struct PersonalRoot: View {
         invalidateArrangementImports()
     }
 
+    @inline(never)
     private func finishPaper(_ day: String) {
-        guard capture.route == .paper(day),editing else{return}
+        guard capture.route == .paper(day),editing,pendingDraftExit==nil else{return}
         guard !promptBeforeDraftExit(day,{finishPaper(day)}) else{return}
         if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
         // Pending text/style edits must validate before allocating an empty
@@ -12983,10 +13067,12 @@ struct PersonalRoot: View {
             let added=try store.recordCreationStickers(submission.extracted,day:request.day,metadata:submission.dailyMetadata)
             // The active selection may have moved during permission or
             // camera presentation. Always reveal the actual committed day.
+            if added>0 || dailyDay != request.day || dailyRibbonAnchor==nil {
+                dailyRibbonAnchor=store.dailyRibbonRecords(request.day).first?.id
+                dailyRibbonTailDay=nil
+            }
             dailyDay=request.day
             if let date=PersonalDay.date(request.day),!displayedCalendarDay(request.day) {month=date}
-            dailyRibbonAnchor=store.dailyRibbonRecords(request.day).first?.id
-            dailyRibbonTailDay=nil
             show(added>0 ? studioText("已记录","Recorded"):studioText("这些贴纸已记录在当日","These stickers are already recorded for this day."))
         case .collect,.readySticker:
             guard request.collectionScope==nil || validCollectionScope(request.collectionScope)==request.collectionScope else {
@@ -13007,7 +13093,7 @@ struct PersonalRoot: View {
                     let added=try store.appendCreationMedia(prepared,stickerIDs:submission.stickers,day:key,
                         expected:baseline,automatic:automatic,template:submission.template,collect:submission.alsoCollect,mediaOrder:submission.mediaOrder,layoutChoice:submission.layoutChoice,
                         dailyRecords:submission.dailyRecords,month:submission.month)
-                    importedPageReceipt=JournalImportedPage(key:key,layers:added)
+                    importedPageReceipt=JournalImportedPage(key:key,layers:added,previewedTrayCount:submission.previewedTrayCount)
                 } else {
                     guard store.canOpen(key),store.displayPage(key)==baseline else{throw PersonalStorageError.invalid}
                     // Blank opens the original page. A template on existing
@@ -13019,7 +13105,7 @@ struct PersonalRoot: View {
                     newBook:submission.newBook,automatic:automatic,template:submission.template,
                     stickerIDs:submission.stickers,extracted:submission.extracted,collect:submission.alsoCollect,mediaOrder:submission.mediaOrder,layoutChoice:submission.layoutChoice,
                     dailyRecords:submission.dailyRecords,month:submission.month)
-                importedPageReceipt=JournalImportedPage(key:result.key,layers:result.layers)
+                importedPageReceipt=JournalImportedPage(key:result.key,layers:result.layers,previewedTrayCount:submission.previewedTrayCount)
             } else {
                 let key=try store.beginCreationDraft(in:submission.notebook,day:request.day,
                     newBook:submission.newBook,template:submission.template)
@@ -13052,6 +13138,7 @@ struct PersonalRoot: View {
         openImportedPage()
     }
 
+    @inline(never)
     private func openImportedPage() {
         guard let receipt=importedPageReceipt else{return}
         guard capture.route == .home,store.canOpen(receipt.key) else {

@@ -254,9 +254,19 @@ extension EditorV3Geometry {
     /// Map a crop-frame handle movement back into source coordinates. Freeze
     /// both windows at gesture start; preserve their affine mapping exactly.
     static func resizeCrop(source: PhotoCrop, window: PhotoCrop, handle: PhotoCrop.Handle,
-                           dx: Double, dy: Double) -> (source: PhotoCrop, window: PhotoCrop) {
+                           dx: Double, dy: Double,content:CGSize?=nil) -> (source: PhotoCrop, window: PhotoCrop) {
         guard source.valid, window.valid, dx.isFinite, dy.isFinite else { return (source, window) }
-        let proposed = window.resized(handle, dx:dx,dy:dy)
+        // Bound the moving edge in display space before deriving the source.
+        // A fast drag past the handle must end at the same bound as a slow drag.
+        func bounded(_ delta:Double,_ side:Int,_ span:Double,_ length:CGFloat?)->Double {
+            guard let length,side != 0,length.isFinite,length>0 else{return delta}
+            let direction=Double(side)
+            let minimum=span*(min(1,12/Double(length))-1)
+            let maximum=span*(max(1,680/Double(length))-1)
+            return direction*min(maximum,max(minimum,direction*delta))
+        }
+        let proposed = window.resized(handle,dx:bounded(dx,handle.xSide,window.width,content?.width),
+                                      dy:bounded(dy,handle.ySide,window.height,content?.height))
         let sx = source.width / window.width, sy = source.height / window.height
         let sourceDX = (handle.xSide < 0 ? proposed.x-window.x : proposed.x+proposed.width-window.x-window.width)*sx
         let sourceDY = (handle.ySide < 0 ? proposed.y-window.y : proposed.y+proposed.height-window.y-window.height)*sy
