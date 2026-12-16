@@ -2710,6 +2710,14 @@ struct PersonalRoot: View {
             .accessibilityValue(date.formatted(.dateTime.month(.wide).year().locale(MomentL10n.locale)))
             .accessibilityAction(named:Text("Previous month")) { shiftMonth(-1,target:target) }
             .accessibilityAction(named:Text("Next month")) { shiftMonth(1,target:target) }
+            if !target && !weekView {
+                Button {beginMonthCreation(date)} label:{
+                    Image(systemName:"square.and.arrow.up").font(.system(size:16,weight:.medium))
+                        .frame(width:44,height:44).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(homeInk)
+                    .accessibilityLabel(studioText("导出月历","Create monthly calendar"))
+                    .accessibilityIdentifier("creation-month-export")
+            }
             Spacer(minLength:0)
             if target {
                 targetIcon(.month(-1),icon:"chevron.left",label:"Previous month")
@@ -2852,8 +2860,8 @@ struct PersonalRoot: View {
                 withAnimation(JournalMotion.route(reduced: reduceMotion)) { dailyExpanded = false }
             },
             add: { beginDailyStickerCapture(dailyDay) },
-            generate: { dailyBookPicker=true },
-            generateInBook:{dailyBookPicker=true},
+            generate: { beginDailyWork() },
+            generateInBook:{beginDailyWork()},
             remove: { dailyRemoveConfirm = true },
             representative: { id in perform {try store.setDailyRepresentative(id,day:dailyDay)} },
             share:{ keys in if !keys.isEmpty {batchStickerShare=BatchStickerShareRequest(keys:keys)} },
@@ -12760,14 +12768,27 @@ struct PersonalRoot: View {
 
     private func beginDailyCapture(_ day:String) {beginCreation(.date,day:day)}
 
-    private func beginCreation(_ entry:JournalCreationEntry,day:String,preferred:NotebookRef?=nil,scope:UUID?=nil,reuse:[String]=[]) {
+    private func beginMonthCreation(_ date:Date) {
+        let period=JournalCreationMonth(date:date,calendar:PersonalDay.calendar)
+        let records=period.days.compactMap{store.homeCalendarDailyMark($0)}
+        beginCreation(.monthExport,day:PersonalDay.today,dailyRecords:records,month:period)
+    }
+
+    private func beginDailyWork() {
+        let records=store.dailyRecords(dailyDay).filter{dailySelection.isEmpty || dailySelection.contains($0.id)}
+        guard !records.isEmpty,dailySelection.isEmpty || Set(records.map(\.id))==dailySelection else{return}
+        beginCreation(.dailyWork,day:dailyDay,dailyRecords:records)
+    }
+
+    private func beginCreation(_ entry:JournalCreationEntry,day:String,preferred:NotebookRef?=nil,scope:UUID?=nil,reuse:[String]=[],
+                               dailyRecords:[DailyStickerRecord]=[],month:JournalCreationMonth?=nil) {
         guard capture.route == .home,newPageImport==nil,importedPageReceipt==nil,
               !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto,batchTask==nil,dailyDraft==nil,
               PersonalDay.date(day) != nil,day<=PersonalDay.today else{return}
         closeLibraryMenu();librarySearchFocused=false
         libraryImportTarget=nil;replacementID=nil;picker=[];pickerDay=nil;globalCaptureDay=nil
         batchImportMessage=nil
-        newPageImport=JournalImportRequest(day:day,preferred:preferred,collectionScope:scope,creation:entry,reuseIDs:reuse)
+        newPageImport=JournalImportRequest(day:day,preferred:preferred,collectionScope:scope,creation:entry,reuseIDs:reuse,dailyRecords:dailyRecords,month:month)
     }
 
     private func beginDailyStickerCapture(_ day:String) {
@@ -12824,7 +12845,7 @@ struct PersonalRoot: View {
             return try store.collectCreationStickers(submission.extracted,scope:target.collection,day:request.day,assignDefault:target.assignDefault)
         case .free,.collage,.template,.extract:
             let automatic=submission.purpose == .collage
-            let hasContent = !submission.originals.isEmpty || !submission.stickers.isEmpty || !submission.extracted.isEmpty
+            let hasContent = !submission.originals.isEmpty || !submission.stickers.isEmpty || !submission.extracted.isEmpty || !submission.dailyRecords.isEmpty
             guard (submission.page == nil) == (submission.baseline == nil) else{throw PersonalStorageError.invalid}
             if let key=submission.page,let baseline=submission.baseline {
                 guard submission.newBook==nil,store.canOpen(key),store.bookRef(key)==submission.notebook,
@@ -12832,7 +12853,8 @@ struct PersonalRoot: View {
                 let prepared=submission.originals.map{JournalLayoutPreparedMedia.photo($0)}+submission.extracted
                 if hasContent {
                     let added=try store.appendCreationMedia(prepared,stickerIDs:submission.stickers,day:key,
-                        expected:baseline,automatic:automatic,template:submission.template,collect:submission.alsoCollect,mediaOrder:submission.mediaOrder,layoutChoice:submission.layoutChoice)
+                        expected:baseline,automatic:automatic,template:submission.template,collect:submission.alsoCollect,mediaOrder:submission.mediaOrder,layoutChoice:submission.layoutChoice,
+                        dailyRecords:submission.dailyRecords,month:submission.month)
                     importedPageReceipt=JournalImportedPage(key:key,layers:added)
                 } else {
                     guard store.canOpen(key),store.displayPage(key)==baseline else{throw PersonalStorageError.invalid}
@@ -12843,7 +12865,8 @@ struct PersonalRoot: View {
             } else if hasContent {
                 let result=try store.createImportedPage(submission.originals,in:submission.notebook,day:request.day,
                     newBook:submission.newBook,automatic:automatic,template:submission.template,
-                    stickerIDs:submission.stickers,extracted:submission.extracted,collect:submission.alsoCollect,mediaOrder:submission.mediaOrder,layoutChoice:submission.layoutChoice)
+                    stickerIDs:submission.stickers,extracted:submission.extracted,collect:submission.alsoCollect,mediaOrder:submission.mediaOrder,layoutChoice:submission.layoutChoice,
+                    dailyRecords:submission.dailyRecords,month:submission.month)
                 importedPageReceipt=JournalImportedPage(key:result.key,layers:result.layers)
             } else {
                 let key=try store.beginCreationDraft(in:submission.notebook,day:request.day,
@@ -12878,7 +12901,7 @@ struct PersonalRoot: View {
     private func openImportedPage() {
         guard let receipt=importedPageReceipt else{return}
         guard capture.route == .home,store.canOpen(receipt.key) else{importedPageReceipt=nil;return}
-        dailyExpanded=false
+        dailyExpanded=false;dailySelection.removeAll()
         selectingLibrary=false;librarySelection.removeAll()
         enterBook(store.bookRef(receipt.key));currentCover=receipt.key
         open(receipt.key)

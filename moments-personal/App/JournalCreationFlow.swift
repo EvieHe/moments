@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum JournalCreationEntry {
-    case global, journal, date, dailyRecord, collection, reuse
+    case global, journal, date, dailyRecord, collection, reuse, monthExport, dailyWork
 }
 
 enum JournalCreationPurpose: String, CaseIterable, Identifiable {
@@ -46,6 +46,49 @@ enum JournalCreationSelectionOrder {
     }
 }
 
+/// A month is captured from the browsing calendar, not from the current clock
+/// or a template's previously saved period. Its records are read-only inputs.
+struct JournalCreationMonth:Equatable {
+    let year:Int
+    let month:Int
+    let timeZoneID:String
+
+    init(date:Date,calendar:Calendar) {
+        let components=calendar.dateComponents([.year,.month],from:date)
+        year=components.year ?? 1;month=components.month ?? 1
+        timeZoneID=calendar.timeZone.identifier
+    }
+
+    var calendar:Calendar {
+        var value=Calendar(identifier:.gregorian)
+        value.timeZone=TimeZone(identifier:timeZoneID) ?? .current
+        return value
+    }
+    var first:Date? {calendar.date(from:DateComponents(year:year,month:month,day:1,hour:12))}
+    var days:[String] {
+        guard let first,let range=calendar.range(of:.day,in:.month,for:first) else{return []}
+        return range.map{String(format:"%04d-%02d-%02d",year,month,$0)}
+    }
+    func recipe(_ candidate:MomentTemplate)->MomentTemplate? {
+        guard first != nil else{return nil}
+        var next=candidate
+        if var definition=next.calendarDefinition {
+            guard definition.kind == .quiet || definition.kind == .blue else{return nil}
+            definition.year=year;definition.month=month;definition.day=1;definition.timeZoneID=timeZoneID
+            next.calendarDefinition=definition
+        } else if next.kind != .lamp {return nil}
+        next.year=year;next.month=month
+        return next.valid ? next:nil
+    }
+    func slotIndex(day:String,recipe:MomentTemplate,paper:CGRect)->Int? {
+        guard days.contains(day),self.recipe(recipe)==recipe else{return nil}
+        if let definition=recipe.calendarDefinition {
+            return definition.slots(in:paper)?.firstIndex(where:{$0.key==day})
+        }
+        return days.firstIndex(of:day)
+    }
+}
+
 struct JournalCreationSubmission {
     let purpose: JournalCreationPurpose
     let notebook: NotebookRef
@@ -57,6 +100,8 @@ struct JournalCreationSubmission {
     var extracted: [JournalLayoutPreparedMedia] = []
     var template: MomentTemplate?
     var layoutChoice:JournalDirectLayout.Choice?=nil
+    var dailyRecords:[DailyStickerRecord]=[]
+    var month:JournalCreationMonth?=nil
     var alsoCollect = false
     var dailyMetadata:[DailyPhotoMetadata?]=[]
     // A permutation of originals, prepared subjects (source/ordinal), then collection stickers.
@@ -72,6 +117,8 @@ struct JournalCreationStickerSelection: View {
     let confirm: () -> Void
     let makeSticker: () -> Void
     var useTemplate: (() -> Void)? = nil
+    var confirmTitle:String?=nil
+    var canConfirmWithOtherMedia=false
     @State private var query = ""
     @State private var collection: UUID?
     @State private var sweep = StickerSweepController()
@@ -140,7 +187,7 @@ struct JournalCreationStickerSelection: View {
             }
             HStack(spacing:8) {
                 Button(action: confirm) {
-                    Text(studioText("开始创作", "Start creating"))
+                    Text(confirmTitle ?? studioText("开始创作", "Start creating"))
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
@@ -151,12 +198,15 @@ struct JournalCreationStickerSelection: View {
                             .frame(maxWidth:.infinity,minHeight:44)
                     }.buttonStyle(.bordered).accessibilityIdentifier("creation-stickers-template")
                 }
-            }.disabled(ids.isEmpty || ids.count > limit)
+            }.disabled((ids.isEmpty && !canConfirmWithOtherMedia) || ids.count > limit)
             Text("\(ids.count) / \(limit)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         .padding(.bottom, 12)
         .padding(.horizontal, 12)
         .onAppear { selected = Set(ids) }
+        .onChange(of:ids) {_,next in
+            if Set(next) != selected {selected=Set(next)}
+        }
         .onChange(of: selected) { _, next in
             if next.count > limit {
                 selected = Set(ids)

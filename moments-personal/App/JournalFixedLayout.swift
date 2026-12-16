@@ -944,6 +944,7 @@ struct JournalDirectLayoutLibrary:View {
     let choose:(JournalDirectLayout.Choice)->Void
     @Binding var ratioFilter:String
     @Binding var scrollID:String?
+    var allowedChoiceIDs:Set<String>?=nil
     @State private var recommendation:JournalDirectLayout.Choice?
     @State private var expanded=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1036,7 +1037,7 @@ struct JournalDirectLayoutLibrary:View {
             .accessibilityIdentifier("direct-layout-"+option.id)
     }
     var body:some View {
-        let choices=available
+        let choices=available.filter{allowedChoiceIDs?.contains($0.id) ?? true}
         let keys=members.count==1 ? []:ratios.filter{pair in choices.contains{abs($0.ratio-pair.1)<0.0001}}.map{$0.0}
         let options=ordered(choices,keys:keys)
         let selectedID=members.first?.directLayoutChoice

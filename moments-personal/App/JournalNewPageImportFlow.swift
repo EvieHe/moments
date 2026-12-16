@@ -90,6 +90,8 @@ struct JournalImportRequest:Identifiable {
     var collectionScope:UUID?=nil
     var creation:JournalCreationEntry?=nil
     var reuseIDs:[String]=[]
+    var dailyRecords:[DailyStickerRecord]=[]
+    var month:JournalCreationMonth?=nil
 }
 
 struct JournalImportedPage {
@@ -453,6 +455,8 @@ struct JournalNewPageImportFlow:View {
     private var count:Int {providers.count+shots.count}
     private var itemLimit:Int {
         if inCreation && purpose.extracts {return JournalFreeStickerImport.limit}
+        if v4Work && fillSelection {return max(count,100-stickerIDs.count)}
+        if v4Work {return max(count,limit-stickerIDs.count)}
         guard inCreation,purpose == .template,let recipe,creationScreens.contains(.templatePreview) else{return limit}
         return max(count,min(100,max(0,recipe.capacity-stickerIDs.count)))
     }
@@ -471,7 +475,16 @@ struct JournalNewPageImportFlow:View {
         guard let preferred=request.preferred,all.contains(preferred) else{return all}
         return [preferred]+all.filter{$0 != preferred}
     }
-    private enum CreationScreen {case entry,journal,album,stickers,templates,templatePreview,subjects,collected,reuse}
+    private enum CreationScreen {case entry,journal,album,stickers,templates,templatePreview,subjects,collected,reuse,styles}
+    private enum CreationTab:String {case templates,stickers}
+    @State private var centerTab:CreationTab = .templates
+    @State private var styleTab:CreationTab = .stickers
+    @State private var styleFromSubjects=false
+    @State private var loadingStyles=false
+    @State private var stylePreview:PersonalPage?
+    @State private var styleAllowed:Set<String>=[]
+    @State private var layoutRatio="all"
+    @State private var layoutScrollID:String?
     @State private var creationScreens:[CreationScreen]=[]
     @State private var purpose:JournalCreationPurpose = .free
     @State private var recipe:MomentTemplate?
@@ -514,6 +527,10 @@ struct JournalNewPageImportFlow:View {
     private var templateFillAlbum:Bool {
         inCreation && creationScreen == .album && creationScreens.dropLast().last == .templatePreview
     }
+    private var v4Center:Bool {request.creation == .global || request.creation == .journal}
+    private var v4Work:Bool {v4Center || request.creation == .reuse || request.creation == .dailyWork || request.creation == .monthExport}
+    private var isMonth:Bool {request.creation == .monthExport}
+    private var fillSelection:Bool {creationScreens.dropLast().last == .templatePreview}
     private var choosingWork:Bool {request.creation == .journal || creationScreens.contains(.journal)}
     private var collectionMode:Bool {request.creation == .collection || purpose == .collect || purpose == .readySticker}
     private var creationRef:NotebookRef {destination ?? request.preferred ?? .diary}
@@ -634,8 +651,10 @@ struct JournalNewPageImportFlow:View {
         .onAppear {
             if inCreation && creationScreens.isEmpty {
                 switch request.creation {
-                case .journal:creationScreens=[.journal]
-                case .reuse:creationScreens=[.reuse];stickerIDs=request.reuseIDs
+                case .journal:creationScreens=[.entry]
+                case .reuse:creationScreens=[.reuse];stickerIDs=request.reuseIDs;presentStyles()
+                case .dailyWork:creationScreens=[.styles];refreshStylePreview()
+                case .monthExport:creationScreens=[.templates]
                 case .dailyRecord:creationScreens=[.album];purpose = .daily
                 default:creationScreens=[.entry]
                 }
@@ -650,7 +669,7 @@ struct JournalNewPageImportFlow:View {
         }
         .onChange(of:stickerIDs) {_,_ in syncTemplatePickOrder()}
         .onChange(of:scenePhase) {_,phase in
-            if phase == .background && task != nil {stopPreparing()}
+            if phase == .background && task != nil {stopPreparing();loadingStyles=false;loadingTemplatePreview=false}
         }
     }
     private var header:some View {
@@ -661,7 +680,7 @@ struct JournalNewPageImportFlow:View {
                     guard !committing else{return}
                     if busy {stopPreparing()}
                     if reviewingExistingSubjects {reviewingExistingSubjects=false}
-                    else if creationScreens.last == .subjects {_=creationScreens.popLast()}
+                    else if creationScreens.last == .subjects {_=creationScreens.popLast();restoreCreationRoute()}
                     return
                 }
                 if busy {stopPreparing();return}
@@ -670,6 +689,7 @@ struct JournalNewPageImportFlow:View {
                     navigate(step==3 ? 1:step-1)
                 } else if back {
                     withAnimation(JournalMotion.local(reduced:reduceMotion)) { _=creationScreens.popLast() }
+                    restoreCreationRoute()
                 } else {dismissFlow()}
             } label:{Image(systemName:back ? "chevron.left":"xmark").font(.system(size:18,weight:.medium)).frame(width:44,height:44).contentShape(Rectangle())}
             .accessibilityLabel(MomentL10n.text(back ? "Back":"Cancel"))
@@ -698,7 +718,8 @@ struct JournalNewPageImportFlow:View {
     }
     private var pickerPage:some View {
         VStack(spacing:0) {
-            JournalInlinePhotoPicker(limit:capacity.pickerLimit,mixed:mixed,photosOnly:photosOnly,changed:{if step==0 && !reviewingSubjects && !busy && !finished {acceptProviders($0)}})
+            if v4Work && creationScreen == .album && !purpose.extracts {sourceTabs}
+            JournalInlinePhotoPicker(limit:capacity.pickerLimit,mixed:mixed,photosOnly:photosOnly,changed:{if step==0 && !reviewingSubjects && !busy && !finished && (!inCreation || creationScreen == .album) {acceptProviders($0)}})
                 .allowsHitTesting(shots.count<itemLimit && !preparingShot)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)
             if !shots.isEmpty || preparingShot {captureStrip}
@@ -813,6 +834,7 @@ struct JournalNewPageImportFlow:View {
         guard inCreation,step==0,!dynamicTypeSize.isAccessibilitySize else{return [.large]}
         switch creationScreen {
         case .entry:
+            if v4Center {return [.large]}
             let rows = request.creation == .collection ? 3 : request.creation == .date ? (onOpenDailyJournal == nil ? 2 : 3) : 4
             return [.height(76 + CGFloat(rows)*62)]
         case .journal:return [.height(376)]
@@ -828,6 +850,7 @@ struct JournalNewPageImportFlow:View {
         case .album:return MomentL10n.text("Select photos")
         case .stickers:return MomentL10n.text("Stickers")
         case .templates:return studioText("选择模板","Choose a template")
+        case .styles:return studioText("选择款式","Choose a style")
         case .templatePreview:return recipe?.displayTitle ?? studioText("模板","Template")
         case .subjects:return studioText("贴纸预览","Preview stickers")
         case .collected:return studioText("已收藏","Collected")
@@ -848,7 +871,9 @@ struct JournalNewPageImportFlow:View {
     @ViewBuilder private var creationPage:some View {
         switch creationScreen {
         case .entry:
-            creationMenu
+            if v4Center {creationCenter} else {creationMenu}
+        case .styles:
+            stylePage
         case .album:
             EmptyView()
         case .journal:
@@ -866,7 +891,8 @@ struct JournalNewPageImportFlow:View {
                 }.padding(16)
             }.background(Color(uiColor:.systemBackground))
         case .stickers:
-            JournalCreationStickerSelection(store:store,ids:$stickerIDs,
+            if v4Work {VStack(spacing:0) {sourceTabs;v4StickerSelection}}
+            else {JournalCreationStickerSelection(store:store,ids:$stickerIDs,
                 limit:creationScreens.contains(.collected) ? JournalFreeStickerImport.limit:max(stickerIDs.count,max(0,(creationScreens.dropLast().last == .templatePreview ? (recipe?.capacity ?? 12):JournalFreeStickerImport.limit)-count)),
                 allowedIDs:creationScreens.contains(.collected) ? Set(collectedIDs):nil,confirm:{
                 if creationScreens.dropLast().last == .templatePreview {
@@ -875,9 +901,9 @@ struct JournalNewPageImportFlow:View {
             },makeSticker:{openAlbum(for:.collect)},useTemplate:creationScreens.dropLast().last == .templatePreview ? nil:{
                 purpose = .template;recipe=nil;pushCreation(.templates)
             })
-                .background(Color(uiColor:.systemBackground))
+                .background(Color(uiColor:.systemBackground))}
         case .templates:
-            templateList
+            if isMonth {VStack(spacing:0){targetChip;templateList}} else {templateList}
         case .templatePreview:
             templatePreview
         case .subjects:
@@ -901,7 +927,8 @@ struct JournalNewPageImportFlow:View {
                 targetChip
                 Button(studioText("贴到手帐","Add to journal")) {
                     if collectedIDs.count<=JournalFreeStickerImport.limit {
-                        stickerIDs=collectedIDs;submitCreation(creationSubmission(using:.free))
+                        stickerIDs=collectedIDs
+                        if v4Work {presentStyles()} else {submitCreation(creationSubmission(using:.free))}
                     } else {
                         stickerIDs=[];pushCreation(.stickers)
                     }
@@ -913,6 +940,152 @@ struct JournalNewPageImportFlow:View {
                 }.frame(minHeight:44)
             }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(uiColor:.systemBackground))
         }
+    }
+
+    private var creationCenter:some View {
+        VStack(spacing:8) {
+            targetChip
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:6),count:4),spacing:6) {
+                centerShortcut("album",MomentL10n.text("Photos"),"photo.on.rectangle"){openAlbum()}
+                centerShortcut("camera",MomentL10n.text("Camera"),"camera"){openAlbum(camera:true)}
+                centerShortcut("make-sticker",studioText("制作贴纸","Make stickers"),"scissors"){openAlbum(for:.collect)}
+                centerShortcut("blank",studioText("空白","Blank"),"doc"){submitCreation(creationSubmission(using:.free,includeSelection:false))}
+            }.padding(.horizontal,12)
+            Picker("",selection:$centerTab) {
+                Text(studioText("模板","Templates")).tag(CreationTab.templates)
+                Text(MomentL10n.text("Stickers")).tag(CreationTab.stickers)
+            }.pickerStyle(.segmented).padding(.horizontal,16)
+            if centerTab == .templates {templateList}
+            else {v4StickerSelection}
+        }.background(Color(uiColor:.systemBackground))
+    }
+
+    private func centerShortcut(_ id:String,_ title:String,_ symbol:String,action:@escaping()->Void)->some View {
+        Button(action:action) {
+            VStack(spacing:5) {
+                Image(systemName:symbol).font(.title3).accessibilityHidden(true)
+                Text(title).font(.caption).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
+            }.frame(maxWidth:.infinity,minHeight:58)
+                .background(.quaternary,in:RoundedRectangle(cornerRadius:12))
+        }.buttonStyle(.plain).accessibilityIdentifier("creation-"+id)
+    }
+
+    private var sourceTabs:some View {
+        HStack(spacing:12) {
+            Button(MomentL10n.text("Photos")) {switchSource(.album)}
+                .accessibilityAddTraits(creationScreen == .album ? .isSelected:[])
+            Button(MomentL10n.text("Stickers")) {switchSource(.stickers)}
+                .accessibilityAddTraits(creationScreen == .stickers ? .isSelected:[])
+        }.buttonStyle(.bordered).frame(minHeight:44)
+    }
+
+    private func switchSource(_ screen:CreationScreen) {
+        guard !busy,creationScreen != screen else{return}
+        if creationScreen == .album || creationScreen == .stickers {
+            creationScreens[creationScreens.count-1]=screen
+        } else {pushCreation(screen)}
+        purpose=fillSelection ? .template:.free
+    }
+
+    private var v4StickerSelection:some View {
+        let maxCount=fillSelection ? 100:(count>0 ? 12:JournalFreeStickerImport.limit)
+        return JournalCreationStickerSelection(store:store,ids:$stickerIDs,
+            limit:max(stickerIDs.count,max(0,maxCount-count)),
+            allowedIDs:nil,confirm:{
+                syncTemplatePickOrder()
+                if fillSelection {finishTemplateFill()}
+                else {prepareStyles()}
+            },makeSticker:{openAlbum(for:.collect)},confirmTitle:fillSelection ? studioText("填充并使用","Fill and use"):studioText("选择款式","Choose style"),
+            canConfirmWithOtherMedia:count>0)
+    }
+
+    private func restoreCreationRoute() {
+        loadingStyles=false;loadingTemplatePreview=false;draftRetry=nil
+        if creationScreen == .subjects {purpose = .extract;styleFromSubjects=false}
+        else if creationScreen == .templatePreview || fillSelection {purpose = .template}
+        else if creationScreen == .styles {purpose = .free}
+        else {purpose = .free;styleFromSubjects=false;recipe=nil}
+    }
+
+    private func prepareStyles() {
+        guard !busy,!finished,count+stickerIDs.count>0 else{return}
+        styleFromSubjects=false
+        syncTemplatePickOrder()
+        if count>0 {
+            loadingStyles=true;loadCreation(.free,previewOnly:true)
+        } else {presentStyles()}
+    }
+
+    private func presentStyles() {
+        styleTab = .stickers;layoutRatio="all";layoutScrollID=nil
+        if creationScreen != .styles {pushCreation(.styles)}
+        refreshStylePreview()
+    }
+
+    private func styleSubmission(_ action:JournalCreationPurpose,choice:JournalDirectLayout.Choice?=nil,template:MomentTemplate?=nil)->JournalCreationSubmission {
+        var result=creationSubmission(using:action,originals:styleFromSubjects ? []:ordered.ordered)
+        result.template=template;result.layoutChoice=choice
+        if styleFromSubjects {
+            result.extracted=selectedSubjectMedia;result.alsoCollect=alsoCollect
+            result.mediaOrder=subjectPermutation(stickers:stickerIDs)
+        }
+        if !request.dailyRecords.isEmpty {result.mediaOrder=nil}
+        return result
+    }
+
+    private func refreshStylePreview() {
+        do {
+            let plan=styleSubmission(.free)
+            let page=try store.creationLayoutPreview(plan)
+            stylePreview=page
+            let members=page.items,paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
+            var target=plan.baseline ?? page
+            if plan.baseline==nil {target.items=[]}
+            let choices=members.count==1 ? JournalDirectLayout.singleChoices(members[0],in:paper):JournalDirectLayout.allCatalogChoices(count:members.count)
+            styleAllowed=Set(choices.filter{(try? JournalDirectLayout.initial(members,on:target,choice:$0)) != nil}.map(\.id))
+        } catch {
+            stylePreview=nil;styleAllowed=[]
+            errorMessage=error.localizedDescription
+        }
+    }
+
+    private var stylePage:some View {
+        VStack(spacing:8) {
+            targetChip
+            Picker("",selection:$styleTab) {
+                Text(studioText("布局","Layouts")).tag(CreationTab.stickers)
+                Text(studioText("模板","Templates")).tag(CreationTab.templates)
+            }.pickerStyle(.segmented).padding(.horizontal,16)
+            if styleTab == .templates {templateList}
+            else {
+                ScrollView {
+                    VStack(spacing:12) {
+                        creationRow("style-free",JournalCreationPurpose.free.title,"rectangle.on.rectangle") {
+                            submitCreation(styleSubmission(.free))
+                        }.disabled(!styleFreeAvailable)
+                        if let preview=stylePreview,!styleAllowed.isEmpty {
+                            JournalDirectLayoutLibrary(page:preview,ids:Set(preview.items.map(\.id)),choose:{choice in
+                                submitCreation(styleSubmission(.collage,choice:choice))
+                            },ratioFilter:$layoutRatio,scrollID:$layoutScrollID,allowedChoiceIDs:styleAllowed)
+                        }
+                    }.padding(16)
+                }
+            }
+        }.onChange(of:creationRef){_,_ in refreshStylePreview()}
+         .onChange(of:existingPage){_,_ in refreshStylePreview()}
+         .onChange(of:newBook?.id){_,_ in refreshStylePreview()}
+    }
+
+    private var styleFreeAvailable:Bool {
+        guard let preview=stylePreview,!preview.items.isEmpty else{return false}
+        let limit=existingPage != nil || preview.items.allSatisfy(\.isSticker) ? JournalFreeStickerImport.limit:12
+        return preview.items.count<=limit
+    }
+
+    private func finishTemplateFill() {
+        guard recipe != nil,!busy,count+stickerIDs.count>0 else{return}
+        if count>0 {loadCreation(.template)}
+        else {submitCreation(creationSubmission(using:.template))}
     }
 
     private var creationMenu:some View {
@@ -963,6 +1136,7 @@ struct JournalNewPageImportFlow:View {
     private var creationActions:[JournalCreationPurpose] {
         if collectionMode || purpose == .daily {return [purpose]}
         if templateFillAlbum {return [.template]}
+        if v4Work {return [.free,.extract]}
         let work:[JournalCreationPurpose]=[.free,.collage,.template]
         return choosingWork ? work+[.extract]:work+[.collect,.extract]
     }
@@ -996,14 +1170,17 @@ struct JournalNewPageImportFlow:View {
 
     private func creationAction(_ action:JournalCreationPurpose)->some View {
         Button {
-            if action == .template && templateFillAlbum {
+            if v4Work && action == .free {prepareStyles()}
+            else if v4Work && action == .template && templateFillAlbum {finishTemplateFill()}
+            else if action == .template && templateFillAlbum {
                 withAnimation(JournalMotion.local(reduced:reduceMotion)) {_=creationScreens.popLast()}
                 loadCreation(.template,previewOnly:true)
             } else if action == .template {
                 purpose = .template;recipe=nil;pushCreation(.templates)
             } else {loadCreation(action)}
         } label:{
-            Text(action == .template && templateFillAlbum ? studioText("使用已选素材","Use selected media"):action.title)
+            Text(v4Work && action == .free ? studioText("选择款式","Choose style"):
+                 action == .template && templateFillAlbum ? (v4Work ? studioText("填充并使用","Fill and use"):studioText("使用已选素材","Use selected media")):action.title)
                 .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
                 .fixedSize(horizontal:false,vertical:true)
                 .padding(.horizontal,10).padding(.vertical,6)
@@ -1018,14 +1195,14 @@ struct JournalNewPageImportFlow:View {
             StudioCatalogTabs(category:$templateCategory).padding(.horizontal,16)
             ScrollView {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:135),spacing:14)],spacing:16) {
-                    if templateCategory == .all,let preferred=try? JSONDecoder().decode(MomentTemplate.self,from:preferredTemplate),preferred.valid {
+                    if templateCategory == .all,let preferred=try? JSONDecoder().decode(MomentTemplate.self,from:preferredTemplate),preferred.valid,(!isMonth || request.month?.recipe(preferred) != nil) {
                         creationTemplateCard(preferred,title:studioText("默认模板","Default template"),id:"default")
                     }
                     ForEach(templateCandidates.filter{templateCategory.includes($0)},id:\.catalogID) { candidate in
                         creationTemplateCard(candidate,title:candidate.displayTitle,id:candidate.catalogID)
                     }
                     if templateCategory == .all || templateCategory == .mine {
-                        ForEach(StudioSavedPreset.library(templateLibrary,legacy:savedTemplate)) {preset in
+                        ForEach(StudioSavedPreset.library(templateLibrary,legacy:savedTemplate).filter{!isMonth || request.month?.recipe($0.recipe) != nil}) {preset in
                             creationTemplateCard(preset.recipe,title:preset.name,id:"saved-"+preset.id.uuidString)
                         }
                     }
@@ -1035,20 +1212,27 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func creationTemplateCard(_ candidate:MomentTemplate,title:String,id:String)->some View {
-        Button {
-            recipe=candidate;pushCreation(.templatePreview)
-            if count>0 {loadCreation(.template,previewOnly:true)}
+        let actual=request.month?.recipe(candidate) ?? candidate
+        let direct=creationScreen == .styles || (isMonth && !request.dailyRecords.isEmpty)
+        return Button {
+            recipe=actual;purpose = .template
+            if direct {submitCreation(styleSubmission(.template,template:actual))}
+            else {
+                pushCreation(.templatePreview)
+                if count>0 {loadCreation(.template,previewOnly:true)}
+            }
         } label:{
             VStack(spacing:8) {
-                creationTemplateArt(candidate,catalogSample:id==candidate.catalogID)
+                creationTemplateArt(actual,withSelection:direct,catalogSample:!direct && !isMonth && id==candidate.catalogID)
                 Text(title).font(.subheadline.weight(.medium))
             }.frame(minHeight:44)
         }.buttonStyle(.plain).accessibilityIdentifier("creation-template-"+id)
     }
 
     private var templateCandidates:[MomentTemplate] {
-        let amount=count+stickerIDs.count
-        let catalog=MomentTemplate.catalog()
+        let amount=styleFromSubjects ? selectedSubjectMedia.count+stickerIDs.count:count+stickerIDs.count+request.dailyRecords.count
+        let raw=MomentTemplate.catalog()
+        let catalog=isMonth ? raw.compactMap{request.month?.recipe($0)}:raw
         guard amount>0 else{return catalog}
         return catalog.sorted {
             let lhs=$0.capacity,rhs=$1.capacity
@@ -1063,7 +1247,7 @@ struct JournalNewPageImportFlow:View {
             if let recipe {
                 VStack(spacing:10) {
                     creationTemplateArt(recipe,withSelection:true).frame(maxWidth:300)
-                    if recipe.periodDriven {StudioTemplatePeriodBar(recipe:recipe){self.recipe=$0}}
+                    if recipe.periodDriven && !isMonth {StudioTemplatePeriodBar(recipe:recipe){self.recipe=$0}}
                     Text(studioText("已选素材 ","Selected ")+"\(min(count+stickerIDs.count,recipe.capacity))/\(recipe.capacity)").font(.caption).foregroundStyle(.secondary)
                     if count+stickerIDs.count>recipe.capacity {
                         Text(studioText("多出的素材会保留在本页素材区。","Extra items stay in this page’s media tray."))
@@ -1087,19 +1271,29 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func creationTemplateArt(_ recipe:MomentTemplate,withSelection:Bool=false,catalogSample:Bool=false)->some View {
-        let paper=store.bookPaperRatio(creationRef).extent
+        let paper=(existingBaseline?.paperRatio ?? newBook?.fixedPaperRatio ?? store.bookPaperRatio(creationRef)).extent
         let sorted=templateThumbnails.sorted{$0.key<$1.key}
-        let previews=sorted.map(\.value)
-        let order=templatePermutation(originalIndices:sorted.map(\.key),stickers:stickerIDs)
-        let filled=withSelection ? Array(0..<min(recipe.capacity,order.count)):
+        let previews=styleFromSubjects ? selectedSubjectIDs.map{subjectPreviews[$0]}:sorted.map{Optional($0.value)}
+        let order=styleFromSubjects ? subjectPermutation(stickers:stickerIDs):templatePermutation(originalIndices:sorted.map(\.key),stickers:stickerIDs)
+        let recordSlots:[Int:DailyStickerRecord]
+        if let month=request.month {
+            recordSlots=Dictionary(uniqueKeysWithValues:request.dailyRecords.compactMap{record in
+                month.slotIndex(day:record.day,recipe:recipe,paper:paper).map{($0,record)}
+            })
+        } else {recordSlots=Dictionary(uniqueKeysWithValues:request.dailyRecords.prefix(recipe.capacity).enumerated().map{($0.offset,$0.element)})}
+        let filled=withSelection || isMonth ? (!request.dailyRecords.isEmpty ? recordSlots.keys.sorted():Array(0..<min(recipe.capacity,order.count))):
             Array(0..<min(recipe.capacity,31)).filter{recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
         return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample) { index in
-            if withSelection {
-                let mediaIndex=order[index]
-                if previews.indices.contains(mediaIndex) {
-                    Image(decorative:previews[mediaIndex],scale:1).resizable().scaledToFill()
-                } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
-                    CollectionStickerArtwork(store:store,id:stickerIDs[mediaIndex-previews.count],tier:.small)
+            if let record=recordSlots[index] {
+                CollectionStickerArtwork(store:store,id:record.asset,tier:.small)
+            } else if withSelection || isMonth {
+                if order.indices.contains(index) {
+                    let mediaIndex=order[index]
+                    if previews.indices.contains(mediaIndex),let preview=previews[mediaIndex] {
+                        Image(decorative:preview,scale:1).resizable().scaledToFill()
+                    } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
+                        CollectionStickerArtwork(store:store,id:stickerIDs[mediaIndex-previews.count],tier:.small)
+                    }
                 }
             } else {
                 Image(index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
@@ -1116,6 +1310,7 @@ struct JournalNewPageImportFlow:View {
                     creationRow("page-"+key,title,"doc") {
                         destination=book;newBook=nil;existingPage=key;existingBaseline=store.displayPage(key);destinationName=title
                         draftRetry=nil;navigate(0)
+                        if creationScreen == .styles {refreshStylePreview()}
                     }
                 }
             }.padding(16)
@@ -1125,6 +1320,7 @@ struct JournalNewPageImportFlow:View {
     private func selectCreationTarget(_ ref:NotebookRef,new:JournalBook?=nil) {
         destination=ref;newBook=new;existingPage=nil;existingBaseline=nil;destinationName=nil
         draftRetry=nil;navigate(0)
+        if creationScreen == .styles {refreshStylePreview()}
     }
 
     private func acceptProviders(_ items:[JournalImportSelection]) {
@@ -1260,8 +1456,9 @@ struct JournalNewPageImportFlow:View {
         let action=choice ?? purpose
         return JournalCreationSubmission(purpose:action,notebook:creationRef,newBook:newBook,page:existingPage,
             baseline:existingBaseline,originals:originals,stickers:includeSelection ? stickerIDs:[],
-            extracted:action.extracts ? selectedSubjectMedia:[],
-            template:action == .template ? recipe:nil,alsoCollect:action == .extract && alsoCollect,
+            extracted:action.extracts && includeSelection ? selectedSubjectMedia:[],
+            template:action == .template ? recipe:nil,dailyRecords:includeSelection ? request.dailyRecords:[],
+            month:includeSelection && !request.dailyRecords.isEmpty ? request.month:nil,alsoCollect:action == .extract && alsoCollect,
             dailyMetadata:action == .daily ? selectedSubjectIDs.map{originalSubjectSet[$0.source]?.importMetadata}:[],
             mediaOrder:includeSelection ? (action == .extract
                 ? subjectPermutation(stickers:stickerIDs)
@@ -1436,7 +1633,11 @@ struct JournalNewPageImportFlow:View {
         if !unresolved.isEmpty {trackSelectedSubjects(unresolved);return}
         let selected=selectedSubjectMedia
         guard selected.count==ids.count else{return}
-        if inCreation {submitCreation(creationSubmission());return}
+        if inCreation {
+            if v4Work && purpose == .extract {styleFromSubjects=true;presentStyles()}
+            else {submitCreation(creationSubmission())}
+            return
+        }
         guard let onSubjectSelection else{return}
         committing=true;errorMessage=nil;saveError=false
         let epoch=token
@@ -1846,6 +2047,10 @@ struct JournalNewPageImportFlow:View {
                         previews[index]=image
                     }
                     templateThumbnails=previews
+                    if loadingStyles {
+                        loadingStyles=false;loadingTemplatePreview=false;task=nil
+                        presentStyles()
+                    }
                 }
             } else if purpose.extracts {
                 showSubjects()
