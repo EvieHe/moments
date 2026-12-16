@@ -21,7 +21,7 @@ struct MomentsPersonalApp: App {
             let testStore = PersonalStore(root: root)
             if needsFixture {
                 if environment["MOMENTS_UI_PERFORMANCE_FIXTURE"] == "1" {
-                    do { try JournalPerformanceFixture.seed(testStore) }
+                    do { try JournalPerformanceFixture.seed(testStore,arrivalFixture:environment["MOMENTS_UI_ARRIVAL_FIXTURE"]=="1") }
                     catch { preconditionFailure("Performance fixture failed: \(error)") }
                 } else if environment["MOMENTS_UI_DENSE_PHOTOS"] == "1" {
                     // Never transport multi-megabyte JPEG fixtures through a

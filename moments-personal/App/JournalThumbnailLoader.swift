@@ -8,8 +8,8 @@ enum JournalPreviewTier: Int, Hashable {
     case detail = 1600
 }
 
-/// Reader pixels are chosen from the displayed footprint, not the source
-/// resolution. Limit expensive detail decodes even on dense overlapping pages.
+/// Reader pixels follow the actual displayed footprint; dense overlapping
+/// pages cannot admit an unbounded number of large source textures.
 enum NotebookReaderImageBudget {
     static func pixelEdge(_ size:CGSize,unit:CGFloat,scale:CGFloat)->CGFloat {
         let edge=max(size.width,size.height)*unit*scale
@@ -134,7 +134,7 @@ final class JournalThumbnailLoader {
         } else { requests[key]=request }
     }
 
-    /// Evict resident cache entries without cancelling visible decodes.
+    /// Drop resident cache entries without cancelling a visible decode.
     func releaseMemory() {cache.removeAllObjects()}
 
     func clear() {
@@ -154,6 +154,8 @@ struct JournalThumbnail<Content: View>: View {
     let key: String
     let tier: JournalPreviewTier
     var showProgress = true
+    var useMediumFallback=false
+    var speculative=false
     @ViewBuilder let content: (UIImage) -> Content
     @State private var loaded: UIImage?
     @State private var loadedKey: String?
@@ -161,7 +163,8 @@ struct JournalThumbnail<Content: View>: View {
 
     var body: some View {
         Group {
-            if let image = store.cachedThumbnail(key, tier: tier) ?? (loadedKey == requestID ? loaded : nil) {
+            if let image = store.cachedThumbnail(key, tier: tier) ?? (loadedKey == requestID ? loaded : nil) ??
+                (useMediumFallback && tier == .small ? store.cachedThumbnail(key,tier:.medium):nil) {
                 content(image)
             } else {
                 Color.clear
@@ -171,10 +174,10 @@ struct JournalThumbnail<Content: View>: View {
                     .accessibilityHidden(true)
             }
         }
-        .task(id: requestID) {
+        .task(id: requestID+(speculative ? "|warm":"|visible")) {
             let request = requestID
             if loadedKey != request {loaded=nil;loadedKey=nil}
-            let image = await store.thumbnail(key, tier: tier)
+            let image = await store.thumbnail(key, tier: tier,prefetch:speculative)
             guard !Task.isCancelled, request == requestID else { return }
             loaded = image
             loadedKey = request
@@ -200,8 +203,6 @@ struct JournalPaperMedia<Content: View>: View {
     private var requestID: String { key + ":" + String(tier.rawValue) }
     private var cachedImage: UIImage? {
         if boundedPreview {
-            // Read-only pages never promote a tiny preview to a retained
-            // 1600px source simply because the source cache happens to hit.
             return store.cachedThumbnail(key,tier:tier)
                 ?? (tier == .detail ? store.cachedThumbnail(key,tier:.medium):nil)
                 ?? (tier != .small ? store.cachedThumbnail(key,tier:.small):nil)

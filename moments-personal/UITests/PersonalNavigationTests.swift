@@ -1198,6 +1198,57 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testTideBrowseModeSwitchKeepsPageAndReaderPath() throws {
+        let fixture=try mixedJournalBackup()
+        var backup=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(backup["notebook"] as? [String:Any])
+        var pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        var page=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        page["paperRatio"]="3:4";pages[fixture.day]=page
+        notebook["pages"]=pages;backup["notebook"]=notebook
+        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:backup))
+        openLibrary(app,section:"Journals")
+        let cover=app.buttons["cover-"+fixture.day]
+        func select(_ identifier:String) {
+            app.buttons["Page layout"].tap()
+            let option=app.buttons[identifier]
+            XCTAssertTrue(option.waitForExistence(timeout:5))
+            option.tap()
+        }
+        func waitCentered(minWidth:CGFloat=0) {
+            let centered=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
+                cover.exists && cover.isHittable && cover.frame.width>=minWidth &&
+                abs(cover.frame.midX-app.frame.midX)<3
+            },object:cover)
+            XCTAssertEqual(XCTWaiter.wait(for:[centered],timeout:8),.completed)
+        }
+        select("notebook-presentation-cards")
+        waitCentered()
+        let cardWidth=cover.frame.width
+        select("notebook-presentation-fullscreen")
+        waitCentered(minWidth:cardWidth+2)
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        let screen=app.descendants(matching:.any)["book-pages-viewport"].firstMatch
+        XCTAssertTrue(screen.waitForExistence(timeout:5))
+        XCTAssertGreaterThanOrEqual(screen.frame.height,app.frame.height-4,
+            "Immersive pager extends behind system and floating control areas")
+        XCTAssertEqual(cover.frame.width/max(1,cover.frame.height),0.75,accuracy:0.025)
+        captureScreenshot(app,name:"Tide-full-screen-notebook")
+        cover.tap()
+        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        returnFromNotebookReader(app)
+        waitCentered(minWidth:cardWidth+2)
+        select("notebook-presentation-cards")
+        let restored=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
+            cover.exists && cover.isHittable && abs(cover.frame.width-cardWidth)<3 &&
+            abs(cover.frame.midX-app.frame.midX)<3
+        },object:cover)
+        XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:8),.completed)
+        captureScreenshot(app,name:"Tide-card-notebook")
+    }
+
+    @MainActor
     func testNotebookStripScrubsWithoutEditingAndRestoresPage() throws {
         let fixture = try mixedJournalBackup()
         var backup = try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
@@ -4679,6 +4730,59 @@ final class PersonalNavigationTests: XCTestCase {
 
     /// Opt-in, deterministic synthetic workload; not added to the usual
     /// fast CI critical path. Existing correctness tests remain mandatory.
+    @MainActor
+    func testPerformanceAuthoredArrivalMixedDensity() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MOMENTS_RUN_PERF_BENCHMARK"]=="1",
+                         "Run via verify-performance-native.sh")
+        let app=XCUIApplication()
+        app.launchEnvironment["MOMENTS_UI_RUN"]=UUID().uuidString
+        app.launchEnvironment["MOMENTS_UI_PERFORMANCE_FIXTURE"]="1"
+        app.launchEnvironment["MOMENTS_UI_ARRIVAL_FIXTURE"]="1"
+        app.launchEnvironment["MOMENTS_PERF_TRACE"]="1"
+        app.launch()
+        openLibrary(app,section:"Journals")
+        let viewport=app.descendants(matching:.any)["book-pages-viewport"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout:10))
+        let formatter=DateFormatter()
+        formatter.locale=Locale(identifier:"en_US_POSIX");formatter.calendar=Calendar(identifier:.gregorian)
+        formatter.dateFormat="yyyy-MM-dd"
+        let days=try (0..<6).map {index in
+            formatter.string(from:try XCTUnwrap(formatter.calendar.date(byAdding:.day,value:-index,to:Date())))
+        }
+        func cover(_ index:Int)->XCUIElement {app.buttons["cover-"+days[index]]}
+        func center(_ index:Int) {
+            let item=cover(index)
+            let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+                item.exists && item.isHittable && abs(item.frame.midX-app.frame.midX)<=3
+            },object:item)
+            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:10),.completed)
+        }
+        func mode(_ id:String) {
+            app.buttons["Page layout"].tap()
+            let option=app.buttons[id]
+            XCTAssertTrue(option.waitForExistence(timeout:5));option.tap()
+        }
+        func turn(_ from:Int,_ to:Int) {
+            let item=cover(from)
+            let left=to>from
+            item.coordinate(withNormalizedOffset:CGVector(dx:left ? 0.83:0.17,dy:0.5))
+                .press(forDuration:0.05,thenDragTo:item.coordinate(withNormalizedOffset:CGVector(dx:left ? 0.1:0.9,dy:0.5)))
+            center(to);XCTAssertFalse(app.buttons["journal-done"].exists)
+        }
+        mode("notebook-presentation-cards");center(0)
+        for i in 1..<6 {turn(i-1,i)}
+        for i in stride(from:4,through:0,by:-1) {turn(i+1,i)}
+        mode("notebook-presentation-fullscreen");center(0)
+        for i in 1...3 {turn(i-1,i)}
+        cover(3).tap()
+        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
+        returnFromNotebookReader(app);center(3)
+        mode("notebook-presentation-cards");center(3)
+        app.buttons["Back to journal"].tap()
+        openLibrary(app,section:"Journals");center(3)
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+    }
+
     @MainActor
     func testPerformanceDensePagerAndReader() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["MOMENTS_RUN_PERF_BENCHMARK"]=="1",

@@ -1,11 +1,15 @@
 import Foundation
 
+enum NotebookBrowsePresentation:String,CaseIterable {
+    case cards, fullScreen
+}
+
 /// Geometry is shared by the native scroll and the paper preview. No change
 /// to stored artwork, page IDs, or the editor's gesture/transaction ownership.
 enum NotebookBrowseGeometry {
     static let paperFraction: CGFloat = 0.706
-    static func stride(_ width: CGFloat, reduced: Bool = false) -> CGFloat {
-        max(1, width * (reduced ? 0.755 : 0.658))
+    static func stride(_ width: CGFloat, reduced: Bool = false,presentation:NotebookBrowsePresentation = .cards) -> CGFloat {
+        max(1, width * (presentation == .fullScreen ? 1:(reduced ? 0.755 : 0.658)))
     }
     /// The focused and incoming fixed sheets must have identical vertical
     /// placement while paging. Legacy scrollable paper keeps its top anchor.
@@ -15,11 +19,18 @@ enum NotebookBrowseGeometry {
         return max(16,min(free/2,free-41))
     }
 
-    static func paperRect(in viewport: CGRect, extent: CGSize, pageCount:Int = 2) -> CGRect {
-        let size = paperSize(in: viewport.size, extent: extent, pageCount:pageCount)
+    static func paperRect(in viewport: CGRect, extent: CGSize, pageCount:Int = 2,presentation:NotebookBrowsePresentation = .cards) -> CGRect {
+        let size = paperSize(in: viewport.size, extent: extent, pageCount:pageCount,presentation:presentation)
         return CGRect(x: viewport.midX - size.width / 2, y: viewport.midY - size.height / 2,
                       width: size.width, height: size.height)
     }
+    // Expand the safe-area coordinate space without moving its origin.
+    // Flight geometry and the rail use the same physical screen rectangle.
+    static func screenViewport(in bounds:CGRect,top:CGFloat,bottom:CGFloat,leading:CGFloat=0,trailing:CGFloat=0)->CGRect {
+        CGRect(x:bounds.minX-leading,y:bounds.minY-top,
+            width:max(1,bounds.width+leading+trailing),height:max(1,bounds.height+top+bottom))
+    }
+
     // Reserve a stable footer before mounting the pager. Measured frames take
     // precedence. This fallback also handles opening a never-mounted page.
     static func viewport(in bounds: CGRect, stripHeight: CGFloat) -> CGRect {
@@ -28,12 +39,13 @@ enum NotebookBrowseGeometry {
         return CGRect(x: bounds.minX, y: bounds.minY + top,
                       width: bounds.width, height: max(1, bounds.height - top - bottom))
     }
-    static func paperSize(in viewport: CGSize, extent: CGSize, pageCount:Int = 2) -> CGSize {
+    static func paperSize(in viewport: CGSize, extent: CGSize, pageCount:Int = 2,presentation:NotebookBrowsePresentation = .cards) -> CGSize {
         let ratio = max(0.01, extent.width / max(1, extent.height))
         // A lone page needs no adjacent-page exposure. Restore its generous
         // reading width without changing the multi-page rail or aspect ratio.
-        let fraction:CGFloat = pageCount == 1 ? 0.90:paperFraction
-        let w = min(max(1, viewport.width * fraction), max(1, viewport.height - 16) * ratio)
+        let fraction:CGFloat = presentation == .fullScreen ? 1:(pageCount == 1 ? 0.90:paperFraction)
+        let verticalInset:CGFloat = presentation == .fullScreen ? 0:16
+        let w = min(max(1, viewport.width * fraction), max(1, viewport.height - verticalInset) * ratio)
         return CGSize(width: w, height: w / ratio)
     }
     struct Projection {
@@ -47,7 +59,10 @@ enum NotebookBrowseGeometry {
     }
     static func projection(distance d: CGFloat, width: CGFloat, reduced: Bool,
                            focusWidth:CGFloat?=nil,pageWidth:CGFloat?=nil,
-                           reading:CGFloat=0,reveal:CGFloat=1) -> Projection {
+                           reading:CGFloat=0,reveal:CGFloat=1,presentation:NotebookBrowsePresentation = .cards) -> Projection {
+        if presentation == .fullScreen {
+            return Projection(offset:0,degrees:0,scale:1,opacity:abs(d)<1.5 ? 1:0,depth:-Double(abs(d)),light:0)
+        }
         let a = abs(d), sign: CGFloat = d < 0 ? -1 : 1
         let u = min(a, 1)
         let read = min(1,max(0,reading))

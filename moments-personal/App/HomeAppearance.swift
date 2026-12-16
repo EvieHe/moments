@@ -604,8 +604,29 @@ enum MomentSpaceTypography {
 /// or sticker artwork. A light local backing makes the dark ink independent
 /// of pastel themes and arbitrary photographic backgrounds.
 enum MomentGlassChrome {
-    static let ink=Color(red:24/255,green:46/255,blue:45/255)
+    private static func color(_ value:MomentGlassTone.RGB)->Color {
+        Color(red:value.r,green:value.g,blue:value.b)
+    }
+    static let ink=color(MomentGlassTone.ink)
     static let backing=Color.white
+    // Keep one explicit foreground/background contrast contract.
+    static let deep=color(MomentGlassTone.deep)
+    static let light=color(MomentGlassTone.light)
+    static func darkSurface(_ appearance:HomeAppearance)->Bool {
+        appearance.source == .solid && HomeAppearancePalette.dark(appearance.color)
+    }
+    static func foreground(selected:Bool,darkSurface:Bool)->Color {
+        color(MomentGlassTone.foreground(selected:selected,darkSurface:darkSurface))
+    }
+    static func selection(darkSurface:Bool,reduced:Bool=false)->Color {
+        color(MomentGlassTone.background(selected:true,darkSurface:darkSurface)).opacity(reduced ? 1:MomentGlassTone.selectedOpacity)
+    }
+    static func surface(darkSurface:Bool,reduced:Bool)->Color {
+        color(MomentGlassTone.background(selected:false,darkSurface:darkSurface)).opacity(reduced ? 1:MomentGlassTone.inactiveOpacity)
+    }
+    static func edge(darkSurface:Bool)->Color {
+        Color.white.opacity(darkSurface ? 0.48:0.60)
+    }
 }
 
 struct MomentGlassCapsule:View {
@@ -613,14 +634,14 @@ struct MomentGlassCapsule:View {
     let tint:Color
     let control:Color
     let reducedTransparency:Bool
+    var darkSurface=false
     var body:some View {
         Capsule()
-            .fill(MomentGlassChrome.backing.opacity(reducedTransparency ? 1:0.62))
-            .background {
-                if !reducedTransparency {Capsule().fill(.ultraThinMaterial)}
-            }
-            .overlay {Capsule().fill(active ? tint.opacity(0.16):Color.clear)}
-            .overlay {Capsule().strokeBorder(.white.opacity(0.72),lineWidth:0.75)}
+            .fill(active ? MomentGlassChrome.selection(darkSurface:darkSurface,reduced:reducedTransparency):
+                MomentGlassChrome.surface(darkSurface:darkSurface,reduced:reducedTransparency))
+            // The list already shares the scene backdrop. Do not create
+            // a separate live blur layer for every scrollable category.
+            .overlay {Capsule().strokeBorder(MomentGlassChrome.edge(darkSurface:darkSurface),lineWidth:0.65)}
             .allowsHitTesting(false)
     }
 }
@@ -650,19 +671,19 @@ struct MomentGlassSelectionIndicator:View {
     let tint:Color
     let namespace:Namespace.ID
     let nativeGlass:Bool
-    @ViewBuilder var body:some View {
-        if #available(iOS 26.0,*),nativeGlass {
-            Capsule().fill(MomentGlassChrome.backing.opacity(0.54))
-                .glassEffect(.regular.tint(.white.opacity(0.24)).interactive(),in:Capsule())
-                .glassEffectID("moment-selection",in:namespace)
-                .allowsHitTesting(false)
-        } else {
-            Capsule().fill(MomentGlassChrome.backing)
-                .overlay {Capsule().fill(tint.opacity(0.12))}
-                .overlay {Capsule().strokeBorder(MomentGlassChrome.ink.opacity(0.13),lineWidth:0.7)}
-                .matchedGeometryEffect(id:"moment-selection",in:namespace)
-                .allowsHitTesting(false)
-        }
+    var darkSurface=false
+    @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    var body:some View {
+        // Move the whole luminous selection lens, not a detached outline.
+        // Both glyph states use dark ink so intermediate positions stay legible.
+        Capsule().fill(MomentGlassChrome.selection(darkSurface:darkSurface,reduced:reducedTransparency))
+            .overlay {Capsule().strokeBorder(Color.white.opacity(0.8),lineWidth:0.7)}
+            .shadow(color:.black.opacity(reducedTransparency ? 0:0.045),radius:3,y:1)
+            .matchedGeometryEffect(id:"moment-selection",in:namespace)
+            .transaction {if reducedMotion {$0.animation=nil}}
+            .transition(.identity)
+            .allowsHitTesting(false)
     }
 }
 

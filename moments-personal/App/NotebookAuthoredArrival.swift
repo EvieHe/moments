@@ -14,23 +14,24 @@ extension EnvironmentValues {
         set {self[NotebookArrivalEligibleKey.self]=newValue}
     }
 }
-private struct NotebookArrivalTimeKey:EnvironmentKey {
-    static let defaultValue:Double?=nil
+
+/// Immutable session admission token. There is no frame-rate time in the
+/// environment: descendants receive only pending / admitted / complete.
+enum NotebookArrivalPresentation:Equatable {
+    case pending, admitted(TimeInterval), complete
+}
+private struct NotebookArrivalPresentationKey:EnvironmentKey {
+    static let defaultValue:NotebookArrivalPresentation = .complete
 }
 extension EnvironmentValues {
-    var notebookArrivalTime:Double? {
-        get {self[NotebookArrivalTimeKey.self]}
-        set {self[NotebookArrivalTimeKey.self]=newValue}
+    var notebookArrivalPresentation:NotebookArrivalPresentation {
+        get {self[NotebookArrivalPresentationKey.self]}
+        set {self[NotebookArrivalPresentationKey.self]=newValue}
     }
 }
 
-/// A saved or default page entrance runs once per notebook browsing session. The
-/// existing export sampler supplies its actual order, duration and effect.
-/// Do not restart on projection ticks, cover remounts or reader handoff.
 enum NotebookArrivalPolicy {
-    /// Fast, subtle and display-only. A saved .none is an explicit opt-out.
     static let defaultRecipe=JournalPageRevealRecipe(effect:.together,speed:.fast)
-    // A short, bounded role sequence: large imagery before lightweight accents.
     static let defaultDuration:Double=0.34
     static func delay(_ layer:PersonalLayer,order:Int)->Double {
         let base:Double=layer.isPhoto ? 0:layer.isText ? 0.035:layer.isSticker ? 0.055:0.085
@@ -38,10 +39,44 @@ enum NotebookArrivalPolicy {
     }
     static func resolved(_ authored:JournalPageRevealRecipe?)->JournalPageRevealRecipe {authored ?? defaultRecipe}
     static func eligible(_ layer:PersonalLayer,authored:JournalPageRevealRecipe?)->Bool {
-        if authored != nil {return !layer.isDecoration}
-        return layer.locked != true && layer.compositionGenerated != true && !layer.isEmptyPhotoFrame && layer.calendarSlotDate == nil && layer.calendarLabelDate == nil && layer.studioSlotIndex == nil && layer.studioInstanceMember != true
+        guard !layer.isEmptyPhotoFrame else{return false}
+        if authored != nil {return authored?.effect != JournalPageRevealRecipe.Effect.none}
+        return layer.locked != true && layer.compositionGenerated != true && layer.calendarSlotDate == nil && layer.calendarLabelDate == nil && layer.studioSlotIndex == nil && layer.studioInstanceMember != true
     }
 }
+
+/// Both the native leaf animation and the prepared compositor use the same
+/// authored timing/pose. Default arrivals retain their subtle role sequence.
+struct NotebookArrivalTrack:Equatable {
+    let delay:Double
+    let duration:Double
+    let scale:CGFloat
+    let lift:CGFloat
+    let pop:Bool
+    let wipe:Bool
+
+    init(recipe:JournalPageRevealRecipe?,layer:PersonalLayer?,order:Int) {
+        if let recipe {
+            delay=recipe.delay(order);duration=recipe.duration;scale=recipe.scale
+            lift=recipe.lift;pop=recipe.effect == .pop;wipe=recipe.coastalWipe == true
+        } else {
+            delay=layer.map{NotebookArrivalPolicy.delay($0,order:order)} ?? 0
+            duration=0.20;scale=layer?.isPhoto == true ? 0.985:0.975
+            lift=layer?.isPhoto == true ? 4:5;pop=false;wipe=false
+        }
+    }
+    var end:Double {delay+duration}
+    func progress(elapsed:Double)->Double {
+        let t=min(1,max(0,(elapsed-delay)/max(0.001,duration)))
+        return 1-pow(1-t,3)
+    }
+    func animation(elapsed:Double)->Animation {
+        let remaining=max(0.001,end-max(delay,elapsed))
+        let curve:Animation=pop ? .spring(response:remaining,dampingFraction:0.68):.easeOut(duration:remaining)
+        return curve.delay(max(0,delay-elapsed))
+    }
+}
+
 @MainActor
 struct NotebookAuthoredArrival:ViewModifier {
     let recipe:JournalPageRevealRecipe?
@@ -51,43 +86,98 @@ struct NotebookAuthoredArrival:ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.notebookDefaultArrivalEnabled) private var defaultEnabled
-    @State private var sampling=false
+    @Environment(\.notebookPagerLayerContext) private var pagerContext
+    @State private var publication:NotebookArrivalPresentation = .pending
 
     private struct Trigger:Equatable {
         let page:String
+        let session:UUID
         let recipe:JournalPageRevealRecipe
         let enabled:Bool
+        let animate:Bool
         let count:Int
     }
-
     @ViewBuilder func body(content:Content)->some View {
         let authored=recipe
         let recipe=NotebookArrivalPolicy.resolved(authored)
-        if let scope,recipe.effect != .none,itemCount>0,authored != nil || defaultEnabled {
-            let active=enabled && !reduced && scenePhase == .active
-            let duration=authored == nil ? NotebookArrivalPolicy.defaultDuration:recipe.delay(itemCount-1)+recipe.duration
-            TimelineView(.animation(minimumInterval:1.0/24,paused:!sampling || !active)) { _ in
-                let elapsed=scope.continuity.arrivalElapsed(scope.page)
-                // Before the first eligible render, keep the authored layer
-                // concealed; after a remount sample the same existing epoch.
-                let sample:Double? = reduced ? nil : elapsed.map {min(duration,$0)} ?? (active ? 0:nil)
-                content.environment(\.notebookArrivalTime,sample)
-            }
-            .task(id:Trigger(page:scope.page,recipe:recipe,enabled:active,count:itemCount)) {
-                guard active else {sampling=false;return}
-                _=scope.continuity.beginArrival(scope.page)
-                let remaining=max(0,duration-(scope.continuity.arrivalElapsed(scope.page) ?? 0))
-                guard remaining>0 else {sampling=false;return}
-                sampling=true
-                do {try await Task.sleep(for:.seconds(remaining))} catch{return}
-                sampling=false
-            }
-        } else {content}
+        if let scope {
+            let active=enabled && scenePhase == .active
+            let animate=recipe.effect != .none && itemCount>0 && (authored != nil || defaultEnabled) && !reduced
+            let duration=authored == nil ? NotebookArrivalPolicy.defaultDuration:recipe.delay(itemCount-1)+recipe.duration+(recipe.effect == .pop ? 0.25:0)
+            // A remounted reader or cached page samples the existing epoch
+            // immediately. Only the eligible primary surface may create one.
+            let epoch=scope.continuity.arrivalEpoch(scope.page)
+            let phase:NotebookArrivalPresentation = !animate || scenePhase != .active || scope.continuity.arrivalSkipped(scope.page) ? .complete:
+                epoch.map { start in
+                    ProcessInfo.processInfo.systemUptime-start >= duration ? .complete:.admitted(start)
+                } ?? .pending
+            // Read the publication token: it changes only at admission/end.
+            let _=publication
+            content.environment(\.notebookArrivalPresentation,phase)
+                .task(id:Trigger(page:scope.page,session:scope.continuity.sessionID,recipe:recipe,enabled:active,animate:animate,count:itemCount)) {
+                    guard active,!scope.continuity.arrivalSkipped(scope.page) else{return}
+                    guard animate else {
+                        scope.continuity.skipArrival(scope.page);publication = .complete;return
+                    }
+                    let start=scope.continuity.beginArrival(scope.page)
+                    let remaining=max(0,duration-(scope.continuity.arrivalElapsed(scope.page) ?? 0))
+                    guard remaining>0 else{publication = .complete;return}
+                    pagerContext?.motion.deferPreparation(until:start+duration+0.12)
+                    publication = .admitted(start)
+                    do {try await Task.sleep(for:.seconds(remaining))} catch{return}
+                    guard !Task.isCancelled else{return}
+                    publication = .complete
+                }
+        } else {content.environment(\.notebookArrivalPresentation,.complete)}
     }
 }
 
-/// Use the saved recipe, not the physical sticker spring. This modifier is
-/// attached only to read-only artwork; editor hit areas and export are intact.
+/// A leaf-local native animation: one start and one model-layer target.
+/// SwiftUI/Core Animation interpolate render properties; the paper tree is
+/// not sampled at 24 Hz. Remounts catch up from the original session epoch.
+private struct NotebookNativeLayerArrival:ViewModifier {
+    let phase:NotebookArrivalPresentation
+    let track:NotebookArrivalTrack
+    @State private var appliedEpoch:TimeInterval?
+    @State private var progress:Double=0
+
+    private var pose:Double {
+        switch phase {
+        case .pending:return 0
+        case .complete:return 1
+        case .admitted(let epoch):
+            if appliedEpoch==epoch {return progress}
+            return track.progress(elapsed:max(0,ProcessInfo.processInfo.systemUptime-epoch))
+        }
+    }
+    func body(content:Content)->some View {
+        let q=pose
+        content
+            .modifier(ShoreReveal(enabled:track.wipe,progress:CGFloat(q)))
+            .opacity(q)
+            .scaleEffect(track.scale+(1-track.scale)*CGFloat(q))
+            .offset(y:track.lift*CGFloat(1-q))
+            .task(id:phase) {
+                var tx=Transaction(animation:nil);tx.disablesAnimations=true
+                switch phase {
+                case .pending:
+                    withTransaction(tx){appliedEpoch=nil;progress=0}
+                case .complete:
+                    withTransaction(tx){appliedEpoch=nil;progress=1}
+                case .admitted(let epoch):
+                    let elapsed=max(0,ProcessInfo.processInfo.systemUptime-epoch)
+                    withTransaction(tx){appliedEpoch=epoch;progress=track.progress(elapsed:elapsed)}
+                    guard elapsed<track.end else{return}
+                    await Task.yield()
+                    guard !Task.isCancelled else{return}
+                    withAnimation(track.animation(elapsed:max(0,ProcessInfo.processInfo.systemUptime-epoch))) {progress=1}
+                }
+            }
+    }
+}
+
+/// Explicit export time continues to use the deterministic existing sampler.
+/// Only read-only session playback uses the native leaf animation.
 struct NotebookAuthoredLayerSample:ViewModifier {
     let recipe:JournalPageRevealRecipe?
     let order:Int
@@ -95,19 +185,12 @@ struct NotebookAuthoredLayerSample:ViewModifier {
     var sampleTime:Double?=nil
     var defaultArrival:Bool=false
     var layer:PersonalLayer?=nil
-    @Environment(\.notebookArrivalTime) private var time
-    func body(content:Content)->some View {
-        // Export supplies its own time and authored recipe; do not add a
-        // presentation default to persisted or exported animation.
-        let effective = defaultArrival && sampleTime == nil ? NotebookArrivalPolicy.resolved(recipe):recipe
-        if defaultArrival,recipe==nil,sampleTime==nil,enabled,let layer,let time {
-            let t=min(1,max(0,(time-NotebookArrivalPolicy.delay(layer,order:order))/0.20))
-            let remaining=1-t
-            let q=1-remaining*remaining*remaining
-            content.opacity(q).offset(y:CGFloat(1-q)*(layer.isPhoto ? 4:5))
-                .scaleEffect(1-CGFloat(1-q)*(layer.isPhoto ? 0.015:0.025))
-        } else {
-            content.modifier(StudioSample(seconds:enabled ? (sampleTime ?? time):nil,recipe:effective,order:order))
-        }
+    @Environment(\.notebookArrivalPresentation) private var phase
+    @ViewBuilder func body(content:Content)->some View {
+        if let sampleTime {
+            content.modifier(StudioSample(seconds:enabled ? sampleTime:nil,recipe:recipe,order:order))
+        } else if enabled,defaultArrival,recipe?.effect != JournalPageRevealRecipe.Effect.none {
+            content.modifier(NotebookNativeLayerArrival(phase:phase,track:NotebookArrivalTrack(recipe:recipe,layer:layer,order:order)))
+        } else {content}
     }
 }

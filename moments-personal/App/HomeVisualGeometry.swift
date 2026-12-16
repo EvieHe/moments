@@ -1,10 +1,52 @@
 import Foundation
 
+/// Shared sRGB control tones. Contrast uses the actual composited colour
+/// even when a translucent capsule lies over a very light/dark image.
+enum MomentGlassTone {
+    struct RGB {
+        let r:Double,g:Double,b:Double
+        init(_ r:Double,_ g:Double,_ b:Double){self.r=r;self.g=g;self.b=b}
+        var luminance:Double {
+            func linear(_ value:Double)->Double {value<=0.04045 ? value/12.92:pow((value+0.055)/1.055,2.4)}
+            return 0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)
+        }
+        func over(_ backdrop:RGB,opacity:Double)->RGB {
+            .init(r*opacity+backdrop.r*(1-opacity),g*opacity+backdrop.g*(1-opacity),b*opacity+backdrop.b*(1-opacity))
+        }
+        func contrast(_ other:RGB)->Double {
+            (max(luminance,other.luminance)+0.05)/(min(luminance,other.luminance)+0.05)
+        }
+    }
+    static let ink=RGB(24.0/255,46.0/255,45.0/255)
+    // Selection is a luminous lens, not an inverted dark button.
+    // Keep the material family consistent on light and dark scenery.
+    static let deep=RGB(17.0/255,37.0/255,35.0/255)
+    static let light=RGB(232.0/255,241.0/255,236.0/255)
+    static let lens=RGB(252.0/255,254.0/255,250.0/255)
+    static let white=RGB(1,1,1)
+    static let black=RGB(0,0,0)
+    static let inactiveOpacity=0.70
+    static let selectedOpacity=0.92
+    static func foreground(selected:Bool,darkSurface:Bool)->RGB {
+        selected ? deep:ink
+    }
+    static func background(selected:Bool,darkSurface:Bool)->RGB {
+        selected ? lens:light
+    }
+}
+
 /// Shared home and notebook presentation metrics.
 /// Presentation only: does not change date or notebook identity.
 enum HomeVisualGeometry {
     /// One shared duration for both directions; geometry remains reversible.
     static let notebookFlightDuration: Double = 0.42
+
+    /// Keep the shelf out of the first fold on taller screens without
+    /// compressing the calendar or daily ribbon on compact devices.
+    static func firstScreenMinimumHeight(_ viewport:CGFloat)->CGFloat {
+        guard viewport.isFinite,viewport>=650 else{return 0}
+        return max(0,viewport-86)
+    }
 
     static func notebookFlightRemainingDuration(from:CGFloat,to:CGFloat)->Double {
         let distance=Double(min(1,max(0,abs(to-from))))

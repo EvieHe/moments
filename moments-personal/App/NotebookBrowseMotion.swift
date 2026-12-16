@@ -55,7 +55,8 @@ struct NotebookReaderLayerInertia:ViewModifier {
         else if let reader,displacement==nil {
             content.modifier(NotebookReaderLiveLayerInertia(motion:reader,layer:layer,order:order,enabled:true))
         } else if let pager,displacement==nil {
-            content.modifier(NotebookPagerLayerProjection(motion:pager.motion,index:pager.index,layer:layer,order:order,reduced:pager.reduced))
+            content.modifier(NotebookPagerLayerProjection(driver:pager.motion.layerDriver,index:pager.index,
+                weight:NotebookStickerMotion.zero.weight(layer,order:order),order:order,reduced:pager.reduced))
         } else {
             let motion=NotebookStickerMotion(displacement:displacement ?? inherited.displacement)
             content.rotationEffect(.degrees(motion.rotation(layer,order:order)))
@@ -185,20 +186,35 @@ extension EnvironmentValues {
 /// collection builder; only quarter-page boundary changes do.
 @MainActor
 final class NotebookPagerWindow:ObservableObject {
-    @Published private(set) var position:CGFloat=0
+    private struct Snapshot:Equatable {
+        var position:CGFloat=0
+        var arrivalIndex:Int?
+    }
+    @Published private var snapshot=Snapshot()
+    var position:CGFloat {snapshot.position}
+    var arrivalIndex:Int? {snapshot.arrivalIndex}
+    static func admittedIndex(_ position:CGFloat,settled:Bool)->Int? {
+        guard settled,position.isFinite,position>=(-0.15),position<CGFloat(Int.max/2),
+              abs(position-position.rounded())<=0.15 else{return nil}
+        return max(0,Int(position.rounded()))
+    }
     static func bucket(_ position:CGFloat)->CGFloat {
         guard position.isFinite else{return 0}
         return (position*4).rounded(.down)/4
     }
-    func update(_ value:CGFloat) {
-        let next=Self.bucket(value)
-        if position != next {position=next}
+    func update(_ value:CGFloat,settled:Bool=false) {
+        let next=Snapshot(position:Self.bucket(value),arrivalIndex:Self.admittedIndex(value,settled:settled))
+        if snapshot != next {snapshot=next}
+    }
+    func clearAdmission() {
+        if snapshot.arrivalIndex != nil {snapshot=Snapshot(position:snapshot.position,arrivalIndex:nil)}
     }
 }
 struct NotebookPagerLayerContext {
     let motion:NotebookPagerMotion
     let index:Int
     let reduced:Bool
+    var visibleMediaPriority=true
 }
 private struct NotebookPagerLayerContextKey:EnvironmentKey {
     static let defaultValue:NotebookPagerLayerContext?=nil
@@ -209,17 +225,81 @@ extension EnvironmentValues {
         set {self[NotebookPagerLayerContextKey.self]=newValue}
     }
 }
+/// One dispatch per native pager sample. Prepared static textures register
+/// their presentation layers directly; no per-texture SwiftUI observer.
+/// Unsupported/live artwork uses the same narrowly scoped pose publication.
+@MainActor
+final class NotebookPagerLayerDriver:ObservableObject {
+    struct Sample:Equatable {
+        var position:CGFloat=0
+        var displacement:CGFloat=0
+    }
+    struct Pose:Equatable {
+        let offset:CGSize
+        let angle:Double
+        var affine:CGAffineTransform {
+            CGAffineTransform(translationX:offset.width,y:offset.height)
+                .rotated(by:CGFloat(angle * .pi/180))
+        }
+    }
+    private final class Entry {
+        weak var layer:CALayer?
+        let index:Int
+        let weight:CGFloat
+        let order:Int
+        let reduced:Bool
+        init(layer:CALayer,index:Int,weight:CGFloat,order:Int,reduced:Bool) {
+            self.layer=layer;self.index=index;self.weight=weight;self.order=order;self.reduced=reduced
+        }
+    }
+    @Published private(set) var sample=Sample()
+    private var entries:[ObjectIdentifier:Entry]=[:]
+    var registeredCount:Int {entries.values.filter{$0.layer != nil}.count}
+    static func pose(_ sample:Sample,index:Int,weight:CGFloat,order:Int,reduced:Bool)->Pose {
+        let distance=abs(CGFloat(index)-sample.position)
+        let d=reduced ? 0:sample.displacement*max(0.18,1-distance*0.23)
+        return Pose(offset:CGSize(width:d*weight*0.7,height:-abs(d)*weight*0.18),
+                    angle:Double(d*weight*(order%2==0 ? -0.39:0.5)))
+    }
+    func register(_ layer:CALayer,index:Int,weight:CGFloat,order:Int,reduced:Bool) {
+        let key=ObjectIdentifier(layer)
+        if let old=entries[key],old.layer===layer,old.index==index,old.weight==weight,old.order==order,old.reduced==reduced {return}
+        entries[key]=Entry(layer:layer,index:index,weight:weight,order:order,reduced:reduced)
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        layer.setAffineTransform(Self.pose(sample,index:index,weight:weight,order:order,reduced:reduced).affine)
+        CATransaction.commit()
+    }
+    func remove(_ layer:CALayer) {
+        entries.removeValue(forKey:ObjectIdentifier(layer))
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        layer.setAffineTransform(.identity)
+        CATransaction.commit()
+    }
+    func update(position:CGFloat,displacement:CGFloat) {
+        // Pure rail position updates at rest must not wake every live asset.
+        let next=displacement==0 ? Sample():Sample(position:position,displacement:displacement)
+        guard sample != next else{return}
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        var stale:[ObjectIdentifier]=[]
+        for (key,entry) in entries {
+            guard let layer=entry.layer else{stale.append(key);continue}
+            layer.setAffineTransform(Self.pose(next,index:entry.index,weight:entry.weight,order:entry.order,reduced:entry.reduced).affine)
+        }
+        CATransaction.commit()
+        for key in stale {entries.removeValue(forKey:key)}
+        sample=next
+    }
+}
+
 struct NotebookPagerLayerProjection:ViewModifier {
-    @ObservedObject var motion:NotebookPagerMotion
+    @ObservedObject var driver:NotebookPagerLayerDriver
     let index:Int
-    let layer:PersonalLayer
+    let weight:CGFloat
     let order:Int
     let reduced:Bool
     func body(content:Content)->some View {
-        let distance=abs(CGFloat(index)-motion.sample.position)
-        let spring=NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-distance*0.23))
-        content.rotationEffect(.degrees(spring.rotation(layer,order:order)))
-            .offset(spring.offset(layer,order:order))
+        let pose=NotebookPagerLayerDriver.pose(driver.sample,index:index,weight:weight,order:order,reduced:reduced)
+        content.rotationEffect(.degrees(pose.angle)).offset(pose.offset)
     }
 }
 
@@ -241,6 +321,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     }
     @Published private(set) var sample = Sample()
     let window=NotebookPagerWindow()
+    let layerDriver=NotebookPagerLayerDriver()
     private weak var scroll: UIScrollView?
     private(set) var stripStart: CGFloat?
 
@@ -276,13 +357,18 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     }
     private var lastScrollActivity=ProcessInfo.processInfo.systemUptime
     private var preparationPaused=false
+    private var preparationQuietUntil:TimeInterval=0
+    func deferPreparation(until deadline:TimeInterval) {
+        preparationQuietUntil=max(preparationQuietUntil,deadline)
+    }
     func pausePreparation(_ paused:Bool) {
         guard paused != preparationPaused else{return}
         preparationPaused=paused;lastScrollActivity=ProcessInfo.processInfo.systemUptime
     }
     func canPrepare(index:Int)->Bool {
         guard !preparationPaused,scroll?.window != nil,!isScrolling,sample.displacement==0,
-              ProcessInfo.processInfo.systemUptime-lastScrollActivity>=0.35 else{return false}
+              ProcessInfo.processInfo.systemUptime-lastScrollActivity>=0.35,
+              ProcessInfo.processInfo.systemUptime>=preparationQuietUntil else{return false}
         return abs(CGFloat(index)-sample.position)<1.5
     }
     private var link: CADisplayLink?
@@ -294,11 +380,12 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     private var reduced = false
     private var planRevision:UInt64?
     private var planViewport=CGSize.zero
+    private var planPresentation:NotebookBrowsePresentation = .cards
     private var plans:[String:NotebookPagerPagePlan]=[:]
     private var planOrder:[String]=[]
-    func preparedPage(_ key:String,revision:UInt64,viewport:CGSize,build:()->NotebookPagerPagePlan)->NotebookPagerPagePlan {
-        if planRevision != revision || planViewport != viewport {
-            plans.removeAll();planOrder.removeAll();planRevision=revision;planViewport=viewport
+    func preparedPage(_ key:String,revision:UInt64,viewport:CGSize,presentation:NotebookBrowsePresentation = .cards,build:()->NotebookPagerPagePlan)->NotebookPagerPagePlan {
+        if planRevision != revision || planViewport != viewport || planPresentation != presentation {
+            plans.removeAll();planOrder.removeAll();planRevision=revision;planViewport=viewport;planPresentation=presentation
         }
         if let cached=plans[key] {return cached}
         let value=build()
@@ -311,6 +398,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         self.stride = max(1, stride); self.reduced = reduced
         if scroll === view, let link {
             if changed {
+                window.clearAdmission()
                 previousOffset = view.contentOffset.x + view.adjustedContentInset.left
                 spring = NotebookStickerSpring()
                 link.isPaused = false
@@ -322,7 +410,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         lastScrollActivity=ProcessInfo.processInfo.systemUptime
         previousOffset = view.contentOffset.x + view.adjustedContentInset.left
         sample = Sample(position: previousOffset / self.stride)
-        window.update(sample.position)
+        window.update(sample.position,settled:false)
         let display = CADisplayLink(target: self, selector: #selector(tick(_:)))
         display.add(to: .main, forMode: .common)
         link = display
@@ -341,6 +429,9 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         offsetObservation?.invalidate(); offsetObservation = nil
         link?.invalidate(); link = nil; scroll = nil
         previousTime = 0; spring = NotebookStickerSpring()
+        layerDriver.update(position:0,displacement:0)
+        window.clearAdmission()
+        preparationQuietUntil=0
     }
     @objc private func tick(_ display: CADisplayLink) {
         guard let scroll, scroll.window != nil else { stop(); return }
@@ -355,9 +446,11 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         if moving || spring.displacement != 0 || spring.velocity != 0 {
             lastScrollActivity=ProcessInfo.processInfo.systemUptime
         }
+        layerDriver.update(position:next.position,displacement:next.displacement)
         if next != sample { sample = next }
-        window.update(next.position)
-        if !moving && spring.displacement == 0 && spring.velocity == 0 { display.isPaused = true }
+        let settled = !moving && !scroll.isTracking && stripStart==nil
+        window.update(next.position,settled:settled)
+        if settled && spring.displacement == 0 && spring.velocity == 0 { display.isPaused = true }
     }
 }
 /// The native rail supplies real page targets and scroll physics; artwork
@@ -371,7 +464,9 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
     let keys:[String]
     let viewport:CGSize
     let reduced:Bool
+    let presentation:NotebookBrowsePresentation
     var playbackEnabled:Bool
+    let arrivalKey:String?
     let shelfMotion:NotebookReaderMotion
     let shelfFlightActive:Bool
     nonisolated var openingProgress:CGFloat
@@ -382,18 +477,19 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
     let revision:UInt64
     let prepare:(String)->NotebookPagerPagePlan
     let content:(String,Int,NotebookPagerPagePlan)->Content
-    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
-         revision:UInt64,shelfMotion:NotebookReaderMotion,shelfFlightActive:Bool,prepare:@escaping(String)->NotebookPagerPagePlan,@ViewBuilder content:@escaping(String,Int,NotebookPagerPagePlan)->Content) {
-        self.motion=motion;self._window=ObservedObject(wrappedValue:motion.window);self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
+    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,presentation:NotebookBrowsePresentation = .cards,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
+         arrivalKey:String?=nil,revision:UInt64,shelfMotion:NotebookReaderMotion,shelfFlightActive:Bool,prepare:@escaping(String)->NotebookPagerPagePlan,@ViewBuilder content:@escaping(String,Int,NotebookPagerPagePlan)->Content) {
+        self.motion=motion;self._window=ObservedObject(wrappedValue:motion.window);self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.presentation=presentation;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress;self.arrivalKey=arrivalKey
         self.revision=revision;self.shelfMotion=shelfMotion;self.shelfFlightActive=shelfFlightActive;self.prepare=prepare;self.content=content
     }
     private func plan(_ key:String)->NotebookPagerPagePlan {
-        motion.preparedPage(key,revision:revision,viewport:viewport){prepare(key)}
+        motion.preparedPage(key,revision:revision,viewport:viewport,presentation:presentation){prepare(key)}
     }
     var body:some View {
-        let stride=NotebookBrowseGeometry.stride(viewport.width, reduced:reduced)
+        let stride=NotebookBrowseGeometry.stride(viewport.width,reduced:reduced,presentation:presentation)
+        let radius:CGFloat=presentation == .fullScreen ? 1.8:3.4
         let indices=NotebookBrowseGeometry.visibleIndices(position:window.position,count:keys.count).filter {
-            abs(CGFloat($0)-window.position)<3.4
+            abs(CGFloat($0)-window.position)<radius
         }
         let prepared=Dictionary(uniqueKeysWithValues:indices.map{($0,plan(keys[$0]))})
         let widths=prepared.mapValues{ $0.size.width }
@@ -407,12 +503,12 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
                     let playback=NotebookPagePlayback.visible(distance:distance,opacity:1,enabled:playbackEnabled)
                     content(item.key,item.index,page)
                         .environment(\.notebookPagePlayback,playback)
-                        .environment(\.notebookArrivalEligible,abs(distance)<1.5)
+                        .environment(\.notebookArrivalEligible,window.arrivalIndex==item.index && arrivalKey==item.key)
                         .environment(\.notebookDefaultArrivalEnabled,!reduced)
                         .environment(\.journalMotionLoad,max(1,load))
-                        .environment(\.notebookPagerLayerContext,NotebookPagerLayerContext(motion:motion,index:item.index,reduced:reduced))
+                        .environment(\.notebookPagerLayerContext,NotebookPagerLayerContext(motion:motion,index:item.index,reduced:reduced,visibleMediaPriority:abs(distance)<0.75))
                         .modifier(NotebookProjectedCard(motion:motion,index:item.index,count:keys.count,viewport:viewport,
-                            pageWidth:page.size.width,widths:widths,reduced:reduced,opening:openingProgress,shelfMotion:shelfMotion,shelfFlightActive:shelfFlightActive))
+                            pageWidth:page.size.width,widths:widths,reduced:reduced,presentation:presentation,opening:openingProgress,shelfMotion:shelfMotion,shelfFlightActive:shelfFlightActive))
                 }
             }
         }.frame(width:max(stride,CGFloat(keys.count)*stride),height:viewport.height,alignment:.topLeading)
@@ -432,6 +528,7 @@ struct NotebookProjectedCard:ViewModifier {
     let pageWidth:CGFloat
     let widths:[Int:CGFloat]
     let reduced:Bool
+    let presentation:NotebookBrowsePresentation
     let opening:CGFloat
     @ObservedObject var shelfMotion:NotebookReaderMotion
     let shelfFlightActive:Bool
@@ -444,18 +541,36 @@ struct NotebookProjectedCard:ViewModifier {
         let distance=CGFloat(index)-position
         let reveal = HomeVisualGeometry.readerChrome(shelfFlightActive ? shelfMotion.sample.offset:opening)
         let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:reduced,
-            focusWidth:focus,pageWidth:pageWidth)
+            focusWidth:focus,pageWidth:pageWidth,presentation:presentation)
         // The solid cover owns the center during a shelf flight. Neighbors
         // enter from outside the viewport, never from underneath that cover.
         let weight = min(1,abs(distance))
-        let spread = (distance < 0 ? -1.0 : 1.0) * viewport.width * 0.25 * (1-reveal) * weight
-        content.modifier(NotebookPageLighting(projection:p,radius:HomeVisualGeometry.paperRadius(width:pageWidth)))
-            .opacity(p.opacity * Double(1 - (1-reveal)*weight))
-            .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width,reduced:reduced),y:viewport.height/2)
+        let spread = presentation == .fullScreen ? 0:(distance < 0 ? -1.0 : 1.0) * viewport.width * 0.25 * (1-reveal) * weight
+        content.modifier(NotebookPageLighting(projection:p,radius:presentation == .fullScreen ? 0:HomeVisualGeometry.paperRadius(width:pageWidth)))
+            .opacity(p.opacity * Double(presentation == .fullScreen ? reveal:(1 - (1-reveal)*weight)))
+            .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width,reduced:reduced,presentation:presentation),y:viewport.height/2)
             .offset(x:p.offset + spread)
             .zIndex(p.depth)
             .allowsHitTesting(p.opacity>0.03)
             .accessibilityHidden(p.opacity<=0.03)
+    }
+}
+
+/// One rail and one paper renderer for both modes; only native snapping
+/// and browse chrome differ. Full-screen paper retains its aspect ratio.
+struct NotebookBrowseSnap:ViewModifier {
+    let presentation:NotebookBrowsePresentation
+    @ViewBuilder func body(content:Content)->some View {
+        if presentation == .fullScreen {content.scrollTargetBehavior(.paging)}
+        else {content.scrollTargetBehavior(.viewAligned)}
+    }
+}
+struct NotebookBrowsePaperEdge:ViewModifier {
+    let presentation:NotebookBrowsePresentation
+    let width:CGFloat
+    @ViewBuilder func body(content:Content)->some View {
+        if presentation == .fullScreen {content.clipped()}
+        else {content.modifier(NotebookPaperEdge(radius:HomeVisualGeometry.paperRadius(width:width)))}
     }
 }
 
@@ -607,6 +722,16 @@ final class NotebookPlaybackContinuity {
     // Unlike a decoder cache, an authored arrival must not replay just
     // because many images were decoded. One timestamp per page/session.
     private var arrivalEpochs:[String:TimeInterval]=[:]
+    private var skippedArrivals:Set<String>=[]
+    private(set) var sessionID=UUID()
+    func arrivalSkipped(_ page:String)->Bool {skippedArrivals.contains(page)}
+    func skipArrival(_ page:String) {skippedArrivals.insert(page)}
+    func arrivalEpoch(_ page:String)->TimeInterval? {arrivalEpochs[page]}
+    func arrivalFinished(_ page:String,duration:Double,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->Bool {
+        if skippedArrivals.contains(page) {return true}
+        guard let epoch=arrivalEpochs[page] else{return false}
+        return now-epoch>=duration
+    }
     private var recent:[String]=[]
     private var frameKeys:[String:String]=[:]
     private let images=NSCache<NSString,UIImage>()
@@ -621,6 +746,9 @@ final class NotebookPlaybackContinuity {
     func beginArrival(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval {
         if let start=arrivalEpochs[page] {return start}
         arrivalEpochs[page]=now
+        if ProcessInfo.processInfo.environment["MOMENTS_PERF_TRACE"]=="1" {
+            JournalTrace.event("NotebookArrivalAdmitted")
+        }
         return now
     }
     func arrivalElapsed(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval? {
@@ -655,7 +783,8 @@ final class NotebookPlaybackContinuity {
         frameKeys.removeAll();recent.removeAll();images.removeAllObjects()
     }
     func reset() {
-        phases.reset();arrivalEpochs.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
+        sessionID=UUID()
+        phases.reset();arrivalEpochs.removeAll();skippedArrivals.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
     }
 }
 

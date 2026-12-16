@@ -9,11 +9,21 @@ final class HomeScrollMotion: ObservableObject {
     private weak var scroll: UIScrollView?
     private var observation: NSKeyValueObservation?
     private var previous: CGFloat?
+    private var directionOrigin:CGFloat?
+    private var originalDeceleration:UIScrollView.DecelerationRate?
+    private var currentDirection=0
 
-    func connect(_ view: UIScrollView) {
-        guard scroll !== view || observation == nil else { return }
+    func connect(_ view: UIScrollView,controlled:Bool=true) {
+        if scroll === view,observation != nil {
+            view.decelerationRate=controlled ? .init(rawValue:0.994):(originalDeceleration ?? .normal)
+            return
+        }
         stop()
         scroll = view
+        originalDeceleration=view.decelerationRate
+        // Keep the finger exactly attached to the native scroll position.
+        // Only shorten the release coast; no gesture proxy or manual offset.
+        if controlled {view.decelerationRate = .init(rawValue:0.994)}
         observation = view.observe(\.contentOffset, options: [.initial, .new]) { [weak self, weak view] _, _ in
             guard let view else { return }
             MainActor.assumeIsolated {
@@ -25,19 +35,31 @@ final class HomeScrollMotion: ObservableObject {
     func stop() {
         observation?.invalidate()
         observation = nil
+        if let originalDeceleration {scroll?.decelerationRate=originalDeceleration}
         scroll = nil
-        previous = nil
+        originalDeceleration=nil
+        previous = nil;directionOrigin=nil;currentDirection=0
+        if dockHidden {dockHidden=false}
     }
 
     private func sample(_ next: CGFloat) {
         guard next.isFinite else { return }
         let last = previous ?? next
         previous = next
-        if next < 32 || next < last - 1 {
-            if dockHidden { dockHidden = false }
-        } else if next > 64 && next > last + 1 {
-            if !dockHidden { dockHidden = true }
+        if next < 32 {
+            directionOrigin=next;currentDirection=0
+            if dockHidden {dockHidden=false}
+            return
         }
+        let delta=next-last
+        guard abs(delta)>0.5 else{return}
+        let direction=delta>0 ? 1:-1
+        if direction != currentDirection {
+            directionOrigin=last;currentDirection=direction
+        }
+        let travel=next-(directionOrigin ?? last)
+        if travel < -18 && dockHidden {dockHidden=false}
+        else if next>64 && travel>24 && !dockHidden {dockHidden=true}
     }
 }
 
@@ -68,7 +90,7 @@ struct HomeShelfPerspective: ViewModifier {
             let raw = enabled && !viewport.isEmpty ? min(1,max(0,(top-height*0.48)/(height*0.52))) : 0
             let f = raw * raw * (3 - 2 * raw)
             return surface
-                .opacity(Double(1-0.10*f))
+                .opacity(Double(1-0.20*f))
         }
     }
 }
@@ -86,9 +108,9 @@ struct HomeForegroundDepth:ViewModifier {
             let top=proxy.frame(in:.global).minY-viewport.minY
             let progress=enabled && !viewport.isEmpty ? min(1,max(0,-top/(height*0.30))):0
             let f=progress*progress*(3-2*progress)
-            return surface.scaleEffect(1-f*(isCalendar ? 0.025:0.045),anchor:.center)
-                .offset(y:f*(isCalendar ? 5:9))
-                .opacity(Double(1-f*(isCalendar ? 0.14:0.10)))
+            return surface.scaleEffect(1-f*(isCalendar ? 0.018:0.028),anchor:.center)
+                .offset(y:f*(isCalendar ? 3:5))
+                .opacity(Double(1-f*(isCalendar ? 0.12:0.08)))
         }
     }
 }
@@ -100,9 +122,9 @@ struct GlassDockPressStyle: ButtonStyle {
     let reduced: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduced ? 0.94 : 1)
-            .opacity(configuration.isPressed ? 0.84 : 1)
-            .animation(reduced ? nil : .spring(response:0.24,dampingFraction:0.78),value:configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduced ? 0.965 : 1)
+            .opacity(configuration.isPressed ? 0.92 : 1)
+            .animation(reduced ? nil : .spring(response:0.26,dampingFraction:0.9),value:configuration.isPressed)
     }
 }
 

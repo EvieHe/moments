@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreImage
 
 /// Same date/title hierarchy in the editable board, preview and exported paper.
 struct JournalPaperHeader: View {
@@ -102,6 +103,7 @@ struct JournalStaticCanvas: View {
     @Environment(\.notebookPagerLayerContext) private var pagerContext
     @Environment(\.journalMotionLoad) private var inheritedMotionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
+    @Environment(\.notebookArrivalPresentation) private var arrivalPhase
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -203,7 +205,8 @@ struct JournalStaticCanvas: View {
                     positioned(item,image:image,order:order,active:active)
                 }
             } else {
-                JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false) {image in
+                JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false,useMediumFallback:pagerContext != nil,
+                    speculative:pagerContext?.visibleMediaPriority == false) {image in
                     positioned(item,image:image,order:order,active:active)
                 }
             }
@@ -228,36 +231,67 @@ struct JournalStaticCanvas: View {
                               dynamicStore:(active || retain) ? store:nil,playDecoration:(playAuthoredEffects ?? playForeground) && item.motionPaused != true,
                               decorationSampleTime:sampleTime,playMedia:active)
         let stamp=CGSize(width:size.width*board.unit,height:size.height*board.unit)
-        return AnyView(preparedArtwork(art,item:item,image:image,stamp:stamp,alreadyTrimmed:alreadyTrimmed)
-            .frame(width:stamp.width,height:stamp.height,alignment:.top)
-            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
-            .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:order,enabled:sampleTime != nil ? !item.isDecoration:NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe),sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil,layer:item))
-            .journalRotatedArtwork(size:CGSize(width:size.width*board.unit,height:size.height*board.unit),angle:item.angle)
-            .modifier(NotebookReaderLayerInertia(layer:item,order:order))
+        return AnyView(presentedArtwork(art,item:item,image:image,stamp:stamp,alreadyTrimmed:alreadyTrimmed,order:order)
             .environment(\.notebookPlaybackScope,notebookPlaybackScope?.layer(item.id))
             .position(board.local(item.at)))
     }
 
-    /// Keep moving objects independent, but precompose their expensive
-    /// intrinsic artwork once. Rotation, reveal and inertia remain outside
-    /// the cached pixels, exactly as on the live path.
-    @ViewBuilder private func preparedArtwork(_ art:PaperObjectArt,item:PersonalLayer,image:UIImage?,stamp:CGSize,alreadyTrimmed:Bool)->some View {
+    private func livePresentation<Artwork:View>(_ art:Artwork,item:PersonalLayer,stamp:CGSize,order:Int)->some View {
+        art.frame(width:stamp.width,height:stamp.height,alignment:.top)
+            .journalReveal(item.isDecoration ? .immediate:revealPhase,style:.paper,order:order,recipe:page.revealRecipe)
+            .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:order,enabled:sampleTime != nil ? !item.isEmptyPhotoFrame:NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe),sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil,layer:item))
+            .journalRotatedArtwork(size:stamp,angle:item.angle)
+            .modifier(NotebookReaderLayerInertia(layer:item,order:order))
+    }
+
+    /// Preserve the exact original artwork, alpha, edge overflow, z-order and
+    /// geometry. A warm ordinary texture gets direct native layer transforms.
+    /// Complex/filter/mask/media cases retain their existing renderer.
+    @ViewBuilder private func presentedArtwork(_ art:PaperObjectArt,item:PersonalLayer,image:UIImage?,stamp:CGSize,alreadyTrimmed:Bool,order:Int)->some View {
         if let store,let preparationID,let pagerContext,readActions==nil,!rasterGrade,!alreadyTrimmed,sampleTime==nil,revealPhase == .immediate,
            JournalPreparedLayerRun.artworkEligible(item),
-           (item.isPhoto || item.isSticker),let image,
-           item.outlinePattern==nil,
-           item.displayShadow || item.material?.active==true || item.isPhoto || item.displayEdge != .original {
+           (!item.hasMedia || image != nil),item.outlinePattern==nil,
+           stamp.width>0,stamp.height>0,stamp.width.isFinite,stamp.height.isFinite,
+           page.pageGrade==nil,page.revealRecipe?.coastalWipe != true {
             let margin:CGFloat=24
             let extent=CGSize(width:stamp.width+2*margin,height:stamp.height+2*margin)
-            // Do not crop shadow/edge overflow at the intrinsic object frame.
-            JournalPreparedRaster(store:store,identity:preparationID+"|object|"+item.id.uuidString+"|"+String(image.cgImage?.width ?? 0)+"|"+String(image.cgImage?.height ?? 0),
-                signature:.objects([item]),size:extent,inputs:[],canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { _ in
+            let envelope=JournalArtworkRotationGeometry.envelope(stamp,angle:item.angle)
+            let track:NotebookArrivalTrack? = notebookPlaybackScope != nil && NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe)
+                ? NotebookArrivalTrack(recipe:page.revealRecipe,layer:item,order:order):nil
+            let identity=preparationID+"|object|"+item.id.uuidString+"|"+String(image?.cgImage?.width ?? 0)+"|"+String(image?.cgImage?.height ?? 0)
+            JournalPreparedRaster(store:store,identity:identity,signature:.objects([item]),size:extent,inputs:[],
+                canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},
+                priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)},
+                cachedArtwork:{texture in
+                    AnyView(NotebookPreparedTexture(image:texture,stamp:stamp,margin:margin,angle:item.angle,
+                        driver:pagerContext.motion.layerDriver,index:pagerContext.index,
+                        weight:NotebookStickerMotion.zero.weight(item,order:order),order:order,reduced:pagerContext.reduced,
+                        phase:arrivalPhase,track:track)
+                        .frame(width:max(1,envelope.width),height:max(1,envelope.height))
+                        .allowsHitTesting(false).accessibilityHidden(true))
+                }) { _ in
+                art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
+            } fallback: {
+                livePresentation(art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
+                    .frame(width:stamp.width,height:stamp.height,alignment:.center),
+                    item:item,stamp:stamp,order:order)
+            }
+        } else if let store,let preparationID,let pagerContext,readActions==nil,!rasterGrade,!alreadyTrimmed,sampleTime==nil,revealPhase == .immediate,
+                  JournalPreparedLayerRun.artworkEligible(item),(item.isPhoto || item.isSticker),let image,item.outlinePattern==nil,
+                  item.displayShadow || item.material?.active==true || item.isPhoto || item.displayEdge != .original {
+            // Wipes and page-wide grading use the existing SwiftUI texture
+            // path so their masks and color effects remain exact.
+            let margin:CGFloat=24
+            let extent=CGSize(width:stamp.width+2*margin,height:stamp.height+2*margin)
+            let raster=JournalPreparedRaster(store:store,identity:preparationID+"|object|"+item.id.uuidString+"|"+String(image.cgImage?.width ?? 0)+"|"+String(image.cgImage?.height ?? 0),
+                signature:.objects([item]),size:extent,inputs:[],canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},
+                priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { _ in
                 art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
             } fallback: {
                 art.frame(width:stamp.width,height:stamp.height,alignment:.top).padding(margin)
             }
-            .frame(width:stamp.width,height:stamp.height,alignment:.center)
-        } else {readerArtwork(art,item:item,image:image)}
+            livePresentation(raster.frame(width:stamp.width,height:stamp.height,alignment:.center),item:item,stamp:stamp,order:order)
+        } else {livePresentation(readerArtwork(art,item:item,image:image),item:item,stamp:stamp,order:order)}
     }
 
     @ViewBuilder private func readerArtwork<Art:View>(_ art:Art,item:PersonalLayer,image:UIImage?)->some View {
@@ -336,7 +370,7 @@ struct JournalCoverPreview: View {
                 let extent=page.boardExtent()
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
-                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface,preparationID:page.paperRatio != nil && pagerContext != nil ? day:nil,miniature:miniature)
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface,preparationID:pagerContext != nil ? day:nil,miniature:miniature)
                     .background {
                         if let pagerContext,page.basePaperMaterial?.active == true {
                             JournalPreparedRaster(store:store,identity:day+"|base|"+theme.rawValue,signature:.surface(page),size:board.size,inputs:[],canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { _ in
@@ -405,6 +439,97 @@ struct NotebookPagerPaper:View,Equatable {
     }
 }
 
+/// A tiny, preblurred still for the immersive rail. Immutable media digests
+/// share the same bounded cache; no full-resolution image, video or blur
+/// filter is evaluated during a scroll sample.
+@MainActor
+private final class NotebookAmbientRaster {
+    static let shared=NotebookAmbientRaster()
+    private let cache=NSCache<NSString,UIImage>()
+    private lazy var context=CIContext(options:[.useSoftwareRenderer:true])
+    private init(){cache.countLimit=48;cache.totalCostLimit=512*1024}
+    func cached(_ key:String)->UIImage? {cache.object(forKey:key as NSString)}
+    func image(_ source:UIImage,key:String)->UIImage? {
+        if let cached=cached(key) {return cached}
+        guard source.size.width>0,source.size.height>0 else{return nil}
+        // Draw oriented pixels at a maximum edge of 48px, then apply a
+        // strong Gaussian blur once; Core Animation scales the static result.
+        let scale=48/max(source.size.width,source.size.height)
+        let size=CGSize(width:max(1,(source.size.width*scale).rounded()),height:max(1,(source.size.height*scale).rounded()))
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        let small=UIGraphicsImageRenderer(size:size,format:format).image{_ in
+            source.draw(in:CGRect(origin:.zero,size:size))
+        }
+        guard let cg=small.cgImage else{return nil}
+        let input=CIImage(cgImage:cg)
+        let blurred=input.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:10.0]).cropped(to:input.extent)
+        guard let output=context.createCGImage(blurred,from:input.extent) else{return nil}
+        let result=UIImage(cgImage:output)
+        cache.setObject(result,forKey:key as NSString,cost:output.bytesPerRow*output.height)
+        return result
+    }
+}
+
+@MainActor
+private struct NotebookImmersiveBackdrop:View {
+    let page:PersonalPage
+    let theme:PaperTheme
+    let store:PersonalStore
+    let viewport:CGSize
+    @State private var loaded:UIImage?
+    @State private var loadedKey:String?
+    @Environment(\.accessibilityReduceTransparency) private var reduced
+    private var mediaKey:String? {
+        // Use only media already visible on this paper; never expose an
+        // untrimmed sticker's original photo or hidden/off-paper objects.
+        page.paperBackground?.still ?? page.items.first(where:{$0.isPhoto && $0.hasMedia})?.sticker
+    }
+    private var paperTone:Color {page.paperColor?.color ?? theme.tint}
+    var body:some View {
+        let key=mediaKey
+        ZStack {
+            paperTone
+            LinearGradient(colors:[paperTone,theme.ink.opacity(0.32)],startPoint:.top,endPoint:.bottom)
+            if !reduced,let key,let image=NotebookAmbientRaster.shared.cached(key) ?? (loadedKey==key ? loaded:nil) {
+                Image(uiImage:image).resizable().interpolation(.high).scaledToFill()
+                    .frame(width:viewport.width,height:viewport.height)
+                    .clipped().opacity(0.84)
+            }
+            LinearGradient(colors:[Color.black.opacity(0.16),.clear,Color.black.opacity(0.20)],
+                startPoint:.top,endPoint:.bottom)
+        }
+        .frame(width:viewport.width,height:viewport.height)
+        .clipped()
+        .allowsHitTesting(false).accessibilityHidden(true)
+        .task(id:reduced ? nil:key) {
+            loaded=nil;loadedKey=nil
+            guard !reduced,let key else{return}
+            if let cached=NotebookAmbientRaster.shared.cached(key) {loaded=cached;loadedKey=key;return}
+            guard let image=await store.thumbnail(key,tier:.small),!Task.isCancelled else{return}
+            loaded=NotebookAmbientRaster.shared.image(image,key:key);loadedKey=key
+        }
+    }
+}
+
+/// Keep the paper's own measured frame/interaction inside a full-width
+/// screen slot. Ambient pixels travel with the corresponding page, never
+/// jump on a change of the selected ID.
+struct NotebookImmersivePageSurface:ViewModifier {
+    let presentation:NotebookBrowsePresentation
+    let viewport:CGSize
+    let page:PersonalPage
+    let theme:PaperTheme
+    let store:PersonalStore
+    @ViewBuilder func body(content:Content)->some View {
+        if presentation == .fullScreen {
+            content.frame(width:viewport.width,height:viewport.height)
+                .background {
+                    NotebookImmersiveBackdrop(page:page,theme:theme,store:store,viewport:viewport)
+                }
+        } else {content}
+    }
+}
+
 /// A single inert moving sheet for ordinary cover navigation. The actual
 /// destination canvas is already at its final geometry: capture and editing
 /// never inherit this animation's coordinate transform.
@@ -419,6 +544,7 @@ struct JournalCoverFlight: View, Animatable {
     // Only the value-semantic animation scalar is nonisolated.
     // Reading the store and constructing the view remain on the main actor.
     nonisolated var progress: CGFloat
+    var sourcePresentation:NotebookBrowsePresentation = .cards
     nonisolated var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
@@ -430,7 +556,7 @@ struct JournalCoverFlight: View, Animatable {
         // Keep the paper layout/asset tier stable during the shared-element flight.
         let base=CGSize(width:max(1,destination.width),height:max(1,destination.height))
         let sx=rect.width/base.width,sy=rect.height/base.height
-        let sourceRadius=HomeVisualGeometry.paperRadius(width:source.width)
+        let sourceRadius=sourcePresentation == .fullScreen ? 0:HomeVisualGeometry.paperRadius(width:source.width)
         let destinationRadius:CGFloat=page.paperRatio == nil ? 0:HomeVisualGeometry.paperRadius(width:destination.width,reading:1)
         let radius: CGFloat = (sourceRadius*(1-q)+destinationRadius*q)/max(0.01,min(sx,sy))
         JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true,playBackground:true,playbackSurface:.notebookPager)

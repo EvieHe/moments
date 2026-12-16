@@ -66,6 +66,7 @@ struct PersonalRoot: View {
     @GestureState private var librarySwipeOffset:CGFloat=0
     @State private var legacyPaperPrompt:String?
     @AppStorage("momentsStickerColumns") private var libraryColumns = 4
+    @AppStorage("moments.notebook.browse.presentation") private var notebookBrowsePresentation:NotebookBrowsePresentation = .cards
     @State private var libraryMorph=DensityMorphFeedback()
     @State private var libraryMorphing=false
     @State private var libraryMorphID=UUID()
@@ -928,7 +929,8 @@ struct PersonalRoot: View {
     private var homeInk: Color { spacePalette?.foreground(for:homeAppearance) ?? (homeAppearance.source == .original ? MomentGlassChrome.ink : homeAppearance.ink) }
     private var homeShelfInk: Color { homeInk }
     private var libraryInk:Color {spacePalette?.foreground(for:libraryAppearance) ?? libraryAppearance.ink}
-    private var spaceDockInk:Color {MomentGlassChrome.ink}
+    private var dockDarkSurface:Bool {MomentGlassChrome.darkSurface(tab == .time ? homeAppearance:libraryAppearance)}
+    private var spaceDockInk:Color {MomentGlassChrome.foreground(selected:false,darkSurface:dockDarkSurface)}
     private let calendarBanner = Color(red: 242.0/255, green: 240.0/255, blue: 236.0/255)
 
     var body: some View {
@@ -1152,8 +1154,10 @@ struct PersonalRoot: View {
                             notebookFlightNeighbors(flight,progress:progress)
                             JournalCoverFlight(day: flight.origin.day, page: flight.page, theme: flight.theme, store: store,
                                                source: flight.origin.rect,
-                                               destination: flight.readerRect, progress: progress)
+                                               destination: flight.readerRect, progress: progress,
+                                               sourcePresentation:notebookBrowsePresentation)
                                 .environment(\.notebookPlaybackScope,notebookPlaybackScope(flight.origin.day))
+                                .environment(\.notebookArrivalEligible,false)
                         }
                         .modifier(NotebookReaderReturnLift(progress:progress,enabled:flight.upwardReturn))
                     }
@@ -1163,7 +1167,11 @@ struct PersonalRoot: View {
             if let flight = homeNotebookFlight, !reduceMotion {
                 GeometryReader { geometry in
                     let viewport=CGRect(origin:.zero,size:geometry.size)
-                    let inner=flight.innerRect ?? notebookFlightInnerRect(flight.page,viewport:viewport)
+                    let immersiveViewport=NotebookBrowseGeometry.screenViewport(in:viewport,
+                        top:geometry.safeAreaInsets.top,bottom:geometry.safeAreaInsets.bottom,
+                        leading:geometry.safeAreaInsets.leading,trailing:geometry.safeAreaInsets.trailing)
+                    let inner=flight.innerRect ?? notebookFlightInnerRect(flight.page,viewport:
+                        immersiveNotebookBrowse ? immersiveViewport:viewport)
                     NotebookCoverProgressView(motion:shelfMotion) {progress in
                         NotebookCoverOpening(source:flight.origin.rect,inner:inner,progress:progress) {
                             flight.coverArt
@@ -1171,7 +1179,8 @@ struct PersonalRoot: View {
                             if let key=flight.page,let artwork=flight.artwork {
                                 JournalCoverPreview(day:key,page:artwork,theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
                                     .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
-                                    .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.paperRadius(width:inner.width)))
+                                    .environment(\.notebookArrivalEligible,false)
+                                    .modifier(NotebookBrowsePaperEdge(presentation:notebookBrowsePresentation,width:inner.width))
                             } else {Color.clear}
                         }
                     }
@@ -2331,7 +2340,7 @@ struct PersonalRoot: View {
     }
 
     private var navigation: AnyView {
-        let bar = MomentGlassSelectionGroup(nativeGlass:!reduceTransparency) { namespace in
+        let bar = MomentGlassSelectionGroup(nativeGlass:false) { namespace in
             HStack(spacing: 8) {
             navigationItem(.time,namespace:namespace)
             Button { beginGlobalCapture() } label: {
@@ -2339,10 +2348,9 @@ struct PersonalRoot: View {
                     .foregroundStyle(spaceDockInk)
                     .frame(width: 54, height: 54)
                     .background {
-                        if reduceTransparency {Circle().fill(MomentGlassChrome.backing)}
-                        else {Circle().fill(.regularMaterial).overlay {Circle().fill(MomentGlassChrome.backing.opacity(0.78)).allowsHitTesting(false)}}
+                        Circle().fill(Color.white.opacity(reduceTransparency ? 0.85:0.24))
                     }
-                    .overlay {Circle().strokeBorder(.white.opacity(0.65),lineWidth:1)}
+                    .overlay {Circle().strokeBorder(MomentGlassChrome.edge(darkSurface:dockDarkSurface),lineWidth:0.65)}
             }
             .buttonStyle(GlassDockPressStyle(reduced:reduceMotion))
             .accessibilityLabel(studioText("创作","Create"))
@@ -2353,12 +2361,13 @@ struct PersonalRoot: View {
         .padding(.horizontal,8)
         .padding(.vertical,6)
         .background {
-            if reduceTransparency {Capsule().fill(MomentGlassChrome.backing)}
-            else {Capsule().fill(.ultraThinMaterial).overlay {Capsule().fill(MomentGlassChrome.backing.opacity(0.62)).allowsHitTesting(false)}}
+            // One shared light material; the + and selection sit inside it.
+            // Never stack dark/opaque button plates over the glass dock.
+            if !reduceTransparency {Capsule().fill(.ultraThinMaterial).environment(\.colorScheme,.light)}
+            Capsule().fill(MomentGlassChrome.surface(darkSurface:dockDarkSurface,reduced:reduceTransparency))
         }
-        .overlay {Capsule().strokeBorder(.white.opacity(0.62),lineWidth:1).allowsHitTesting(false)}
-        .shadow(color:.black.opacity(0.10),radius:12,x:0,y:5)
-        .shadow(color:.black.opacity(reduceTransparency ? 0:0.085),radius:9,y:4)
+        .overlay {Capsule().strokeBorder(MomentGlassChrome.edge(darkSurface:dockDarkSurface),lineWidth:0.7).allowsHitTesting(false)}
+        .shadow(color:.black.opacity(reduceTransparency ? 0:0.045),radius:8,x:0,y:3)
         .padding(.horizontal,28)
         .environment(\.colorScheme,.light)
         .animation(reduceMotion ? nil:.spring(response:0.34,dampingFraction:0.86),value:tab)
@@ -2388,12 +2397,13 @@ struct PersonalRoot: View {
             withAnimation(JournalMotion.local(reduced: reduceMotion)) { tab = item }
         } label: {
             MomentIcon(item.icon, selected: tab == item, size: 26)
-                .foregroundStyle(spaceDockInk)
+                .foregroundStyle(MomentGlassChrome.foreground(selected:tab==item,darkSurface:dockDarkSurface))
+                .animation(nil,value:tab==item)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background {
                     if tab == item {
                         MomentGlassSelectionIndicator(tint:spacePalette?.accent.color ?? spaceDockInk,
-                            namespace:namespace,nativeGlass:!reduceTransparency)
+                            namespace:namespace,nativeGlass:false,darkSurface:dockDarkSurface)
                     }
                 }
                 .contentShape(Rectangle())
@@ -2471,7 +2481,7 @@ struct PersonalRoot: View {
                         CaptureScrollProbe(tracksLayout: true) { scroll in
                             guard capture.route == .home, activeBook == nil, tab == .time else { return }
                             calendarScrollMemory.connect(scroll)
-                            homeScrollMotion.connect(scroll)
+                            homeScrollMotion.connect(scroll,controlled:homeMotionEnabled)
                         }
                     }
                 }
@@ -2580,7 +2590,8 @@ struct PersonalRoot: View {
                 .modifier(HomeForegroundDepth(enabled:homeMotionEnabled && capture.held == nil,viewport:dailyRibbonHostViewport,isCalendar:true))
             StartupDeferredView { AnyView(dailyBanner) }
                 .modifier(HomeForegroundDepth(enabled:homeMotionEnabled && capture.held == nil,viewport:dailyRibbonHostViewport,isCalendar:false))
-        }.padding(.bottom,4))
+        }.padding(.bottom,4)
+            .frame(minHeight:HomeVisualGeometry.firstScreenMinimumHeight(viewportHeight),alignment:.top))
     }
 
     private func homeCalendarGridHeight(rows: Int) -> CGFloat {
@@ -3356,9 +3367,9 @@ struct PersonalRoot: View {
     }
 
     private func notebookFlightInnerRect(_ key:String?, viewport:CGRect)->CGRect {
-        let area=NotebookBrowseGeometry.viewport(in:viewport,stripHeight:bookStripHeight(in:viewport.size))
+        let area=immersiveNotebookBrowse ? viewport:NotebookBrowseGeometry.viewport(in:viewport,stripHeight:bookStripHeight(in:viewport.size))
         let extent=key.map { store.displayPage($0).compositionExtent() }
-        return NotebookBrowseGeometry.paperRect(in:area,extent:CGSize(width:extent?.width ?? 340,height:extent?.height ?? 453),pageCount:bookKeys.count)
+        return NotebookBrowseGeometry.paperRect(in:area,extent:CGSize(width:extent?.width ?? 340,height:extent?.height ?? 453),pageCount:bookKeys.count,presentation:notebookBrowsePresentation)
     }
 
     private func runHomeNotebookFlight(_ origin:HomeNotebookOrigin,page:String?,opening:Bool,inner:CGRect?,interactive:Bool=false) {
@@ -3446,7 +3457,7 @@ struct PersonalRoot: View {
     private var bookKeys: [String] { activeBook.map { store.pageKeys($0) } ?? [] }
 
     private func bookStripHeight(in size: CGSize) -> CGFloat {
-        NotebookStripGeometry.height(viewport:size,count:bookKeys.count,density:bookDensity)
+        notebookBrowsePresentation == .fullScreen ? 0:NotebookStripGeometry.height(viewport:size,count:bookKeys.count,density:bookDensity)
     }
 
     private var bookBrowser: AnyView {
@@ -3455,8 +3466,12 @@ struct PersonalRoot: View {
         })
     }
 
+    private var immersiveNotebookBrowse:Bool {
+        notebookBrowsePresentation == .fullScreen && bookDensity == 1 && !bookKeys.isEmpty
+    }
+
     private func bookBrowserContent(stripHeight: CGFloat) -> AnyView {
-        AnyView(VStack(spacing: 10) {
+        let header=AnyView(
             HStack {
                 tool("chevron.left", "Back to journal") {
                     closeNotebook()
@@ -3481,6 +3496,8 @@ struct PersonalRoot: View {
             }.padding(.horizontal, 12)
                 .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
                 .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
+        )
+        let pages=AnyView(Group {
             if bookKeys.isEmpty {
                 VStack(spacing: 12) {
                     Spacer()
@@ -3508,6 +3525,8 @@ struct PersonalRoot: View {
                     })
  
             }
+        })
+        let footer=AnyView(
             VStack(spacing:0) {
                 if stripHeight > 0 {
                     NotebookPageStrip(motion:notebookPagerMotion,keys:bookKeys,store:store,
@@ -3523,7 +3542,36 @@ struct PersonalRoot: View {
             }
             .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
             .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
-        }.foregroundStyle(.white)
+        )
+        // In immersive mode only the pager extends under the system bars.
+        // The original controls remain safe-area overlays, never layout
+        // reservations. Neither mode introduces another navigation level.
+        let layout=AnyView(Group {
+            if immersiveNotebookBrowse {
+                ZStack {
+                    pages.ignoresSafeArea(.container,edges:.all)
+                    VStack(spacing:0) {
+                        header
+                            .background {
+                                Capsule().fill(Color.black.opacity(reduceTransparency ? 0.95:0.70))
+                                    .allowsHitTesting(false)
+                            }
+                            .padding(.horizontal,12)
+                        Spacer(minLength:0)
+                        footer
+                            .background {
+                                Capsule().fill(Color.black.opacity(reduceTransparency ? 0.95:0.70))
+                                    .allowsHitTesting(false)
+                            }
+                            .padding(.horizontal,12)
+                    }
+                    .padding(.top,4)
+                }
+            } else {
+                VStack(spacing:10) {header;pages;footer}
+            }
+        }.foregroundStyle(.white))
+        return AnyView(layout
         .allowsHitTesting(homeNotebookFlight==nil)
         .overlay {
             if homeNotebookFlight != nil {Color.clear.contentShape(Rectangle()).accessibilityHidden(true)}
@@ -3581,8 +3629,18 @@ struct PersonalRoot: View {
     private var notebookNavigation: some View {
         HStack {
             Menu {
-                ForEach(1...4, id: \.self) { count in
-                    Button(count == 1 ? MomentL10n.text("Single page") : MomentL10n.format("%lld columns", Int64(count))) {
+                Button {
+                    selectNotebookPresentation(.cards)
+                } label:{
+                    Label(studioText("卡片翻页","Card paging"),systemImage:bookDensity==1 && notebookBrowsePresentation == .cards ? "checkmark":"rectangle.on.rectangle")
+                }.accessibilityIdentifier("notebook-presentation-cards")
+                Button {
+                    selectNotebookPresentation(.fullScreen)
+                } label:{
+                    Label(studioText("全屏翻页","Full-screen paging"),systemImage:bookDensity==1 && notebookBrowsePresentation == .fullScreen ? "checkmark":"rectangle")
+                }.accessibilityIdentifier("notebook-presentation-fullscreen")
+                ForEach(2...4, id: \.self) { count in
+                    Button(MomentL10n.format("%lld columns", Int64(count))) {
                         changeBookDensity(count)
                     }
                 }
@@ -3616,6 +3674,27 @@ struct PersonalRoot: View {
         withAnimation(bookMorphing || reduceMotion ? nil:.easeOut(duration:0.22)) { bookDensity=next }
     }
 
+    private func selectNotebookPresentation(_ value:NotebookBrowsePresentation) {
+        guard canDismissNotebookBrowser,!notebookPagerMotion.isScrolling else{return}
+        updateNotebookPresentation(value,showSinglePage:true)
+    }
+
+    private func updateNotebookPresentation(_ value:NotebookBrowsePresentation,showSinglePage:Bool) {
+        guard value != notebookBrowsePresentation || (showSinglePage && bookDensity != 1) else{return}
+        let key=currentCover ?? bookKeys.first
+        let anchor=activeBook != nil && (showSinglePage || bookDensity==1)
+        var tx=Transaction(animation:nil);tx.disablesAnimations=true
+        withTransaction(tx) {
+            notebookBrowsePresentation=value
+            if anchor {
+                notebookFrameCache.values=[:]
+                currentCover=key
+                bookDensity=1
+                bookFocusRequest=key.map{NotebookFocusRequest(key:$0,density:1)}
+            }
+        }
+    }
+
     private func bookScrollBinding(_ density: Int) -> Binding<String?> {
         Binding(get: { currentCover }, set: { key in
             // A disappearing ScrollView can report nil or a stale first row.
@@ -3634,7 +3713,8 @@ struct PersonalRoot: View {
             ScrollViewReader { proxy in
                 Group {
                     if density == 1 {
-                        let stride = NotebookBrowseGeometry.stride(geometry.size.width,reduced:!homeMotionEnabled)
+                        let presentation=notebookBrowsePresentation
+                        let stride = NotebookBrowseGeometry.stride(geometry.size.width,reduced:!homeMotionEnabled,presentation:presentation)
                         ScrollView(.horizontal) {
                             LazyHStack(spacing: 0) {
                                 ForEach(keys,id:\.self) { key in
@@ -3643,13 +3723,13 @@ struct PersonalRoot: View {
                                 }
                             }.scrollTargetLayout()
                                 .overlay(alignment:.topLeading) {
-                                    NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:!homeMotionEnabled,
+                                    NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:!homeMotionEnabled,presentation:presentation,
                                         playbackEnabled:!reduceMotion && scenePhase == .active && !bookMorphing && capture.route == .home && capture.held == nil && !settings && coverAppearanceRef == nil && coverFlight == nil && homeNotebookFlight == nil,
-                                        openingProgress:notebookEnvironmentProgress,revision:store.contentRevision,shelfMotion:shelfMotion,shelfFlightActive:homeNotebookFlight != nil,
+                                        openingProgress:notebookEnvironmentProgress,arrivalKey:currentCover,revision:store.contentRevision,shelfMotion:shelfMotion,shelfFlightActive:homeNotebookFlight != nil,
                                         prepare:{ key in
                                             let page=store.displayPage(key)
                                             let extent=page.compositionExtent()
-                                            let size=NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height),pageCount:keys.count)
+                                            let size=NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height),pageCount:keys.count,presentation:presentation)
                                             let count=page.items.filter {
                                                 JournalPlaybackBudget.playsInReader($0) || JournalPlaybackBudget.playsAuthoredEffect($0)
                                             }.count+(page.paperBackground?.movie != nil ? 1:0)
@@ -3671,6 +3751,8 @@ struct PersonalRoot: View {
                                                 if !bookMorphing && !bookTouches.blocked { pageActions(key) }
                                             }
                                             .background { notebookFrame(key) }
+                                            .modifier(NotebookImmersivePageSurface(presentation:presentation,
+                                                viewport:geometry.size,page:plan.page,theme:theme,store:store))
                                         }
                                 }
                                 .background {
@@ -3680,7 +3762,7 @@ struct PersonalRoot: View {
                                 }
                         }
                         .contentMargins(.horizontal,max(0,(geometry.size.width-stride)/2),for:.scrollContent)
-                        .scrollTargetBehavior(.viewAligned)
+                        .modifier(NotebookBrowseSnap(presentation:presentation))
                         .scrollPosition(id: bookScrollBinding(density), anchor: .center)
                         .scrollIndicators(.hidden).personalRegion(.coverViewport)
                         .onDisappear { notebookPagerMotion.stop() }
@@ -3915,7 +3997,7 @@ struct PersonalRoot: View {
                         .equatable()
                         .environment(\.notebookPlaybackScope,notebookPlaybackScope(day))
                         .id(day)
-                        .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.paperRadius(width:plan.size.width)))
+                        .modifier(NotebookBrowsePaperEdge(presentation:notebookBrowsePresentation,width:plan.size.width))
                 }
             }
             .frame(width:plan.size.width,height:plan.size.height)
@@ -4063,7 +4145,7 @@ struct PersonalRoot: View {
 
     private func collectionTabs(inTray: Bool,target:Bool=false) -> some View {
         ScrollView(.horizontal) {
-            MomentGlassSelectionGroup(nativeGlass:!reduceTransparency && !target && !inTray) { namespace in
+            MomentGlassSelectionGroup(nativeGlass:false) { namespace in
             HStack(spacing: 8) {
                 collectionTab(nil, name: MomentL10n.text("All"), samples: [], inTray: inTray,target:target,namespace:namespace)
                 collectionTab(StickerLibraryScope.defaultID,name:MomentL10n.text("Default"),samples:[],inTray:inTray,target:target,namespace:namespace)
@@ -4075,9 +4157,14 @@ struct PersonalRoot: View {
                     Button {
                         collectionEditID = nil; collectionName = ""; collectionNameOpen = true
                     } label: {
+                        let dark=MomentGlassChrome.darkSurface(libraryAppearance)
                         MomentIcon("plus", size: 18)
+                            .foregroundStyle(MomentGlassChrome.foreground(selected:false,darkSurface:dark))
                             .frame(width: 44, height: 46)
-                            .background(browseTile, in: Capsule())
+                            .background {
+                                MomentGlassCapsule(active:false,tint:theme.tint,control:ivory,
+                                    reducedTransparency:reduceTransparency,darkSurface:dark)
+                            }
                     }.buttonStyle(.plain).accessibilityLabel("New collection").accessibilityIdentifier("library-new-collection")
                 }
             }
@@ -4115,6 +4202,7 @@ struct PersonalRoot: View {
         let requested = target ? targetCollectionID : inTray ? trayCollectionID : collectionID
         let active = validCollectionScope(requested)
         let palette = !inTray && !target ? spacePalette:nil
+        let darkSurface = !inTray && !target && MomentGlassChrome.darkSurface(libraryAppearance)
         return Button {
             if target { capture.activateTarget(.collection(id));return }
             if inTray { trayCollectionID = id; trayAnchor = nil }
@@ -4130,20 +4218,21 @@ struct PersonalRoot: View {
                 if !samples.isEmpty {
                     HStack(spacing: -9) {
                         ForEach(samples) { item in
-                            CollectionStickerArtwork(store:store,id:item.id,tier:.small,widthScale:0.15).frame(width:28,height:31)
+                            CollectionStickerArtwork(store:store,id:item.id,tier:.small,widthScale:0.15,surfaceBackdrop:false).frame(width:28,height:31)
                         }
                     }.accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(MomentGlassChrome.ink)
+            .foregroundStyle(MomentGlassChrome.foreground(selected:active==id && (!target || capture.hoveredAction != .collection(id)),darkSurface:darkSurface))
+            .animation(nil,value:active==id)
             .padding(.horizontal, 14)
             .frame(height: 46)
             .background {
-                MomentGlassCapsule(active:target && active==id,tint:palette?.tint.color ?? theme.tint,
-                    control:palette?.control.color ?? ivory,reducedTransparency:reduceTransparency || target || inTray)
+                MomentGlassCapsule(active:target && active==id && capture.hoveredAction != .collection(id),tint:palette?.tint.color ?? theme.tint,
+                    control:palette?.control.color ?? ivory,reducedTransparency:reduceTransparency || target || inTray,darkSurface:darkSurface)
                 if !target && active==id {
                     MomentGlassSelectionIndicator(tint:palette?.tint.color ?? theme.tint,
-                        namespace:namespace,nativeGlass:!reduceTransparency && !inTray)
+                        namespace:namespace,nativeGlass:false,darkSurface:darkSurface)
                 }
                 if target && capture.hoveredAction == .collection(id) {Capsule().fill(theme.tint.opacity(0.65))}
             }
@@ -4712,7 +4801,7 @@ struct PersonalRoot: View {
         let extent = page.compositionExtent()
         let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:fitViewport)/max(1,extent.width))
         return AnyView(NotebookReadPaper(page:page,board:board,theme:theme,store:store,play:notebookReaderSession && !reduceMotion)
-            .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:notebookReaderSession))
+            .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:false))
             .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(key):nil)
             .environment(\.notebookDefaultArrivalEnabled,homeMotionEnabled)
             .frame(maxWidth:.infinity,alignment:.top)
@@ -6335,7 +6424,7 @@ struct PersonalRoot: View {
 
     private func paperReveal(_ layer:PersonalLayer,day:String)->JournalRevealPhase {
         guard capture.route == .paper(day),capture.held == nil,!paperPinching,
-              !paperTouches.blocked,selection == nil,!typing,!layer.isDecoration else { return .immediate }
+              !paperTouches.blocked,selection == nil,!typing,!layer.isEmptyPhotoFrame else { return .immediate }
         if editing {
             if (editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio),revealReplay != nil {
                 return .arrival
@@ -6347,7 +6436,7 @@ struct PersonalRoot: View {
         }
         // A notebook transition already presented the completed sheet.
         // Never start its authored arrival recipe again on a reader remount.
-        return notebookReaderSession ? .immediate:.reveal
+        return notebookReaderSession || layer.isDecoration ? .immediate:.reveal
     }
 
     @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
@@ -12121,6 +12210,11 @@ struct PersonalRoot: View {
                         DefaultPaperSettings(store:store,sampleDay:orderedDays.first)
                     } label:{Label(studioText("默认纸张","Default paper"),systemImage:"book")}
                     .accessibilityIdentifier("settings-default-paper")
+                    Picker(studioText("手帐浏览","Notebook browsing"),selection:Binding(
+                        get:{notebookBrowsePresentation},set:{updateNotebookPresentation($0,showSinglePage:false)})) {
+                        Text(studioText("卡片翻页","Card paging")).tag(NotebookBrowsePresentation.cards)
+                        Text(studioText("全屏翻页","Full-screen paging")).tag(NotebookBrowsePresentation.fullScreen)
+                    }.accessibilityIdentifier("settings-notebook-presentation")
                     Toggle(studioText("空间动效","Spatial motion"),isOn:Binding(
                         get:{homeAppearance.motion},set:{value in perform {try store.setSpatialMotion(value)}}
                     )).accessibilityIdentifier("settings-spatial-motion")
@@ -12401,7 +12495,7 @@ struct PersonalRoot: View {
     private func preparedCoverFlight(_ origin:CoverOrigin,readerRect:CGRect,upwardReturn:Bool)->CoverFlight {
         let keys=bookKeys
         var neighbors:[CoverFlightNeighbor]=[]
-        if let index=keys.firstIndex(of:origin.day) {
+        if notebookBrowsePresentation == .cards,let index=keys.firstIndex(of:origin.day) {
             for i in max(0,index-2)..<min(keys.count,index+3) where i != index {
                 let key=keys[i],page=store.displayPage(key),extent=page.compositionExtent()
                 let size=NotebookBrowseGeometry.paperSize(in:origin.viewport.size,extent:CGSize(width:extent.width,height:extent.height))
@@ -12420,6 +12514,7 @@ struct PersonalRoot: View {
                                     playBackground:abs(d)<1.5 && !reduceMotion,playbackSurface:.notebookPager,
                                     playForeground:abs(d)<1.5 && !reduceMotion,playAuthoredEffects:abs(d)<2.25 && !reduceMotion)
                     .environment(\.notebookPlaybackScope,notebookPlaybackScope(neighbor.key))
+                    .environment(\.notebookArrivalEligible,false)
             }
             .zIndex(-Double(abs(d)))
         }
@@ -12428,7 +12523,7 @@ struct PersonalRoot: View {
     private func notebookReaderOrigin(_ day:String)->CoverOrigin? {
         guard let frame=notebookReaderViewport, bookKeys.contains(day) else{return nil}
         let extent=store.displayPage(day).compositionExtent()
-        let rect=NotebookBrowseGeometry.paperRect(in:frame,extent:CGSize(width:extent.width,height:extent.height),pageCount:bookKeys.count)
+        let rect=NotebookBrowseGeometry.paperRect(in:frame,extent:CGSize(width:extent.width,height:extent.height),pageCount:bookKeys.count,presentation:notebookBrowsePresentation)
         return CoverOrigin(day:day,rect:rect,viewport:frame)
     }
 

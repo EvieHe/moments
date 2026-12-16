@@ -2,6 +2,69 @@ import XCTest
 @testable import MomentsPersonal
 
 final class HomeVisualGeometryTests: XCTestCase {
+    func testSharedTonalControlContrastOverWorstCaseScenes() {
+        for dark in [false,true] {
+            for selected in [false,true] {
+                let ink=MomentGlassTone.foreground(selected:selected,darkSurface:dark)
+                let backing=MomentGlassTone.background(selected:selected,darkSurface:dark)
+                for scene in [MomentGlassTone.black,MomentGlassTone.white] {
+                    let composed=backing.over(scene,opacity:selected ? MomentGlassTone.selectedOpacity:MomentGlassTone.inactiveOpacity)
+                    XCTAssertGreaterThanOrEqual(ink.contrast(composed),4.5)
+                }
+                XCTAssertGreaterThanOrEqual(ink.contrast(backing),4.5)
+            }
+        }
+    }
+
+    func testGlassPaletteNeverInvertsToDarkPlateAndSelectionIsLuminous() {
+        for dark in [false,true] {
+            let inactive=MomentGlassTone.background(selected:false,darkSurface:dark)
+            let selected=MomentGlassTone.background(selected:true,darkSurface:dark)
+            XCTAssertGreaterThan(inactive.luminance,0.75)
+            XCTAssertGreaterThan(selected.luminance,inactive.luminance)
+            XCTAssertLessThan(MomentGlassTone.foreground(selected:true,darkSurface:dark).luminance,0.05)
+            XCTAssertLessThan(MomentGlassTone.inactiveOpacity,0.75)
+            XCTAssertLessThan(MomentGlassTone.selectedOpacity,1)
+        }
+    }
+
+    func testImmersiveViewportIncludesSystemBarsAndPreservesPaperRatio() {
+        let safe=CGRect(x:0,y:0,width:390,height:760)
+        let screen=NotebookBrowseGeometry.screenViewport(in:safe,top:59,bottom:34)
+        XCTAssertEqual(screen,CGRect(x:0,y:-59,width:390,height:853))
+        for ratio in [CGFloat(0.5),0.75,1,1.5,2] {
+            let paper=NotebookBrowseGeometry.paperRect(in:screen,extent:CGSize(width:ratio*400,height:400),presentation:.fullScreen)
+            XCTAssertEqual(paper.width/paper.height,ratio,accuracy:0.001)
+            XCTAssertEqual(paper.midX,screen.midX,accuracy:0.001)
+            XCTAssertEqual(paper.midY,screen.midY,accuracy:0.001)
+            XCTAssertTrue(screen.insetBy(dx:-0.01,dy:-0.01).contains(paper))
+            XCTAssertTrue(abs(paper.width-screen.width)<0.01 || abs(paper.height-screen.height)<0.01)
+        }
+    }
+
+    func testTideInspiredFirstFoldAndFullScreenRail() {
+        XCTAssertEqual(HomeVisualGeometry.firstScreenMinimumHeight(590),0)
+        XCTAssertEqual(HomeVisualGeometry.firstScreenMinimumHeight(780),694)
+        let viewport=CGSize(width:390,height:650)
+        let extent=CGSize(width:300,height:400)
+        let card=NotebookBrowseGeometry.paperSize(in:viewport,extent:extent)
+        let full=NotebookBrowseGeometry.paperSize(in:viewport,extent:extent,presentation:.fullScreen)
+        XCTAssertGreaterThan(full.width,card.width)
+        XCTAssertEqual(full.width,390,accuracy:0.001)
+        XCTAssertEqual(full.height,520,accuracy:0.001)
+        XCTAssertEqual(NotebookBrowseGeometry.stride(390,presentation:.fullScreen),390)
+        for d in stride(from:CGFloat(-1),through:1,by:0.05) {
+            let p=NotebookBrowseGeometry.projection(distance:d,width:390,reduced:false,presentation:.fullScreen)
+            XCTAssertEqual(p.scale,1)
+            XCTAssertEqual(p.offset,0)
+            XCTAssertEqual(p.degrees,0)
+            XCTAssertEqual(p.opacity,1)
+        }
+        let tall=NotebookBrowseGeometry.paperSize(in:viewport,extent:CGSize(width:100,height:500),presentation:.fullScreen)
+        XCTAssertEqual(tall.height,650,accuracy:0.001)
+        XCTAssertEqual(tall.width,130,accuracy:0.001)
+    }
+
     func testAllGregorianMonthShapesUseOnlyRequiredRows() {
         for leading in 0...6 {
             for days in 28...31 {

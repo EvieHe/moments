@@ -68,8 +68,9 @@ struct JournalRotatedArtwork:ViewModifier {
 
 extension View {
     func journalRotatedArtwork(size:CGSize,angle:Double,scale:CGFloat=1)->AnyView {
-        // Same geometry and transform, with bounded generic metadata on
-        // both sides. Port the independent feature-branch stack safeguard.
+        // Bound both sides of the shared transform: resolving its opaque
+        // generic type inside the canvas can exhaust the device's stack.
+        // Keep the existing modifier and its layout/rotation order intact.
         AnyView(AnyView(self).modifier(JournalRotatedArtwork(size:size,angle:angle,scale:scale)))
     }
 }

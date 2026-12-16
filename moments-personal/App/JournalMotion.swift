@@ -547,7 +547,7 @@ struct CalendarHorizontalPan:UIViewRepresentable {
     static func dismantleUIView(_ view:Probe,coordinator:Coordinator) { coordinator.detach() }
 }
 
-private struct ShoreReveal: AnimatableModifier {
+struct ShoreReveal: AnimatableModifier {
     let enabled: Bool
     var progress:CGFloat
     var animatableData:CGFloat {
