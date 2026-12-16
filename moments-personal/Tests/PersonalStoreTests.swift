@@ -1313,7 +1313,12 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day),collapsed)
         store.beginHistory()
         let restored=try store.restoreOffPaperMedia(held.id,day:day)
-        XCTAssertEqual(restored,held)
+        // Free restore intentionally detaches the layer from its previous
+        // template/calendar membership; every artwork property must survive.
+        var expectedRestored=held
+        expectedRestored.studioSlotIndex=nil;expectedRestored.studioInstanceMember=nil
+        expectedRestored.calendarSlotDate=nil;expectedRestored.calendarGeometryEdited=nil
+        XCTAssertEqual(restored,expectedRestored)
         let onPaper=store.displayPage(day)
         for before in collapsed.items {
             XCTAssertEqual(onPaper.items.first(where:{$0.id==before.id}),before)
@@ -2129,7 +2134,8 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.displayPage(day),source)
         try store.applyComposition(asynchronous,source:source,day:day)
         let data=try store.backup(),backup=try JSONDecoder().decode(PersonalBackup.self,from:data)
-        XCTAssertEqual(backup.version,5)
+        XCTAssertTrue(backup.notebook.requiresEditorReader)
+        XCTAssertEqual(backup.version,8)
         XCTAssertEqual(PersonalArchive.compositionMagic,Data("MOMENTS6\n".utf8))
         let receiver=PersonalStore(root:receiverRoot)
         let unsupported=try JSONEncoder().encode(PersonalBackup(version:4,notebook:backup.notebook,media:backup.media))
@@ -2137,8 +2143,9 @@ final class PersonalStoreTests: XCTestCase {
         try receiver.restore(data)
         XCTAssertEqual(receiver.displayPage(day),asynchronous)
         let selection=try store.workSelection(pageKeys:[day])
-        XCTAssertEqual(selection.manifest.version,2)
-        XCTAssertEqual(selection.manifest.minimumReader,2)
+        XCTAssertEqual(selection.manifest.version,4)
+        XCTAssertEqual(selection.manifest.minimumReader,4)
+        XCTAssertFalse(MomentsSchema.acceptsWork(3,minimumReader:3,extendedPage:true,editor:true))
     }
 
     func testLibraryOnlyBatchDoesNotWriteJournalAndPreservesExistingMetadata() async throws {
@@ -2241,7 +2248,9 @@ final class PersonalStoreTests: XCTestCase {
         let captureBackup=try store.backup()
         XCTAssertEqual(try JSONDecoder().decode(PersonalBackup.self,from:captureBackup).version,4)
         try store.createDailyJournal(day, ids: [record.id])
-        XCTAssertEqual(try JSONDecoder().decode(PersonalBackup.self,from:store.backup()).version,5)
+        let dailyBackup=try JSONDecoder().decode(PersonalBackup.self,from:store.backup())
+        XCTAssertTrue(dailyBackup.notebook.requiresEditorReader)
+        XCTAssertEqual(dailyBackup.version,8)
         XCTAssertEqual(store.page(day).paperRatio,.portrait)
         try store.setDailyPlace(record.id,name:"",removeLocation:true)
         XCTAssertNil(store.dailyRecords(day).first?.metadata.place)
@@ -5179,7 +5188,9 @@ final class PersonalStoreTests: XCTestCase {
         _=try store.cleanUnusedMedia()
         XCTAssertNotNil(store.bytes(base))
         let backup=try store.backup()
-        XCTAssertEqual(try JSONDecoder().decode(PersonalBackup.self,from:backup).version,6)
+        let artBackup=try JSONDecoder().decode(PersonalBackup.self,from:backup)
+        XCTAssertTrue(artBackup.notebook.requiresEditorReader)
+        XCTAssertEqual(artBackup.version,8)
         let restored=PersonalStore(root:destination)
         try restored.restore(backup)
         let saved=try XCTUnwrap(restored.notebook.stickers[record.id])

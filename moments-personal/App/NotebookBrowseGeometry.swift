@@ -106,6 +106,9 @@ enum NotebookBrowseGeometry {
     }
     static func shouldFinishReturn(progress:CGFloat,translation:CGSize,projected:CGSize)->Bool {
         let predicted=returnProgress(base:progress,translation:projected.height-translation.height)
+        // A short gesture starting near the fully open state must not dismiss
+        // even when a fast release produces a very large velocity projection.
+        if progress>0.80 && -translation.height<44 {return false}
         if translation.height>12 && predicted>0.55 {return false}
         return progress<=0.58 || (translation.height < -20 && predicted<0.56) || readerReturn(translation:translation,projected:projected)
     }
@@ -113,7 +116,7 @@ enum NotebookBrowseGeometry {
     static func readerReturn(translation: CGSize, projected: CGSize) -> Bool {
         let up = -translation.height
         return up > abs(translation.width) * 1.4 &&
-            (up >= 92 || (up >= 27 && -projected.height >= 190))
+            (up >= 92 || (up >= 44 && -projected.height >= 190))
     }
 }
 

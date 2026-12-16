@@ -101,6 +101,8 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertTrue(NotebookBrowseGeometry.readerReturn(translation:CGSize(width:12,height:-110),projected:CGSize(width:12,height:-150)))
         XCTAssertFalse(NotebookBrowseGeometry.readerReturn(translation:CGSize(width:100,height:-95),projected:CGSize(width:100,height:-180)))
         XCTAssertFalse(NotebookBrowseGeometry.readerReturn(translation:CGSize(width:4,height:-20),projected:CGSize(width:4,height:-300)))
+        XCTAssertFalse(NotebookBrowseGeometry.readerReturn(translation:CGSize(width:0,height:-32),projected:CGSize(width:0,height:-300)))
+        XCTAssertTrue(NotebookBrowseGeometry.readerReturn(translation:CGSize(width:0,height:-60),projected:CGSize(width:0,height:-300)))
     }
     func testNotebookProjectionWindowAndFocus() {
         XCTAssertEqual(NotebookBrowseGeometry.visibleIndices(position:0,count:0),0..<0)
@@ -193,6 +195,7 @@ final class JournalMotionTests: XCTestCase {
         }
         XCTAssertTrue(NotebookBrowseGeometry.shouldFinishReturn(progress:0.4,translation:CGSize(width:0,height:-30),projected:CGSize(width:0,height:-40)))
         XCTAssertFalse(NotebookBrowseGeometry.shouldFinishReturn(progress:0.8,translation:CGSize(width:0,height:-20),projected:CGSize(width:0,height:-22)))
+        XCTAssertFalse(NotebookBrowseGeometry.shouldFinishReturn(progress:0.88,translation:CGSize(width:0,height:-32),projected:CGSize(width:0,height:-300)))
         XCTAssertFalse(NotebookBrowseGeometry.shouldFinishReturn(progress:0.7,translation:CGSize(width:0,height:35),projected:CGSize(width:0,height:70)))
     }
 
