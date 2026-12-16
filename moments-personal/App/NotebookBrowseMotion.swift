@@ -42,6 +42,21 @@ struct NotebookStickerMotion: Equatable {
         Double(displacement * weight(layer, order: order) * (order % 2 == 0 ? -0.39 : 0.5))
     }
 }
+/// A separate signal for loose artwork: pure page translation must not
+/// invalidate every sticker when its local inertia is already zero.
+@MainActor
+final class NotebookLayerInertiaSignal: ObservableObject {
+    struct Sample: Equatable {
+        var displacement: CGFloat = 0
+        var position: CGFloat = 0
+    }
+    @Published private(set) var sample = Sample()
+    func update(displacement: CGFloat, position: CGFloat = 0) {
+        let next = Sample(displacement: displacement, position: displacement == 0 ? 0 : position)
+        if sample != next { sample = next }
+    }
+}
+
 /// Presentation-only motion shared by card and reader.
 struct NotebookReaderLayerInertia:ViewModifier {
     let layer:PersonalLayer
@@ -53,9 +68,10 @@ struct NotebookReaderLayerInertia:ViewModifier {
     @ViewBuilder func body(content:Content)->some View {
         if NotebookStickerMotion.zero.weight(layer,order:order)==0 {content}
         else if let reader,displacement==nil {
-            content.modifier(NotebookReaderLiveLayerInertia(motion:reader,layer:layer,order:order,enabled:true))
+            content.modifier(NotebookReaderLiveLayerInertia(signal:reader.layerInertia,layer:layer,order:order,enabled:true))
         } else if let pager,displacement==nil {
-            content.modifier(NotebookPagerLayerProjection(motion:pager.motion,index:pager.index,layer:layer,order:order,reduced:pager.reduced))
+            if pager.reduced { content }
+            else { content.modifier(NotebookPagerLayerProjection(signal:pager.motion.layerInertia,index:pager.index,layer:layer,order:order)) }
         } else {
             let motion=NotebookStickerMotion(displacement:displacement ?? inherited.displacement)
             content.rotationEffect(.degrees(motion.rotation(layer,order:order)))
@@ -71,6 +87,7 @@ final class NotebookReaderMotion:NSObject,ObservableObject {
         var inertia:CGFloat=0
     }
     @Published private(set) var sample=Sample()
+    let layerInertia = NotebookLayerInertiaSignal()
     private var spring=NotebookStickerSpring()
     private var lastTime:CFTimeInterval?
     private var clock:CADisplayLink?
@@ -88,6 +105,7 @@ final class NotebookReaderMotion:NSObject,ObservableObject {
     func update(offset:CGFloat,inertia:CGFloat) {
         let next=Sample(offset:offset,inertia:inertia)
         if next != sample {sample=next}
+        layerInertia.update(displacement:inertia)
     }
     func drag(offset:CGFloat,motionEnabled:Bool,time:CFTimeInterval=CACurrentMediaTime()) {
         let dt=min(0.05,max(1.0/120.0,time-(lastTime ?? time-1.0/60.0)))
@@ -146,12 +164,12 @@ struct NotebookReaderPageOffset:ViewModifier {
     func body(content:Content)->some View {content.offset(x:base+motion.sample.offset)}
 }
 struct NotebookReaderLiveLayerInertia:ViewModifier {
-    @ObservedObject var motion:NotebookReaderMotion
+    @ObservedObject var signal:NotebookLayerInertiaSignal
     let layer:PersonalLayer
     let order:Int
     let enabled:Bool
     func body(content:Content)->some View {
-        content.modifier(NotebookReaderLayerInertia(layer:layer,order:order,displacement:enabled ? motion.sample.inertia:0))
+        content.modifier(NotebookReaderLayerInertia(layer:layer,order:order,displacement:enabled ? signal.sample.displacement:0))
     }
 }
 /// The page receives a stable reference, not a frame-rate environment value.
@@ -210,14 +228,13 @@ extension EnvironmentValues {
     }
 }
 struct NotebookPagerLayerProjection:ViewModifier {
-    @ObservedObject var motion:NotebookPagerMotion
+    @ObservedObject var signal:NotebookLayerInertiaSignal
     let index:Int
     let layer:PersonalLayer
     let order:Int
-    let reduced:Bool
     func body(content:Content)->some View {
-        let distance=abs(CGFloat(index)-motion.sample.position)
-        let spring=NotebookStickerMotion(displacement:reduced ? 0:motion.sample.displacement*max(0.18,1-distance*0.23))
+        let distance=abs(CGFloat(index)-signal.sample.position)
+        let spring=NotebookStickerMotion(displacement:signal.sample.displacement*max(0.18,1-distance*0.23))
         content.rotationEffect(.degrees(spring.rotation(layer,order:order)))
             .offset(spring.offset(layer,order:order))
     }
@@ -241,6 +258,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     }
     @Published private(set) var sample = Sample()
     let window=NotebookPagerWindow()
+    let layerInertia = NotebookLayerInertiaSignal()
     private weak var scroll: UIScrollView?
     private(set) var stripStart: CGFloat?
 
@@ -341,6 +359,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         offsetObservation?.invalidate(); offsetObservation = nil
         link?.invalidate(); link = nil; scroll = nil
         previousTime = 0; spring = NotebookStickerSpring()
+        layerInertia.update(displacement:0)
     }
     @objc private func tick(_ display: CADisplayLink) {
         guard let scroll, scroll.window != nil else { stop(); return }
@@ -356,6 +375,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
             lastScrollActivity=ProcessInfo.processInfo.systemUptime
         }
         if next != sample { sample = next }
+        layerInertia.update(displacement:next.displacement,position:next.position)
         window.update(next.position)
         if !moving && spring.displacement == 0 && spring.velocity == 0 { display.isPaused = true }
     }
