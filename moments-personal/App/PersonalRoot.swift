@@ -4416,6 +4416,7 @@ struct PersonalRoot: View {
                             .foregroundStyle(browseInk).padding(.horizontal,22).frame(minHeight:44)
                             .background(browseTile,in:Capsule()).buttonStyle(.plain)
                             .accessibilityIdentifier("collection-add")
+                            .padding(.bottom,selectingLibrary ? 0:82)
                     }
                 } else if store.notebook.stickers.isEmpty {
                     if capture.route == .home { empty("No stickers yet", icon: "square.grid.2x2") }

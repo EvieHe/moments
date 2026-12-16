@@ -1227,7 +1227,15 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(cover.waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).count, 1)
         XCTAssertGreaterThan(cover.frame.width, app.frame.width * 0.84)
-        XCTAssertGreaterThan(cover.frame.height, app.frame.height * 0.50)
+        // This fixture predates paperRatio. Its 340pt canvas expands to
+        // include the rotated 190pt photo at y=0.79 plus 24pt of paper.
+        // Validate the actual artwork proportions on tall as well as short phones.
+        let angle=CGFloat.pi/60
+        let width:CGFloat=190
+        let halfHeight=width*(sin(angle)+0.625*cos(angle))/2
+        let height:CGFloat=max(340,340*0.79+halfHeight+24)
+        XCTAssertEqual(cover.frame.width,app.frame.width*0.90,accuracy:2)
+        XCTAssertEqual(cover.frame.height,cover.frame.width*height/340,accuracy:2)
         captureScreenshot(app, name: "Mixed-journal-cover")
         cover.tap()
         enterNotebookEditor(app)

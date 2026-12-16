@@ -61,9 +61,27 @@ private final class DailyRibbonPinchAnchor {
     }
     private var focal: CGFloat = 0
     private var requested: (stride: CGFloat, expected: CGFloat, inset: CGFloat)?
-    func connect(_ view: UIScrollView) {
-        if scroll !== view {touchStartEdge=nil}
+    private var initialIndex:Int?
+    func connect(_ view: UIScrollView,index:Int?,viewport:CGFloat,stride:CGFloat,extent:CGFloat) {
+        if scroll !== view {
+            touchStartEdge=nil
+            initialIndex=index
+        }
         scroll=view
+        if view.isTracking || view.isDragging || view.isDecelerating || fraction != nil {
+            initialIndex=nil
+        }
+        // On return from the daily browser, scrollPosition can be unchanged
+        // while UIKit has just created a new scroll owner. Reconcile once,
+        // only after both the measured viewport and its content agree.
+        if let target=initialIndex,viewport>1,abs(view.bounds.width-viewport)<1,
+           abs(view.contentSize.width-viewport-extent)<2 {
+            initialIndex=nil
+            let x=min(extent,CGFloat(target)*stride)-view.adjustedContentInset.left
+            if abs(view.contentOffset.x-x)>0.5 {
+                view.setContentOffset(CGPoint(x:x,y:view.contentOffset.y),animated:false)
+            }
+        }
         alignIfReady()
     }
     func begin(at point: CGFloat, stride: CGFloat, inset: CGFloat) {
@@ -413,7 +431,11 @@ struct DailyHomeRibbon: View {
                     initialEdge:{pinchAnchor.touchStartEdge},
                     finish:{ direction in finishEdge(direction,width:width) }).frame(width: 0, height: 0)
                     .allowsHitTesting(false).accessibilityHidden(true)
-                CaptureScrollProbe(tracksLayout:true) {pinchAnchor.connect($0)}
+                CaptureScrollProbe(tracksLayout:true) { view in
+                    let target=mountedAnchor.wrappedValue
+                    let index=records.firstIndex(where:{$0.id==target})
+                    pinchAnchor.connect(view,index:index,viewport:width,stride:cellWidth+gap,extent:extent)
+                }
                     .frame(width:0,height:0).allowsHitTesting(false)
             }
             // Move content, not the viewport. The native pan remains reachable

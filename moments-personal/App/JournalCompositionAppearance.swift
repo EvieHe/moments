@@ -33,7 +33,10 @@ struct CompositionPaperStyle: Codable, Equatable {
               borderWidth.isFinite,(0.5...4).contains(borderWidth),borderInset.isFinite,(0.02...0.16).contains(borderInset),
               (1...750).contains(sectionTops.count),sectionTops.allSatisfy({$0.isFinite && $0>=0 && $0+ratio.height<=340_000}),
               zip(sectionTops,sectionTops.dropFirst()).allSatisfy({$1 >= $0+ratio.height-0.01}) else{return false}
-        return background == .color || ratio == .portrait
+        if background == .color || ratio == .portrait {return true}
+        // Other notebook ratios support the same single-sheet artwork.
+        // Long-section and generated preset constraints remain unchanged.
+        return presetID==nil && sectionTops==[0] && JournalPaperRatio(rawValue:ratio.rawValue) != nil
     }
     var reserve:CGRect {
         CGRect(x:0,y:0,width:340,height:max(340,(sectionTops.last ?? 0)+ratio.height))
@@ -88,7 +91,8 @@ struct CompositionPaperSurface: View {
             if let name=style.background.asset,let image=UIImage(named:name) {
                 ForEach(Array(style.sectionTops.enumerated()),id:\.offset) { _,top in
                     Image(uiImage:image).resizable().interpolation(.high)
-                        .frame(width:340*board.unit,height:style.ratio.height*board.unit)
+                        .aspectRatio(contentMode:.fill)
+                        .frame(width:340*board.unit,height:style.ratio.height*board.unit).clipped()
                         .position(x:(170-board.extent.minX)*board.unit,y:(top+style.ratio.height/2-board.extent.minY)*board.unit)
                 }
             }

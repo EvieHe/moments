@@ -6172,7 +6172,20 @@ final class PersonalStore: ObservableObject {
             layer.photoAspect=record.aspect
             layer.crop=PhotoCrop(x:crop.minX,y:crop.minY,width:crop.width,height:crop.height)
             layer.photoFrame = .original
-            layer.scale=Double(frame.width/layer.logicalSize().width)
+            let fit=Double(frame.width/layer.logicalSize().width)
+            if (0.25...2.5).contains(fit) {
+                layer.scale=fit
+            } else {
+                // A valid proportional kit can have a cell smaller than a
+                // quarter of the default photo size. Store its actual frame
+                // instead of changing the crop or clipping the requested size.
+                let scale=min(2.5,max(0.25,fit))
+                layer.photoFrameWidth=frame.width/scale
+                layer.photoFrameHeight=frame.height/scale
+                layer.photoRatioLocked=true
+                layer.scale=scale
+                guard layer.editorPropertiesValid else{throw PersonalStorageError.invalid}
+            }
             let size=layer.logicalSize()
             guard (0.25...2.5).contains(layer.scale ?? 0),
                   abs(size.width-frame.width)<0.00001,abs(size.height-frame.height)<0.00001 else { throw PersonalStorageError.invalid }
