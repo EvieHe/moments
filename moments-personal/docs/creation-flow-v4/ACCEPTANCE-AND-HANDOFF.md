@@ -1,5 +1,7 @@
 # V4 创作路径 · 原生候选与独立审查台账
 
+> 2026-12-16 更新：下文为 a6922ae 历史候选及原始验收索引。独立审查已提交，整改后最新候选与实际证据见 [FINAL-VALIDATION-LEDGER.md](FINAL-VALIDATION-LEDGER.md)。最新结论仍 NO-GO；历史状态不能替代当前验证。
+
 ## 0. 基线、范围、证据规则
 - 冻结设计：[28928c7](https://github.com/EvieHe/moments/tree/28928c7568a9b68afc836e02158ac4cab2bd0185/design-tools/two-step-creation)，以 PRODUCT_SPEC、INDEPENDENT_REVIEW、FEATURE_MAPPING、STATE_MATRIX、UI_CHANGE_SCOPE、ACCEPTANCE 为规范；本次用户已确认设计。
 - 主开发起点：[961bcff](https://github.com/EvieHe/moments/commit/961bcffca60478a076a3948be2eae968cbb6221e)；原生候选：[a6922ae](https://github.com/EvieHe/moments/commit/a6922ae4a89ff626550c9639e827bbb8995bb749)。此文档后续独立提交不改变候选 Swift/测试 SHA。
