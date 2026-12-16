@@ -299,7 +299,7 @@ struct DailyHomeRibbon: View {
         return ZStack {
             ForEach(Array(visible.enumerated()),id:\.element.id) {index,record in
                 let center=leading+CGFloat(index)*(cellWidth+gap)+cellWidth/2+translation
-                let pose=environmentMotionEnabled && !reduceMotion ? DailyRibbonGeometry.depth(center:center,viewport:width,cellWidth:cellWidth):DailyRibbonGeometry.Depth(scale:1,opacity:1,y:0)
+                let pose=environmentMotionEnabled && !reduceMotion ? DailyRibbonGeometry.focusedPose(center:center,viewport:width,cell:cellWidth,gap:gap,height:rowHeight):DailyRibbonGeometry.Depth(scale:1,opacity:1,y:0)
                 StickerGridArtwork(store:store,asset:record.asset,tier:cellWidth>=115 ? .medium:.small,surfaceBackdrop:false)
                     .frame(width:cellWidth,height:rowHeight-8)
                     .scaleEffect(pose.scale).opacity(pose.opacity)
@@ -344,10 +344,10 @@ struct DailyHomeRibbon: View {
             // adding an opaque background card or duplicating real stickers.
             Color.clear
             if !records.isEmpty {
-                Ellipse().fill(RadialGradient(colors: [.black.opacity(0.145), .clear], center: .center, startRadius: 0, endRadius: width*0.18))
-                    .frame(width: width*0.38, height: width*0.04)
-                    .blur(radius: 3)
-                    .position(x: width/2, y: rowHeight-width*0.035)
+                let footprint=min(width*0.30,cellWidth*1.05)
+                Ellipse().fill(EllipticalGradient(colors:[.black.opacity(0.135),.clear],center:.center,endRadiusFraction:0.5))
+                    .frame(width:footprint,height:max(8,footprint*0.135))
+                    .position(x:width/2,y:rowHeight/2+min(rowHeight*0.42,cellWidth*0.56))
                     .allowsHitTesting(false).accessibilityHidden(true)
             }
             neighborRow(-1,width:width,cellWidth:cellWidth)
@@ -360,7 +360,9 @@ struct DailyHomeRibbon: View {
     }
 
     private func nativeRail(width:CGFloat,cellWidth:CGFloat,scrollable:Bool,geometry:GeometryProxy)->some View {
-        ScrollView(.horizontal) {
+        let pad=DailyRibbonGeometry.centeredInset(count:records.count,cellWidth:cellWidth,spacing:gap,viewport:width,inset:inset)
+        let extent=max(0,DailyRibbonGeometry.contentWidth(count:records.count,cellWidth:cellWidth,spacing:gap)+2*pad-width)
+        return ScrollView(.horizontal) {
             Group {
                 if records.isEmpty {
                     Button {guard !touches.blocked,!pinching,!edgeSettling else{return};add()} label: {
@@ -389,7 +391,7 @@ struct DailyHomeRibbon: View {
                 DailyHomePanObserver(preview:{ direction,distance,nativeOffset in previewEdge(direction,distance,nativeOffset,width:width) },
                     tracking:trackingChanged,
                     offsetChanged:{leading,bounce in
-                        scrollPresentation.update(leading:leading,bounce:bounce)
+                        scrollPresentation.update(leading:DailyRibbonGeometry.visibleLeading(leading,extent:extent,cell:cellWidth),bounce:bounce)
                     },
                     initialEdge:{pinchAnchor.touchStartEdge},
                     finish:{ direction in finishEdge(direction,width:width) }).frame(width: 0, height: 0)
@@ -556,6 +558,7 @@ struct DailyHomeRibbon: View {
     }
     private func tile(_ record: DailyStickerRecord, width: CGFloat, viewport: CGFloat, focused: Bool) -> some View {
         let animateFocus = !reduceMotion && focused && environmentMotionEnabled
+        let strideGap=gap,availableHeight=rowHeight
         return Button {
             guard !touches.blocked, !pinching, !edgeSettling, !dragging,handoff==nil else { return }
             if let focusRecord { focusRecord(record.id) } else { openCollection() }
@@ -575,7 +578,7 @@ struct DailyHomeRibbon: View {
         }
         .visualEffect { content, proxy in
             let center = proxy.frame(in: .named("dailyRibbonViewport")).midX
-            let pose = animateFocus ? DailyRibbonGeometry.depth(center:center,viewport:viewport,cellWidth:width):DailyRibbonGeometry.Depth(scale:1,opacity:1,y:0)
+            let pose = animateFocus ? DailyRibbonGeometry.focusedPose(center:center,viewport:viewport,cell:width,gap:strideGap,height:availableHeight):DailyRibbonGeometry.Depth(scale:1,opacity:1,y:0)
             return content.scaleEffect(pose.scale).opacity(pose.opacity).offset(y:pose.y)
         }
 

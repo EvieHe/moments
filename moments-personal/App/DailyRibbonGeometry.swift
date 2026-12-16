@@ -85,6 +85,24 @@ enum DailyRibbonGeometry {
         return Depth(scale:scale+(0.35-scale)*edge,
                      opacity:Double(alpha*(1-edge)),y:7*distance+(18-7*distance)*edge)
     }
+    // No layout or stride change: only the center artwork gets emphasis.
+    static func focusedPose(center:CGFloat,viewport:CGFloat,cell:CGFloat,gap:CGFloat,height:CGFloat)->Depth {
+        let pose=depth(center:center,viewport:viewport,cellWidth:cell)
+        let distance=abs(center-viewport*0.5)/max(1,cell+gap)
+        let focus=1-smooth(distance*2)
+        let room=max(0,(height-12)/max(1,cell)-1)
+        let extra=min(0.32,room,0.14+1.6*gap/max(1,cell))
+        return Depth(scale:pose.scale*(1+focus*extra),opacity:pose.opacity,y:pose.y)
+    }
+
+    // Neighbor rows are invisible between the edge bands; keep publication
+    // stable while the native rail alone handles interior scrolling.
+    static func visibleLeading(_ leading:CGFloat,extent:CGFloat,cell:CGFloat)->CGFloat {
+        let band=max(44,cell)
+        guard extent>2*band,leading < -band,leading > band-extent else{return leading}
+        return -extent/2
+    }
+
     static let edgeInset:CGFloat=24
     static func contentWidth(count:Int,cellWidth:CGFloat,spacing:CGFloat)->CGFloat {
         CGFloat(count)*cellWidth+CGFloat(max(0,count-1))*spacing

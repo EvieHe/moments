@@ -27,7 +27,9 @@ final class HomeScrollMotion: ObservableObject {
         observation = view.observe(\.contentOffset, options: [.initial, .new]) { [weak self, weak view] _, _ in
             guard let view else { return }
             MainActor.assumeIsolated {
-                self?.sample(max(0, view.contentOffset.y + view.adjustedContentInset.top))
+                let top=view.adjustedContentInset.top
+                let end=max(0,view.contentSize.height-view.bounds.height+top+view.adjustedContentInset.bottom)
+                self?.sample(min(end,max(0,view.contentOffset.y+top)))
             }
         }
     }

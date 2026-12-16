@@ -18,6 +18,74 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    private func assertSinglePickerAction(_ app:XCUIApplication,_ action:String) {
+        let button=app.buttons["creation-use-"+action]
+        XCTAssertTrue(button.waitForExistence(timeout:8),action)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","creation-use-")).count,1)
+        XCTAssertFalse(button.isEnabled,"No image has been selected")
+        XCTAssertGreaterThan(button.frame.width,app.frame.width*0.70)
+        XCTAssertGreaterThanOrEqual(button.frame.height,44)
+        XCTAssertTrue(app.frame.insetBy(dx:-1,dy:-1).contains(button.frame))
+        XCTAssertTrue(app.buttons["import-back"].exists)
+        XCTAssertTrue(app.buttons["import-camera"].exists)
+        XCTAssertFalse(app.buttons["import-close"].exists)
+    }
+
+    @MainActor
+    func testDailyPickerSingleActionAtAccessibilitySize() {
+        let app=XCUIApplication()
+        app.launchEnvironment["MOMENTS_UI_RUN"]=UUID().uuidString
+        app.launchArguments=["-UIPreferredContentSizeCategoryName",UIContentSizeCategory.accessibilityMedium.rawValue]
+        app.launch()
+        revealDailyAction(app,"daily-add-empty")
+        let daily=app.buttons["creation-daily"]
+        XCTAssertTrue(daily.waitForExistence(timeout:8));daily.tap()
+        assertSinglePickerAction(app,"daily")
+        captureScreenshot(app,name:"Daily-record-accessibility")
+        app.buttons["import-back"].tap()
+        XCTAssertTrue(daily.waitForExistence(timeout:5))
+        app.buttons["import-cancel"].tap()
+        XCTAssertTrue(app.buttons["daily-add-empty"].waitForExistence(timeout:5))
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+    }
+
+    @MainActor
+    func testTemplatePhotoPreviewOpensPopulatedEditor() throws {
+        let app=app(run:UUID().uuidString)
+        for id in ["write-today","creation-journal","creation-template","creation-template-summer","creation-fill-photos"] {
+            let button=app.buttons[id]
+            XCTAssertTrue(button.waitForExistence(timeout:8),id)
+            button.tap()
+        }
+        let use=app.buttons["creation-use-template"]
+        assertSinglePickerAction(app,"template")
+        let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        let tile=grid.images.matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@","Photo,","Image,")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout:10))
+        let frame=tile.frame,center=CGPoint(x:frame.midX,y:frame.midY)
+        guard !frame.isEmpty,!frame.isInfinite,grid.frame.intersection(app.frame).contains(center) else {
+            XCTFail("Seeded photo is not visible");return
+        }
+        if tile.isHittable {tile.tap()}
+        else {app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()}
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in use.exists && use.isEnabled},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
+        use.tap()
+        let apply=app.buttons["creation-apply-template"]
+        XCTAssertTrue(apply.waitForExistence(timeout:15))
+        captureScreenshot(app,name:"Summer-before-apply")
+        apply.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:15))
+        let loaded=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            !apply.exists && self.r4MediaIDs(app,label:"Placed photo").count==1
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[loaded],timeout:10),.completed)
+        XCTAssertFalse(app.descendants(matching:.any)["paper-missing-media"].exists)
+        captureScreenshot(app,name:"Summer-editor-first-photo")
+    }
+
+    @MainActor
     private func revealDailyAction(_ app:XCUIApplication,_ identifier:String) {
         let browse=app.scrollViews["calendar-browse-scroll"].firstMatch
         if identifier == "daily-open-collection",app.buttons["daily-back"].exists {return}

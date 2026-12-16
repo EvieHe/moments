@@ -685,10 +685,12 @@ struct JournalNewPageImportFlow:View {
                 .disabled(capacity.remaining==0 || permission || preparingShot || busy)
                 .accessibilityLabel(MomentL10n.text("Camera"))
                 .accessibilityIdentifier("import-camera")
-            } else {
+            } else if back {
                 Button(action:dismissFlow) {Image(systemName:"xmark").frame(width:44,height:44).contentShape(Rectangle())}
                     .disabled(committing)
                     .accessibilityLabel(MomentL10n.text("Cancel")).accessibilityIdentifier("import-close")
+            } else {
+                Color.clear.frame(width:44,height:44).accessibilityHidden(true)
             }
         }.buttonStyle(.plain).padding(.horizontal,12).padding(.vertical,4)
     }
@@ -787,7 +789,7 @@ struct JournalNewPageImportFlow:View {
                 Text(count>=itemLimit ? MomentL10n.text("Selection is full."):MomentL10n.format("Up to %lld items",Int64(itemLimit)))
                     .font(.caption).foregroundStyle(.secondary)
             }
-        }.fixedSize(horizontal:true,vertical:false)
+        }.fixedSize(horizontal:!inCreation || !dynamicTypeSize.isAccessibilitySize,vertical:true)
     }
     private var nextButton:some View {
         Button {
@@ -806,9 +808,13 @@ struct JournalNewPageImportFlow:View {
     private var creationDetents:Set<PresentationDetent> {
         // Reuse the same sheet; review is a compact, scrollable drawer.
         if reviewingSubjects {return [.fraction(0.64)]}
-        guard inCreation,step==0,!busy else{return [.large]}
+        guard inCreation,step==0,!dynamicTypeSize.isAccessibilitySize else{return [.large]}
         switch creationScreen {
-        case .entry,.journal,.reuse,.collected:return [.medium]
+        case .entry:
+            let rows = request.creation == .collection ? 3 : request.creation == .date ? (onOpenDailyJournal == nil ? 2 : 3) : 4
+            return [.height(76 + CGFloat(rows)*62)]
+        case .journal:return [.height(376)]
+        case .reuse,.collected:return [.medium]
         default:return [.large]
         }
     }
@@ -961,15 +967,17 @@ struct JournalNewPageImportFlow:View {
 
     private var creationSelectionBar:some View {
         VStack(spacing:6) {
-            HStack(alignment:.center) {
+            let stacked=dynamicTypeSize.isAccessibilitySize
+            let summaryLayout=stacked ? AnyLayout(VStackLayout(alignment:.leading,spacing:4)) : AnyLayout(HStackLayout(alignment:.center,spacing:4))
+            summaryLayout {
                 selectionSummary
-                Spacer(minLength:4)
+                if !stacked {Spacer(minLength:4)}
                 if collectionMode {
                     Label(request.collectionScope.flatMap{id in store.collections.first{$0.id==id}?.name} ??
                           studioText("贴纸列表","Sticker library"),systemImage:"square.stack")
-                        .font(.caption).multilineTextAlignment(.trailing)
+                        .font(.caption).multilineTextAlignment(stacked ? .leading:.trailing)
                 } else if purpose != .daily {targetChip}
-            }
+            }.frame(maxWidth:.infinity,alignment:.leading)
             if creationActions.count == 1,let action=creationActions.first {
                 creationAction(action)
             } else if dynamicTypeSize.isAccessibilitySize {
