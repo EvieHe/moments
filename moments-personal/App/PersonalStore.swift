@@ -489,6 +489,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
 
 enum JournalPaperRatio: String, CaseIterable, Codable, Identifiable {
     case portrait = "3:4", story = "9:16", square = "1:1"
+    static let newNotebook: JournalPaperRatio = .story
     var id:String {rawValue}
     var height:CGFloat {
         switch self {case .portrait: 340*4/3;case .story:340*16/9;case .square:340}
@@ -1338,6 +1339,7 @@ final class PersonalStore: ObservableObject {
     private var pageJournalURL:URL {root.appendingPathComponent("NotebookPageEdits.json")}
     private var pageIndexRevision:UInt64?
     private var pageKeyCache:[NotebookRef:[String]]=[:]
+    private var fullscreenBookCache:[NotebookRef:Bool]=[:]
     private var visibleDayCache:[String]?
     private var dailyIndexRevision: UInt64?
     private var dailyIndex: [String: [DailyStickerRecord]] = [:]
@@ -1717,7 +1719,7 @@ final class PersonalStore: ObservableObject {
         switch ref {
         case .diary:
             guard newBook==nil else{throw PersonalStorageError.invalid}
-            book=JournalBook(id:JournalBook.diaryID,name:"Diary",finish:notebook.defaultFinish ?? .fine)
+            book=JournalBook(id:JournalBook.diaryID,name:"Diary",finish:notebook.defaultFinish ?? .fine,paperRatio:bookPaperRatio(.diary))
         case .custom(let id):
             guard let existing=newBook ?? books.first(where:{$0.id==id}),existing.id==id else{throw PersonalStorageError.invalid}
             book=existing
@@ -1790,7 +1792,7 @@ final class PersonalStore: ObservableObject {
     private func refreshPageIndex() {
         guard pageIndexRevision != contentRevision else{return}
         pageIndexRevision=contentRevision
-        pageKeyCache.removeAll();visibleDayCache=nil
+        pageKeyCache.removeAll();fullscreenBookCache.removeAll();visibleDayCache=nil
     }
 
     func pageKeys(_ ref: NotebookRef) -> [String] {
@@ -1799,6 +1801,18 @@ final class PersonalStore: ObservableObject {
         let value=uncachedPageKeys(ref)
         pageKeyCache[ref]=value
         return value
+    }
+
+    // Resolve once per book and content revision. A mixed archive must never
+    // switch scroll physics or page width in the middle of a swipe.
+    func supportsFullScreenPaging(_ ref:NotebookRef) -> Bool {
+        refreshPageIndex()
+        if let cached=fullscreenBookCache[ref] {return cached}
+        let keys=pageKeys(ref)
+        let eligible = !keys.isEmpty && bookPaperRatio(ref) == .story &&
+            keys.allSatisfy { notebook.pages[$0]?.paperRatio == .story }
+        fullscreenBookCache[ref]=eligible
+        return eligible
     }
 
     private func uncachedPageKeys(_ ref: NotebookRef) -> [String] {
@@ -1931,7 +1945,7 @@ final class PersonalStore: ObservableObject {
         }
     }
 
-    func createBook(name: String, finish: PaperFinish, ratio: JournalPaperRatio = .portrait) throws -> String {
+    func createBook(name: String, finish: PaperFinish, ratio: JournalPaperRatio = .newNotebook) throws -> String {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw PersonalStorageError.invalid }
         let page = UUID()
@@ -1962,7 +1976,7 @@ final class PersonalStore: ObservableObject {
                 value.books?[index].updated = .now
                 var page = PersonalPage(finish: value.defaultFinish ?? .fine)
                 Self.applyCreationColor(&page,in:value)
-                page.paperRatio = .portrait
+                page.paperRatio = Self.diaryPaperRatio(in:value)
                 value.pages[key] = page
                 var names = value.pageNames ?? [:]
                 names[key] = PersonalDay.today
@@ -2348,15 +2362,19 @@ final class PersonalStore: ObservableObject {
         try write(record: false,pageEditDay:day) { try Self.save(Self.openPage(day, in: $0), day: day, in: &$0) }
     }
 
+    private static func diaryPaperRatio(in notebook:PersonalNotebook)->JournalPaperRatio {
+        notebook.books?.first(where:{$0.id==JournalBook.diaryID})?.paperRatio ?? .newNotebook
+    }
+
     private static func ratio(for day:String,in notebook:PersonalNotebook)->JournalPaperRatio {
         if case .notebook(let bookID,_)?=PageRef(key:day),bookID != JournalBook.diaryID {
             return notebook.books?.first(where:{$0.id==bookID})?.fixedPaperRatio ?? .portrait
         }
-        return .portrait
+        return diaryPaperRatio(in:notebook)
     }
 
     func bookPaperRatio(_ ref:NotebookRef)->JournalPaperRatio {
-        switch ref {case .diary:return .portrait;case .custom(let id):return books.first(where:{$0.id==id})?.fixedPaperRatio ?? .portrait}
+        switch ref {case .diary:return Self.diaryPaperRatio(in:notebook);case .custom(let id):return books.first(where:{$0.id==id})?.fixedPaperRatio ?? .portrait}
     }
 
     private static func openPage(_ day: String, in notebook: PersonalNotebook) -> PersonalPage {
@@ -3034,7 +3052,7 @@ final class PersonalStore: ObservableObject {
                       let book=value.books?[index] else{throw PersonalStorageError.invalid}
                 var page=PersonalPage(finish:ref == .diary ? (value.defaultFinish ?? .fine):book.finish)
                 if template==nil {Self.applyCreationColor(&page,in:value)}
-                page.paperRatio=ref == .diary ? .portrait:book.fixedPaperRatio
+                page.paperRatio=ref == .diary ? Self.diaryPaperRatio(in:value):book.fixedPaperRatio
                 if let template {
                     let slots=try creationTemplateSlotPlan(template,source:page,incomingCount:incoming.count,
                         month:month,dateKeys:dailyRecords.map(\.day)+(month?.journalDays ?? []))
@@ -7099,7 +7117,10 @@ final class PersonalStore: ObservableObject {
         let destination=book.map{PageRef.notebook(bookID:$0.id,pageID:newPageID).key} ?? day
         try write(record:false) {value in
             var page=book.map{PersonalPage(finish:$0.finish)} ?? Self.openPage(day,in:value)
-            if let book {page.paperRatio=book.fixedPaperRatio;Self.applyCreationColor(&page,in:value)}
+            if let book {
+                page.paperRatio=book.id == JournalBook.diaryID ? Self.diaryPaperRatio(in:value):book.fixedPaperRatio
+                Self.applyCreationColor(&page,in:value)
+            }
             let objects = try records.map { record -> PersonalLayer in
                 guard bytes(record.asset) != nil, bytes(record.source) != nil else { throw PersonalStorageError.invalid }
                 let sticker = value.stickers[record.asset] ?? value.retainedDailyStickers?[record.asset]

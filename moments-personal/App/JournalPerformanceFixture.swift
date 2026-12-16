@@ -29,7 +29,7 @@ enum JournalPerformanceFixture {
         for index in 0..<pageCount {
             guard let date=PersonalDay.calendar.date(byAdding:.day,value:-index,to:Date()) else{throw PersonalStorageError.invalid}
             let day=PersonalDay.key(date)
-            var page=PersonalPage();page.paperRatio = .portrait
+            var page=PersonalPage();page.paperRatio = arrivalFixture ? .story:.portrait
             let count=arrivalFixture ? densities[index]:20
             let columns=arrivalFixture ? (count<=10 ? 3:count<=30 ? 5:8):4
             let rows=(count+columns-1)/columns

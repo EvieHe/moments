@@ -463,7 +463,7 @@ struct JournalNewPageImportFlow:View {
     @State private var destination:NotebookRef?
     @State private var newBook:JournalBook?
     @State private var name=""
-    @State private var ratio:JournalPaperRatio = .portrait
+    @State private var ratio:JournalPaperRatio = .newNotebook
     @State private var finish:PaperFinish = .fine
     @State private var progress=0
     @State private var errorMessage:String?
@@ -2276,7 +2276,7 @@ struct JournalNewPageImportFlow:View {
                     }
                     Divider().padding(.leading,68)
                 }
-                Button {name="";ratio = .portrait;finish=store.notebook.defaultFinish ?? .fine;navigate(2)} label:{
+                Button {name="";ratio = .newNotebook;finish=store.notebook.defaultFinish ?? .fine;navigate(2)} label:{
                     HStack(spacing:12) {
                         Image(systemName:"plus").font(.title3.weight(.medium)).frame(width:48,height:58)
                             .background(.quaternary,in:RoundedRectangle(cornerRadius:8))

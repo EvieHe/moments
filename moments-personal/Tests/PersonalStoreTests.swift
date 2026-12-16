@@ -748,7 +748,7 @@ final class PersonalStoreTests: XCTestCase {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root)
-        let ratio=try XCTUnwrap(JournalPaperRatio.allCases.first{$0 != .portrait})
+        let ratio=try XCTUnwrap(JournalPaperRatio.allCases.first{$0 != .newNotebook})
         let book=JournalBook(name:"Trip",finish:.fine,paperRatio:ratio)
         let before=store.notebook
         let a=try png(.red)
@@ -783,7 +783,7 @@ final class PersonalStoreTests: XCTestCase {
         store.beginHistory()
         let prior=try store.stageLayoutMedia(keys,day:day)
         XCTAssertEqual(prior.baseline.items,[])
-        XCTAssertEqual(prior.source.paperRatio,.portrait)
+        XCTAssertEqual(prior.source.paperRatio,.story)
         XCTAssertEqual(prior.source.items.map(\.sticker),keys)
         XCTAssertEqual(prior.source.items.map(\.id),prior.source.items.map(\.id))
         XCTAssertEqual(store.notebook,original,"Picking library objects must not create a journal or update usage")
@@ -1499,7 +1499,7 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(Set(added.map(\.id)).count, 12)
         XCTAssertEqual(page.items.first, note)
         XCTAssertTrue(page.fitsPaper)
-        XCTAssertEqual(page.paperRatio, .portrait)
+        XCTAssertEqual(page.paperRatio, .story)
         XCTAssertEqual(added.map { store.bytes($0.sticker) }, images.map { Optional($0) })
         // r6 F20: deliberately overlap imported media instead of searching
         // free rectangles; protect all authored objects and original bytes.
@@ -1554,11 +1554,11 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertGreaterThan(requestedBottom, 1.15, "Fixture must exercise placement after a low sticker")
         let note = try store.addText("Hi", day: day)
         let page = store.page(day)
-        XCTAssertEqual(page.paperRatio, .portrait)
+        XCTAssertEqual(page.paperRatio, .story)
         XCTAssertTrue(page.fitsPaper)
         XCTAssertEqual(page.layers, [original], "Adding text must not move an existing sticker")
         XCTAssertEqual(note.at.x,0.5,accuracy:0.02)
-        XCTAssertEqual(note.at.y,Double(JournalPaperRatio.portrait.extent.midY/340),accuracy:0.02)
+        XCTAssertEqual(note.at.y,Double(JournalPaperRatio.story.extent.midY/340),accuracy:0.02)
         XCTAssertEqual(PersonalStore(root: root).page(day), page)
         XCTAssertEqual(store.bytes(original.sticker), media)
     }
@@ -1572,9 +1572,9 @@ final class PersonalStoreTests: XCTestCase {
         var draft=PageStyleDraft(source:store.displayPage(key),selected:[])
         draft.paperArtwork(.ocean)
         try store.applyPageStyle(draft,day:key)
-        XCTAssertEqual(store.page(key).paperRatio,.portrait)
+        XCTAssertEqual(store.page(key).paperRatio,.story)
         XCTAssertEqual(store.page(key).compositionPaper?.background,.ocean)
-        XCTAssertEqual(store.page(key).boardExtent(),JournalPaperRatio.portrait.extent)
+        XCTAssertEqual(store.page(key).boardExtent(),JournalPaperRatio.story.extent)
         var color=PageStyleDraft(source:store.displayPage(key),selected:[])
         color.background(JournalRGB(r:0.1,g:0.3,b:0.8))
         try store.applyPageStyle(color,day:key)
@@ -1617,8 +1617,8 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(store.bookRef(first),.diary)
         XCTAssertEqual(store.pageKeys(.diary),[second,first])
         XCTAssertTrue(store.books.isEmpty)
-        XCTAssertEqual(store.page(first).paperRatio,.portrait)
-        XCTAssertEqual(store.page(second).paperRatio,.portrait)
+        XCTAssertEqual(store.page(first).paperRatio,.story)
+        XCTAssertEqual(store.page(second).paperRatio,.story)
         try store.deletePage(second)
         XCTAssertEqual(store.pageKeys(.diary),[first])
         XCTAssertFalse(store.canOpen(second))
@@ -1693,7 +1693,9 @@ final class PersonalStoreTests: XCTestCase {
             let next=try store.appendBookPage(store.bookRef(first))
             XCTAssertEqual(store.page(first).paperRatio,ratio)
             XCTAssertEqual(store.page(next).paperRatio,ratio)
-            XCTAssertEqual(PersonalStore(root:root).page(next).paperRatio,ratio)
+            let reopened=PersonalStore(root:root)
+            XCTAssertEqual(reopened.page(next).paperRatio,ratio)
+            XCTAssertEqual(reopened.supportsFullScreenPaging(reopened.bookRef(next)),ratio == .story)
         }
     }
 
@@ -2037,11 +2039,35 @@ final class PersonalStoreTests: XCTestCase {
         let root=directory()
         defer {try? FileManager.default.removeItem(at:root)}
         let store=PersonalStore(root:root)
-        XCTAssertEqual(store.displayPage(PersonalDay.today).paperRatio,.portrait)
+        XCTAssertEqual(store.displayPage(PersonalDay.today).paperRatio,.story)
         let first=try store.createBook(name:"New",finish:.fine)
         let second=try store.appendBookPage(store.bookRef(first))
-        XCTAssertEqual(store.page(first).paperRatio,.portrait)
-        XCTAssertEqual(store.page(second).paperRatio,.portrait)
+        XCTAssertEqual(store.page(first).paperRatio,.story)
+        XCTAssertEqual(store.page(second).paperRatio,.story)
+    }
+
+    func testStoryDiaryDraftImportMixedSizesAndFullscreenEligibility() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        XCTAssertFalse(store.supportsFullScreenPaging(.diary))
+        let key=try store.beginCreationDraft(in:.diary,day:PersonalDay.today)
+        XCTAssertEqual(store.page(key).paperRatio,.story)
+        try store.saveCreationDraft(key)
+        XCTAssertTrue(store.supportsFullScreenPaging(.diary))
+        let photo=try png(.blue)
+        let imported=try store.createImportedPage([.init(still:photo,movie:nil)],in:.diary)
+        XCTAssertEqual(store.page(imported.key).paperRatio,.story)
+        XCTAssertTrue(store.supportsFullScreenPaging(.diary))
+        let other=try store.appendBookPage(.diary)
+        try store.applyPageRatio(.portrait,day:other)
+        XCTAssertFalse(store.supportsFullScreenPaging(.diary))
+        let reopened=PersonalStore(root:root)
+        XCTAssertEqual(reopened.page(other).paperRatio,.portrait)
+        XCTAssertEqual(reopened.page(imported.key).paperRatio,.story)
+        XCTAssertFalse(reopened.supportsFullScreenPaging(.diary))
+        try reopened.deletePage(other)
+        XCTAssertTrue(reopened.supportsFullScreenPaging(.diary))
     }
 
     func testDailyPreviewWindowPrioritizesSelectedAndBoundsMemory() {
@@ -2251,7 +2277,7 @@ final class PersonalStoreTests: XCTestCase {
         let dailyBackup=try JSONDecoder().decode(PersonalBackup.self,from:store.backup())
         XCTAssertTrue(dailyBackup.notebook.requiresEditorReader)
         XCTAssertEqual(dailyBackup.version,8)
-        XCTAssertEqual(store.page(day).paperRatio,.portrait)
+        XCTAssertEqual(store.page(day).paperRatio,.story)
         try store.setDailyPlace(record.id,name:"",removeLocation:true)
         XCTAssertNil(store.dailyRecords(day).first?.metadata.place)
         XCTAssertEqual(store.page(day).layers.count,1)
@@ -2267,7 +2293,7 @@ final class PersonalStoreTests: XCTestCase {
         let generated=try store.createDailyJournal(day,ids:[record.id],bookID:bookID)
         XCTAssertNotEqual(generated,bookFirst)
         XCTAssertEqual(store.pageKeys(.custom(bookID)).count,2)
-        XCTAssertEqual(store.page(generated).paperRatio,.portrait)
+        XCTAssertEqual(store.page(generated).paperRatio,.story)
         XCTAssertEqual(store.page(generated).layers.count,1)
         XCTAssertNotEqual(store.page(generated).layers.first?.id,originalDiary.layers.first?.id)
         XCTAssertEqual(store.page(day),originalDiary)
@@ -3155,8 +3181,8 @@ final class PersonalStoreTests: XCTestCase {
         let sticker = try store.place(png(.red), original: nil, day: day, at: .center).layer
         let before = store.page(day)
         XCTAssertEqual(before.items.count, 3)
-        XCTAssertEqual(before.paperRatio, .portrait)
-        XCTAssertEqual(store.page(photoDay).paperRatio, .portrait)
+        XCTAssertEqual(before.paperRatio, .story)
+        XCTAssertEqual(store.page(photoDay).paperRatio, .story)
         XCTAssertEqual(before.layers, [sticker])
         XCTAssertEqual(before.photos.count, 0)
         XCTAssertEqual(store.page(photoDay).photos.count, 2)
@@ -4499,7 +4525,7 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertTrue(store.notebook.pages.isEmpty, "Library source fixtures must not create journal pages")
         let existing=try store.addText("Keep my note",day:day)
         // Retained legacy renderer, not the retired new-page template route.
-        XCTAssertEqual(store.page(day).paperRatio,.portrait)
+        XCTAssertEqual(store.page(day).paperRatio,.story)
         try store.applyPageRatio(nil,day:day)
         XCTAssertNil(store.page(day).paperRatio)
         let before=store.notebook

@@ -67,7 +67,7 @@ struct PersonalRoot: View {
     @GestureState private var librarySwipeOffset:CGFloat=0
     @State private var legacyPaperPrompt:String?
     @AppStorage("momentsStickerColumns") private var libraryColumns = 4
-    @AppStorage("moments.notebook.browse.presentation") private var notebookBrowsePresentation:NotebookBrowsePresentation = .cards
+    @AppStorage("moments.notebook.browse.presentation") private var preferredNotebookPresentation:NotebookBrowsePresentation = .cards
     @State private var libraryMorph=DensityMorphFeedback()
     @State private var libraryMorphing=false
     @State private var libraryMorphID=UUID()
@@ -665,7 +665,7 @@ struct PersonalRoot: View {
     }
     @State private var newBookName = ""
     @State private var newBookFinish: PaperFinish = .fine
-    @State private var newBookRatio: JournalPaperRatio = .portrait
+    @State private var newBookRatio: JournalPaperRatio = .newNotebook
     @State private var bookRename = false
     @State private var pageRename = false
     @State private var pageRenameKey: String?
@@ -1477,7 +1477,7 @@ struct PersonalRoot: View {
                 if capture.route == .home,activeBook != nil,let key=currentCover {
                     perform {try store.rememberPage(key)}
                 } else if case .paper(let day) = capture.route {
-                    rememberNotebookReaderPage(day)
+                    rememberActiveBookPage(day)
                 }
             }
             if phase != .active {
@@ -2982,7 +2982,7 @@ struct PersonalRoot: View {
     private func requestNewNotebook() {
         newBookName = ""
         newBookFinish = store.notebook.defaultFinish ?? .fine
-        newBookRatio = .portrait
+        newBookRatio = .newNotebook
         bookCreation = true
     }
 
@@ -3538,8 +3538,67 @@ struct PersonalRoot: View {
         })
     }
 
+    private var canUseFullScreenPaging:Bool {
+        guard let activeBook else {return false}
+        return store.supportsFullScreenPaging(activeBook)
+    }
+
+    private var notebookBrowsePresentation:NotebookBrowsePresentation {
+        preferredNotebookPresentation == .fullScreen && canUseFullScreenPaging ? .fullScreen:.cards
+    }
+
     private var immersiveNotebookBrowse:Bool {
         notebookBrowsePresentation == .fullScreen && bookDensity == 1 && !bookKeys.isEmpty
+    }
+
+    @ViewBuilder private var notebookLayoutChoices:some View {
+        Button {
+            selectNotebookPresentation(.cards)
+        } label:{
+            Label(studioText("卡片翻页","Card paging"),systemImage:bookDensity==1 && notebookBrowsePresentation == .cards ? "checkmark":"rectangle.on.rectangle")
+        }.accessibilityIdentifier("notebook-presentation-cards")
+        Button {
+            selectNotebookPresentation(.fullScreen)
+        } label:{
+            Label(studioText("全屏翻页","Full-screen paging"),systemImage:bookDensity==1 && notebookBrowsePresentation == .fullScreen ? "checkmark":"rectangle")
+        }.accessibilityIdentifier("notebook-presentation-fullscreen")
+            .disabled(!canUseFullScreenPaging)
+        ForEach(2...4, id: \.self) { count in
+            Button(MomentL10n.format("%lld columns", Int64(count))) {
+                changeBookDensity(count)
+            }
+        }
+    }
+
+    private var notebookOptions:some View {
+        Menu {
+            if immersiveNotebookBrowse {
+                Button("Back to journal") {closeNotebook()}
+                Menu("Page layout") {notebookLayoutChoices}
+                Button("Pages") {bookJump=true}.accessibilityIdentifier("notebook-page-jump")
+                Button("New page") {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)}
+                    .accessibilityIdentifier("notebook-new-page")
+                Divider()
+            }
+            Button(studioText("手帐封面", "Notebook cover")) { coverAppearanceRef = activeBook }
+            Button("New blank page") {newPage()}
+            if case .custom(let id)? = activeBook {
+                Button("Rename notebook") {
+                    notebookRenameValue = activeBook.map { store.bookName($0) } ?? ""; bookRename = true
+                }
+                Button("Delete notebook", role: .destructive) { archiveBookID = id }
+            }
+            if let key = currentCover, bookKeys.contains(key) {
+                // The separate reader toolbar no longer sits between browse and edit.
+                Button("Send work") {workSend=WorkSendRequest(pageKeys:[key])}
+                    .accessibilityIdentifier("journal-send-work")
+                pageActions(key)
+            }
+            Button("Settings") { settings = true }
+        } label: {
+            MomentIcon("ellipsis",size:22).frame(width:44,height:44).contentShape(Rectangle())
+        }
+        .accessibilityLabel("Notebook options")
     }
 
     private func bookBrowserContent(stripHeight: CGFloat) -> AnyView {
@@ -3552,19 +3611,7 @@ struct PersonalRoot: View {
                 Text(activeBook.map { store.bookName($0) } ?? MomentL10n.text("Notebook"))
                     .font(MomentSpaceTypography.section).lineLimit(1)
                 Spacer(minLength: 0)
-                Menu {
-                    Button(studioText("手帐封面", "Notebook cover")) { coverAppearanceRef = activeBook }
-                    Button("New blank page") {newPage()}
-                    if case .custom(let id)? = activeBook {
-                        Button("Rename notebook") {
-                            notebookRenameValue = activeBook.map { store.bookName($0) } ?? ""; bookRename = true
-                        }
-                        Button("Delete notebook", role: .destructive) { archiveBookID = id }
-                    }
-                    if let key = currentCover, bookKeys.contains(key) { pageActions(key) }
-                    Button("Settings") { settings = true }
-                } label: { MomentIcon("ellipsis", size: 22).frame(width: 44, height: 44) }
-                .accessibilityLabel("Notebook options")
+                notebookOptions
             }.padding(.horizontal, 12)
                 .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
                 .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
@@ -3615,29 +3662,23 @@ struct PersonalRoot: View {
             .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
             .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
         )
-        // In immersive mode only the pager extends under the system bars.
-        // The original controls remain safe-area overlays, never layout
-        // reservations. Neither mode introduces another navigation level.
+        // Keep the page edge-to-edge. Only the existing options menu is
+        // visible over the artwork, with its hit area inside the safe area.
         let layout=AnyView(Group {
             if immersiveNotebookBrowse {
-                ZStack {
+                ZStack(alignment:.topTrailing) {
                     pages.ignoresSafeArea(.container,edges:.all)
-                    VStack(spacing:0) {
-                        header
-                            .background {NotebookControlGlass()}
-                            .padding(.horizontal,12)
-                        Spacer(minLength:0)
-                        footer
-                            .background {NotebookControlGlass()}
-                            .padding(.horizontal,12)
-                    }
-                    .padding(.top,4)
+                    notebookOptions
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.white)
+                        .shadow(color:.black.opacity(0.8),radius:2,y:1)
+                        .padding(.trailing,12).padding(.top,4)
+                        .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
                 }
             } else {
                 VStack(spacing:10) {header;pages;footer}
             }
-        }.foregroundStyle(immersiveNotebookBrowse ? MomentGlassChrome.deep:Color.white)
-            .tint(immersiveNotebookBrowse ? MomentGlassChrome.deep:Color.white))
+        }.foregroundStyle(Color.white).tint(Color.white))
         return AnyView(layout
         .allowsHitTesting(homeNotebookFlight==nil)
         .overlay {
@@ -3693,21 +3734,7 @@ struct PersonalRoot: View {
     private var notebookNavigation: some View {
         HStack {
             Menu {
-                Button {
-                    selectNotebookPresentation(.cards)
-                } label:{
-                    Label(studioText("卡片翻页","Card paging"),systemImage:bookDensity==1 && notebookBrowsePresentation == .cards ? "checkmark":"rectangle.on.rectangle")
-                }.accessibilityIdentifier("notebook-presentation-cards")
-                Button {
-                    selectNotebookPresentation(.fullScreen)
-                } label:{
-                    Label(studioText("全屏翻页","Full-screen paging"),systemImage:bookDensity==1 && notebookBrowsePresentation == .fullScreen ? "checkmark":"rectangle")
-                }.accessibilityIdentifier("notebook-presentation-fullscreen")
-                ForEach(2...4, id: \.self) { count in
-                    Button(MomentL10n.format("%lld columns", Int64(count))) {
-                        changeBookDensity(count)
-                    }
-                }
+                notebookLayoutChoices
             } label: { MomentIcon(bookDensity == 1 ? "square.grid.2x2" : "book.closed", size: 24).frame(width: 44, height: 44) }
                 .accessibilityLabel("Page layout")
             Spacer()
@@ -3719,8 +3746,8 @@ struct PersonalRoot: View {
             Button {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)} label: {
                 MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(Color.white.opacity(0.18), in: Circle())
             }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
-        }.foregroundStyle(immersiveNotebookBrowse ? MomentGlassChrome.deep:Color.white)
-            .padding(.horizontal,20).padding(.bottom,immersiveNotebookBrowse ? 0:8)
+        }.foregroundStyle(Color.white)
+            .padding(.horizontal,20).padding(.bottom,8)
     }
 
     private var canDismissNotebookBrowser:Bool {
@@ -3740,17 +3767,18 @@ struct PersonalRoot: View {
     }
 
     private func selectNotebookPresentation(_ value:NotebookBrowsePresentation) {
-        guard canDismissNotebookBrowser,!notebookPagerMotion.isScrolling else{return}
+        guard canDismissNotebookBrowser,!notebookPagerMotion.isScrolling,
+              value != .fullScreen || canUseFullScreenPaging else{return}
         updateNotebookPresentation(value,showSinglePage:true)
     }
 
     private func updateNotebookPresentation(_ value:NotebookBrowsePresentation,showSinglePage:Bool) {
-        guard value != notebookBrowsePresentation || (showSinglePage && bookDensity != 1) else{return}
+        guard value != preferredNotebookPresentation || (showSinglePage && bookDensity != 1) else{return}
         let key=currentCover ?? bookKeys.first
         let anchor=activeBook != nil && (showSinglePage || bookDensity==1)
         var tx=Transaction(animation:nil);tx.disablesAnimations=true
         withTransaction(tx) {
-            notebookBrowsePresentation=value
+            preferredNotebookPresentation=value
             if anchor {
                 notebookFrameCache.values=[:]
                 currentCover=key
@@ -3764,7 +3792,7 @@ struct PersonalRoot: View {
         Binding(get: { currentCover }, set: { key in
             // A disappearing ScrollView can report nil or a stale first row.
             // Do not let that overwrite the explicit destination.
-            guard bookDensity == density, bookFocusRequest == nil, notebookPagerMotion.stripStart == nil,
+            guard capture.route == .home, bookDensity == density, bookFocusRequest == nil, notebookPagerMotion.stripStart == nil,
                   let key, bookKeys.contains(key) else { return }
             if currentCover != key {currentCover = key}
         })
@@ -5050,7 +5078,7 @@ struct PersonalRoot: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("journal-done")
-                .onAppear {if notebookReaderSession {JournalTrace.event("NotebookEditControlsMounted")}}
+                .onAppear {if activeBook != nil {JournalTrace.event("NotebookEditControlsMounted")}}
             }.fixedSize(horizontal:true,vertical:false)
         )
     }
@@ -5833,7 +5861,7 @@ struct PersonalRoot: View {
             guard notebookReaderSession else{return}
             do {try await Task.sleep(for:.milliseconds(400))} catch {return}
             guard !Task.isCancelled else{return}
-            rememberNotebookReaderPage(day)
+            rememberActiveBookPage(day)
         }
         .task(id:(!editing && coverFlight==nil && readerTurn==nil && capture.held==nil) ? day:nil) {
             guard !editing,coverFlight==nil,readerTurn==nil,capture.held==nil else{return}
@@ -12326,7 +12354,7 @@ struct PersonalRoot: View {
                     } label:{Label(studioText("默认纸张","Default paper"),systemImage:"book")}
                     .accessibilityIdentifier("settings-default-paper")
                     Picker(studioText("手帐浏览","Notebook browsing"),selection:Binding(
-                        get:{notebookBrowsePresentation},set:{updateNotebookPresentation($0,showSinglePage:false)})) {
+                        get:{preferredNotebookPresentation},set:{updateNotebookPresentation($0,showSinglePage:false)})) {
                         Text(studioText("卡片翻页","Card paging")).tag(NotebookBrowsePresentation.cards)
                         Text(studioText("全屏翻页","Full-screen paging")).tag(NotebookBrowsePresentation.fullScreen)
                     }.accessibilityIdentifier("settings-notebook-presentation")
@@ -12553,23 +12581,12 @@ struct PersonalRoot: View {
     }
 
     private func openCover(_ day: String) {
-        guard capture.route == .home, activeBook != nil, store.canOpen(day) else { return }
-        let source = capture.frames[.cover(day)]
-        let viewport = capture.frames[.coverViewport]
-        let origin: CoverOrigin?
-        if homeMotionEnabled, let source, let viewport, JournalMotion.usableCover(source, viewport: viewport) {
-            origin = CoverOrigin(day: day, rect: source, viewport: viewport)
-        } else { origin = nil }
-        // Existing unfinished drafts keep their established recovery route.
-        open(day,edit:false,rememberImmediately:store.notebook.drafts[day] != nil)
-        notebookReaderSession = !editing
-        notebookReaderViewport = viewport
-        // Browsing identity is independent of the optional cover animation.
-        currentCover = day
-        if let origin {
-            coverOrigin = origin
-            startCoverFlight(origin, opening: true)
-        }
+        guard capture.route == .home, activeBook == store.bookRef(day), currentCover == day,
+              canDismissNotebookBrowser, !notebookPagerMotion.sample.moving else {return}
+        // Paging belongs to the notebook. The centered page has one tap target,
+        // independent of the selected presentation or draft recovery.
+        JournalTrace.event("NotebookEditRequested")
+        open(day,edit:true,rememberImmediately:false)
     }
 
     private func startCoverFlight(_ origin: CoverOrigin, opening: Bool, readerRect: CGRect? = nil, upwardReturn:Bool = false) {
@@ -12749,8 +12766,8 @@ struct PersonalRoot: View {
     }
 
     // A drag can expose two pages. Only the committed route owns the bookmark.
-    private func rememberNotebookReaderPage(_ day:String) {
-        guard notebookReaderSession, capture.route == .paper(day), currentCover == day,
+    private func rememberActiveBookPage(_ day:String) {
+        guard capture.route == .paper(day), currentCover == day, !returnToSearch,
               activeBook == store.bookRef(day) else {return}
         perform {try store.rememberPage(day)}
     }
@@ -12850,9 +12867,9 @@ struct PersonalRoot: View {
             do {try store.saveCreationDraft(day)}
             catch {show(error.localizedDescription,retry:{finishPaper(day)});return}
         }
-        // Custom book pages return to their selected cover. Keep the existing
-        // daily reading-mode Done behavior and direct library/search routes.
-        if PageRef.isCustom(day), activeBook != nil, !returnToSearch, !notebookReaderSession {
+        // Both dated and independent pages return to the originating pager.
+        // A daily entry opened outside a notebook retains its own Done route.
+        if activeBook == store.bookRef(day), !returnToSearch, !notebookReaderSession {
             returnToPaperOrigin(day)
             return
         }
@@ -12869,7 +12886,7 @@ struct PersonalRoot: View {
                 if !store.page(day).hasContent && !PageRef.isCustom(day) { capture.reset() }
             }
             // Done may beat the reader's delayed bookmark write.
-            rememberNotebookReaderPage(day)
+            rememberActiveBookPage(day)
             // Successful ordinary editing is intentionally silent.
         }
     }

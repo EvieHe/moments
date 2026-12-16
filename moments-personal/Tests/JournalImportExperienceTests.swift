@@ -447,7 +447,7 @@ final class JournalImportExperienceTests:XCTestCase {
         let record=try XCTUnwrap(store.dailyRecords(day).first)
         let snapshot=try store.creationReferenceSnapshot(stickers:[],records:[record])
         let plan=JournalCreationSubmission(purpose:.free,notebook:.diary,dailyRecords:[record],
-            referenceSnapshot:snapshot,expectedPaperRatio:.portrait)
+            referenceSnapshot:snapshot,expectedPaperRatio:.story)
         try store.validateCreationIntent(plan)
         try store.removeSticker(record.asset)
         try store.validateCreationIntent(plan) // retained daily art remains valid
@@ -510,7 +510,7 @@ final class JournalImportExperienceTests:XCTestCase {
         let baseline=store.displayPage(created.key),before=store.notebook
         let snapshot=try store.creationReferenceSnapshot(stickers:[],records:[record])
         let plan=JournalCreationSubmission(purpose:.collage,notebook:.diary,page:created.key,baseline:baseline,
-            dailyRecords:[record],referenceSnapshot:snapshot,expectedPaperRatio:.portrait)
+            dailyRecords:[record],referenceSnapshot:snapshot,expectedPaperRatio:.story)
         let prepared=try await store.prepareCreationStylePreview(plan)
         XCTAssertEqual(store.notebook,before)
         let paper=try XCTUnwrap(prepared.page.fixedBounds)

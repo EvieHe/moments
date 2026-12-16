@@ -164,7 +164,7 @@ final class PersonalNavigationTests: XCTestCase {
         let frame = paper.frame
         XCTAssertGreaterThan(frame.width, 0)
         XCTAssertGreaterThan(frame.height, 0)
-        XCTAssertEqual(frame.width / max(1, frame.height), 3.0 / 4.0, accuracy: 0.02)
+        XCTAssertEqual(frame.width / max(1, frame.height), 9.0 / 16.0, accuracy: 0.02)
         XCTAssertTrue(viewport.frame.insetBy(dx: -2, dy: -2).contains(frame),
                       "Initial fixed paper must fit inside its viewport")
         XCTAssertFalse(app.descendants(matching: .any)["free-paper-canvas"].firstMatch.exists)
@@ -1278,7 +1278,7 @@ final class PersonalNavigationTests: XCTestCase {
         enterNotebookEditor(app)
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
         app.buttons["journal-back"].tap()
-        returnFromNotebookReader(app)
+        assertNotebookPager(app)
         XCTAssertTrue(second.waitForExistence(timeout: 5))
         let centered = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             guard second.exists, !second.frame.isEmpty,
@@ -1296,12 +1296,14 @@ final class PersonalNavigationTests: XCTestCase {
         var notebook=try XCTUnwrap(backup["notebook"] as? [String:Any])
         var pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
         var page=try XCTUnwrap(pages[fixture.day] as? [String:Any])
-        page["paperRatio"]="3:4";pages[fixture.day]=page
+        page["paperRatio"]="9:16";pages[fixture.day]=page
         notebook["pages"]=pages;backup["notebook"]=notebook
+        backup["version"]=4
         let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:backup))
         openLibrary(app,section:"Journals")
         let cover=app.buttons["cover-"+fixture.day]
         func select(_ identifier:String) {
+            if !app.buttons["Page layout"].exists {app.buttons["Notebook options"].tap()}
             app.buttons["Page layout"].tap()
             let option=app.buttons[identifier]
             XCTAssertTrue(option.waitForExistence(timeout:5))
@@ -1324,13 +1326,23 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(screen.waitForExistence(timeout:5))
         XCTAssertGreaterThanOrEqual(screen.frame.height,app.frame.height-4,
             "Immersive pager extends behind system and floating control areas")
-        XCTAssertEqual(cover.frame.width/max(1,cover.frame.height),0.75,accuracy:0.025)
+        XCTAssertEqual(cover.frame.width/max(1,cover.frame.height),9.0/16.0,accuracy:0.025)
+        func assertMinimalChrome() {
+            let options=app.buttons["Notebook options"]
+            XCTAssertTrue(options.isHittable)
+            XCTAssertLessThan(options.frame.midY,app.frame.height*0.2)
+            for name in ["Back to journal","notebook-page-jump","notebook-new-page","Page layout","journal-reader-edit","Fit all content"] {
+                XCTAssertFalse(app.buttons[name].exists,name)
+            }
+            XCTAssertFalse(app.descendants(matching:.any)["notebook-page-strip"].firstMatch.exists)
+        }
+        assertMinimalChrome()
         captureScreenshot(app,name:"Tide-full-screen-notebook")
         cover.tap()
-        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
-        XCTAssertFalse(app.buttons["journal-done"].exists)
-        returnFromNotebookReader(app)
+        enterNotebookEditor(app)
+        app.buttons["journal-done"].tap()
         waitCentered(minWidth:cardWidth+2)
+        assertMinimalChrome()
         select("notebook-presentation-cards")
         let restored=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
             cover.exists && cover.isHittable && abs(cover.frame.width-cardWidth)<3 &&
@@ -1338,6 +1350,19 @@ final class PersonalNavigationTests: XCTestCase {
         },object:cover)
         XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:8),.completed)
         captureScreenshot(app,name:"Tide-card-notebook")
+        app.terminate()
+
+        page["paperRatio"]="3:4";pages[fixture.day]=page
+        notebook["pages"]=pages;backup["notebook"]=notebook
+        let portrait=self.app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:backup))
+        openLibrary(portrait,section:"Journals")
+        let original=portrait.buttons["cover-"+fixture.day]
+        waitCenteredPage(portrait,original)
+        XCTAssertEqual(original.frame.width/max(1,original.frame.height),0.75,accuracy:0.025)
+        portrait.buttons["Page layout"].tap()
+        let unavailable=portrait.buttons["notebook-presentation-fullscreen"]
+        XCTAssertTrue(unavailable.waitForExistence(timeout:5))
+        XCTAssertFalse(unavailable.isEnabled)
     }
 
     @MainActor
@@ -1377,9 +1402,9 @@ final class PersonalNavigationTests: XCTestCase {
         waitForSecond()
         XCTAssertTrue(app.buttons["notebook-page-jump"].exists)
         second.tap()
-        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
-        XCTAssertFalse(app.buttons["journal-done"].exists)
-        returnFromNotebookReader(app)
+        enterNotebookEditor(app)
+        app.buttons["journal-done"].tap()
+        assertNotebookPager(app)
         waitForSecond()
         app.buttons["Back to journal"].tap()
         let diary = app.buttons["notebook-diary"]
@@ -1598,7 +1623,7 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     /// Owner reproduction: opening a dense notebook, idling on its cover
-    /// rail, then repeatedly entering and reversing the fixed-paper reader.
+    /// rail, reversing the native pager, and editing the same photo page.
     @MainActor
     func testNotebookDenseReaderSurvivesOpenPauseAndReverseTurns() throws {
         let app=XCUIApplication()
@@ -1622,38 +1647,24 @@ final class PersonalNavigationTests: XCTestCase {
         },object:app)
         exit.isInverted=true
         wait(for:[exit],timeout:2.5)
-        cover.tap()
-        let edit=app.buttons["journal-reader-edit"]
-        XCTAssertTrue(edit.waitForExistence(timeout:8))
-        let photos=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","notebook-reader-photo-"))
-        let first=photos.firstMatch
-        XCTAssertTrue(first.waitForExistence(timeout:8))
-        let original=app.buttons[first.identifier]
-        let viewport=app.scrollViews["paper-viewport"].firstMatch
-        XCTAssertTrue(viewport.waitForExistence(timeout:5))
+        let yesterday=date.string(from:try XCTUnwrap(date.calendar.date(byAdding:.day,value:-1,to:Date())))
+        let next=app.buttons["cover-"+yesterday]
         for _ in 0..<3 {
-            viewport.swipeLeft()
-            let departed=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in !original.exists},object:app)
-            XCTAssertEqual(XCTWaiter.wait(for:[departed],timeout:8),.completed)
-            XCTAssertTrue(edit.exists)
+            turnNotebookPage(app,from:cover,to:next,forward:true)
             XCTAssertEqual(app.state,.runningForeground)
-            let reverse=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.45))
-            reverse.press(forDuration:0.05,thenDragTo:viewport.coordinate(withNormalizedOffset:CGVector(dx:0.82,dy:0.45)))
-            XCTAssertTrue(original.waitForExistence(timeout:8))
-            XCTAssertFalse(app.buttons["journal-done"].exists)
+            turnNotebookPage(app,from:next,to:cover,forward:false)
         }
-        // The real editing surface must replace the reader once, preserve
-        // this page and return to the same interactive photo without a turn.
-        edit.tap()
-        let done=app.buttons["journal-done"]
-        XCTAssertTrue(done.waitForExistence(timeout:8))
-        XCTAssertFalse(edit.exists)
-        done.tap()
-        XCTAssertTrue(edit.waitForExistence(timeout:8))
-        XCTAssertTrue(original.waitForExistence(timeout:8))
-        XCTAssertFalse(done.exists)
-        returnFromNotebookReader(app)
-        XCTAssertTrue(cover.waitForExistence(timeout:8))
+        cover.tap()
+        enterNotebookEditor(app)
+        let original=r4MediaIDs(app,label:"Placed photo")
+        XCTAssertFalse(original.isEmpty)
+        app.buttons["journal-done"].tap()
+        waitCenteredPage(app,cover)
+        cover.tap()
+        enterNotebookEditor(app)
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),original)
+        app.buttons["journal-back"].tap()
+        waitCenteredPage(app,cover)
         XCTAssertEqual(app.state,.runningForeground)
     }
 
@@ -1683,13 +1694,14 @@ final class PersonalNavigationTests: XCTestCase {
         let firstID=first.identifier
         let secondID="cover-"+fixture.day
         first.tap()
-        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
-        let photos=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","notebook-reader-photo-"))
-        let viewport=app.scrollViews["paper-viewport"].firstMatch
-        XCTAssertTrue(viewport.waitForExistence(timeout:5))
-        XCTAssertFalse(photos.firstMatch.exists)
-        viewport.swipeLeft()
-        XCTAssertTrue(photos.firstMatch.waitForExistence(timeout:8))
+        enterNotebookEditor(app)
+        XCTAssertTrue(r4MediaIDs(app,label:"Placed photo").isEmpty)
+        done.tap()
+        centered(app,first,"1 / 2")
+        let second=app.buttons[secondID]
+        turnNotebookPage(app,from:first,to:second,forward:true)
+        centered(app,second,"2 / 2")
+        second.tap()
         enterNotebookEditor(app)
         let placed=app.descendants(matching:.any).matching(
             NSPredicate(format:"label == %@ AND identifier BEGINSWITH %@","Placed photo","paper-object-"))
@@ -1705,12 +1717,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(after.count,2)
         XCTAssertTrue(before.isSubset(of:after))
         done.tap()
-        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
-        for id in after {
-            let readerID=id.replacingOccurrences(of:"paper-object-",with:"notebook-reader-photo-")
-            XCTAssertTrue(app.buttons[readerID].waitForExistence(timeout:5))
-        }
-        returnFromNotebookReader(app)
+        assertNotebookPager(app)
         centered(app,app.buttons[secondID],"2 / 2")
 
         app.terminate()
@@ -1724,14 +1731,9 @@ final class PersonalNavigationTests: XCTestCase {
         }
         XCTAssertEqual(r4MediaIDs(reopened,label:"Placed photo"),after)
         reopened.buttons["journal-done"].tap()
-        XCTAssertTrue(reopened.buttons["journal-reader-edit"].waitForExistence(timeout:8))
-        let visiblePhoto=reopened.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","notebook-reader-photo-")).firstMatch
-        XCTAssertTrue(visiblePhoto.waitForExistence(timeout:5))
-        let reader=reopened.scrollViews["paper-viewport"].firstMatch
-        let start=reader.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.45))
-        start.press(forDuration:0.05,thenDragTo:reader.coordinate(withNormalizedOffset:CGVector(dx:0.82,dy:0.45)))
-        let turned=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in !visiblePhoto.exists },object:reopened)
-        XCTAssertEqual(XCTWaiter.wait(for:[turned],timeout:6),.completed)
+        let saved=reopened.buttons[secondID]
+        centered(reopened,saved,"2 / 2")
+        turnNotebookPage(reopened,from:saved,to:reopened.buttons[firstID],forward:false)
         // No Back tap or idle sleep to save the new bookmark on our behalf.
         XCUIDevice.shared.press(.home)
         XCTAssertTrue(reopened.wait(for:.runningBackground,timeout:5) || reopened.state == .runningBackgroundSuspended)
@@ -1765,26 +1767,27 @@ final class PersonalNavigationTests: XCTestCase {
         notebook["pages"]=pages;backup["notebook"]=notebook
         let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:backup))
         openLibrary(app,section:"Journals")
-        let first=app.buttons["cover-"+fixture.day]
-        XCTAssertTrue(first.waitForExistence(timeout:5));first.tap()
+        let first=app.buttons["cover-"+fixture.day],second=app.buttons["cover-"+previous]
+        waitCenteredPage(app,first)
+        let point=first.coordinate(withNormalizedOffset:CGVector(dx:0.72,dy:0.45))
+        point.press(forDuration:0.05,thenDragTo:point.withOffset(CGVector(dx:-15,dy:0)))
+        waitCenteredPage(app,first)
+        first.tap()
         enterNotebookEditor(app)
-        let done=app.buttons["journal-done"]
-        XCTAssertTrue(done.waitForExistence(timeout:5));done.tap()
-        let photo=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","notebook-reader-photo-")).firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout:8))
-        let viewport=app.scrollViews["paper-viewport"].firstMatch
-        XCTAssertTrue(viewport.waitForExistence(timeout:5))
-        let center=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.72,dy:0.45))
-        center.press(forDuration:0.05,thenDragTo:center.withOffset(CGVector(dx:-15,dy:0)))
-        XCTAssertTrue(photo.exists,"Short drag must not change reader page")
-        viewport.swipeLeft()
-        let noPhoto=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in !photo.exists},object:nil)
-        XCTAssertEqual(XCTWaiter.wait(for:[noPhoto],timeout:6),.completed)
-        XCTAssertFalse(done.exists,"Paging must remain in reader mode")
-        let reverse=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.45))
-        reverse.press(forDuration:0.05,thenDragTo:viewport.coordinate(withNormalizedOffset:CGVector(dx:0.82,dy:0.45)))
-        XCTAssertTrue(photo.waitForExistence(timeout:8),"Reverse turn must restore the exact original page")
-        XCTAssertFalse(done.exists)
+        let before=r4MediaIDs(app,label:"Placed photo")
+        XCTAssertEqual(before.count,1)
+        app.buttons["journal-done"].tap()
+        waitCenteredPage(app,first)
+        turnNotebookPage(app,from:first,to:second,forward:true)
+        second.tap()
+        enterNotebookEditor(app)
+        XCTAssertTrue(r4MediaIDs(app,label:"Placed photo").isEmpty)
+        app.buttons["journal-done"].tap()
+        waitCenteredPage(app,second)
+        turnNotebookPage(app,from:second,to:first,forward:false)
+        first.tap()
+        enterNotebookEditor(app)
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),before)
     }
 
     @MainActor
@@ -1805,7 +1808,7 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertEqual(app.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A photo memory")
             XCTAssertTrue(app.buttons["journal-back"].isHittable)
             app.buttons["journal-back"].tap()
-            returnFromNotebookReader(app)
+            assertNotebookPager(app)
             let returned = app.buttons[id]
             XCTAssertTrue(returned.exists || returned.waitForExistence(timeout: 5))
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).count, 1)
@@ -2026,7 +2029,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
         XCTAssertEqual(reopened.descendants(matching: .any)["journal-text"].firstMatch.value as? String, "A quiet afternoon")
         reopened.buttons["Back"].tap()
-        returnFromNotebookReader(reopened)
+        assertNotebookPager(reopened)
         reopened.buttons["Back to journal"].tap()
         reopened.buttons["Search journals"].tap()
         let search = reopened.searchFields.firstMatch
@@ -2062,7 +2065,7 @@ final class PersonalNavigationTests: XCTestCase {
         let cover = reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
         XCTAssertTrue(cover.waitForExistence(timeout: 5))
         cover.tap()
-        enterNotebookEditor(reopened,allowRecoveredDraft:true)
+        enterNotebookEditor(reopened)
         let restored = reopened.descendants(matching: .any)["journal-text"].firstMatch
         XCTAssertTrue(restored.waitForExistence(timeout: 5))
         XCTAssertEqual(restored.value as? String, "Unfinished memory")
@@ -3186,7 +3189,9 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [centered], timeout: 5), .completed)
         let identifier = cover.identifier
         cover.tap()
-        returnFromNotebookReader(app)
+        enterNotebookEditor(app)
+        app.buttons["journal-back"].tap()
+        assertNotebookPager(app)
         let returned = app.buttons[identifier]
         let aligned = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             returned.exists && abs(returned.frame.midX - app.frame.midX) <= 2
@@ -4211,8 +4216,12 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
         enterNotebookEditor(reopened)
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
+        XCTAssertEqual(reopened.descendants(matching:.any)["journal-text"].firstMatch.value as? String,"First line of the day")
         reopened.buttons["journal-done"].tap()
-        XCTAssertTrue(reopened.descendants(matching:.any).matching(NSPredicate(format:"label == %@","First line of the day")).firstMatch.waitForExistence(timeout: 5))
+        assertNotebookPager(reopened)
+        cover.tap()
+        enterNotebookEditor(reopened)
+        XCTAssertEqual(reopened.descendants(matching:.any)["journal-text"].firstMatch.value as? String,"First line of the day")
         XCTAssertTrue(reopened.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Second note")).firstMatch.waitForExistence(timeout:5),reopened.debugDescription)
         captureScreenshot(reopened,name:"Independent-text-after-cold-reopen")
     }
@@ -4537,7 +4546,10 @@ final class PersonalNavigationTests: XCTestCase {
         enterNotebookEditor(restored)
         XCTAssertTrue(restored.buttons["journal-done"].waitForExistence(timeout: 5))
         restored.buttons["journal-done"].tap()
-        XCTAssertTrue(restored.staticTexts[final].waitForExistence(timeout: 5))
+        assertNotebookPager(restored)
+        restored.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
+        enterNotebookEditor(restored)
+        XCTAssertTrue(restored.descendants(matching:.any).matching(NSPredicate(format:"label == %@",final)).firstMatch.waitForExistence(timeout:5))
     }
 
     @MainActor
@@ -4899,17 +4911,12 @@ final class PersonalNavigationTests: XCTestCase {
     func testPhotoReaderPreviewAndStyleCancelPreserveOriginal() throws {
         continueAfterFailure = false
         let run = UUID().uuidString
-        let app = app(run: run, backup: try photoBackup())
-        openLibrary(app, section: "Journals")
-        let cover = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch
-        XCTAssertTrue(cover.waitForExistence(timeout: 5)); cover.tap()
-        enterNotebookEditor(app)
-        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout: 5))
+        let fixture=try mixedJournalBackup()
+        let app=app(run:run,backup:fixture.data)
+        tapWriteToday(app)
         app.buttons["journal-done"].tap()
-        let view = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","notebook-reader-photo-")).firstMatch
-        XCTAssertTrue(view.waitForExistence(timeout: 5)); view.press(forDuration:0.8)
-        let original=app.buttons["View original photo"].firstMatch
-        XCTAssertTrue(original.waitForExistence(timeout:5));original.tap()
+        let view=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","reader-photo-")).firstMatch
+        XCTAssertTrue(view.waitForExistence(timeout:5));view.tap()
         XCTAssertTrue(app.navigationBars["Original photo"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Keep photo"].exists)
         app.navigationBars["Original photo"].buttons["Done"].tap()
@@ -4943,8 +4950,13 @@ final class PersonalNavigationTests: XCTestCase {
         reopened.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "cover-")).firstMatch.tap()
         enterNotebookEditor(reopened)
         XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout: 5))
+        let photos=r4MediaIDs(reopened,label:"Placed photo")
+        XCTAssertEqual(photos.count,1)
         reopened.buttons["journal-done"].tap()
-        XCTAssertTrue(reopened.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","notebook-reader-photo-")).firstMatch.waitForExistence(timeout:5))
+        assertNotebookPager(reopened)
+        reopened.buttons["cover-"+fixture.day].tap()
+        enterNotebookEditor(reopened)
+        XCTAssertEqual(r4MediaIDs(reopened,label:"Placed photo"),photos)
     }
 
     @MainActor
@@ -4970,6 +4982,7 @@ final class PersonalNavigationTests: XCTestCase {
         create.tap()
         let name = app.textFields["notebook-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["notebook-ratio-9:16"].isSelected)
         name.tap(); name.typeText("Coffee days")
         let named = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Coffee days"), object: name)
         XCTAssertEqual(XCTWaiter.wait(for: [named], timeout: 8), .completed, "Full notebook name must be delivered")
@@ -5066,32 +5079,42 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    private func enterNotebookEditor(_ app: XCUIApplication,allowRecoveredDraft:Bool=false) {
-        let reader=app.buttons["journal-reader-edit"]
-        let done=app.buttons["journal-done"]
-        if allowRecoveredDraft {
-            let ready=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in reader.exists || done.exists },object:nil)
-            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
-            if done.exists {return}
-        }
-        XCTAssertTrue(reader.waitForExistence(timeout:8),"First cover tap must present the reader")
-        XCTAssertFalse(done.exists,"Reader must not expose editor Done")
-        reader.tap()
-        XCTAssertTrue(done.waitForExistence(timeout:8),"Reader must enter editor explicitly")
+    private func enterNotebookEditor(_ app:XCUIApplication) {
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8),"One centered tap must open the editor")
+        XCTAssertFalse(app.buttons["journal-reader-edit"].exists)
+        XCTAssertTrue(app.buttons["journal-back"].isHittable)
     }
 
     @MainActor
-    private func returnFromNotebookReader(_ app:XCUIApplication) {
-        let reader=app.buttons["journal-reader-edit"]
-        XCTAssertTrue(reader.waitForExistence(timeout:8),"Editing must return to the reader first")
+    private func assertNotebookPager(_ app:XCUIApplication) {
+        XCTAssertTrue(app.buttons["Notebook options"].waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["journal-reader-edit"].exists)
         XCTAssertFalse(app.buttons["journal-done"].exists)
-        app.buttons["Back"].tap()
-        XCTAssertTrue(app.buttons["Back to journal"].waitForExistence(timeout:8))
+    }
+
+    @MainActor
+    private func waitCenteredPage(_ app:XCUIApplication,_ page:XCUIElement) {
+        let centered=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            page.exists && page.isHittable && abs(page.frame.midX-app.frame.midX) <= 3
+        },object:page)
+        XCTAssertEqual(XCTWaiter.wait(for:[centered],timeout:8),.completed)
+        assertNotebookPager(app)
+    }
+
+    @MainActor
+    private func turnNotebookPage(_ app:XCUIApplication,from:XCUIElement,to:XCUIElement,forward:Bool) {
+        let start=from.coordinate(withNormalizedOffset:CGVector(dx:forward ? 0.85:0.15,dy:0.5))
+        let end=from.coordinate(withNormalizedOffset:CGVector(dx:forward ? 0.1:0.9,dy:0.5))
+        start.press(forDuration:0.05,thenDragTo:end)
+        waitCenteredPage(app,to)
     }
 
     @MainActor
     private func openLibrary(_ app: XCUIApplication, section: String) {
-        if app.buttons["journal-reader-edit"].exists {returnFromNotebookReader(app)}
+        if app.buttons["journal-reader-edit"].exists {app.buttons["Back"].tap()}
+        if app.buttons["Notebook options"].exists && !app.buttons["Back to journal"].exists {
+            app.buttons["Notebook options"].tap()
+        }
         let back = app.buttons["Back to journal"]
         if back.exists { back.tap() }
         if section == "Journals" {
@@ -5114,7 +5137,7 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertTrue(visible(), "Diary row must be fully visible above navigation")
             guard visible() else { return }
             diary.tap()
-            XCTAssertTrue(app.buttons["Back to journal"].waitForExistence(timeout: 5), "Diary browser must open")
+            XCTAssertTrue(app.buttons["Notebook options"].waitForExistence(timeout: 5), "Diary browser must open")
         } else {
             let library = app.buttons["tab-Stickers"]
             XCTAssertTrue(library.waitForExistence(timeout: 5))
@@ -5197,13 +5220,10 @@ final class PersonalNavigationTests: XCTestCase {
         mode("notebook-presentation-fullscreen");center(0)
         for i in 1...3 {turn(i-1,i)}
         cover(3).tap()
-        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
-        app.buttons["journal-reader-edit"].tap()
-        let done=app.buttons["journal-done"]
-        XCTAssertTrue(done.waitForExistence(timeout:8))
-        done.tap()
-        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
-        returnFromNotebookReader(app);center(3)
+        enterNotebookEditor(app)
+        app.buttons["journal-done"].tap()
+        assertNotebookPager(app);center(3)
+        app.buttons["Notebook options"].tap()
         mode("notebook-presentation-cards");center(3)
         app.buttons["Back to journal"].tap()
         openLibrary(app,section:"Journals");center(3)
@@ -5263,8 +5283,9 @@ final class PersonalNavigationTests: XCTestCase {
         let flightStart=ProcessInfo.processInfo.systemUptime
         for _ in 0..<20 {
             cover.tap()
-            XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
-            returnFromNotebookReader(app)
+            enterNotebookEditor(app)
+            app.buttons["journal-back"].tap()
+            assertNotebookPager(app)
             centered(last)
         }
         let flightSeconds=ProcessInfo.processInfo.systemUptime-flightStart
