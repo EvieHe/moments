@@ -483,6 +483,64 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    func testV4ExistingPagePreviewMatchesAppendGeometryAndPreservesOriginal() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=PersonalDay.today
+        let data=creationPhoto(CGSize(width:100,height:140))
+        let subject=JournalLayoutPreparedMedia.sticker(.still(original:data,cutout:data))
+        XCTAssertEqual(try store.recordCreationStickers([subject],day:day,metadata:[nil]),1)
+        let record=try XCTUnwrap(store.dailyRecords(day).first)
+        let created=try store.createImportedPage([],in:.diary,automatic:false,dailyRecords:[record])
+        let baseline=store.displayPage(created.key),before=store.notebook
+        let snapshot=try store.creationReferenceSnapshot(stickers:[],records:[record])
+        let plan=JournalCreationSubmission(purpose:.collage,notebook:.diary,page:created.key,baseline:baseline,
+            dailyRecords:[record],referenceSnapshot:snapshot,expectedPaperRatio:.portrait)
+        let prepared=try await store.prepareCreationStylePreview(plan)
+        XCTAssertEqual(store.notebook,before)
+        let paper=try XCTUnwrap(prepared.page.fixedBounds)
+        let choice=try XCTUnwrap(JournalDirectLayout.singleChoices(try XCTUnwrap(prepared.page.items.first),in:paper)
+            .first(where:{prepared.allowed.contains($0.id)}))
+        let solved=try XCTUnwrap(prepared.placementBounds[choice.id])
+        let added=try store.appendCreationMedia([],stickerIDs:[],day:created.key,expected:baseline,
+            automatic:true,layoutChoice:choice,dailyRecords:[record])
+        XCTAssertEqual(added.first?.directLayoutOuterBounds,solved)
+        let page=store.displayPage(created.key)
+        XCTAssertEqual(page.items.first,baseline.items.first)
+        XCTAssertEqual(added.first?.dailyPlacementEvent?.recordID,record.id)
+        XCTAssertNotEqual(added.first?.id,baseline.items.first?.id)
+        XCTAssertEqual(store.dailyRecords(day),[record])
+        XCTAssertThrowsError(try store.appendCreationMedia([],stickerIDs:[],day:created.key,expected:baseline,
+            automatic:false,dailyRecords:[record]))
+        XCTAssertEqual(store.displayPage(created.key),page)
+    }
+
+    @MainActor
+    func testV4DailyFreeAppendPreservesLegacyVacantPaperPlacement() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=PersonalDay.today
+        let data=creationPhoto(CGSize(width:100,height:140))
+        XCTAssertEqual(try store.recordCreationStickers([.sticker(.still(original:data,cutout:data))],day:day,metadata:[nil]),1)
+        let record=try XCTUnwrap(store.dailyRecords(day).first)
+        let key=try store.createImportedPage([],in:.diary,automatic:false,dailyRecords:[record]).key
+        let baseline=store.displayPage(key)
+        let added=try store.appendCreationMedia([],stickerIDs:[],day:key,expected:baseline,automatic:false,dailyRecords:[record])
+        let page=store.displayPage(key)
+        XCTAssertEqual(page.items.first,baseline.items.first)
+        XCTAssertEqual(added.count,1)
+        XCTAssertEqual(added.first?.dailyPlacementEvent?.recordID,record.id)
+        XCTAssertNotEqual(added.first?.id,baseline.items.first?.id)
+        XCTAssertTrue(page.fitsPaper)
+        let oldBounds=PaperBoardGeometry.occupied(baseline.items)
+        XCTAssertFalse(oldBounds.intersects(PaperBoardGeometry.occupied(added)))
+        XCTAssertEqual(store.dailyRecords(day),[record])
+        XCTAssertEqual(PersonalStore(root:root).displayPage(key),page)
+    }
+
+    @MainActor
     func testV4PreparedExtractionStylesPreserveOriginalRecordingAndExplicitCollection() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}

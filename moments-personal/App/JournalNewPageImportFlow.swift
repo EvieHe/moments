@@ -496,6 +496,7 @@ struct JournalNewPageImportFlow:View {
     @State private var frozenReferences:JournalCreationReferenceSnapshot?
     @State private var frozenTargetRatio:JournalPaperRatio?
     @State private var styleAllowed:Set<String>=[]
+    @State private var stylePlacementBounds:[String:CGRect]=[:]
     @State private var layoutRatio="all"
     @State private var layoutScrollID:String?
     @State private var pickerEpoch=UUID()
@@ -1191,7 +1192,7 @@ struct JournalNewPageImportFlow:View {
         let previous=reuseLayers ? stylePreview:nil
         freezeReferencesIfNeeded()
         let plan=styleSubmission(.free),epoch=UUID()
-        task?.cancel();token=epoch;stylePreview=nil;styleAllowed=[]
+        task?.cancel();token=epoch;stylePreview=nil;styleAllowed=[];stylePlacementBounds=[:]
         task=Task { @MainActor in
             let span=JournalTrace.begin("CreationStylePrepare")
             defer {
@@ -1201,7 +1202,7 @@ struct JournalNewPageImportFlow:View {
             do {
                 let result=try await store.prepareCreationStylePreview(plan,reusing:previous)
                 guard !Task.isCancelled,token==epoch,creationScreen == .styles else{return}
-                stylePreview=result.page;styleAllowed=result.allowed
+                stylePreview=result.page;styleAllowed=result.allowed;stylePlacementBounds=result.placementBounds
             } catch {
                 guard !Task.isCancelled,token==epoch else{return}
                 errorMessage=error.localizedDescription
@@ -1226,7 +1227,8 @@ struct JournalNewPageImportFlow:View {
                         if let preview=stylePreview,!styleAllowed.isEmpty {
                             JournalDirectLayoutLibrary(page:preview,ids:Set(preview.items.map(\.id)),choose:{choice in
                                 submitCreation(styleSubmission(.collage,choice:choice))
-                            },ratioFilter:$layoutRatio,scrollID:$layoutScrollID,allowedChoiceIDs:styleAllowed)
+                            },ratioFilter:$layoutRatio,scrollID:$layoutScrollID,allowedChoiceIDs:styleAllowed,
+                                placementBounds:stylePlacementBounds)
                         }
                     }.padding(16)
                 }

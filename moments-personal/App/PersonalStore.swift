@@ -3362,7 +3362,7 @@ final class PersonalStore: ObservableObject {
 
     /// Capture reference metadata on the store actor. Decode and solve using
     /// immutable values away from the UI; the durable commit revalidates.
-    func prepareCreationStylePreview(_ submission:JournalCreationSubmission,reusing:PersonalPage?=nil) async throws->(page:PersonalPage,allowed:Set<String>) {
+    func prepareCreationStylePreview(_ submission:JournalCreationSubmission,reusing:PersonalPage?=nil) async throws->(page:PersonalPage,allowed:Set<String>,placementBounds:[String:CGRect]) {
         let count=submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count
         guard (1...100).contains(count),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
         try validateCreationIntent(submission)
@@ -3373,7 +3373,7 @@ final class PersonalStore: ObservableObject {
             else {referenceLayers=try creationStickerLayers(submission.stickers,preview:true)+creationDailyLayers(submission.dailyRecords,preview:true)}
         } else {referenceLayers=[]}
         let originals=submission.originals,subjects=submission.extracted,order=submission.mediaOrder,baseline=submission.baseline
-        let worker=Task.detached(priority:.userInitiated) { () throws -> (page:PersonalPage,allowed:Set<String>) in
+        let worker=Task.detached(priority:.userInitiated) { () throws -> (page:PersonalPage,allowed:Set<String>,placementBounds:[String:CGRect]) in
             try Task.checkCancellation()
             var page=reusing ?? PersonalPage()
             page.paperRatio=ratio
@@ -3386,13 +3386,18 @@ final class PersonalStore: ObservableObject {
             if baseline==nil {target.items=[]}
             let members=page.items,paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
             let choices=members.count==1 ? JournalDirectLayout.singleChoices(members[0],in:paper):JournalDirectLayout.allCatalogChoices(count:members.count)
-            var allowed=Set<String>()
+            var allowed=Set<String>(),placementBounds:[String:CGRect]=[:]
             for choice in choices {
                 try Task.checkCancellation()
-                if (try? JournalDirectLayout.initial(members,on:target,choice:choice)) != nil {allowed.insert(choice.id)}
+                if let placed=try? JournalDirectLayout.initial(members,on:target,choice:choice) {
+                    allowed.insert(choice.id)
+                    if baseline != nil,let bounds=placed.first?.directLayoutOuterBounds {
+                        placementBounds[choice.id]=bounds
+                    }
+                }
             }
             try Task.checkCancellation()
-            return (page,allowed)
+            return (page,allowed,placementBounds)
         }
         return try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
     }
@@ -3534,6 +3539,17 @@ final class PersonalStore: ObservableObject {
                     page=try studioProposal(template,source:page,keeping:Set(assigned.keys),participating:participating,slotAssignments:assigned)
                     added=page.retainedItems.filter{ids.contains($0.id)}
                     guard added.count==incoming.count else{throw PersonalStorageError.invalid}
+                } else if !dailyRecords.isEmpty && prepared.isEmpty && stickerIDs.isEmpty && !automatic {
+                    // Preserve the original daily append contract: fit the
+                    // selected records into vacant paper without moving old
+                    // objects, or fail atomically so the user can retry.
+                    do {
+                        added=try page.arrangedBatch(incoming,columns:3)
+                        page.items.append(contentsOf:added)
+                        guard page.fitsPaper else{throw PersonalStorageError.paperOverflow}
+                    } catch PersonalStorageError.paperOverflow {
+                        throw PersonalStorageError.paperOverflow
+                    }
                 } else {
                     added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic,natural:!automatic,layoutChoice:layoutChoice)
                 }

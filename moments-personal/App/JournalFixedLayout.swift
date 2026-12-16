@@ -945,6 +945,9 @@ struct JournalDirectLayoutLibrary:View {
     @Binding var ratioFilter:String
     @Binding var scrollID:String?
     var allowedChoiceIDs:Set<String>?=nil
+    // Creation on an existing page previews the exact solved placement;
+    // ordinary editor layout glyphs keep their original appearance.
+    var placementBounds:[String:CGRect]=[:]
     @State private var recommendation:JournalDirectLayout.Choice?
     @State private var expanded=false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1003,18 +1006,21 @@ struct JournalDirectLayoutLibrary:View {
     }
     private func thumbnail(_ choice:JournalDirectLayout.Choice,selected:Bool,count:Int)->some View {
         Canvas {context,size in
-            let bounds=JournalDirectLayout.fit(choice.ratio,in:paper.insetBy(dx:13.6,dy:13.6))
+            let solved=placementBounds[choice.id]
+            let bounds=solved ?? JournalDirectLayout.fit(choice.ratio,in:paper.insetBy(dx:13.6,dy:13.6))
             guard bounds.width>0,bounds.height>0 else{return}
             let frames=choice.frames(count:count,in:bounds,gap:JournalDirectLayout.gap(for:bounds,count:count))
-            let b=JournalDirectLayout.fit(choice.ratio,in:CGRect(origin:.zero,size:size).insetBy(dx:5,dy:5))
-            let scale=b.width/bounds.width
-            if count==1 {
+            let reference=solved == nil ? bounds:paper
+            guard reference.width>0,reference.height>0 else{return}
+            let b=JournalDirectLayout.fit(Double(reference.width/reference.height),in:CGRect(origin:.zero,size:size).insetBy(dx:5,dy:5))
+            let scale=b.width/reference.width
+            if count==1 || solved != nil {
                 // The outer paper guide makes whitespace and vertical
                 // placement legible, without becoming part of the artwork.
                 context.stroke(Path(roundedRect:b,cornerRadius:2),with:.color(ink.opacity(0.20)),lineWidth:0.65)
             }
             for frame in frames {
-                let slot=CGRect(x:b.minX+(frame.minX-bounds.minX)*scale,y:b.minY+(frame.minY-bounds.minY)*scale,width:frame.width*scale,height:frame.height*scale)
+                let slot=CGRect(x:b.minX+(frame.minX-reference.minX)*scale,y:b.minY+(frame.minY-reference.minY)*scale,width:frame.width*scale,height:frame.height*scale)
                 let radius=min(slot.width,slot.height)*0.09
                 context.stroke(Path(roundedRect:slot,cornerRadius:radius),with:.color(selected ? ink:Color.secondary),lineWidth:selected ? 1.4:0.85)
             }
