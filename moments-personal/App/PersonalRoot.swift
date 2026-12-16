@@ -12776,7 +12776,9 @@ struct PersonalRoot: View {
 
     private func beginDailyWork() {
         let records=store.dailyRecords(dailyDay).filter{dailySelection.isEmpty || dailySelection.contains($0.id)}
-        guard !records.isEmpty,dailySelection.isEmpty || Set(records.map(\.id))==dailySelection else{return}
+        guard !records.isEmpty,dailySelection.isEmpty || Set(records.map(\.id))==dailySelection else {
+            show(PersonalStorageError.invalid.localizedDescription);return
+        }
         beginCreation(.dailyWork,day:dailyDay,dailyRecords:records)
     }
 

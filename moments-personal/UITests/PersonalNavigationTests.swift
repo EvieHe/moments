@@ -52,11 +52,15 @@ final class PersonalNavigationTests: XCTestCase {
     @MainActor
     func testTemplatePhotoPreviewOpensPopulatedEditor() throws {
         let app=app(run:UUID().uuidString)
-        for id in ["write-today","creation-template-summer","creation-fill-photos"] {
-            let button=app.buttons[id]
-            XCTAssertTrue(button.waitForExistence(timeout:8),id)
-            button.tap()
-        }
+        let plus=app.buttons["write-today"]
+        XCTAssertTrue(plus.waitForExistence(timeout:8));plus.tap()
+        // The original Summer recipe is still supported for saved works;
+        // current catalogs may replace its card with the native Lamplight.
+        let summer=app.buttons["creation-template-summer"]
+        let template=summer.exists ? summer:app.buttons["creation-template-lamp"]
+        XCTAssertTrue(template.waitForExistence(timeout:8));template.tap()
+        let fill=app.buttons["creation-fill-photos"]
+        XCTAssertTrue(fill.waitForExistence(timeout:8));fill.tap()
         let use=app.buttons["creation-use-template"]
         assertSinglePickerAction(app,"template")
         let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
@@ -1416,6 +1420,35 @@ final class PersonalNavigationTests: XCTestCase {
         mode.buttons.element(boundBy:1).tap()
         app.buttons["Go"].tap()
         expectWeek(false)
+    }
+
+    @MainActor
+    func testV4MonthExportWithRecordedStickerCreatesPageInTwoActions() throws {
+        let fixture=try mixedJournalBackup()
+        var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(root["notebook"] as? [String:Any])
+        let pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        let diary=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        let items=try XCTUnwrap(diary["items"] as? [[String:Any]])
+        let sticker=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="sticker"})?["sticker"] as? String)
+        let source=try XCTUnwrap(items.first(where:{$0["kind"] as? String=="photo"})?["sticker"] as? String)
+        notebook["dailyStickers"]=[["id":UUID().uuidString,"day":fixture.day,"asset":sticker,"source":source,"recorded":1000,"metadata":[:]]]
+        root["notebook"]=notebook;root["version"]=4
+        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:root))
+        let export=app.buttons["creation-month-export"]
+        XCTAssertTrue(export.waitForExistence(timeout:8))
+        captureScreenshot(app,name:"V4-month-home-recorded")
+        let started=Date()
+        export.tap()
+        let choice=app.buttons["creation-template-lamp"]
+        XCTAssertTrue(choice.waitForExistence(timeout:8))
+        print("MOMENTS_V4_TIMING|monthly-style-open|"+String(Date().timeIntervalSince(started)))
+        captureScreenshot(app,name:"V4-month-prefilled-choices")
+        choice.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:15))
+        XCTAssertFalse(app.buttons["creation-apply-template"].exists)
+        XCTAssertEqual(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker")).count,1)
+        captureScreenshot(app,name:"V4-month-created-page")
     }
 
     @MainActor
@@ -4699,10 +4732,11 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["creation-journal"].exists)
         XCTAssertTrue(app.descendants(matching:.any)["creation-center-tabs"].firstMatch.exists)
         let summer=app.buttons["creation-template-summer"]
-        XCTAssertTrue(summer.waitForExistence(timeout:5));summer.tap()
+        let template=summer.exists ? summer:app.buttons["creation-template-lamp"]
+        XCTAssertTrue(template.waitForExistence(timeout:5));template.tap()
         XCTAssertTrue(app.buttons["creation-empty-template"].waitForExistence(timeout:5))
         app.buttons["import-back"].tap()
-        XCTAssertTrue(summer.waitForExistence(timeout:5))
+        XCTAssertTrue(template.waitForExistence(timeout:5))
         let blankChoice=app.buttons["creation-blank"]
         XCTAssertTrue(blankChoice.waitForExistence(timeout:5));blankChoice.tap()
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:5))

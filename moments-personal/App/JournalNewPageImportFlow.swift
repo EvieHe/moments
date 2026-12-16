@@ -492,7 +492,9 @@ struct JournalNewPageImportFlow:View {
     @State private var layoutRatio="all"
     @State private var layoutScrollID:String?
     @State private var pickerEpoch=UUID()
+    @State private var pickerMounted=false
     private struct SuspendedMakerSelection {
+        let pickerMounted:Bool
         let providers:[JournalImportSelection]
         let shots:[JournalImportCapture]
         let sourceOrder:[CreationSourceKey]
@@ -629,7 +631,11 @@ struct JournalNewPageImportFlow:View {
             header
             ZStack {
                 let showPicker=step==0 && !reviewingSubjects && (!inCreation || creationScreen == .album)
-                pickerPage.opacity(showPicker ? 1:0).allowsHitTesting(showPicker && !busy).accessibilityHidden(!showPicker || busy)
+                // Do not create a system Photos controller for a monthly
+                // export, daily records or the template-first center.
+                if !v4Work || pickerMounted || creationScreen == .album {
+                    pickerPage.opacity(showPicker ? 1:0).allowsHitTesting(showPicker && !busy).accessibilityHidden(!showPicker || busy)
+                }
                 if reviewingSubjects {subjectPreview}
                 else if inCreation && step==0 && creationScreen != .album {creationPage.accessibilityHidden(busy)}
                 if step==1 {notebookPage.accessibilityHidden(busy)}
@@ -902,7 +908,7 @@ struct JournalNewPageImportFlow:View {
 
     private func openAlbum(for next:JournalCreationPurpose = .free,camera takePhoto:Bool=false) {
         if v4Work && next == .collect && suspendedMaker==nil {
-            suspendedMaker=SuspendedMakerSelection(providers:providers,shots:shots,sourceOrder:sourceOrder,
+            suspendedMaker=SuspendedMakerSelection(pickerMounted:pickerMounted,providers:providers,shots:shots,sourceOrder:sourceOrder,
                 pickOrder:templatePickOrder,loaded:ordered,thumbnails:templateThumbnails,prepared:preparedSubjects,
                 subjects:subjectSelection,sessions:dynamicSubjects,motion:motionResults,failedMotion:failedMotion,
                 subjectFailures:subjectFailures,subjectPreviews:subjectPreviews,originals:originalSubjectSet,
@@ -910,7 +916,7 @@ struct JournalNewPageImportFlow:View {
             token=UUID();providers=[];shots=[];sourceOrder=[];templatePickOrder=[]
             resetPreparedSelection(preservingMotion:true);pickerEpoch=UUID()
         }
-        purpose=next
+        purpose=next;pickerMounted=true
         pushCreation(.album)
         if takePhoto {openCamera()}
     }
@@ -1041,6 +1047,7 @@ struct JournalNewPageImportFlow:View {
 
     private func switchSource(_ screen:CreationScreen) {
         guard !busy,creationScreen != screen else{return}
+        if screen == .album {pickerMounted=true}
         if creationScreen == .album || creationScreen == .stickers {
             creationScreens[creationScreens.count-1]=screen
         } else {pushCreation(screen)}
@@ -1070,7 +1077,7 @@ struct JournalNewPageImportFlow:View {
         subjectPreviews=saved.subjectPreviews;originalSubjectSet=saved.originals
         alsoCollect=saved.alsoCollect;directlyIngest=saved.directlyIngest;purpose=saved.purpose;recipe=saved.recipe
         creationScreens=Array(creationScreens.prefix(saved.depth))
-        suspendedMaker=nil;pickerEpoch=UUID();draftRetry=nil
+        suspendedMaker=nil;pickerMounted=saved.pickerMounted;pickerEpoch=UUID();draftRetry=nil
         syncTemplatePickOrder()
     }
 
@@ -1115,6 +1122,8 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func refreshStylePreview(reuseLayers:Bool=false) {
+        let span=JournalTrace.begin("CreationStylePrepare")
+        defer {JournalTrace.end(span)}
         do {
             let plan=styleSubmission(.free)
             var page:PersonalPage

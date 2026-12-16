@@ -395,6 +395,17 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(Set(layers.map(\.id)).count,2)
         XCTAssertEqual(reopened.notebook.dailyStickers,before)
         XCTAssertEqual(reopened.notebook.dailyRepresentatives,store.notebook.dailyRepresentatives)
+        // An existing template's media must not be assigned to dates for
+        // which the monthly snapshot has no record.
+        let old=try store.createImportedPage([.init(still:creationPhoto(CGSize(width:90,height:70)),movie:nil)],
+            in:.diary,template:MomentTemplate(.coast))
+        let oldPage=store.displayPage(old.key)
+        let appended=try store.appendCreationMedia([],stickerIDs:[],day:old.key,expected:oldPage,
+            automatic:false,template:recipe,dailyRecords:records,month:period)
+        let converted=store.displayPage(old.key)
+        XCTAssertEqual(Set(appended.compactMap(\.studioSlotIndex)),[0,28])
+        XCTAssertTrue(Set(old.layers.map(\.id)).isSubset(of:Set(converted.offPaperMedia.map(\.id))))
+        XCTAssertEqual(converted.items.filter(\.hasMedia).count,2)
         try store.removeDailyRecords([records[0].id])
         let manifest=store.notebook
         XCTAssertThrowsError(try store.createImportedPage([],in:.diary,automatic:false,template:recipe,dailyRecords:records,month:period))

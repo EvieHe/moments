@@ -3275,8 +3275,11 @@ final class PersonalStore: ObservableObject {
                 slots.remove(at:position)
             }
         }
-        for prior in previous where !slots.isEmpty {result.previous[prior.id]=slots.removeFirst()}
+        // Date slots represent dates, not arbitrary spare capacity. When
+        // replacing an existing template with a month, its prior members
+        // remain recoverable in the tray rather than filling missing days.
         if month==nil {
+            for prior in previous where !slots.isEmpty {result.previous[prior.id]=slots.removeFirst()}
             for offset in 0..<incomingCount where !slots.isEmpty {result.incoming[offset]=slots.removeFirst()}
         }
         return result
