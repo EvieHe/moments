@@ -32,7 +32,10 @@ with sync_playwright() as pw:
     reset(True); click("month-create"); click("template:quiet"); route("detail"); click("use-template")
     assert not state()["pages"][0]["media"] and not state()["pages"][0]["marks"]
     print("PASS A02 empty month")
-    reset(); click("daily-create"); route("style"); click("apply:busy"); assert len(state()["pages"][0]["media"])==3
+    reset(); assert p.locator("#root [data-do=daily-create]").count()==0
+    assert p.locator("#root .flowrow button").count()==1
+    assert p.locator("#root [data-do=month-create]").inner_text().strip()==""
+    click("daily-open"); click("daily-create"); route("style"); click("apply:busy"); assert len(state()["pages"][0]["media"])==3
     print("PASS A03 daily multiple stickers")
     reset(); click("plus"); click("template:pink"); click("use-template")
     assert state()["pages"][0]["media"]==[]
