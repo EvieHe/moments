@@ -2798,28 +2798,38 @@ final class PersonalStore: ObservableObject {
         }
         return result
     }
-    private func previewKeys(_ page:PersonalPage)->[String] {
-        (page.paperBackground.map{[$0.still]} ?? []) + page.items.filter(\.hasMedia).map(\.sticker)
-    }
-    private func warmPreviewRows(_ rows:[[String]],limit:Int) async {
+    private func warmPreviewRows(_ pages:[PersonalPage],limit:Int,screenPixels:CGFloat) async {
+        var medium=Set<String>()
+        let rows=pages.map { page -> [String] in
+            var result:[String]=[]
+            if let background=page.paperBackground {result.append(background.still);medium.insert(background.still)}
+            let unit=screenPixels/max(1,page.compositionExtent().width)
+            for item in page.items where item.hasMedia {
+                result.append(item.sticker)
+                if unit<=0 || NotebookReaderImageBudget.editorTier(item,unit:unit,scale:1,cropping:false) != .small {
+                    medium.insert(item.sticker)
+                }
+            }
+            return result
+        }
         for key in Self.interleavedPreviewKeys(rows,limit:limit) {
             guard !Task.isCancelled else{return}
-            _=await thumbnail(key,tier:.medium,prefetch:true)
+            let tier:JournalPreviewTier=medium.contains(key) ? .medium:.small
+            if cachedThumbnail(key,tier:tier) != nil {continue}
+            _=await thumbnail(key,tier:tier,prefetch:true)
         }
     }
-    func prefetchBookCovers(_ keys:[String],around current:String) async {
+    func prefetchBookCovers(_ keys:[String],around current:String,screenPixels:CGFloat=0) async {
         guard let index=keys.firstIndex(of:current) else {return}
         let neighbours=[index,index+1,index-1].filter{keys.indices.contains($0)}
-        let rows=neighbours.map{previewKeys(displayPage(keys[$0]))}
-        await warmPreviewRows(rows,limit:48)
+        await warmPreviewRows(neighbours.map{displayPage(keys[$0])},limit:48,screenPixels:screenPixels)
     }
 
-    func prefetchPaperNeighbours(_ day: String) async {
+    func prefetchPaperNeighbours(_ day:String,screenPixels:CGFloat=0) async {
         let days=pageKeys(bookRef(day))
         guard let index=days.firstIndex(of:day) else{return}
         let neighbours=[index+1,index-1].filter{days.indices.contains($0)}
-        let rows=neighbours.map{previewKeys(displayPage(days[$0]))}
-        await warmPreviewRows(rows,limit:32)
+        await warmPreviewRows(neighbours.map{displayPage(days[$0])},limit:32,screenPixels:screenPixels)
     }
 
     nonisolated static func stickerPixelEdge(_ data: Data) -> Double? {

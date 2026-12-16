@@ -1442,6 +1442,16 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertTrue(original.waitForExistence(timeout:8))
             XCTAssertFalse(app.buttons["journal-done"].exists)
         }
+        // The real editing surface must replace the reader once, preserve
+        // this page and return to the same interactive photo without a turn.
+        edit.tap()
+        let done=app.buttons["journal-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:8))
+        XCTAssertFalse(edit.exists)
+        done.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout:8))
+        XCTAssertTrue(original.waitForExistence(timeout:8))
+        XCTAssertFalse(done.exists)
         returnFromNotebookReader(app)
         XCTAssertTrue(cover.waitForExistence(timeout:8))
         XCTAssertEqual(app.state,.runningForeground)
@@ -4843,6 +4853,11 @@ final class PersonalNavigationTests: XCTestCase {
         mode("notebook-presentation-fullscreen");center(0)
         for i in 1...3 {turn(i-1,i)}
         cover(3).tap()
+        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
+        app.buttons["journal-reader-edit"].tap()
+        let done=app.buttons["journal-done"]
+        XCTAssertTrue(done.waitForExistence(timeout:8))
+        done.tap()
         XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
         returnFromNotebookReader(app);center(3)
         mode("notebook-presentation-cards");center(3)

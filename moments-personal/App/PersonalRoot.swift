@@ -45,6 +45,7 @@ struct PersonalRoot: View {
     }
 
     @ObservedObject var store: PersonalStore
+    @Environment(\.displayScale) private var paperDisplayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.scenePhase) private var scenePhase
@@ -1194,6 +1195,7 @@ struct PersonalRoot: View {
                     .zIndex(10)
             }
         })
+        .environment(\.interactiveStickerOutlines,true)
         .coordinateSpace(name: "personalCapture")
         .background {
             CaptureTouchHost(canBegin: { point in
@@ -1223,6 +1225,9 @@ struct PersonalRoot: View {
                         nativeVideoAllowed:homeNotebookFlight==nil && activeBook==nil && capture.route == .home && !settings,
                         library:tab == .library && !notebookReaderEnvironment && !themedPaperWorkspace)
                         .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.backdrop,reduceTransparency:reduceTransparency,mist:homeAppearance.source == .original))
+                    if notebookReaderEnvironment,immersiveNotebookBrowse,let day=mountedPaperDay {
+                        immersiveReaderBackground(day)
+                    }
                     if themedPaperWorkspace {paperWorkspaceChrome.opacity(0.76)}
                 }.ignoresSafeArea()
             } else if case .paper=capture.route {
@@ -1310,6 +1315,13 @@ struct PersonalRoot: View {
         }
         .momentsTypeBoundary()
         .onChange(of: capture.route) { previous, next in
+            if case .paper = previous,case .paper(let key)=next,notebookReaderSession,!editing,
+               capture.held==nil,currentCover==key,store.notebook.drafts[key]==nil {
+                // Read-only paging cannot own a crop, placement, or inspector.
+                // Keep editor cleanup on actual route/ownership changes.
+                boardFitting=false;boardScroll.clearTextViewport()
+                return
+            }
             if case .paper(let original)=previous,next != .paper(original) {
                 discardArrangementDraft()
                 pendingDraftExit=nil;confirmingDraftExit=false
@@ -3481,7 +3493,7 @@ struct PersonalRoot: View {
                 }
                 Spacer(minLength: 0)
                 Text(activeBook.map { store.bookName($0) } ?? MomentL10n.text("Notebook"))
-                    .font(MomentSpaceTypography.section).foregroundStyle(Color.white).lineLimit(1)
+                    .font(MomentSpaceTypography.section).lineLimit(1)
                 Spacer(minLength: 0)
                 Menu {
                     Button(studioText("手帐封面", "Notebook cover")) { coverAppearanceRef = activeBook }
@@ -3555,17 +3567,11 @@ struct PersonalRoot: View {
                     pages.ignoresSafeArea(.container,edges:.all)
                     VStack(spacing:0) {
                         header
-                            .background {
-                                Capsule().fill(Color.black.opacity(reduceTransparency ? 0.95:0.70))
-                                    .allowsHitTesting(false)
-                            }
+                            .background {NotebookControlGlass()}
                             .padding(.horizontal,12)
                         Spacer(minLength:0)
                         footer
-                            .background {
-                                Capsule().fill(Color.black.opacity(reduceTransparency ? 0.95:0.70))
-                                    .allowsHitTesting(false)
-                            }
+                            .background {NotebookControlGlass()}
                             .padding(.horizontal,12)
                     }
                     .padding(.top,4)
@@ -3573,7 +3579,8 @@ struct PersonalRoot: View {
             } else {
                 VStack(spacing:10) {header;pages;footer}
             }
-        }.foregroundStyle(.white))
+        }.foregroundStyle(immersiveNotebookBrowse ? MomentGlassChrome.deep:Color.white)
+            .tint(immersiveNotebookBrowse ? MomentGlassChrome.deep:Color.white))
         return AnyView(layout
         .allowsHitTesting(homeNotebookFlight==nil)
         .overlay {
@@ -3606,7 +3613,7 @@ struct PersonalRoot: View {
                 }
             }
             guard !Task.isCancelled,currentCover==key,coverFlight==nil,homeNotebookFlight==nil else{return}
-            await store.prefetchBookCovers(bookKeys,around:key)
+            await store.prefetchBookCovers(bookKeys,around:key,screenPixels:(capture.frames[.coverViewport]?.width ?? 0)*paperDisplayScale)
         }
         .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
             guard homeNotebookFlight==nil,coverFlight==nil,let key=currentCover,bookKeys.contains(key) else{return}
@@ -3655,7 +3662,8 @@ struct PersonalRoot: View {
             Button {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)} label: {
                 MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(Color.white.opacity(0.18), in: Circle())
             }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
-        }.foregroundStyle(Color.white).padding(.horizontal, 20).padding(.bottom, 8)
+        }.foregroundStyle(immersiveNotebookBrowse ? MomentGlassChrome.deep:Color.white)
+            .padding(.horizontal,20).padding(.bottom,immersiveNotebookBrowse ? 0:8)
     }
 
     private var canDismissNotebookBrowser:Bool {
@@ -4796,6 +4804,21 @@ struct PersonalRoot: View {
         return page.paperRatio.map { min(available, max(1,viewport.height-60)*340/$0.height) } ?? max(100,available)
     }
 
+    private func immersiveReaderBackground(_ day:String)->AnyView {
+        AnyView(GeometryReader { geo in
+            ZStack(alignment:.topLeading) {
+                NotebookImmersiveBackdrop(page:store.displayPage(day),theme:theme,store:store,viewport:geo.size)
+                    .id(day)
+                    .modifier(NotebookReaderPageOffset(motion:readerMotion))
+                if let turn=readerTurn,turn.source==day {
+                    NotebookImmersiveBackdrop(page:store.displayPage(turn.destination),theme:theme,store:store,viewport:geo.size)
+                        .id(turn.destination)
+                        .modifier(NotebookReaderPageOffset(motion:readerMotion,base:CGFloat(turn.direction)*turn.width))
+                }
+            }.clipped()
+        }.allowsHitTesting(false).accessibilityHidden(true))
+    }
+
     private func readerAdjacentPaper(_ key: String, viewport: CGSize, fitViewport: CGSize) -> AnyView {
         let page = store.displayPage(key)
         let extent = page.compositionExtent()
@@ -4820,6 +4843,11 @@ struct PersonalRoot: View {
         let translation=CGSize(width:readerDragBase+value.translation.width,height:value.translation.height)
         let direction=JournalMotion.readerPageDirection(startX:readerDragBase==0 ? value.startLocation.x:29,translation:translation)
         let width=max(1,boardViewport.width)
+        let offset=reduceMotion ? 0 : JournalMotion.readerPageOffset(translation.width,width:width)
+        if let turn=readerTurn,turn.source==day,turn.direction==direction,turn.width==width {
+            readerMotion.drag(offset:offset,motionEnabled:notebookReaderSession && homeMotionEnabled)
+            return
+        }
         let keys=store.pageKeys(store.bookRef(day))
         guard direction != 0, let index=keys.firstIndex(of:day),keys.indices.contains(index+direction) else {
             readerTurn=nil
@@ -4828,7 +4856,6 @@ struct PersonalRoot: View {
         }
         let turn=ReaderPageTurn(source:day,destination:keys[index+direction],direction:direction,width:width)
         if readerTurn != turn { readerTurn=turn }
-        let offset=reduceMotion ? 0 : JournalMotion.readerPageOffset(translation.width,width:width)
         readerMotion.drag(offset:offset,motionEnabled:notebookReaderSession && homeMotionEnabled)
     }
 
@@ -4842,8 +4869,10 @@ struct PersonalRoot: View {
         let advance=commit && canTurnReaderPage(day) && store.canOpen(turn.destination)
         if reduceMotion || (notebookReaderSession && !homeMotionEnabled) {resetReaderTurn();if advance {open(turn.destination,edit:false)};return}
         let token=UUID();readerTurnToken=token;readerTurnSettling=true
-        readerMotion.settle(to:advance ? -CGFloat(turn.direction)*turn.width:0,
-                            duration:notebookReaderSession ? 0.34:0.22,
+        let target=advance ? -CGFloat(turn.direction)*turn.width:0
+        let duration=NotebookBrowseGeometry.settleDuration(offset:readerMotion.sample.offset,target:target,width:turn.width)
+        readerMotion.settle(to:target,
+                            duration:notebookReaderSession ? duration:0.22,
                             motionEnabled:notebookReaderSession && homeMotionEnabled) {
             guard readerTurnToken==token else {return}
             var tx=Transaction(animation:nil);tx.disablesAnimations=true
@@ -4963,6 +4992,7 @@ struct PersonalRoot: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("journal-done")
+                .onAppear {if notebookReaderSession {JournalTrace.event("NotebookEditControlsMounted")}}
             }.fixedSize(horizontal:true,vertical:false)
         )
     }
@@ -5133,7 +5163,11 @@ struct PersonalRoot: View {
                         tool("arrow.up.left.and.arrow.down.right", "Fit all content") { fitBoard(day) }
                             .accessibilityValue("\(Int((displayedPaperZoom * 100).rounded()))%")
                         tool("plus.magnifyingglass", "Zoom in canvas") { setBoardZoom(paperZoom * 1.35) }
-                    }.background(.regularMaterial, in: Capsule()).padding(8)
+                    }
+                    .foregroundStyle(MomentGlassChrome.deep)
+                    .tint(MomentGlassChrome.deep)
+                    .background {NotebookControlGlass()}
+                    .padding(8)
                 }
             }
         )
@@ -5743,11 +5777,11 @@ struct PersonalRoot: View {
             guard capture.route == .paper(day),currentCover==day else{return}
             perform {try store.rememberPage(day)}
         }
-        .task(id: day) {
-            // Visible paper items load independently first. Only a bounded
-            // number of neighboring medium previews is warmed.
-            await Task.yield()
-            await store.prefetchPaperNeighbours(day)
+        .task(id:(!editing && coverFlight==nil && readerTurn==nil && capture.held==nil) ? day:nil) {
+            guard !editing,coverFlight==nil,readerTurn==nil,capture.held==nil else{return}
+            do {try await Task.sleep(for:.milliseconds(140))} catch {return}
+            guard !Task.isCancelled,capture.route == .paper(day) else{return}
+            await store.prefetchPaperNeighbours(day,screenPixels:boardViewport.width*paperDisplayScale)
         }
     }
 
@@ -5984,7 +6018,9 @@ struct PersonalRoot: View {
         } else {
             // Selection and gesture frames must not change the decode tier.
             // The crop workspace owns its separate detail request.
-            JournalPaperMedia(store:store,key:layer.sticker,tier:editing && editorSession.cropOriginal?.id != layer.id ? .medium:.detail) {image in
+            let tier:JournalPreviewTier=editing ? NotebookReaderImageBudget.editorTier(layer,unit:board.unit,
+                scale:paperDisplayScale,cropping:editorSession.cropOriginal?.id == layer.id):.detail
+            JournalPaperMedia(store:store,key:layer.sticker,tier:tier) {image in
                 paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
             }
         }
@@ -11526,7 +11562,11 @@ struct PersonalRoot: View {
         HStack(spacing: 10) {
             tool("chevron.left", backLabel, action: back).accessibilityIdentifier(backID)
             Spacer(minLength: 0)
-            Text(text).font(.callout.weight(.semibold)).lineLimit(1)
+            Group {
+                if notebookReaderEnvironment,let turn=readerTurn,capture.route == .paper(turn.source),backID=="journal-back" {
+                    NotebookTurningTitle(motion:readerMotion,source:text,destination:store.pageLabel(turn.destination),turn:turn)
+                } else {Text(text)}
+            }.font(.callout.weight(.semibold)).lineLimit(1)
                 .padding(.horizontal, emphasize ? 14 : 0)
                 .padding(.vertical, emphasize ? 8 : 0)
                 .background(emphasize ? browseTile : Color.clear, in: Capsule())
@@ -12570,6 +12610,17 @@ struct PersonalRoot: View {
         guard store.canOpen(day) else { show(MomentL10n.text("This page is unavailable.")); return }
         resetReaderTurn()
         let continuingNotebookReader = !edit && notebookReaderSession && activeBook == store.bookRef(day)
+        // A read-to-read turn has no capture or editor transaction to end.
+        // Switch the measured route once, without publishing an intermediate
+        // home route. Draft recovery always follows the full path below.
+        if continuingNotebookReader,case .paper = capture.route,!editing,capture.held==nil,
+           capture.source==nil,capture.origin==nil,!capture.selectingPlacement,!returnToSearch,
+           store.notebook.drafts[day]==nil {
+            currentCover=day;coverOrigin=nil;paperViewDay=day
+            paperZoom=1;boardReserve=nil
+            capture.route = .paper(day)
+            return
+        }
         notebookReaderSession = continuingNotebookReader
         if !continuingNotebookReader { notebookReaderViewport = nil }
         libraryImportTarget=nil;globalCaptureDay = nil
@@ -12651,7 +12702,14 @@ struct PersonalRoot: View {
     private func beginNotebookReaderEdit(_ day: String) {
         guard notebookReaderSession, capture.route == .paper(day), !editing, !paperTouches.blocked,
               !paperPinching, capture.held == nil, !readerDragActive, !readerTurnSettling,
-              displayedPaperZoom <= 1.001, coverFlight == nil else { return }
+              displayedPaperZoom <= 1.001,!notebookReaderCollapsing else { return }
+        if let flight=coverFlight {
+            guard flight.origin.day==day,coverMotion.sample.offset>=0.55 else{return}
+            // A visible pencil can take over the last part of an opening.
+            // Cancel its completion before switching interaction ownership.
+            coverMotion.reset();coverFlight=nil
+        }
+        JournalTrace.event("NotebookEditRequested")
         store.beginHistory()
         editing = true
     }

@@ -106,7 +106,7 @@ private struct NotebookStripWindow: View {
         let range=NotebookStripGeometry.range(around:window.position,count:keys.count)
         ZStack {
             ForEach(Array(range.map { (index:$0,key:keys[$0]) }),id:\.key) { item in
-                NotebookStripArtwork(key:item.key,store:store,theme:theme,revision:revision)
+                NotebookStripArtwork(key:item.key,store:store,theme:theme,revision:revision,epoch:store.previewCacheEpoch,motion:motion,index:item.index)
                     .equatable()
                     .modifier(NotebookStripPose(motion:motion,index:item.index))
             }
@@ -138,19 +138,54 @@ private struct NotebookStripArtwork: View, Equatable {
     let store: PersonalStore
     let theme: PaperTheme
     let revision: UInt64
+    let epoch:UInt64
+    let motion:NotebookPagerMotion
+    let index:Int
     nonisolated static func == (lhs:Self,rhs:Self) -> Bool {
-        lhs.key == rhs.key && lhs.store === rhs.store && lhs.theme == rhs.theme && lhs.revision == rhs.revision
+        lhs.key == rhs.key && lhs.store === rhs.store && lhs.theme == rhs.theme && lhs.revision == rhs.revision &&
+        lhs.epoch==rhs.epoch && lhs.motion===rhs.motion && lhs.index==rhs.index
     }
+
     var body: some View {
         let page=store.displayPage(key)
-        let extent=page.compositionExtent()
-        let ratio=max(0.01,extent.width/max(1,extent.height))
-        let w=min(CGFloat(29),38*ratio)
-        JournalCoverPreview(day:key,page:page,theme:theme,store:store,overview:true,
-                            fullPage:true,miniature:true)
-            .frame(width:w,height:w/ratio)
+        let extent=page.boardExtent()
+        let unit=min(29/max(1,extent.width),38/max(1,extent.height))
+        let board=PaperBoardGeometry(extent:extent,unit:unit)
+        let visible=JournalStaticCanvas.visibleItems(page.items,board:board,height:board.size.height)
+        let assets=(page.paperBackground.map{[$0.still]} ?? []) + visible.filter(\.hasMedia).map(\.sticker)
+        // A strip slot has ONE raster. No live canvas or per-object tasks
+        // compete with the cover, and only idle slots request small media.
+        JournalPreparedRaster(store:store,identity:key+"|strip|"+theme.rawValue,signature:.surface(page),
+            size:board.size,inputs:assets.map{JournalRasterInput(key:$0,tier:.small)},
+            canPrepare:{motion.canPrepare(index:index,strip:true)},
+            priority:{0.2+abs(CGFloat(index)-motion.sample.position)*0.1},
+            prepareInputs:{loaded in
+                // Preflight common alpha masks off the main actor, so the
+                // exact static drawing below can reuse the finished edges.
+                for item in visible where item.isSticker {
+                    guard !Task.isCancelled else{return}
+                    guard let image=loaded[item.sticker] else{continue}
+                    let logical=item.logicalSize(aspect:image.size.width/max(1,image.size.height))
+                    let stamp=CGSize(width:logical.width*unit,height:logical.height*unit)
+                    guard let style=NotebookCutoutStyle(item:item,image:image,stamp:stamp),style.edge>0 else{continue}
+                    _=await StickerContourCache.shared.preview(.init(image:image,size:stamp,
+                        fitted:style.rect,radius:style.edge,path:false))
+                }
+            }) { loaded in
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,images:loaded)
+                    .background {
+                        Group {
+                            if let color=page.paperColor {color.color}
+                            else {PersonalPaper(theme:theme,finish:page.finish)}
+                        }.journalMaterial(page.basePaperMaterial,unit:unit)
+                    }
+                    .journalGrade(page.pageGrade)
+            } fallback: {
+                (page.paperColor?.color ?? theme.tint)
+                    .frame(width:board.size.width,height:board.size.height)
+            }
             .frame(width:29,height:38)
-            .background(Color.white.opacity(0.15))
+            .background(Color.white.opacity(0.09))
             .clipShape(RoundedRectangle(cornerRadius:5,style:.continuous))
             .accessibilityHidden(true)
     }

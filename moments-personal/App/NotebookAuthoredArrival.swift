@@ -54,8 +54,12 @@ struct NotebookArrivalTrack:Equatable {
     let lift:CGFloat
     let pop:Bool
     let wipe:Bool
+    // An unvisited sheet is still a legible preview. Only explicitly authored
+    // reveals may start fully concealed. Admission still happens at rest.
+    let previewOpacity:Double
 
     init(recipe:JournalPageRevealRecipe?,layer:PersonalLayer?,order:Int) {
+        previewOpacity=recipe == nil ? 0.74:0
         if let recipe {
             delay=recipe.delay(order);duration=recipe.duration;scale=recipe.scale
             lift=recipe.lift;pop=recipe.effect == .pop;wipe=recipe.coastalWipe == true
@@ -69,6 +73,9 @@ struct NotebookArrivalTrack:Equatable {
     func progress(elapsed:Double)->Double {
         let t=min(1,max(0,(elapsed-delay)/max(0.001,duration)))
         return 1-pow(1-t,3)
+    }
+    func opacity(progress:Double)->Double {
+        previewOpacity+(1-previewOpacity)*min(1,max(0,progress))
     }
     func animation(elapsed:Double)->Animation {
         let remaining=max(0.001,end-max(delay,elapsed))
@@ -97,38 +104,38 @@ struct NotebookAuthoredArrival:ViewModifier {
         let animate:Bool
         let count:Int
     }
-    @ViewBuilder func body(content:Content)->some View {
+    private func presentation(animate:Bool,duration:Double)->NotebookArrivalPresentation {
+        guard let scope,animate,scenePhase == .active,
+              !scope.continuity.arrivalSkipped(scope.page) else{return .complete}
+        guard let start=scope.continuity.arrivalEpoch(scope.page) else{return .pending}
+        return ProcessInfo.processInfo.systemUptime-start >= duration ? .complete:.admitted(start)
+    }
+    func body(content:Content)->some View {
         let authored=recipe
         let recipe=NotebookArrivalPolicy.resolved(authored)
-        if let scope {
-            let active=enabled && scenePhase == .active
-            let animate=recipe.effect != .none && itemCount>0 && (authored != nil || defaultEnabled) && !reduced
-            let duration=authored == nil ? NotebookArrivalPolicy.defaultDuration:recipe.delay(itemCount-1)+recipe.duration+(recipe.effect == .pop ? 0.25:0)
-            // A remounted reader or cached page samples the existing epoch
-            // immediately. Only the eligible primary surface may create one.
-            let epoch=scope.continuity.arrivalEpoch(scope.page)
-            let phase:NotebookArrivalPresentation = !animate || scenePhase != .active || scope.continuity.arrivalSkipped(scope.page) ? .complete:
-                epoch.map { start in
-                    ProcessInfo.processInfo.systemUptime-start >= duration ? .complete:.admitted(start)
-                } ?? .pending
-            // Read the publication token: it changes only at admission/end.
-            let _=publication
-            content.environment(\.notebookArrivalPresentation,phase)
-                .task(id:Trigger(page:scope.page,session:scope.continuity.sessionID,recipe:recipe,enabled:active,animate:animate,count:itemCount)) {
-                    guard active,!scope.continuity.arrivalSkipped(scope.page) else{return}
-                    guard animate else {
-                        scope.continuity.skipArrival(scope.page);publication = .complete;return
-                    }
-                    let start=scope.continuity.beginArrival(scope.page)
-                    let remaining=max(0,duration-(scope.continuity.arrivalElapsed(scope.page) ?? 0))
-                    guard remaining>0 else{publication = .complete;return}
-                    pagerContext?.motion.deferPreparation(until:start+duration+0.12)
-                    publication = .admitted(start)
-                    do {try await Task.sleep(for:.seconds(remaining))} catch{return}
-                    guard !Task.isCancelled else{return}
-                    publication = .complete
+        let active=enabled && scenePhase == .active
+        let animate=recipe.effect != .none && itemCount>0 && (authored != nil || defaultEnabled) && !reduced
+        let duration=authored == nil ? NotebookArrivalPolicy.defaultDuration:recipe.delay(itemCount-1)+recipe.duration+(recipe.effect == .pop ? 0.25:0)
+        let trigger=scope.map {Trigger(page:$0.page,session:$0.continuity.sessionID,recipe:recipe,
+            enabled:active,animate:animate,count:itemCount)}
+        let _=publication
+        // Keep one modifier identity through reading -> editing -> reading.
+        // Dropping the playback scope must not remount the entire workspace.
+        return content.environment(\.notebookArrivalPresentation,presentation(animate:animate,duration:duration))
+            .task(id:trigger) {
+                guard !Task.isCancelled,let scope,active,!scope.continuity.arrivalSkipped(scope.page) else{return}
+                guard animate else {
+                    scope.continuity.skipArrival(scope.page);publication = .complete;return
                 }
-        } else {content.environment(\.notebookArrivalPresentation,.complete)}
+                let start=scope.continuity.beginArrival(scope.page)
+                let remaining=max(0,duration-(scope.continuity.arrivalElapsed(scope.page) ?? 0))
+                guard remaining>0 else{publication = .complete;return}
+                pagerContext?.motion.deferPreparation(until:start+duration+0.12)
+                publication = .admitted(start)
+                do {try await Task.sleep(for:.seconds(remaining))} catch{return}
+                guard !Task.isCancelled else{return}
+                publication = .complete
+            }
     }
 }
 
@@ -154,7 +161,7 @@ private struct NotebookNativeLayerArrival:ViewModifier {
         let q=pose
         content
             .modifier(ShoreReveal(enabled:track.wipe,progress:CGFloat(q)))
-            .opacity(q)
+            .opacity(track.opacity(progress:q))
             .scaleEffect(track.scale+(1-track.scale)*CGFloat(q))
             .offset(y:track.lift*CGFloat(1-q))
             .task(id:phase) {

@@ -629,6 +629,31 @@ final class JournalMediaTests: XCTestCase {
         XCTAssertEqual(loader.decodeCount,0)
     }
 
+    func testOffMainContourCanBeReusedByEditorWithoutCrossingAssetOrSize() async throws {
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        func fixture()->UIImage {
+            UIGraphicsImageRenderer(size:CGSize(width:60,height:40),format:format).image {ctx in
+                UIColor.orange.setFill()
+                ctx.cgContext.fillEllipse(in:CGRect(x:0,y:0,width:60,height:40))
+            }
+        }
+        let image=fixture(),size=CGSize(width:64,height:64)
+        let style=try XCTUnwrap(NotebookCutoutStyle(item:PersonalLayer(sticker:"cat",at:.center),image:image,stamp:size))
+        XCTAssertEqual(style.rect,CGRect(x:2,y:12,width:60,height:40))
+        let request=StickerContourRequest(image:image,size:size,fitted:style.rect,radius:2,path:false)
+        let cache=StickerContourCache()
+        let output=await cache.preview(request)
+        guard case .mask(let mask)?=output else{return XCTFail("No interactive mask")}
+        let original=try XCTUnwrap(cache.mask(image:image,size:size,fitted:style.rect,radius:2))
+        XCTAssertTrue(original === mask)
+        XCTAssertEqual(cache.renderCount,1)
+        XCTAssertNil(cache.cachedPreview(.init(image:fixture(),size:size,fitted:style.rect,radius:2,path:false)))
+        XCTAssertNil(cache.cachedPreview(.init(image:image,size:size,fitted:style.rect,radius:3,path:false)))
+        XCTAssertNil(cache.cachedPreview(.init(image:image,size:size,fitted:style.rect,radius:2,path:true)))
+        cache.clear()
+        XCTAssertNil(cache.cachedPreview(request))
+    }
+
     func testContourIsPaddedAndReusedForSameGeometry() throws {
         let format = UIGraphicsImageRendererFormat(); format.scale = 1; format.opaque = false
         let image = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 40), format: format).image { ctx in

@@ -274,6 +274,7 @@ struct PersonalCutout: View {
     var materialUnit:CGFloat=1
     var displayShadow:StickerDisplayShadow?=nil
     var outerContourTint:Color?=nil
+    @Environment(\.interactiveStickerOutlines) private var asynchronousOutlines
     private var style: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
     private var tint: Color {
         if let customTint { return customTint }
@@ -286,11 +287,8 @@ struct PersonalCutout: View {
     var body: some View {
         GeometryReader { proxy in
             let inset = outlinePattern != nil ? 0 : (style == .original ? 0.0 : width+(outerContourTint == nil ? 0:0.5))
-            let available = CGSize(width: max(1, proxy.size.width - 2 * inset), height: max(1, proxy.size.height - 2 * inset))
-            let ratio = min(available.width / max(1, image.size.width), available.height / max(1, image.size.height))
-            let fitted = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
-            let rect = CGRect(x: (proxy.size.width - fitted.width) / 2, y: (proxy.size.height - fitted.height) / 2,
-                              width: fitted.width, height: fitted.height)
+            let rect=StickerContourRequest.fittedRect(image:image,size:proxy.size,inset:inset)
+            let fitted=rect.size
             ZStack {
                 if let backingTint {
                     RoundedRectangle(cornerRadius: 4).fill(backingTint)
@@ -302,7 +300,12 @@ struct PersonalCutout: View {
                         let gap=max(0,outlineGap*outlineUnit)
                         let pad=gap+stroke+3
                         let expanded=CGSize(width:proxy.size.width+2*pad,height:proxy.size.height+2*pad)
-                        if let contour=StickerContourCache.shared.contour(image:image,size:expanded,fitted:rect.offsetBy(dx:pad,dy:pad),radius:gap+stroke/2) {
+                        if asynchronousOutlines {
+                            InteractiveStickerOutline(request:.init(image:image,size:expanded,
+                                fitted:rect.offsetBy(dx:pad,dy:pad),radius:gap+stroke/2,path:true),tint:tint,
+                                stroke:StrokeStyle(lineWidth:stroke,lineCap:.round,lineJoin:.round,dash:pattern.dashArray(width:stroke)))
+                                .position(x:proxy.size.width/2,y:proxy.size.height/2)
+                        } else if let contour=StickerContourCache.shared.contour(image:image,size:expanded,fitted:rect.offsetBy(dx:pad,dy:pad),radius:gap+stroke/2) {
                             Path(contour).stroke(tint,style:StrokeStyle(lineWidth:stroke,lineCap:.round,lineJoin:.round,dash:pattern.dashArray(width:stroke)))
                                 .frame(width:expanded.width,height:expanded.height)
                                 .position(x:proxy.size.width/2,y:proxy.size.height/2)
@@ -312,6 +315,11 @@ struct PersonalCutout: View {
                 } else if style == .card {
                     RoundedRectangle(cornerRadius: 4).fill(backingTint ?? .white)
                         .frame(width: fitted.width + 2 * inset, height: fitted.height + 2 * inset)
+                } else if style != .original && asynchronousOutlines {
+                    if let outerContourTint {
+                        InteractiveStickerOutline(request:.init(image:image,size:proxy.size,fitted:rect,radius:inset,path:false),tint:outerContourTint)
+                    }
+                    InteractiveStickerOutline(request:.init(image:image,size:proxy.size,fitted:rect,radius:width,path:false),tint:tint)
                 } else if style != .original {
                     // Use the padded, cached alpha dilation. Keep the previous
                     // ring renderer as a fallback if Core Image cannot render.

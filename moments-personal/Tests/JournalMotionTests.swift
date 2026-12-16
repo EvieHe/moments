@@ -3,6 +3,78 @@ import SwiftUI
 @testable import MomentsPersonal
 
 final class JournalMotionTests: XCTestCase {
+    func testReaderTurnTitleAndReleaseFollowVisiblePaperInBothDirections() {
+        for direction in [-1,1] {
+            let turn=ReaderPageTurn(source:"a",destination:"b",direction:direction,width:390)
+            let sign = -CGFloat(direction)
+            XCTAssertFalse(turn.showsDestination(at:sign*190))
+            XCTAssertTrue(turn.showsDestination(at:sign*200))
+            XCTAssertFalse(turn.showsDestination(at:sign*75))
+            XCTAssertFalse(turn.showsDestination(at:-sign*390))
+            var previous=Double.infinity
+            for distance in stride(from:390,through:0,by:-1) {
+                let offset=sign*CGFloat(390-distance)
+                let duration=NotebookBrowseGeometry.settleDuration(offset:offset,target:sign*390,width:390)
+                XCTAssertLessThanOrEqual(duration,previous)
+                XCTAssertTrue((0.10...0.29).contains(duration))
+                previous=duration
+            }
+        }
+        XCTAssertEqual(NotebookBrowseGeometry.settleDuration(offset:.nan,target:0,width:0),0.22)
+    }
+
+    func testShelfAdmissionAndDefaultPreviewDoNotHideUnvisitedPaper() {
+        let indices=NotebookBrowseGeometry.visibleIndices(position:27,count:54)
+        func mounted(_ presentation:NotebookBrowsePresentation,_ flight:Bool)->[Int] {
+            let radius=NotebookBrowseGeometry.artworkRadius(presentation:presentation,shelfFlight:flight)
+            return indices.filter {abs(CGFloat($0)-27)<radius}
+        }
+        XCTAssertEqual(mounted(.fullScreen,true),[27])
+        XCTAssertEqual(mounted(.cards,true),[26,27,28])
+        XCTAssertEqual(mounted(.fullScreen,false),[26,27,28])
+        XCTAssertTrue(mounted(.cards,false).contains(29))
+        let item=PersonalLayer(sticker:"test",at:.center)
+        let ordinary=NotebookArrivalTrack(recipe:nil,layer:item,order:4)
+        XCTAssertGreaterThan(ordinary.opacity(progress:0),0.5)
+        XCTAssertLessThan(ordinary.opacity(progress:0),ordinary.opacity(progress:0.5))
+        XCTAssertEqual(ordinary.opacity(progress:1),1)
+        let authored=NotebookArrivalTrack(recipe:.init(effect:.cascade,speed:.fast),layer:item,order:4)
+        XCTAssertEqual(authored.opacity(progress:0),0)
+        XCTAssertEqual(authored.opacity(progress:1),1)
+    }
+
+    @MainActor func testNativeReaderCutoutUsesLocalDriverAndResetsAtRest() {
+        let reader=NotebookReaderMotion()
+        let layer=CALayer()
+        reader.layerDriver.register(layer,index:0,weight:0.74,order:1,reduced:false)
+        reader.update(offset:-40,inertia:5)
+        XCTAssertNotEqual(layer.affineTransform(),.identity)
+        reader.update(offset:-240,inertia:0)
+        XCTAssertEqual(layer.affineTransform(),.identity)
+        reader.layerDriver.remove(layer)
+        XCTAssertEqual(reader.layerDriver.registeredCount,0)
+    }
+
+    func testSimpleStickerUsesScreenBudgetAndPreservesSpecialArtwork() {
+        var item=PersonalLayer(sticker:"cat",at:.center)
+        item.scale=0.3
+        XCTAssertTrue(NotebookCutoutStyle.supports(item))
+        XCTAssertEqual(NotebookReaderImageBudget.editorTier(item,unit:1,scale:3,cropping:false),.small)
+        XCTAssertEqual(NotebookReaderImageBudget.editorTier(item,unit:3,scale:3,cropping:false),.medium)
+        XCTAssertEqual(NotebookReaderImageBudget.editorTier(item,unit:1,scale:3,cropping:true),.detail)
+        item.edge = .card
+        XCTAssertFalse(NotebookCutoutStyle.supports(item))
+        item.edge = .original;item.stickerMask=[]
+        XCTAssertFalse(NotebookCutoutStyle.supports(item))
+        item.stickerMask=nil;item.flippedX=true
+        XCTAssertFalse(NotebookCutoutStyle.supports(item))
+        item.flippedX=false;item.objectOpacity=0.5
+        XCTAssertFalse(NotebookCutoutStyle.supports(item))
+        item.objectOpacity=nil;item.kind = .photo
+        XCTAssertFalse(NotebookCutoutStyle.supports(item))
+        XCTAssertEqual(NotebookReaderImageBudget.editorTier(item,unit:1,scale:3,cropping:false),.medium)
+    }
+
     @MainActor func testNotebookInertiaSignalIgnoresPurePageTranslation() {
         let signal=NotebookLayerInertiaSignal()
         signal.update(displacement:0,position:3)

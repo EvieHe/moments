@@ -111,6 +111,9 @@ struct ReaderPageTurn: Equatable {
     let destination:String
     let direction:Int
     let width:CGFloat
+    func showsDestination(at offset:CGFloat)->Bool {
+        width>0 && width.isFinite && offset.isFinite && -CGFloat(direction)*offset>=width/2
+    }
 }
 
 struct JournalPageRevealRecipe: Codable, Equatable {

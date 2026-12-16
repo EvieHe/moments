@@ -88,6 +88,19 @@ enum NotebookBrowseGeometry {
                           depth: -Double(a), light: reduced ? 0 : e)
     }
 
+    static func artworkRadius(presentation:NotebookBrowsePresentation,shelfFlight:Bool)->CGFloat {
+        if presentation == .fullScreen {return shelfFlight ? 0.8:1.8}
+        return shelfFlight ? 1.5:3.4
+    }
+
+    // Release near the destination should not spend another whole swipe
+    // duration travelling a handful of points. Both directions use one curve.
+    static func settleDuration(offset:CGFloat,target:CGFloat,width:CGFloat)->Double {
+        guard width.isFinite,width>0,offset.isFinite,target.isFinite else{return 0.22}
+        let fraction=min(1,abs(target-offset)/width)
+        return 0.105+0.175*Double(sqrt(fraction))
+    }
+
     static func visibleIndices(position:CGFloat,count:Int)->Range<Int> {
         guard count>0,position.isFinite else{return 0..<0}
         let center=min(CGFloat(count-1),max(0,position))

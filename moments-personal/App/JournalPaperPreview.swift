@@ -104,6 +104,7 @@ struct JournalStaticCanvas: View {
     @Environment(\.journalMotionLoad) private var inheritedMotionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
     @Environment(\.notebookArrivalPresentation) private var arrivalPhase
+    @Environment(\.notebookReaderLayerContext) private var readerContext
 
     static func visibleItems(_ items: [PersonalLayer], board: PaperBoardGeometry, height: CGFloat) -> [PersonalLayer] {
         let visible = CGRect(x: 0, y: 0, width: board.size.width, height: height)
@@ -248,7 +249,20 @@ struct JournalStaticCanvas: View {
     /// geometry. A warm ordinary texture gets direct native layer transforms.
     /// Complex/filter/mask/media cases retain their existing renderer.
     @ViewBuilder private func presentedArtwork(_ art:PaperObjectArt,item:PersonalLayer,image:UIImage?,stamp:CGSize,alreadyTrimmed:Bool,order:Int)->some View {
-        if let store,let preparationID,let pagerContext,readActions==nil,!rasterGrade,!alreadyTrimmed,sampleTime==nil,revealPhase == .immediate,
+        if let image,let driver=readerContext?.layerDriver ?? pagerContext?.motion.layerDriver,
+           notebookPlaybackScope != nil,!rasterGrade,!alreadyTrimmed,sampleTime==nil,revealPhase == .immediate,
+           page.pageGrade==nil,page.revealRecipe?.coastalWipe != true,
+           let style=NotebookCutoutStyle(item:item,image:image,stamp:stamp) {
+            let envelope=JournalArtworkRotationGeometry.envelope(stamp,angle:item.angle)
+            let track:NotebookArrivalTrack?=NotebookArrivalPolicy.eligible(item,authored:page.revealRecipe)
+                ? NotebookArrivalTrack(recipe:page.revealRecipe,layer:item,order:order):nil
+            AnyView(NotebookPreparedTexture(image:image,stamp:stamp,margin:0,angle:item.angle,
+                driver:driver,index:pagerContext?.index ?? 0,
+                weight:NotebookStickerMotion.zero.weight(item,order:order),order:order,
+                reduced:pagerContext?.reduced ?? false,phase:arrivalPhase,track:track,cutout:style)
+                .frame(width:max(1,envelope.width),height:max(1,envelope.height))
+                .allowsHitTesting(false).accessibilityHidden(true))
+        } else if let store,let preparationID,let pagerContext,readActions==nil,!rasterGrade,!alreadyTrimmed,sampleTime==nil,revealPhase == .immediate,
            JournalPreparedLayerRun.artworkEligible(item),
            (!item.hasMedia || image != nil),item.outlinePattern==nil,
            stamp.width>0,stamp.height>0,stamp.width.isFinite,stamp.height.isFinite,
@@ -446,32 +460,36 @@ struct NotebookPagerPaper:View,Equatable {
 private final class NotebookAmbientRaster {
     static let shared=NotebookAmbientRaster()
     private let cache=NSCache<NSString,UIImage>()
-    private lazy var context=CIContext(options:[.useSoftwareRenderer:true])
+    private let worker=NotebookAmbientWorker()
     private init(){cache.countLimit=48;cache.totalCostLimit=512*1024}
     func cached(_ key:String)->UIImage? {cache.object(forKey:key as NSString)}
-    func image(_ source:UIImage,key:String)->UIImage? {
+    func image(_ source:UIImage,key:String) async ->UIImage? {
         if let cached=cached(key) {return cached}
-        guard source.size.width>0,source.size.height>0 else{return nil}
-        // Draw oriented pixels at a maximum edge of 48px, then apply a
-        // strong Gaussian blur once; Core Animation scales the static result.
-        let scale=48/max(source.size.width,source.size.height)
-        let size=CGSize(width:max(1,(source.size.width*scale).rounded()),height:max(1,(source.size.height*scale).rounded()))
-        let format=UIGraphicsImageRendererFormat();format.scale=1
-        let small=UIGraphicsImageRenderer(size:size,format:format).image{_ in
-            source.draw(in:CGRect(origin:.zero,size:size))
-        }
-        guard let cg=small.cgImage else{return nil}
-        let input=CIImage(cgImage:cg)
-        let blurred=input.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:10.0]).cropped(to:input.extent)
-        guard let output=context.createCGImage(blurred,from:input.extent) else{return nil}
+        // The ImageIO loader already normalized orientation at decode.
+        guard source.imageOrientation == .up,let cg=source.cgImage,
+              let output=await worker.render(cg),!Task.isCancelled else{return nil}
         let result=UIImage(cgImage:output)
         cache.setObject(result,forKey:key as NSString,cost:output.bytesPerRow*output.height)
         return result
     }
 }
 
+private actor NotebookAmbientWorker {
+    private lazy var context=CIContext(options:[.useSoftwareRenderer:true])
+    func render(_ source:CGImage)->CGImage? {
+        guard !Task.isCancelled,source.width>0,source.height>0 else{return nil}
+        let span=JournalTrace.begin("NotebookAmbientWorker")
+        defer {JournalTrace.end(span)}
+        let scale=CGFloat(48)/CGFloat(max(source.width,source.height))
+        let input=CIImage(cgImage:source).transformed(by:CGAffineTransform(scaleX:scale,y:scale))
+        let bounds=input.extent.integral
+        let blurred=input.clampedToExtent().applyingFilter("CIGaussianBlur",parameters:[kCIInputRadiusKey:10.0]).cropped(to:bounds)
+        return context.createCGImage(blurred,from:bounds)
+    }
+}
+
 @MainActor
-private struct NotebookImmersiveBackdrop:View {
+struct NotebookImmersiveBackdrop:View {
     let page:PersonalPage
     let theme:PaperTheme
     let store:PersonalStore
@@ -495,8 +513,11 @@ private struct NotebookImmersiveBackdrop:View {
                     .frame(width:viewport.width,height:viewport.height)
                     .clipped().opacity(0.84)
             }
-            LinearGradient(colors:[Color.black.opacity(0.16),.clear,Color.black.opacity(0.20)],
-                startPoint:.top,endPoint:.bottom)
+            LinearGradient(stops:[
+                .init(color:.black.opacity(0.60),location:0),.init(color:.black.opacity(0.50),location:0.10),
+                .init(color:.clear,location:0.27),.init(color:.clear,location:0.73),
+                .init(color:.black.opacity(0.38),location:1)
+            ],startPoint:.top,endPoint:.bottom)
         }
         .frame(width:viewport.width,height:viewport.height)
         .clipped()
@@ -506,7 +527,8 @@ private struct NotebookImmersiveBackdrop:View {
             guard !reduced,let key else{return}
             if let cached=NotebookAmbientRaster.shared.cached(key) {loaded=cached;loadedKey=key;return}
             guard let image=await store.thumbnail(key,tier:.small),!Task.isCancelled else{return}
-            loaded=NotebookAmbientRaster.shared.image(image,key:key);loadedKey=key
+            guard let result=await NotebookAmbientRaster.shared.image(image,key:key),!Task.isCancelled else{return}
+            loaded=result;loadedKey=key
         }
     }
 }

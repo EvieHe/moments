@@ -88,6 +88,9 @@ final class NotebookReaderMotion:NSObject,ObservableObject {
     }
     @Published private(set) var sample=Sample()
     let layerInertia = NotebookLayerInertiaSignal()
+    // Read-only cutouts use the same compositor as the native rail. The
+    // reader has a single local displacement, independent of page index.
+    let layerDriver = NotebookPagerLayerDriver()
     private var spring=NotebookStickerSpring()
     private var lastTime:CFTimeInterval?
     private var clock:CADisplayLink?
@@ -106,6 +109,7 @@ final class NotebookReaderMotion:NSObject,ObservableObject {
         let next=Sample(offset:offset,inertia:inertia)
         if next != sample {sample=next}
         layerInertia.update(displacement:inertia)
+        layerDriver.update(position:0,displacement:inertia)
     }
     func drag(offset:CGFloat,motionEnabled:Bool,time:CFTimeInterval=CACurrentMediaTime()) {
         let dt=min(0.05,max(1.0/120.0,time-(lastTime ?? time-1.0/60.0)))
@@ -158,6 +162,19 @@ struct NotebookCoverChrome:ViewModifier {
         content.opacity(active ? Double(reader ? min(1,max(0,(progress-0.55)/0.45)):1-progress):1)
     }
 }
+/// A reverse drag may cross halfway several times. Only the title follows
+/// that boundary. The document anchor changes once, on a committed turn.
+struct NotebookTurningTitle:View {
+    @ObservedObject var motion:NotebookReaderMotion
+    let source:String
+    let destination:String
+    let turn:ReaderPageTurn
+    var body:some View {
+        Text(turn.showsDestination(at:motion.sample.offset) ? destination:source)
+            .contentTransition(.opacity)
+    }
+}
+
 struct NotebookReaderPageOffset:ViewModifier {
     @ObservedObject var motion:NotebookReaderMotion
     var base:CGFloat=0
@@ -393,11 +410,11 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         guard paused != preparationPaused else{return}
         preparationPaused=paused;lastScrollActivity=ProcessInfo.processInfo.systemUptime
     }
-    func canPrepare(index:Int)->Bool {
+    func canPrepare(index:Int,strip:Bool=false)->Bool {
         guard !preparationPaused,initialFocus == nil,scroll?.window != nil,!isScrolling,sample.displacement==0,
               ProcessInfo.processInfo.systemUptime-lastScrollActivity>=0.35,
               ProcessInfo.processInfo.systemUptime>=preparationQuietUntil else{return false}
-        return abs(CGFloat(index)-sample.position)<1.5
+        return abs(CGFloat(index)-sample.position)<(strip ? 7:1.5)
     }
     private var link: CADisplayLink?
     private var offsetObservation: NSKeyValueObservation?
@@ -531,7 +548,9 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
     }
     var body:some View {
         let stride=NotebookBrowseGeometry.stride(viewport.width,reduced:reduced,presentation:presentation)
-        let radius:CGFloat=presentation == .fullScreen ? 1.8:3.4
+        // During cover motion the rail only needs its immediate shoulders.
+        // Once visible keep every potentially exposed mixed-ratio card.
+        let radius:CGFloat=NotebookBrowseGeometry.artworkRadius(presentation:presentation,shelfFlight:shelfFlightActive)
         let indices=NotebookBrowseGeometry.visibleIndices(position:window.position,count:keys.count).filter {
             abs(CGFloat($0)-window.position)<radius
         }
@@ -590,11 +609,19 @@ struct NotebookProjectedCard:ViewModifier {
         // enter from outside the viewport, never from underneath that cover.
         let weight = min(1,abs(distance))
         let spread = presentation == .fullScreen ? 0:(distance < 0 ? -1.0 : 1.0) * viewport.width * 0.25 * (1-reveal) * weight
-        content.modifier(NotebookPageLighting(projection:p,radius:presentation == .fullScreen ? 0:HomeVisualGeometry.paperRadius(width:pageWidth)))
+        Group {
+            if presentation == .fullScreen {
+                // The native rail already owns translation, clipping and snap.
+                // No perspective, lighting mask or moving z-order on a full display.
+                content
+            } else {
+                content.modifier(NotebookPageLighting(projection:p,radius:HomeVisualGeometry.paperRadius(width:pageWidth)))
+            }
+        }
             .opacity(p.opacity * Double(presentation == .fullScreen ? reveal:(1 - (1-reveal)*weight)))
             .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width,reduced:reduced,presentation:presentation),y:viewport.height/2)
             .offset(x:p.offset + spread)
-            .zIndex(p.depth)
+            .zIndex(presentation == .fullScreen ? 0:p.depth)
             .allowsHitTesting(p.opacity>0.03)
             .accessibilityHidden(p.opacity<=0.03)
     }

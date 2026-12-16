@@ -20,6 +20,14 @@ enum NotebookReaderImageBudget {
         if detailAllowed && edge>CGFloat(JournalPreviewTier.medium.rawValue) {return .detail}
         return .medium
     }
+    static func editorTier(_ item:PersonalLayer,unit:CGFloat,scale:CGFloat,cropping:Bool)->JournalPreviewTier {
+        guard !cropping else{return .detail}
+        // Size is based on the committed board, never the live gesture scale.
+        // Crops and effects may require pixels outside the visible stamp.
+        guard NotebookCutoutStyle.supports(item) else{return .medium}
+        let edge=pixelEdge(item.logicalSize(),unit:unit,scale:scale)
+        return edge>0 ? tier(edge:edge,detailAllowed:false):.medium
+    }
     static func tiers(_ layers:[PersonalLayer],unit:CGFloat,scale:CGFloat,allowDetail:Bool)->[UUID:JournalPreviewTier] {
         let media=layers.filter(\.hasMedia)
         let candidates=media.map{($0.id,pixelEdge($0.logicalSize(),unit:unit,scale:scale))}
@@ -210,7 +218,9 @@ struct JournalPaperMedia<Content: View>: View {
         if tier == .detail {
             return store.cachedPaperImage(key) ?? store.cachedThumbnail(key, tier: .medium)
         }
-        return store.cachedThumbnail(key, tier: tier) ?? store.cachedPaperImage(key)
+        return store.cachedThumbnail(key,tier:tier)
+            ?? (tier == .small ? store.cachedThumbnail(key,tier:.medium):nil)
+            ?? store.cachedPaperImage(key)
     }
 
     var body: some View {

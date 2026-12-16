@@ -25,11 +25,17 @@ struct NotebookEnvironmentTransition: AnimatableModifier {
                     }
                     .opacity(Double(strength)).allowsHitTesting(false)
                 } else {
-                    LinearGradient(colors:[Color(red:0.08,green:0.16,blue:0.18),
-                                           Color(red:0.12,green:0.22,blue:0.23),
-                                           Color(red:0.05,green:0.13,blue:0.15)],
-                                   startPoint:.top,endPoint:.bottom)
-                        .opacity(Double(strength) * (reduceTransparency ? 1 : 0.63))
+                    // Keep the user's scenery visible in the middle. Only
+                    // the safe-area controls need a high-contrast backing.
+                    LinearGradient(stops:[
+                        .init(color:Color(red:0.09,green:0.12,blue:0.15).opacity(0.70),location:0),
+                        .init(color:Color(red:0.08,green:0.10,blue:0.14).opacity(0.62),location:0.12),
+                        .init(color:Color(red:0.20,green:0.19,blue:0.20).opacity(0.18),location:0.40),
+                        .init(color:Color(red:0.19,green:0.17,blue:0.15).opacity(0.20),location:0.64),
+                        .init(color:Color(red:0.08,green:0.10,blue:0.13).opacity(0.64),location:0.88),
+                        .init(color:Color(red:0.08,green:0.10,blue:0.13).opacity(0.70),location:1)
+                    ],startPoint:.top,endPoint:.bottom)
+                        .opacity(Double(strength))
                         .allowsHitTesting(false)
                 }
             }
@@ -104,5 +110,22 @@ struct NotebookShelfPresentation:ViewModifier {
         case .chrome:content.modifier(NotebookFlightChrome(progress:q))
         case .backdrop:content.modifier(NotebookEnvironmentTransition(progress:q,reduceTransparency:reduceTransparency,mist:mist))
         }
+    }
+}
+
+/// A local, stationary material, shared by immersive browsing and reader
+/// controls. Only two small surfaces sample the backdrop.
+struct NotebookControlGlass:View {
+    @Environment(\.accessibilityReduceTransparency) private var reduced
+    var body:some View {
+        Capsule().fill(MomentGlassChrome.surface(darkSurface:false,reduced:reduced))
+            .background {
+                if !reduced { Capsule().fill(.ultraThinMaterial).environment(\.colorScheme,.light) }
+            }
+            .overlay {
+                Capsule().strokeBorder(LinearGradient(colors:[.white.opacity(0.83),.white.opacity(0.24)],
+                    startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:0.75)
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }

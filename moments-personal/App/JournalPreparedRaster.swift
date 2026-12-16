@@ -190,6 +190,7 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
     let canPrepare:()->Bool
     var priority:()->CGFloat = {0}
     var cachedArtwork:((UIImage)->AnyView)?=nil
+    var prepareInputs: (([String:UIImage]) async -> Void)?=nil
     @ViewBuilder let snapshot:([String:UIImage])->Snapshot
     @ViewBuilder let fallback:()->Fallback
     @Environment(\.displayScale) private var displayScale
@@ -236,6 +237,10 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
                 guard !Task.isCancelled,let image=await store.thumbnail(asset,tier:tier,prefetch:true) else{return}
                 loaded[asset]=image
             }
+            if let prepareInputs {
+                await prepareInputs(loaded)
+                guard !Task.isCancelled,epoch==store.previewCacheEpoch else{return}
+            }
             // A single global queue prioritizes visible work and deduplicates
             // a cache hit that arrived while this view was waiting.
             guard await JournalRasterAdmission.shared.wait(raster:true,ready:canPrepare,priority:priority),
@@ -281,6 +286,32 @@ struct JournalFixedRunArtwork:View {
 }
 
 
+/// The common imported sticker needs no SwiftUI snapshot. Keep the original
+/// pixels, white edge and shadow together underneath its arrival transform.
+/// All authored overrides outside this subset stay on PaperObjectArt.
+struct NotebookCutoutStyle:Equatable {
+    let rect:CGRect
+    let edge:CGFloat
+    let shadow:Bool
+
+    static func supports(_ item:PersonalLayer)->Bool {
+        item.isSticker && JournalPreparedLayerRun.artworkEligible(item) &&
+        item.outlinePattern==nil && item.customEdge==nil && item.backing==nil &&
+        item.raisedShadow != true && item.material?.active != true &&
+        item.stickerFilter==nil && item.refinement==nil && item.templateStickerTrim==nil &&
+        item.flippedX != true && item.flippedY != true && item.displayOpacity==1 &&
+        (item.displayEdge == .original || item.displayEdge == .white)
+    }
+    init?(item:PersonalLayer,image:UIImage,stamp:CGSize) {
+        guard Self.supports(item),image.imageOrientation == .up,image.cgImage != nil,
+              stamp.width>0,stamp.height>0,stamp.width.isFinite,stamp.height.isFinite else{return nil}
+        let inset:CGFloat=item.displayEdge == .original ? 0:item.displayEdgeWidth
+        edge=inset
+        shadow=item.displayShadow
+        rect=StickerContourRequest.fittedRect(image:image,size:stamp,inset:inset)
+    }
+}
+
 /// Fixed-size, noninteractive texture host. It owns no document state,
 /// display link, decoding, gesture or layout work on the scrolling clock.
 /// Separate layer transforms retain arrival -> authored rotation -> inertia.
@@ -297,11 +328,12 @@ struct NotebookPreparedTexture:UIViewRepresentable {
     let reduced:Bool
     let phase:NotebookArrivalPresentation
     let track:NotebookArrivalTrack?
+    var cutout:NotebookCutoutStyle?=nil
 
     func makeUIView(context:Context)->NotebookPreparedTextureView {NotebookPreparedTextureView()}
     func updateUIView(_ view:NotebookPreparedTextureView,context:Context) {
         view.configure(image:image,stamp:stamp,margin:margin,angle:angle,
-                       driver:driver,index:index,weight:weight,order:order,reduced:reduced,phase:phase,track:track)
+                       driver:driver,index:index,weight:weight,order:order,reduced:reduced,phase:phase,track:track,cutout:cutout)
     }
     static func dismantleUIView(_ view:NotebookPreparedTextureView,coordinator:()) {view.detach()}
 }
@@ -312,6 +344,9 @@ final class NotebookPreparedTextureView:UIView {
     private let rotationLayer=CALayer()
     private let arrivalLayer=CALayer()
     private let pixels=CALayer()
+    private var edgeLayer:CALayer?
+    private var outlineTask:Task<Void,Never>?
+    private var cutout:NotebookCutoutStyle?
     private weak var driver:NotebookPagerLayerDriver?
     private var stamp=CGSize.zero
     private var margin:CGFloat=0
@@ -344,12 +379,19 @@ final class NotebookPreparedTextureView:UIView {
         rotationLayer.setAffineTransform(CGAffineTransform(rotationAngle:CGFloat(angle * .pi/180)))
         arrivalLayer.bounds=CGRect(origin:.zero,size:stamp)
         arrivalLayer.position=CGPoint(x:stamp.width/2,y:stamp.height/2)
-        pixels.bounds=CGRect(x:0,y:0,width:stamp.width+2*margin,height:stamp.height+2*margin)
-        pixels.position=CGPoint(x:stamp.width/2,y:stamp.height/2)
+        let rect=cutout?.rect ?? CGRect(x:-margin,y:-margin,width:stamp.width+2*margin,height:stamp.height+2*margin)
+        pixels.frame=rect
+        edgeLayer?.frame=arrivalLayer.bounds
+        edgeLayer?.mask?.frame=arrivalLayer.bounds
         CATransaction.commit()
     }
     func configure(image:UIImage,stamp:CGSize,margin:CGFloat,angle:Double,driver:NotebookPagerLayerDriver,
-                   index:Int,weight:CGFloat,order:Int,reduced:Bool,phase:NotebookArrivalPresentation,track:NotebookArrivalTrack?) {
+                   index:Int,weight:CGFloat,order:Int,reduced:Bool,phase:NotebookArrivalPresentation,track:NotebookArrivalTrack?,cutout:NotebookCutoutStyle?=nil) {
+        if self.cutout != cutout || (cutout != nil && (lastImage !== image || self.stamp != stamp)) {
+            self.cutout=cutout
+            updateOutline(image:image,stamp:stamp,style:cutout)
+            setNeedsLayout()
+        }
         if lastImage !== image {
             CATransaction.begin();CATransaction.setDisableActions(true)
             pixels.contents=image.cgImage
@@ -367,6 +409,33 @@ final class NotebookPreparedTextureView:UIView {
         lastPhase=effective;lastTrack=track
         applyArrival(effective,track:track)
     }
+    private func updateOutline(image:UIImage,stamp:CGSize,style:NotebookCutoutStyle?) {
+        outlineTask?.cancel();outlineTask=nil
+        CATransaction.begin();CATransaction.setDisableActions(true)
+        defer {CATransaction.commit()}
+        edgeLayer?.removeFromSuperlayer();edgeLayer=nil
+        arrivalLayer.shadowOpacity=style?.shadow == true ? 0.15:0
+        arrivalLayer.shadowOffset=CGSize(width:0,height:2)
+        arrivalLayer.shadowRadius=1
+        guard let style,style.edge>0 else{return}
+        let request=StickerContourRequest(image:image,size:stamp,fitted:style.rect,radius:style.edge,path:false)
+        let edge=CALayer(),mask=CALayer()
+        edge.backgroundColor=UIColor.white.cgColor
+        edge.mask=mask
+        arrivalLayer.insertSublayer(edge,below:pixels)
+        edgeLayer=edge
+        if case .mask(let cached)?=StickerContourCache.shared.cachedPreview(request) {
+            mask.contents=cached.cgImage
+            return
+        }
+        outlineTask=Task { @MainActor [weak self] in
+            guard case .mask(let output)?=await StickerContourCache.shared.preview(request),
+                  !Task.isCancelled,self?.edgeLayer === edge else{return}
+            CATransaction.begin();CATransaction.setDisableActions(true)
+            mask.contents=output.cgImage
+            CATransaction.commit()
+        }
+    }
     private func transform(_ track:NotebookArrivalTrack,progress:Double)->CATransform3D {
         let q=CGFloat(progress),scale=track.scale+(1-track.scale)*q
         return CATransform3DMakeAffineTransform(CGAffineTransform(translationX:0,y:track.lift*(1-q)).scaledBy(x:scale,y:scale))
@@ -378,7 +447,7 @@ final class NotebookPreparedTextureView:UIView {
         guard let track else {arrivalLayer.opacity=1;arrivalLayer.transform=CATransform3DIdentity;return}
         switch phase {
         case .pending:
-            arrivalLayer.opacity=0;arrivalLayer.transform=transform(track,progress:0)
+            arrivalLayer.opacity=Float(track.previewOpacity);arrivalLayer.transform=transform(track,progress:0)
         case .complete:
             arrivalLayer.opacity=1;arrivalLayer.transform=CATransform3DIdentity
         case .admitted(let epoch):
@@ -388,7 +457,7 @@ final class NotebookPreparedTextureView:UIView {
             guard elapsed<track.end else{return}
             let duration=max(0.001,track.end-max(track.delay,elapsed))
             let fade=CABasicAnimation(keyPath:"opacity")
-            fade.fromValue=q;fade.toValue=1;fade.duration=duration
+            fade.fromValue=track.opacity(progress:q);fade.toValue=1;fade.duration=duration
             fade.timingFunction=CAMediaTimingFunction(name:.easeOut)
             let movement:CABasicAnimation
             if track.pop {
@@ -415,6 +484,9 @@ final class NotebookPreparedTextureView:UIView {
         }
     }
     func detach() {
+        outlineTask?.cancel();outlineTask=nil
+        edgeLayer?.removeFromSuperlayer();edgeLayer=nil;cutout=nil
+        lastPhase=nil;lastTrack=nil
         driver?.remove(inertiaLayer);driver=nil
         arrivalLayer.removeAllAnimations();pixels.contents=nil;lastImage=nil
     }
