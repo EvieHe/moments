@@ -897,3 +897,15 @@ See [batch requirements and live acceptance ledger](MF-20261210-01.md). New prod
 ### Native compile repair verification (2026-12-12)
 
 - Run 48807062707, job 150060189398: `PersonalRoot.swift:1623:14: error: type '()' cannot conform to 'VisualEffect'`. The failed source c125d86 omitted the explicit return in the multi-statement scrollTransition closure; current source at 2f729e3 already has `return content.scaleEffect(scale).opacity(opacity).offset(y:offset)`. Preserve the concurrent fix. Request focused native verification; status pending, not a full acceptance gate.
+
+## 2026-12-16 真机录屏再反馈：浏览热路径与贴纸列表背景
+
+基线 `a8f0f09a0a143c0ece3522e9c51571138f54d325`；源码候选 `3cd6c0641422ac3c0991f4871d3496a50ff6c0be`（含 `4cfe4d8`）。用户录屏显示手帐浏览翻页、贴纸分类/滚动仍卡，贴纸列表上下硬边界，重开相关 CF-01/CF-07/CF-10 与性能验收，不把历史通过算作本次通过。
+
+| 子项 | 对应 | 可验收行为 | 实现 | 自测通过 | 产品符合 | 证据 |
+|---|---|---|---|---|---|---|
+| CF-07-PERF-01 | CF-07/10 | 列表共享首页全屏背景与滚动边缘渐隐、最后一行不被浮动 dock 遮挡，批量工具保留独立空间 | I | 待 | 待 | 4cfe4d8；滚动/短列表/选中/不同背景截图待验证 |
+| CF-07-PERF-02 | CF-07/10 | 普通列表不做每格几何 preference、重复入场或整网格动画；分类缓存随内容变更失效，双指密度/定位/扫选保留 | I | 待 | 待 | 4cfe4d8、3cd6c06；新增 testUniformLibraryFramesMatchGridAndRemainBounded、testBrowseStickerCacheInvalidatesOnCanonicalMutations 尚未执行 |
+| CF-01-PERF-01 | CF-01/10 | 隔离不变纸面与翻页位置；快速翻页不触发重复邻页预取，保持原生滚动、透视、媒体与阅读入口 | I | 待 | 待 | 4cfe4d8、3cd6c06；完整滑动/冷缓存/动态媒体回归待验证 |
+
+累计增量：源码实现 3/3，执行通过 0/3，产品符合 0/3。全量 CI [49728192214](https://github.com/EvieHe/moments/actions/runs/49728192214) 针对源码候选已排队，非通过。Linux 环境无 Xcode/实体 iPhone；尚无 FPS、hitch、CPU/GPU 或原生截图证据。按同设备/数据/构建配置做基线和候选对照：冷启动后进入同一本、连续正反翻页、快速扫分类、连续上下滚动、2–6 列缩放和末行停靠，记录 Instruments Animation Hitches、SwiftUI Updates、Time Profiler、内存峰值；同时回归筛选、批量选择、搜索、详情和动态贴纸。若仍卡顿，按采样决定 UIKit/CALayer 承载与栅格缓存进一步重构，不能仅靠减动效或降低画质。此次不新增用户入口/文案/步骤，不改存储 schema 或纸面内容；普通列表不再逐格入场，改用稳定显示，分类指示反馈保留。未请求新 TestFlight，未发布。
