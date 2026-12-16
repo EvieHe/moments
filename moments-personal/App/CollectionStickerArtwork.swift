@@ -173,6 +173,34 @@ enum StickerGridMetrics {
         let count=max(1,columns)
         return max(1,(viewport-2*inset-CGFloat(count-1)*columnGap)/CGFloat(count))
     }
+
+    /// Grid is the measured inner LazyVGrid rect (excluding its padding).
+    /// A focal-frame request needs only visible rows, regardless of library size.
+    static func uniformFrame(index:Int,columns:Int,grid:CGRect)->CGRect? {
+        guard index>=0,columns>0,grid.width.isFinite,grid.width>0,
+              grid.minX.isFinite,grid.minY.isFinite else{return nil}
+        let width=max(1,(grid.width-CGFloat(columns-1)*columnGap)/CGFloat(columns))
+        return CGRect(x:grid.minX+CGFloat(index%columns)*(width+columnGap),
+                      y:grid.minY+CGFloat(index/columns)*(width+rowGap),width:width,height:width)
+    }
+    static func visibleFrames(keys:[String],columns:Int,grid:CGRect,viewport:CGSize)->[String:CGRect] {
+        guard !keys.isEmpty,viewport.width.isFinite,viewport.height.isFinite,
+              viewport.width>0,viewport.height>0,
+              let first=uniformFrame(index:0,columns:columns,grid:grid) else{return [:]}
+        let pitch=first.height+rowGap
+        let lastRow=(keys.count-1)/columns
+        let lo=Int(min(CGFloat(lastRow),max(0,floor(-grid.minY/pitch)-1)))
+        let hi=Int(min(CGFloat(lastRow),max(0,ceil((viewport.height-grid.minY)/pitch)+1)))
+        guard lo<=hi else{return [:]}
+        let visible=CGRect(origin:.zero,size:viewport)
+        var result:[String:CGRect]=[:]
+        for index in (lo*columns)..<min(keys.count,(hi+1)*columns) {
+            if let frame=uniformFrame(index:index,columns:columns,grid:grid),frame.intersects(visible) {
+                result[keys[index]]=frame
+            }
+        }
+        return result
+    }
 }
 
 @MainActor

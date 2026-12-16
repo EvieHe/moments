@@ -31,6 +31,9 @@ struct SharedStickerGrid<Tile:View,Morph:View,Sweep:View>:View {
     var landingKey:String?=nil
     var bottomContentMargin:CGFloat=0
     var edgeFade=false
+    // Library tiles are square, including the import button. Daily tiles
+    // may have captions; keep their measured-frame path unchanged.
+    var uniformTiles=false
     let cancelSweep:()->Void
     var touchBegan:()->Void={}
     var pinchBegan:()->Void={}
@@ -47,6 +50,17 @@ struct SharedStickerGrid<Tile:View,Morph:View,Sweep:View>:View {
     @State private var token=UUID()
     @State private var morphing=false
     private var density:Int {StickerCollectionDensity.clamp(columns)}
+    private var gridFrameKey:String {"__moments_uniform_grid_frame__"}
+    private func focalFrames(viewport:CGSize)->[String:CGRect] {
+        guard uniformTiles else{return frames.values}
+        guard let grid=frames.values[gridFrameKey] else{return [:]}
+        return StickerGridMetrics.visibleFrames(keys:keys,columns:density,grid:grid,viewport:viewport)
+    }
+    private func focusFrame(_ key:String)->CGRect? {
+        guard uniformTiles else{return frames.values[key]}
+        guard let grid=frames.values[gridFrameKey],let index=keys.firstIndex(of:key) else{return nil}
+        return StickerGridMetrics.uniformFrame(index:index,columns:density,grid:grid)
+    }
 
     var body:some View {
         GeometryReader {geo in
@@ -57,12 +71,23 @@ struct SharedStickerGrid<Tile:View,Morph:View,Sweep:View>:View {
                             tile(key,density)
                                 .id(key)
                                 .background {
-                                    GeometryReader {frame in
-                                        Color.clear.preference(key:SharedStickerFrames.self,value:[key:frame.frame(in:.named("sharedStickerViewport"))])
-                                    }.allowsHitTesting(false)
+                                    if !uniformTiles {
+                                        GeometryReader {frame in
+                                            Color.clear.preference(key:SharedStickerFrames.self,value:[key:frame.frame(in:.named("sharedStickerViewport"))])
+                                        }.allowsHitTesting(false)
+                                    }
                                 }
                         }
                     }.scrollTargetLayout()
+                        .background {
+                            if uniformTiles {
+                                // One measurement for the regular grid, not
+                                // a preference dictionary per visible cell.
+                                GeometryReader {frame in
+                                    Color.clear.preference(key:SharedStickerFrames.self,value:[gridFrameKey:frame.frame(in:.named("sharedStickerViewport"))])
+                                }.allowsHitTesting(false)
+                            }
+                        }
                         .padding(.horizontal,StickerGridMetrics.inset).padding(.vertical,13)
                         .background {
                             CaptureScrollProbe(tracksLayout:true){scroll.connect($0)}
@@ -89,7 +114,8 @@ struct SharedStickerGrid<Tile:View,Morph:View,Sweep:View>:View {
                         pinchBegan()
                         token=UUID();focus=nil;settling=true
                         if let session=DensityMorphSession(kind:.stickers,keys:keys,viewport:geo.size,start:density,
-                            frames:frames.values,point:point,stickerCaptionHeight:captionHeight) {
+                            frames:focalFrames(viewport:geo.size),point:point,stickerCaptionHeight:captionHeight,
+                            bottomContentMargin:bottomContentMargin) {
                             feedback.begin(session);morphing=true
                         }
                     },changed:{scale,_ in
@@ -120,7 +146,7 @@ struct SharedStickerGrid<Tile:View,Morph:View,Sweep:View>:View {
                     for _ in 0..<8 {
                         try? await Task.sleep(for:.milliseconds(16))
                         guard !Task.isCancelled,focus==request else{return}
-                        if let frame=frames.values[request.key],
+                        if let frame=focusFrame(request.key),
                            abs(frame.width-StickerGridMetrics.tileWidth(viewport:geo.size.width,columns:density))<4 {
                             scroll.align(frame:frame,fraction:request.fraction,at:request.focal);break
                         }

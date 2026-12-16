@@ -3910,9 +3910,8 @@ struct PersonalRoot: View {
                     // keep only its real destination geometry in the pager.
                     Color.clear
                 } else {
-                    JournalCoverPreview(day:day,page:plan.page,theme:theme,store:store,
-                        fullPage:true,revealPhase:.immediate,playBackground:false,
-                        playbackSurface:.notebookPager)
+                    NotebookPagerPaper(day:day,page:plan.page,theme:theme,store:store,revision:store.contentRevision,mediaEpoch:store.previewCacheEpoch)
+                        .equatable()
                         .environment(\.notebookPlaybackScope,notebookPlaybackScope(day))
                         .id(day)
                         .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.paperRadius(width:plan.size.width)))
@@ -11475,9 +11474,7 @@ struct PersonalRoot: View {
         // A scope replacement is a data transaction, not a layout
         // animation of every outgoing/incoming grid cell. The selection
         // capsule owns its own animation; the swipe owns its presentation.
-        var transaction=Transaction(animation:nil)
-        transaction.disablesAnimations=true
-        withTransaction(transaction) {
+        withTransaction(Transaction(animation:nil)) {
             collectionID=id
             libraryAnchor=libraryScopeAnchors[libraryScopeKey(id)]
         }
@@ -11502,7 +11499,7 @@ struct PersonalRoot: View {
         let scope=libraryScopeKey(collectionID)
         return SharedStickerGrid(keys:keys,scope:scope,columns:$libraryColumns,anchor:$libraryAnchor,settling:$libraryMorphing,
             gate:libraryTouches,enabled:detail==nil && capture.route == .home && !libraryScopeSettling,
-            bottomContentMargin:selectingLibrary ? 0:82,edgeFade:!reduceTransparency,
+            bottomContentMargin:selectingLibrary ? 0:82,edgeFade:!reduceTransparency,uniformTiles:true,
             cancelSweep:{if let restored=librarySweep.cancel(){librarySelection=restored}},
              touchBegan:{libraryTouchScope=scope;libraryTouchSelectingSnapshot=selectingLibrary;libraryTouchSelectionSnapshot=librarySelection;libraryTouchOrderSnapshot=librarySelectionOrder},
              pinchBegan:{if libraryTouchScope==libraryScopeKey(collectionID) {selectingLibrary=libraryTouchSelectingSnapshot;librarySelection=libraryTouchSelectionSnapshot;librarySelectionOrder=libraryTouchOrderSnapshot}},

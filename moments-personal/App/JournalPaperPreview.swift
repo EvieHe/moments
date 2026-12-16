@@ -382,6 +382,27 @@ struct JournalCoverPreview: View {
 }
 
 
+/// Separate immutable paper content from the frequently changing pager
+/// window and button closures. Environment and local playback updates still
+/// reach descendants; only identical document inputs can skip reconstruction.
+@MainActor
+struct NotebookPagerPaper:View,Equatable {
+    let day:String
+    let page:PersonalPage
+    let theme:PaperTheme
+    let store:PersonalStore
+    let revision:UInt64
+    let mediaEpoch:UInt64
+    nonisolated static func ==(lhs:Self,rhs:Self)->Bool {
+        lhs.day==rhs.day && lhs.theme==rhs.theme && lhs.store===rhs.store &&
+        lhs.revision==rhs.revision && lhs.mediaEpoch==rhs.mediaEpoch && lhs.page==rhs.page
+    }
+    var body:some View {
+        JournalCoverPreview(day:day,page:page,theme:theme,store:store,
+            fullPage:true,revealPhase:.immediate,playBackground:false,playbackSurface:.notebookPager)
+    }
+}
+
 /// A single inert moving sheet for ordinary cover navigation. The actual
 /// destination canvas is already at its final geometry: capture and editing
 /// never inherit this animation's coordinate transform.

@@ -2648,6 +2648,34 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertTrue(store.notebook.pages.isEmpty)
     }
 
+    func testBrowseStickerCacheInvalidatesOnCanonicalMutations() throws {
+        let root=directory()
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=PersonalDay.today
+        let a=try store.place(png(.red),original:nil,day:day,at:.center).layer.sticker
+        let b=try store.place(png(.blue),original:nil,day:day,at:.center).layer.sticker
+        let group=try store.createCollection(name:"Cafe")
+        func items(_ scope:UUID?=nil,_ query:String="")->[String] {
+            store.libraryStickerItems(scope:scope,query:query,recent:false,oldestFirst:false).map(\.id)
+        }
+        XCTAssertEqual(Set(items()),Set([a,b]))
+        XCTAssertTrue(items(group).isEmpty)
+        XCTAssertTrue(store.libraryStickerSamples(group).isEmpty)
+        try store.assignCollection([a],to:group)
+        XCTAssertEqual(items(group),[a])
+        XCTAssertEqual(store.libraryStickerSamples(group).map(\.id),[a])
+        XCTAssertTrue(items(nil,"Espresso").isEmpty)
+        try store.renameSticker(a,name:"Espresso")
+        XCTAssertEqual(items(nil,"Espresso"),[a])
+        try store.deleteCollection(group)
+        XCTAssertTrue(items(group).isEmpty)
+        XCTAssertTrue(store.libraryStickerSamples(group).isEmpty)
+        XCTAssertEqual(Set(items()),Set([a,b]))
+        try store.removeSticker(b)
+        XCTAssertEqual(items(),[a])
+    }
+
     func testNamedCollectionSurvivesRestartAndDeletionOnlyUnfiles() throws {
         let root = directory()
         defer { try? FileManager.default.removeItem(at: root) }

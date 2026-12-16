@@ -13,10 +13,11 @@ struct DensityMorphSession {
     let fraction:CGPoint
     let focal:CGPoint
     let stickerCaptionHeight:CGFloat
+    let bottomContentMargin:CGFloat
     var limits:ClosedRange<Int> { kind == .stickers ? 2...6 : 1...4 }
     var key:String { keys[anchorIndex] }
 
-    init?(kind:Kind,keys:[String],viewport:CGSize,start:Int,frames:[String:CGRect],point:CGPoint,stickerCaptionHeight:CGFloat=0) {
+    init?(kind:Kind,keys:[String],viewport:CGSize,start:Int,frames:[String:CGRect],point:CGPoint,stickerCaptionHeight:CGFloat=0,bottomContentMargin:CGFloat=0) {
         let visible=CGRect(origin:.zero,size:viewport)
         guard viewport.width>0,viewport.height>0,
               let key=NotebookDensity.focalKey(frames,point:point,viewport:visible),
@@ -24,6 +25,7 @@ struct DensityMorphSession {
               frame.width>0,frame.height>0 else { return nil }
         self.kind=kind;self.keys=keys;self.viewport=viewport;self.start=start;anchorIndex=index
         self.stickerCaptionHeight=max(0,stickerCaptionHeight)
+        self.bottomContentMargin=max(0,bottomContentMargin)
         fraction=CGPoint(x:min(1,max(0,(point.x-frame.minX)/frame.width)),
                          y:min(1,max(0,(point.y-frame.minY)/frame.height)))
         focal=CGPoint(x:frame.minX+fraction.x*frame.width,y:frame.minY+fraction.y*frame.height)
@@ -61,7 +63,7 @@ struct DensityMorphSession {
             dx=settled ? -CGFloat(anchorIndex)*viewport.width : min(0,max(-CGFloat(keys.count-1)*viewport.width,dx))
             dy=0
         } else {
-            let bottom=raw(keys.count-1,columns:columns).maxY+(kind == .stickers ? 13:6)
+            let bottom=raw(keys.count-1,columns:columns).maxY+(kind == .stickers ? 13:6)+bottomContentMargin
             dy=min(0,max(min(0,viewport.height-bottom),dy))
             if settled { dx=0 }
         }
