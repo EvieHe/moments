@@ -6,6 +6,13 @@ enum HomeVisualGeometry {
     /// One shared duration for both directions; geometry remains reversible.
     static let notebookFlightDuration: Double = 0.42
 
+    /// Keep the shelf out of the first fold on taller screens without
+    /// compressing the calendar or daily ribbon on compact devices.
+    static func firstScreenMinimumHeight(_ viewport:CGFloat)->CGFloat {
+        guard viewport.isFinite,viewport>=650 else{return 0}
+        return max(0,viewport-86)
+    }
+
     static func notebookFlightRemainingDuration(from:CGFloat,to:CGFloat)->Double {
         let distance=Double(min(1,max(0,abs(to-from))))
         return 0.12+(notebookFlightDuration-0.12)*distance

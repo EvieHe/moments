@@ -294,11 +294,12 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     private var reduced = false
     private var planRevision:UInt64?
     private var planViewport=CGSize.zero
+    private var planPresentation:NotebookBrowsePresentation = .cards
     private var plans:[String:NotebookPagerPagePlan]=[:]
     private var planOrder:[String]=[]
-    func preparedPage(_ key:String,revision:UInt64,viewport:CGSize,build:()->NotebookPagerPagePlan)->NotebookPagerPagePlan {
-        if planRevision != revision || planViewport != viewport {
-            plans.removeAll();planOrder.removeAll();planRevision=revision;planViewport=viewport
+    func preparedPage(_ key:String,revision:UInt64,viewport:CGSize,presentation:NotebookBrowsePresentation = .cards,build:()->NotebookPagerPagePlan)->NotebookPagerPagePlan {
+        if planRevision != revision || planViewport != viewport || planPresentation != presentation {
+            plans.removeAll();planOrder.removeAll();planRevision=revision;planViewport=viewport;planPresentation=presentation
         }
         if let cached=plans[key] {return cached}
         let value=build()
@@ -371,6 +372,7 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
     let keys:[String]
     let viewport:CGSize
     let reduced:Bool
+    let presentation:NotebookBrowsePresentation
     var playbackEnabled:Bool
     let shelfMotion:NotebookReaderMotion
     let shelfFlightActive:Bool
@@ -382,18 +384,19 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
     let revision:UInt64
     let prepare:(String)->NotebookPagerPagePlan
     let content:(String,Int,NotebookPagerPagePlan)->Content
-    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
+    init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,presentation:NotebookBrowsePresentation = .cards,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
          revision:UInt64,shelfMotion:NotebookReaderMotion,shelfFlightActive:Bool,prepare:@escaping(String)->NotebookPagerPagePlan,@ViewBuilder content:@escaping(String,Int,NotebookPagerPagePlan)->Content) {
-        self.motion=motion;self._window=ObservedObject(wrappedValue:motion.window);self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
+        self.motion=motion;self._window=ObservedObject(wrappedValue:motion.window);self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.presentation=presentation;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
         self.revision=revision;self.shelfMotion=shelfMotion;self.shelfFlightActive=shelfFlightActive;self.prepare=prepare;self.content=content
     }
     private func plan(_ key:String)->NotebookPagerPagePlan {
-        motion.preparedPage(key,revision:revision,viewport:viewport){prepare(key)}
+        motion.preparedPage(key,revision:revision,viewport:viewport,presentation:presentation){prepare(key)}
     }
     var body:some View {
-        let stride=NotebookBrowseGeometry.stride(viewport.width, reduced:reduced)
+        let stride=NotebookBrowseGeometry.stride(viewport.width,reduced:reduced,presentation:presentation)
+        let radius:CGFloat=presentation == .fullScreen ? 1.8:3.4
         let indices=NotebookBrowseGeometry.visibleIndices(position:window.position,count:keys.count).filter {
-            abs(CGFloat($0)-window.position)<3.4
+            abs(CGFloat($0)-window.position)<radius
         }
         let prepared=Dictionary(uniqueKeysWithValues:indices.map{($0,plan(keys[$0]))})
         let widths=prepared.mapValues{ $0.size.width }
@@ -412,7 +415,7 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
                         .environment(\.journalMotionLoad,max(1,load))
                         .environment(\.notebookPagerLayerContext,NotebookPagerLayerContext(motion:motion,index:item.index,reduced:reduced))
                         .modifier(NotebookProjectedCard(motion:motion,index:item.index,count:keys.count,viewport:viewport,
-                            pageWidth:page.size.width,widths:widths,reduced:reduced,opening:openingProgress,shelfMotion:shelfMotion,shelfFlightActive:shelfFlightActive))
+                            pageWidth:page.size.width,widths:widths,reduced:reduced,presentation:presentation,opening:openingProgress,shelfMotion:shelfMotion,shelfFlightActive:shelfFlightActive))
                 }
             }
         }.frame(width:max(stride,CGFloat(keys.count)*stride),height:viewport.height,alignment:.topLeading)
@@ -432,6 +435,7 @@ struct NotebookProjectedCard:ViewModifier {
     let pageWidth:CGFloat
     let widths:[Int:CGFloat]
     let reduced:Bool
+    let presentation:NotebookBrowsePresentation
     let opening:CGFloat
     @ObservedObject var shelfMotion:NotebookReaderMotion
     let shelfFlightActive:Bool
@@ -444,18 +448,36 @@ struct NotebookProjectedCard:ViewModifier {
         let distance=CGFloat(index)-position
         let reveal = HomeVisualGeometry.readerChrome(shelfFlightActive ? shelfMotion.sample.offset:opening)
         let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:reduced,
-            focusWidth:focus,pageWidth:pageWidth)
+            focusWidth:focus,pageWidth:pageWidth,presentation:presentation)
         // The solid cover owns the center during a shelf flight. Neighbors
         // enter from outside the viewport, never from underneath that cover.
         let weight = min(1,abs(distance))
-        let spread = (distance < 0 ? -1.0 : 1.0) * viewport.width * 0.25 * (1-reveal) * weight
-        content.modifier(NotebookPageLighting(projection:p,radius:HomeVisualGeometry.paperRadius(width:pageWidth)))
+        let spread = presentation == .fullScreen ? 0:(distance < 0 ? -1.0 : 1.0) * viewport.width * 0.25 * (1-reveal) * weight
+        content.modifier(NotebookPageLighting(projection:p,radius:presentation == .fullScreen ? 0:HomeVisualGeometry.paperRadius(width:pageWidth)))
             .opacity(p.opacity * Double(1 - (1-reveal)*weight))
-            .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width,reduced:reduced),y:viewport.height/2)
+            .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width,reduced:reduced,presentation:presentation),y:viewport.height/2)
             .offset(x:p.offset + spread)
             .zIndex(p.depth)
             .allowsHitTesting(p.opacity>0.03)
             .accessibilityHidden(p.opacity<=0.03)
+    }
+}
+
+/// One rail and one paper renderer for both modes; only native snapping
+/// and browse chrome differ. Full-screen paper retains its aspect ratio.
+struct NotebookBrowseSnap:ViewModifier {
+    let presentation:NotebookBrowsePresentation
+    @ViewBuilder func body(content:Content)->some View {
+        if presentation == .fullScreen {content.scrollTargetBehavior(.paging)}
+        else {content.scrollTargetBehavior(.viewAligned)}
+    }
+}
+struct NotebookBrowsePaperEdge:ViewModifier {
+    let presentation:NotebookBrowsePresentation
+    let width:CGFloat
+    @ViewBuilder func body(content:Content)->some View {
+        if presentation == .fullScreen {content.clipped()}
+        else {content.modifier(NotebookPaperEdge(radius:HomeVisualGeometry.paperRadius(width:width)))}
     }
 }
 

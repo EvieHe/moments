@@ -606,6 +606,23 @@ enum MomentSpaceTypography {
 enum MomentGlassChrome {
     static let ink=Color(red:24/255,green:46/255,blue:45/255)
     static let backing=Color.white
+    // Contrast is a foreground/background pair, not a tint laid over a
+    // previously selected glyph. Keep active surfaces opaque and predictable.
+    static let deep=Color(red:43/255,green:65/255,blue:65/255)
+    static let light=Color(red:238/255,green:245/255,blue:242/255)
+    static func darkSurface(_ appearance:HomeAppearance)->Bool {
+        appearance.source == .solid && HomeAppearancePalette.dark(appearance.color)
+    }
+    static func foreground(selected:Bool,darkSurface:Bool)->Color {
+        (selected != darkSurface) ? .white:ink
+    }
+    static func selection(darkSurface:Bool)->Color {darkSurface ? light:deep}
+    static func surface(darkSurface:Bool,reduced:Bool)->Color {
+        (darkSurface ? deep:light).opacity(reduced ? 1:0.86)
+    }
+    static func edge(darkSurface:Bool)->Color {
+        darkSurface ? Color.white.opacity(0.16):Color.white.opacity(0.38)
+    }
 }
 
 struct MomentGlassCapsule:View {
@@ -613,14 +630,15 @@ struct MomentGlassCapsule:View {
     let tint:Color
     let control:Color
     let reducedTransparency:Bool
+    var darkSurface=false
     var body:some View {
         Capsule()
-            .fill(MomentGlassChrome.backing.opacity(reducedTransparency ? 1:0.62))
+            .fill(active ? MomentGlassChrome.selection(darkSurface:darkSurface):
+                MomentGlassChrome.surface(darkSurface:darkSurface,reduced:reducedTransparency))
             .background {
                 if !reducedTransparency {Capsule().fill(.ultraThinMaterial)}
             }
-            .overlay {Capsule().fill(active ? tint.opacity(0.16):Color.clear)}
-            .overlay {Capsule().strokeBorder(.white.opacity(0.72),lineWidth:0.75)}
+            .overlay {Capsule().strokeBorder(MomentGlassChrome.edge(darkSurface:darkSurface),lineWidth:0.65)}
             .allowsHitTesting(false)
     }
 }
@@ -650,19 +668,13 @@ struct MomentGlassSelectionIndicator:View {
     let tint:Color
     let namespace:Namespace.ID
     let nativeGlass:Bool
-    @ViewBuilder var body:some View {
-        if #available(iOS 26.0,*),nativeGlass {
-            Capsule().fill(MomentGlassChrome.backing.opacity(0.54))
-                .glassEffect(.regular.tint(.white.opacity(0.24)).interactive(),in:Capsule())
-                .glassEffectID("moment-selection",in:namespace)
-                .allowsHitTesting(false)
-        } else {
-            Capsule().fill(MomentGlassChrome.backing)
-                .overlay {Capsule().fill(tint.opacity(0.12))}
-                .overlay {Capsule().strokeBorder(MomentGlassChrome.ink.opacity(0.13),lineWidth:0.7)}
-                .matchedGeometryEffect(id:"moment-selection",in:namespace)
-                .allowsHitTesting(false)
-        }
+    var darkSurface=false
+    var body:some View {
+        // A single tonal selection surface travels between existing targets.
+        // Native glass is used for the surrounding chrome, not to wash out ink.
+        Capsule().fill(MomentGlassChrome.selection(darkSurface:darkSurface))
+            .matchedGeometryEffect(id:"moment-selection",in:namespace)
+            .allowsHitTesting(false)
     }
 }
 

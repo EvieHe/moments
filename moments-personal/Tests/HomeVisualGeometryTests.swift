@@ -2,6 +2,29 @@ import XCTest
 @testable import MomentsPersonal
 
 final class HomeVisualGeometryTests: XCTestCase {
+    func testTideInspiredFirstFoldAndFullScreenRail() {
+        XCTAssertEqual(HomeVisualGeometry.firstScreenMinimumHeight(590),0)
+        XCTAssertEqual(HomeVisualGeometry.firstScreenMinimumHeight(780),694)
+        let viewport=CGSize(width:390,height:650)
+        let extent=CGSize(width:300,height:400)
+        let card=NotebookBrowseGeometry.paperSize(in:viewport,extent:extent)
+        let full=NotebookBrowseGeometry.paperSize(in:viewport,extent:extent,presentation:.fullScreen)
+        XCTAssertGreaterThan(full.width,card.width)
+        XCTAssertEqual(full.width,390,accuracy:0.001)
+        XCTAssertEqual(full.height,520,accuracy:0.001)
+        XCTAssertEqual(NotebookBrowseGeometry.stride(390,presentation:.fullScreen),390)
+        for d in stride(from:CGFloat(-1),through:1,by:0.05) {
+            let p=NotebookBrowseGeometry.projection(distance:d,width:390,reduced:false,presentation:.fullScreen)
+            XCTAssertEqual(p.scale,1)
+            XCTAssertEqual(p.offset,0)
+            XCTAssertEqual(p.degrees,0)
+            XCTAssertEqual(p.opacity,1)
+        }
+        let tall=NotebookBrowseGeometry.paperSize(in:viewport,extent:CGSize(width:100,height:500),presentation:.fullScreen)
+        XCTAssertEqual(tall.height,650,accuracy:0.001)
+        XCTAssertEqual(tall.width,130,accuracy:0.001)
+    }
+
     func testAllGregorianMonthShapesUseOnlyRequiredRows() {
         for leading in 0...6 {
             for days in 28...31 {
