@@ -1278,6 +1278,56 @@ final class PersonalNavigationTests: XCTestCase {
         expectWeek(false)
     }
 
+    /// Owner reproduction: opening a dense notebook, idling on its cover
+    /// rail, then repeatedly entering and reversing the fixed-paper reader.
+    @MainActor
+    func testNotebookDenseReaderSurvivesOpenPauseAndReverseTurns() throws {
+        let app=XCUIApplication()
+        app.launchEnvironment["MOMENTS_UI_RUN"]=UUID().uuidString
+        app.launchEnvironment["MOMENTS_UI_PERFORMANCE_FIXTURE"]="1"
+        app.launch()
+        openLibrary(app,section:"Journals")
+        let date=DateFormatter()
+        date.locale=Locale(identifier:"en_US_POSIX")
+        date.calendar=Calendar(identifier:.gregorian)
+        date.dateFormat="yyyy-MM-dd"
+        let today=date.string(from:Date())
+        let cover=app.buttons["cover-"+today]
+        let centered=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            cover.exists && cover.isHittable && abs(cover.frame.midX-app.frame.midX)<=3
+        },object:cover)
+        XCTAssertEqual(XCTWaiter.wait(for:[centered],timeout:10),.completed)
+        // Regression for the delayed crash after the initial render.
+        let exit=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
+            app.state != .runningForeground
+        },object:app)
+        exit.isInverted=true
+        wait(for:[exit],timeout:2.5)
+        cover.tap()
+        let edit=app.buttons["journal-reader-edit"]
+        XCTAssertTrue(edit.waitForExistence(timeout:8))
+        let photos=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","notebook-reader-photo-"))
+        let first=photos.firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout:8))
+        let original=app.buttons[first.identifier]
+        let viewport=app.scrollViews["paper-viewport"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout:5))
+        for _ in 0..<3 {
+            viewport.swipeLeft()
+            let departed=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in !original.exists},object:app)
+            XCTAssertEqual(XCTWaiter.wait(for:[departed],timeout:8),.completed)
+            XCTAssertTrue(edit.exists)
+            XCTAssertEqual(app.state,.runningForeground)
+            let reverse=viewport.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.45))
+            reverse.press(forDuration:0.05,thenDragTo:viewport.coordinate(withNormalizedOffset:CGVector(dx:0.82,dy:0.45)))
+            XCTAssertTrue(original.waitForExistence(timeout:8))
+            XCTAssertFalse(app.buttons["journal-done"].exists)
+        }
+        returnFromNotebookReader(app)
+        XCTAssertTrue(cover.waitForExistence(timeout:8))
+        XCTAssertEqual(app.state,.runningForeground)
+    }
+
     @MainActor
     func testReaderPageTurnsReturnToExactPageAndCancelShortDrag() throws {
         let fixture=try mixedJournalBackup()
