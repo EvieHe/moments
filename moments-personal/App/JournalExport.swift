@@ -93,6 +93,10 @@ enum JournalExport {
         // color conversion aborts the export rather than sharing wrong colors.
         var exportPage=page
         var exportImages=images
+        if let subject=page.studioDepthSource,let source=images[subject.sticker],
+           let mask=StudioDepth.mask(source,key:subject.sticker) {
+            exportImages[StudioDepth.exportKey(subject)]=mask
+        }
         for index in exportPage.items.indices {
             let item=exportPage.items[index]
             guard item.isPhoto,!item.isEmptyPhotoFrame,

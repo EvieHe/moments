@@ -91,6 +91,27 @@ struct PaperObjectArt: View {
     var body: some View {
         switch layer.objectKind {
         case .sticker:
+            if layer.decorationMotion?.studioLoop != nil {
+                JournalAnimatedDecoration(recipe:layer.decorationMotion,playing:playDecoration && !rasterGrade,layer:layer,unit:unit,cacheMask:cacheTextMaskHistory,sampleTime:decorationSampleTime){
+                    cutoutArtwork
+                }
+            } else {
+                cutoutArtwork.modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
+            }
+        case .photo:
+            if let shade=layer.studioPhotoShade,!layer.isEmptyPhotoFrame {
+                photoArtwork.overlay {
+                    JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour)
+                        .fill(Color.black.opacity(shade*layer.displayOpacity)).allowsHitTesting(false)
+                }
+            } else {photoArtwork}
+        case .decoration:
+            decorationArtwork
+        case .text:
+            textArtwork
+        }
+    }
+    private var cutoutArtwork:some View {
             Group {
             if let image {
                 if let motion=layer.dynamicSticker,let dynamicStore,layer.sticker==motion.frames.first,!rasterGrade,layer.motionPaused != true {
@@ -107,8 +128,8 @@ struct PaperObjectArt: View {
                 } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
             }
-            .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
-        case .photo:
+    }
+    private var photoArtwork:some View {
             Group {
             if layer.isEmptyPhotoFrame && !showCalendarSlots {
                 Color.clear
@@ -131,13 +152,15 @@ struct PaperObjectArt: View {
             } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
             }
             .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
-        case .decoration:
+    }
+    @ViewBuilder private var decorationArtwork:some View {
             if let value = layer.decoration {
                 JournalAnimatedDecoration(recipe:layer.decorationMotion,playing:playDecoration && !rasterGrade,layer:layer,unit:unit,cacheMask:cacheTextMaskHistory,sampleTime:decorationSampleTime){
                     JournalDecorationArt(value:value,unit:unit*layer.displayScale,reflow:layer.usesReflowedDecoration).opacity(layer.displayOpacity)
                 }
             }
-        case .text:
+    }
+    private var textArtwork:some View {
             Group {
                 if layer.compositionTextCurve != nil || layer.templateCompactText==true {
                     JournalSpecialStyledText(layer:layer,unit:unit)
@@ -150,7 +173,6 @@ struct PaperObjectArt: View {
             .frame(width:layer.logicalSize().width*unit,height:layer.logicalSize().height*unit,alignment:.top)
             .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
             .opacity(layer.calendarLabelDate != nil || layer.permitsTextPaperClipping ? layer.displayOpacity : 1)
-        }
     }
 }
 
@@ -521,7 +543,10 @@ struct JournalDecorationArt: View {
     let unit: CGFloat
     var reflow=false
     var body: some View {
-        if value.kind == .kitComponent {
+        if let key=value.studioBitmap,let bitmap=NoelCatalog.image(key) {
+            if value.studioStretched==true { Image(uiImage:bitmap).resizable() }
+            else {Image(uiImage:bitmap).resizable().scaledToFit()}
+        } else if value.kind == .kitComponent {
             VectorKitComponentArt(value:value,reflow:reflow)
         } else if value.kitAssetID == "c-42", value.kitStretchRule == true {
             // The source line runs (12,60) to (288,60) inside viewBox
@@ -573,6 +598,13 @@ struct JournalObjectHitShape: Shape {
     let layer: PersonalLayer
     let chosen: Bool
     func path(in rect:CGRect) -> Path {
+        if !chosen,let value=layer.decoration,let key=value.studioBitmap {
+            if value.studioAmbient==true {return Path()}
+            if key=="art-garlandMat" {return Path(rect).strokedPath(StrokeStyle(lineWidth:min(rect.width,rect.height)*0.30))}
+            if key.hasPrefix("mat-") {return Path(rect).strokedPath(StrokeStyle(lineWidth:min(rect.width,rect.height)*0.16))}
+            if key.hasPrefix("art-loop") {return Path(rect).strokedPath(StrokeStyle(lineWidth:min(rect.width,rect.height)*0.25))}
+            return Path(rect)
+        }
         if layer.isLamplightGrid, let value=layer.decoration {
             guard value.pattern != .none else { return Path() }
             let lines=JournalDecorationShape(value:value).path(in:rect)

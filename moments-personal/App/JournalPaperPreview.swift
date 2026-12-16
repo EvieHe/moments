@@ -125,7 +125,7 @@ struct JournalStaticCanvas: View {
         let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:playbackSurface,visibleIDs:Set(visible.map(\.id))) : []
         let activeEffects=visible.filter{(playAuthoredEffects ?? playForeground) && JournalPlaybackBudget.playsAuthoredEffect($0)}
         let prepare=preparationID != nil && pagerContext != nil && readActions == nil && !rasterGrade && sampleTime == nil && revealPhase == .immediate
-        let runs=JournalPreparedLayerRun.partition(visible,enabled:prepare && page.revealRecipe == nil)
+        let runs=JournalPreparedLayerRun.partition(visible,enabled:prepare && page.revealRecipe == nil && page.studioDepthOrder == nil)
         let orderByID=Dictionary(visible.enumerated().map{($0.element.id,ranks[$0.element.id] ?? $0.offset)},uniquingKeysWith:{first,_ in first})
         ZStack(alignment: .topLeading) {
             if let actions=readActions {
@@ -195,6 +195,16 @@ struct JournalStaticCanvas: View {
         }
     }
 
+    @ViewBuilder private func depth(after item:PersonalLayer)->some View {
+            if let source=page.studioDepthSource,let end=page.studioDepthOrder,page.items[end].id==item.id {
+                let rank=page.revealRecipe?.ranks(in:page)[source.id] ?? 0
+                StudioDepthPass(layer:source,board:board,store:store,image:images[source.sticker],
+                    exportMask:images[StudioDepth.exportKey(source)],raster:rasterGrade)
+                    .modifier(NotebookAuthoredLayerSample(recipe:page.revealRecipe,order:rank,enabled:true,sampleTime:sampleTime,defaultArrival:notebookPlaybackScope != nil,layer:source))
+                    .allowsHitTesting(false)
+            }
+        }
+
     @ViewBuilder private func liveItem(_ item:PersonalLayer,order:Int,active:Bool,readerTier:JournalPreviewTier?=nil)->some View {
         if let cropped=trimmedImages[item.id] {
             positioned(item,image:cropped,alreadyTrimmed:true,order:order,active:active)
@@ -212,6 +222,7 @@ struct JournalStaticCanvas: View {
                 }
             }
         } else {positioned(item,image:nil,order:order,active:active)}
+        if page.studio?.noelID=="noel-09" {depth(after:item)}
     }
 
     private func previewTier(_ item: PersonalLayer) -> JournalPreviewTier {

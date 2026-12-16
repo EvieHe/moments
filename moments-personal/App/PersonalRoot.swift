@@ -1718,16 +1718,19 @@ struct PersonalRoot: View {
         } message:{Text(orderedImportSummary)})
         let studio=AnyView(result.confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
             if let day=studioFillDay {
+                let sheet=studioDraft?.proposed ?? store.displayPage(day)
+                let choices=studioFillSlot.map{[$0]} ?? sheet.studioVacantIndices
+                let wantsCutout = !choices.isEmpty && choices.allSatisfy{sheet.studio?.fitsRole($0,sticker:false)==false}
                 if studioDraft==nil,store.displayPage(day).offPaperMedia.contains(where:{$0.studioMedia}) {
                     Button(studioText("从本页素材区填充","Fill from this page")) {
                         layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=false
                         showsEditorSources=true;showsTrayStickers=false;palette=true
                     }
                 }
-                Button(MomentL10n.text("Photo library")) {beginPaperCapture(day,fromLibrary:true,intent:.originals,layoutDraftOnly:true)}
+                Button(MomentL10n.text("Photo library")) {beginPaperCapture(day,fromLibrary:true,intent:wantsCutout ? .extract:.originals,layoutDraftOnly:true)}
                 Button(studioText("从照片提取贴纸","Extract stickers from photos")) {beginPaperCapture(day,fromLibrary:true,intent:.extract,layoutDraftOnly:true)}
-                Button(MomentL10n.text("Live Photos")) {beginLivePhotoImport(layoutDraftOnly:true)}
-                Button(MomentL10n.text("Take photo")) {beginPaperCapture(day,intent:.originals,layoutDraftOnly:true)}
+                Button(MomentL10n.text("Live Photos")) {beginLivePhotoImport(layoutDraftOnly:true,extract:wantsCutout)}
+                Button(MomentL10n.text("Take photo")) {beginPaperCapture(day,intent:wantsCutout ? .extract:.originals,layoutDraftOnly:true)}
                 Button(MomentL10n.text("Choose from stickers")) {
                     layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
                 }
@@ -6224,6 +6227,11 @@ struct PersonalRoot: View {
                         }
                     }
                 }
+                if let source=page.studioDepthSource,let depthIndex=page.studioDepthOrder,
+                   editorSession.cropOriginal?.id != source.id,transformOwner != source.id {
+                    StudioDepthPass(layer:source,board:board,store:store)
+                        .zIndex(Double(depthIndex)+0.25).allowsHitTesting(false)
+                }
                 if editing && capture.held == nil && (page.items.isEmpty || page.items.contains(where: \.isPrimary)) {
                     // Keep the TextField at a stable structural identity when
                     // the first character materializes the primary note.
@@ -7132,9 +7140,11 @@ struct PersonalRoot: View {
             if layer.locked != true && (layer.isPhoto || (layer.isSticker && layer.studioSlotIndex != nil)) {
                 Button("Photo"){beginPaperCapture(day,replacing:layer.id,fromLibrary:true)}
                 Button("Live Photo"){beginLivePhotoImport(replacing:layer.id)}
-                Button(studioText("提取贴纸替换","Replace with extracted sticker")) {beginLivePhotoImport(replacing:layer.id,mixed:true,extract:true)}
+                if acceptsStudioSticker(layer,day:day) {
+                    Button(studioText("提取贴纸替换","Replace with extracted sticker")) {beginLivePhotoImport(replacing:layer.id,mixed:true,extract:true)}
+                }
             }
-            if !layer.isDecoration {
+            if !layer.isDecoration && acceptsStudioSticker(layer,day:day) {
                 Button(MomentL10n.text("Stickers")) {
                     if commitEditorProposal(day) {stickerTarget=StickerTarget(day:day,item:layer)}
                 }
@@ -8484,8 +8494,10 @@ struct PersonalRoot: View {
             rows.append(.init(id:"editor-replace-live-photo",title:MomentL10n.text("Replace with Live Photo"),icon:"livephoto",action:{beginLivePhotoImport(replacing:layer.id)}))
             rows.append(.init(id:"editor-tool-adjust",title:MomentL10n.text("Adjust"),icon:"sun.max",action:{section(.adjust)}))
             rows.append(.init(id:"photo-rotate",title:studioText("旋转","Rotate"),icon:"rotate.right",action:{rotateSelectedObject(layer,day:day)}))
-            rows.append(.init(id:"photo-replace-sticker",title:studioText("替换贴纸","Replace with sticker"),icon:"seal",action:{stickerTarget=StickerTarget(day:day,item:layer)}))
-            rows.append(.init(id:"photo-replace-extracted-sticker",title:studioText("提取贴纸替换","Replace with extracted sticker"),icon:"scissors",action:{beginLivePhotoImport(replacing:layer.id,mixed:true,extract:true)}))
+            if acceptsStudioSticker(layer,day:day) {
+                rows.append(.init(id:"photo-replace-sticker",title:studioText("替换贴纸","Replace with sticker"),icon:"seal",action:{stickerTarget=StickerTarget(day:day,item:layer)}))
+                rows.append(.init(id:"photo-replace-extracted-sticker",title:studioText("提取贴纸替换","Replace with extracted sticker"),icon:"scissors",action:{beginLivePhotoImport(replacing:layer.id,mixed:true,extract:true)}))
+            }
             if layer.directLayoutGroup==nil {
                 rows.append(.init(id:"editor-layout-selected",title:MomentL10n.text("Layout"),icon:"rectangle.3.group",action:{requestAutoLayout(day)}))
             }
@@ -9216,6 +9228,11 @@ struct PersonalRoot: View {
             dynamicStickerOpen=true
         }
     }
+    private func acceptsStudioSticker(_ layer:PersonalLayer,day:String)->Bool {
+        guard let index=layer.studioSlotIndex else{return true}
+        return store.displayPage(day).studio?.fitsRole(index,sticker:true) ?? true
+    }
+
     private func beginLivePhotoImport(replacing:UUID?=nil,layoutDraftOnly:Bool=false,mixed:Bool=false,photosOnly:Bool=false,extract:Bool=false) {
         guard case .paper(let day)=capture.route,editing,livePhotoImportTask==nil,!livePhotoImportOpen,livePhotoImportSession==nil,
               (layoutDraftOnly || commitEditorProposal(day)),finishInline(day) else{return}
@@ -9226,7 +9243,8 @@ struct PersonalRoot: View {
         if !layoutDraftOnly {clearStudioFill();directImportGroup=nil}
         layoutExternalImportDay=layoutDraftOnly ? day:nil
         layoutImportEpoch=layoutDraftOnly ? arrangementEpoch:nil
-        mixedForegroundImport=mixed;livePhotoImportPhotosOnly=photosOnly;livePhotoImportExtract=extract
+        let lift=livePhotoReplacement?.studioSlotIndex.map{store.displayPage(day).studio?.fitsRole($0,sticker:false)==false} ?? false
+        mixedForegroundImport=mixed;livePhotoImportPhotosOnly=photosOnly;livePhotoImportExtract=extract || lift
         livePhotoImportDay=day;palette=false
         let session=UUID()
         livePhotoImportSession=session;livePhotoImportStartEpoch=arrangementEpoch
@@ -9847,8 +9865,11 @@ struct PersonalRoot: View {
         }
     }
 
-    private func directGroupHit(_ point:CGPoint,page:PersonalPage)->UUID? {
+    private func directGroupHit(_ point:CGPoint,page:PersonalPage,checkingSlot:Bool=false)->UUID? {
         for layer in page.items.reversed() {
+            if layer.decoration?.studioAmbient==true {continue}
+            if checkingSlot,layer.studioOrnament==true,let asset=layer.decoration?.studioBitmap,
+               asset.hasPrefix("mat-") || asset=="art-garlandMat" {continue}
             let size=layer.logicalSize()
             let cx=CGFloat(layer.at.x)*340,cy=CGFloat(layer.at.y)*340
             let a = -layer.angle * Double.pi / 180
@@ -9925,6 +9946,8 @@ struct PersonalRoot: View {
         let local=transform.unproject(point)
         let x=CGFloat(local.x)*340,y=CGFloat(local.y)*340
         return page.studioAvailableIndices(for:recipe,usingInstance:true).filter{$0 != origin}.first {index in
+            if recipe.slots.indices.contains(origin),let role=recipe.slots[origin].role,
+               !recipe.fitsRole(index,sticker:role == .sticker) {return false}
             let spec=recipe.slot(index,in:paper),frame=spec.frame
             let center=CGPoint(x:frame.midX*paper.width,y:frame.midY*paper.height)
             let relative=EditorV3Geometry.rotatedVector(CGPoint(x:x-center.x,y:y-center.y),angle:-spec.angle)
@@ -10053,7 +10076,7 @@ struct PersonalRoot: View {
                     .position(position).allowsHitTesting(false).accessibilityHidden(true)
                 // Keep real artwork's hit priority. The existing list of
                 // slot buttons remains a precise alternative for tiny cells.
-                if allowFill,directGroupHit(CGPoint(x:center.x*340,y:center.y*340),page:page)==nil {
+                if allowFill,directGroupHit(CGPoint(x:center.x*340,y:center.y*340),page:page,checkingSlot:true)==nil {
                     let hit=min(44,max(1,min(width,height)))
                     Button {beginStudioFill(day,slot:index)} label:{
                         Image(systemName:"plus").font(.system(size:min(14,max(7,hit*0.38)),weight:.medium))

@@ -175,13 +175,18 @@ enum JournalTemplateSelection {
     static func priority(_ recipe:MomentTemplate,subjects:[Bool],availableCount:Int?=nil,positions:[Int]?=nil)->Int {
         let capacity=availableCount ?? recipe.capacity
         let count=subjects.count
+        if recipe.hasTypedSlots {
+            let plan=recipe.routes(subjects,available:Array(0..<recipe.capacity))
+            let missed=max(count-plan.count,count-capacity)
+            return (missed>0 ? 100000:0)+max(0,missed)*512+abs(capacity-count)*256
+        }
         let selected=positions ?? slots(Array(0..<capacity),for:recipe,count:count)
         let pet=recipe.petLife != nil && recipe.petLife != .issue
         var penalty=0
         for (slot,subject) in zip(selected,subjects) {
             let spec=recipe.slots.indices.contains(slot) ? recipe.slots[slot]:nil
-            let cutout=pet || spec?.stickerFilter != nil || spec?.whiteEdge == true
-            let framed=spec?.crop != nil || spec?.contour != nil || spec?.shape != nil ||
+            let cutout=spec?.role == .sticker || pet || spec?.stickerFilter != nil || spec?.whiteEdge == true
+            let framed=spec?.role == .photo || spec?.crop != nil || spec?.contour != nil || spec?.shape != nil ||
                 recipe.cafeLife != nil || recipe.winterLife != nil || recipe.petLife == .issue
             if cutout {penalty += subject ? 0:2}
             else if framed {penalty += subject ? 2:0}
@@ -494,5 +499,22 @@ struct JournalNaturalCompositionPicker: View {
                 context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(Color.accentColor.opacity(0.64)))
             }
         }.frame(width: 64, height: 55).accessibilityHidden(true)
+    }
+}
+
+extension JournalCreationSubmission {
+    /// Use the picker permutation for both preview and the final transaction.
+    var orderedStudioTypes:[Bool] {
+        var values=Array(repeating:false,count:originals.count)
+        for item in extracted {
+            if case .sticker=item {values.append(true)} else {values.append(false)}
+        }
+        values += Array(repeating:true,count:stickers.count+dailyRecords.count+(month?.journalMarks.count ?? 0))
+        guard let mediaOrder else{return values}
+        return mediaOrder.compactMap{values.indices.contains($0) ? values[$0]:nil}
+    }
+    var liftableStudioInputs:Set<Int> {
+        let order=mediaOrder ?? Array(orderedStudioTypes.indices)
+        return Set(order.indices.filter{originals.indices.contains(order[$0])})
     }
 }

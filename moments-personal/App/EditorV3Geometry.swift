@@ -474,6 +474,18 @@ struct JournalDecoration: Codable, Equatable {
     var kitData: KitComponentData?
     var kitColors: [JournalRGB]?
     var kitStretchRule: Bool?
+    var studioBitmap:String?
+    var studioStretched:Bool?
+    var studioAmbient:Bool?
+    private var studioBitmapValid:Bool {
+        guard let key=studioBitmap else{return studioStretched==nil && studioAmbient==nil}
+        guard kind == .rectangle,lamplightGridRows==nil else{return false}
+#if canImport(UIKit)
+        return compositionShape==nil && NoelCatalog.assets.contains(key)
+#else
+        return false
+#endif
+    }
 #if canImport(UIKit)
     var compositionShape: CompositionDecorShape?
     var compositionNodes: [LayerPoint]?
@@ -522,11 +534,11 @@ struct JournalDecoration: Codable, Equatable {
     }
     var valid: Bool {
         [width,height,stroke,corner,spacing,bend].allSatisfy(\.isFinite) &&
-        ((isKitArtwork ? 0.5 : 12)...680).contains(width) && ((isKitArtwork ? 0.5 : 12)...680).contains(height) &&
+        ((isKitArtwork || studioBitmap != nil ? 0.5 : 12)...680).contains(width) && ((isKitArtwork || studioBitmap != nil ? 0.5 : 12)...680).contains(height) &&
         (0.5...12).contains(stroke) && (0...40).contains(corner) &&
         (0.5...3).contains(spacing) && (-1...1).contains(bend) &&
         color.valid && caption.count <= 60 && date.count <= 40 &&
-        kitFieldsValid && compositionFieldsValid &&
+        kitFieldsValid && studioBitmapValid && compositionFieldsValid &&
         (lamplightGridRows.map { kind == .rectangle && (4...6).contains($0) } ?? true)
     }
     static func preset(_ kind: JournalDecorationKind, date: String) -> Self {

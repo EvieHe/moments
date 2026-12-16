@@ -373,7 +373,7 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
     var roleNames:[String] {labels.indices.map(labelRole)+(backdropAsset == nil ? []:[backdropRole])+(self == .busyDay ? Self.busyHandRoles:[])}
     var backRoleIDs:Set<UUID> {
         let roles=labels.indices.filter{labels[$0].behind}.map(labelRole)+(backdropAsset == nil ? []:[backdropRole])
-        return Set(roles.map{PersonalPage.stableID("studio-foreground-"+$0)})
+        return Set(roles.map{PersonalPage.stableID("studio-foreground-"+$0)}).union(NoelCatalog.foregroundIDs)
     }
     static let assetsReady:Bool = {
         allCases.allSatisfy{UIImage(named:$0.posterName) != nil} &&
@@ -449,7 +449,7 @@ struct StudioInstanceTransform: Codable, Equatable {
 /// Portable description. No asset keys, filenames, source photos or page identifiers.
 struct MomentTemplate: Codable, Equatable {
     enum Kind: String, Codable, CaseIterable {
-        case lamp, summer, coast, winter, cafe, pet
+        case lamp, summer, coast, winter, cafe, pet, noel
         var title: String {
             switch self {
             case .lamp: return studioText("灯下月历","Lamplight")
@@ -458,6 +458,7 @@ struct MomentTemplate: Codable, Equatable {
             case .winter: return studioText("冬日","Winter")
             case .cafe: return studioText("日常片段","Café & Color Walk")
             case .pet: return "Little Paws"
+            case .noel: return studioText("冬日来信","Letters from Noël")
             }
         }
     }
@@ -482,9 +483,12 @@ struct MomentTemplate: Codable, Equatable {
         var whiteEdge:Bool?
         var filter:JournalPhotoFilter?
         var grade:ArtStudioColorGrade?
+        var photoShade:Double?
         var brightness:Double?
         var saturation:Double?
         var stickerFilter:JournalPhotoFilter?
+        var role:StudioMediaRole?
+        var loop:StudioLoop?
         var appearanceValid:Bool {
             guard crop?.valid ?? true, outlineColor?.valid ?? true,filter?.valid ?? true,
                   grade?.journalValid ?? true, stickerFilter?.valid ?? true else{return false}
@@ -494,7 +498,7 @@ struct MomentTemplate: Codable, Equatable {
                    (saturation.map{(0...2).contains($0)} ?? true)
         }
         var valid: Bool {
-            guard appearanceValid else{return false}
+            guard appearanceValid,photoShade.map({(0...1).contains($0)}) ?? true else{return false}
             let f = frame
             return [f.origin.x,f.origin.y,f.width,f.height].allSatisfy { $0.isFinite } &&
                 f.width > 0 && f.height > 0 && f.width <= 2 && f.height <= 2 &&
@@ -510,6 +514,8 @@ struct MomentTemplate: Codable, Equatable {
     var winterLife:WinterLifeTemplate?
     var cafeLife:CafeLifeTemplate?
     var petLife:PetLifeTemplate?
+    var noelID:String?
+    var customSlotGeometry:Bool?
     // Nil for historical recipes. An explicit nil material is a portable choice.
     var paperMaterial:JournalMaterial?
     var paperMaterialDefined:Bool?
@@ -585,7 +591,7 @@ struct MomentTemplate: Codable, Equatable {
         motion = .initial
         motion.order = .layers
         switch kind {
-        case .lamp,.winter,.cafe,.pet: caption = ""; motion.effect = .cascade; motion.stagger = 0.043
+        case .lamp,.winter,.cafe,.pet,.noel: caption = ""; motion.effect = .cascade; motion.stagger = 0.043
         case .summer: caption = "Stay in summer."; motion.effect = .pop; motion.stagger = 0.105
         case .coast: caption = "A better\nview, just\none ladder\naway."; motion.effect = .drift; motion.coastalWipe = true
         }
@@ -655,16 +661,19 @@ struct MomentTemplate: Codable, Equatable {
         // Retire the legacy Life shelf only as an atomic replacement.
         // Keep the old enum cases and definitions available to saved works.
         let life=WinterLifeTemplate.assetsReady ? winterCatalog(date:date):[builtIn(.summer,date:date),builtIn(.coast,date:date)]
-        return [builtIn(.lamp,date:date)] + life + (CafeLifeTemplate.assetsReady ? cafeCatalog(date:date):[]) + (PetLifeTemplate.assetsReady ? petCatalog(date:date):[]) +
-        JournalCalendarRecipe.Kind.allCases.map{kind in
+        var current=[builtIn(.lamp,date:date)] + life
+        if CafeLifeTemplate.assetsReady {current += cafeCatalog(date:date)}
+        if PetLifeTemplate.assetsReady {current += petCatalog(date:date)}
+        current += JournalCalendarRecipe.Kind.allCases.map{kind in
             var definition=JournalCalendarRecipe(kind:kind,date:date)
             definition.weekStartsSunday=true
             return Self(calendar:definition)
         }
+        return current + noelCatalog(date:date)
     }
-    var catalogID:String {calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? winterLife.map{"winter-"+$0.rawValue} ?? cafeLife.map{"cafe-"+$0.rawValue} ?? petLife.map{"pet-"+$0.rawValue} ?? kind.rawValue}
-    var displayTitle:String {calendarDefinition?.kind.rawValue ?? winterLife?.title ?? cafeLife?.title ?? petLife?.title ?? kind.title}
-    var periodDriven:Bool {calendarDefinition != nil || kind == .lamp}
+    var catalogID:String {if let noelID {return noelID};return calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? winterLife.map{"winter-"+$0.rawValue} ?? cafeLife.map{"cafe-"+$0.rawValue} ?? petLife.map{"pet-"+$0.rawValue} ?? kind.rawValue}
+    var displayTitle:String {if let design=noel{return studioText(design.title,design.english)};return calendarDefinition?.kind.rawValue ?? winterLife?.title ?? cafeLife?.title ?? petLife?.title ?? kind.title}
+    var periodDriven:Bool {calendarDefinition != nil || kind == .lamp || noelID=="noel-21"}
     var periodTitle:String {
         if let definition=calendarDefinition {
             switch definition.kind {
@@ -700,9 +709,13 @@ struct MomentTemplate: Codable, Equatable {
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     static var portableForegroundRoleIDs:Set<UUID> {
         let names=["title","subtitle","calendar-grid","caption","heading","quote","mantra","winter-goodnight-caption","winter-goodnight-moon","winter-goodnight-star","winter-winterwish-tree","winter-moon-caption","winter-moon-crescent","winter-moon-star","winter-quiet-heart","winter-forest-caption"] + (0..<7).map{"weekday-\($0)"} + (0..<31).map{"date-\($0)"}
-        return Set((names+CafeLifeTemplate.allCases.flatMap(\.roleNames)+PetLifeTemplate.allCases.flatMap(\.roleNames)).map{PersonalPage.stableID("studio-foreground-"+$0)})
+        return Set((names+CafeLifeTemplate.allCases.flatMap(\.roleNames)+PetLifeTemplate.allCases.flatMap(\.roleNames)).map{PersonalPage.stableID("studio-foreground-"+$0)}).union(NoelCatalog.foregroundIDs)
     }
     var valid: Bool {
+        if kind == .noel {
+            guard let design=noel,editableForeground==true,calendarDefinition==nil,slots.count==design.slots.count,
+                  zip(slots,design.slots).allSatisfy({$0.0.role==$0.1.role}) else{return false}
+        } else if noelID != nil {return false}
         guard extrasValid,
               (kind == .winter) == (winterLife != nil),
               (kind == .cafe) == (cafeLife != nil),
@@ -750,14 +763,21 @@ struct MomentTemplate: Codable, Equatable {
             }
             return result
         }
-        if slots.indices.contains(i) {return slots[i]}
+        if slots.indices.contains(i) {
+            var slot=slots[i]
+            if customSlotGeometry != true,let design=noel,design.slots.indices.contains(i),paper.width>0,paper.height>0 {
+                let f=design.rect(design.slots[i],in:paper)
+                slot.frame=CGRect(x:f.minX/paper.width,y:f.minY/paper.height,width:f.width/paper.width,height:f.height/paper.height)
+            }
+            return slot
+        }
         let box: CGRect
         var contour: JournalPhotoContour?
         switch kind {
         case .lamp:
             let j = offset+i
             box = CGRect(x:85 + Double(j%7)*152.5,y:762 + Double(j/7)*cellHeight,width:152.5,height:cellHeight)
-        case .winter,.cafe,.pet:
+        case .winter,.cafe,.pet,.noel:
             // Only reached for a malformed recipe; valid winter slots are explicit.
             box = CGRect(x:0,y:0,width:1290,height:1720)
         case .summer:
@@ -789,11 +809,14 @@ struct MomentTemplate: Codable, Equatable {
         return result
     }
     func arranged(_ item: PersonalLayer, index: Int, in bounds: CGRect) throws -> PersonalLayer {
-        guard index < capacity else {throw PersonalStorageError.paperOverflow}
+        guard index>=0,index < capacity,fitsRole(index,sticker:item.isSticker) else {throw PersonalStorageError.paperOverflow}
         let spec = slot(index,in:bounds), f = spec.frame
         let w = f.width*bounds.width, h = f.height*bounds.height
         var result = item
         result.studioSlotIndex=index;result.studioInstanceMember=true;result.clearDirectLayoutGroup()
+        if result.isSticker {
+            result.decorationMotion=spec.loop.map{JournalDecorationMotion(studio:$0,phase:Double(index%7)/7)}
+        }
         result.at = LayerPoint(x:f.midX,y:f.midY*bounds.height/340)
         result.angle = spec.angle
         result.scale = 1
@@ -802,7 +825,7 @@ struct MomentTemplate: Codable, Equatable {
             result.flippedX=spec.flipX;result.flippedY=spec.flipY;result.shadow=spec.shadow
             result.outlinePattern=spec.outlinePattern
             if result.isPhoto {
-                result.photoGrade=spec.grade;result.photoFilter=spec.filter
+                result.studioPhotoShade=spec.photoShade;result.photoGrade=spec.grade;result.photoFilter=spec.filter
                 result.photoBrightness=spec.brightness;result.photoSaturation=spec.saturation
             } else {
                 if let white=spec.whiteEdge {
@@ -846,6 +869,7 @@ struct MomentTemplate: Codable, Equatable {
     }
     func apply(to source: PersonalPage, preserveLamplightGrid: Bool = false) throws -> PersonalPage {
         guard valid, source.calendarSheet == nil, source.compositionPaper == nil else {throw PersonalStorageError.invalid}
+        if noelID != nil,!NoelCatalog.ready {throw PersonalStorageError.unavailable}
         if winterLife != nil, !WinterLifeTemplate.assetsReady {throw PersonalStorageError.unavailable}
         if cafeLife != nil, !CafeLifeTemplate.assetsReady {throw PersonalStorageError.unavailable}
         if petLife != nil, !PetLifeTemplate.assetsReady {throw PersonalStorageError.unavailable}
@@ -866,9 +890,10 @@ struct MomentTemplate: Codable, Equatable {
         next.paperColor = color
         if paperMaterialDefined == true || petLife != nil {next.paperMaterial=paperMaterial}
         next.revealRecipe = motion
+        let targets=try self.targets(Array(0..<capacity),for:source.items.filter(\.studioMedia))
         var index = 0
         for i in source.items.indices where source.items[i].studioMedia {
-            let arrangedItem=try arranged(source.items[i], index:index, in:ratio.extent)
+            let arrangedItem=try arranged(source.items[i], index:targets[index], in:ratio.extent)
             next.items[i] = try (initialTransform ?? StudioInstanceTransform()).applying(to:arrangedItem)
             index += 1
         }
@@ -907,6 +932,7 @@ struct MomentTemplate: Codable, Equatable {
         return next
     }
     func orderPetBackdrop(in page:inout PersonalPage) {
+        if noelID != nil {orderStudioArtwork(in:&page);return}
         guard let petLife else{return}
         let ids=petLife.backRoleIDs
         let back=page.items.filter{ids.contains($0.id) && $0.locked != true}
@@ -978,15 +1004,19 @@ struct MomentTemplate: Codable, Equatable {
                         crop:item.crop,opacity:item.objectOpacity,flipX:item.flippedX,flipY:item.flippedY,
                         shadow:item.shadow,outline:item.edge,outlineWidth:item.edgeWidth,outlineColor:item.customEdge,
                         outlinePattern:item.outlinePattern,whiteEdge:item.isSticker ? item.whiteEdge:nil,
-                        filter:item.photoFilter,grade:item.photoGrade,brightness:item.photoBrightness,saturation:item.photoSaturation,stickerFilter:item.stickerFilter)
+                        filter:item.photoFilter,grade:item.photoGrade,photoShade:item.studioPhotoShade,brightness:item.photoBrightness,saturation:item.photoSaturation,stickerFilter:item.stickerFilter)
         }
-        if let definition=page.studio,!definition.periodDriven {
+        if let definition=page.studio,!definition.periodDriven || definition.noelID != nil {
+            if definition.noelID != nil {value.customSlotGeometry=true;value.initialTransform=nil}
             // A partly filled template is still its full structure. Unfilled
             // slots come from the instance geometry, not from private media.
             let transform=page.studioInstanceTransform ?? StudioInstanceTransform()
             value.slots=(0..<definition.capacity).map { index in
                 if let media=page.items.first(where:{$0.studioMedia && $0.studioSlotIndex==index}) {
-                    return capturedSlot(media)
+                    var slot=capturedSlot(media)
+                    slot.role=definition.slots.indices.contains(index) ? definition.slots[index].role:nil
+                    slot.loop=media.decorationMotion?.studioLoop
+                    return slot
                 }
                 var spec=definition.slot(index,in:bounds)
                 let frame=spec.frame
@@ -1012,6 +1042,7 @@ extension MomentTemplate {
     /// period updates distinguish a deleted generated label from a new slot.
     func generatedForeground(in paper:CGRect)->[PersonalLayer] {
         guard editableForeground == true, ornaments else{return []}
+        if let noel {return resolvedForeground(noel.foreground(self,in:paper))}
         var result:[PersonalLayer]=[]
         let dark=JournalRGB(r:0.24,g:0.21,b:0.18)
         let white=JournalRGB(r:1,g:1,b:1)
@@ -1207,7 +1238,7 @@ extension MomentTemplate {
                 let j=offset+i
                 text("date-\(i)",String(i+1),design(112+Double(j%7)*152.5,781+Double(j/7)*cellHeight),50*u,22*u,white,opacity:0.9,date:String(format:"%04d-%02d-%02d",year,month,i+1))
             }
-        case .winter,.cafe,.pet: break // Authored by the winter definition above.
+        case .winter,.cafe,.pet,.noel: break // Authored by the winter definition above.
         case .summer:
             text("caption",caption,design(903,641),294*u,18*u,dark)
             text("heading","The wild places",design(884,278),340*u,36*u,white,font:"SnellRoundhand")
@@ -1334,7 +1365,7 @@ struct StudioArtwork: View, Animatable {
             let paper = CGRect(x:0,y:0,width:1290,height:1720)
             if foreground {
                 if drawLamplightGrid && recipe.showsLamplightGrid { drawGrid(&context) }
-                if recipe.ornaments && recipe.calendarDefinition == nil && recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
+                if recipe.ornaments && recipe.noelID==nil && recipe.calendarDefinition == nil && recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
                 if previewGeneratedText && recipe.editableForeground == true {
                     let paper=previewPaper ?? JournalPaperRatio.portrait.extent
                     let u=size.width/paper.width
@@ -1383,6 +1414,7 @@ struct StudioArtwork: View, Animatable {
                     return
                 }
                 if let color=recipe.color {context.fill(Path(paper),with:.color(color.color));return}
+                if let design=recipe.noel {NoelCatalog.draw(design.paper,in:&context,rect:paper);return}
                 if let winter=recipe.winterLife {
                     func tone(_ r:Double,_ g:Double,_ b:Double)->Color {Color(red:r/255,green:g/255,blue:b/255)}
                     let base:Color
@@ -1409,7 +1441,7 @@ struct StudioArtwork: View, Animatable {
                 }
                 let colors: [Color]
                 switch recipe.kind {
-                case .winter,.cafe,.pet: colors = [.white]
+                case .winter,.cafe,.pet,.noel: colors = [.white]
                 case .summer: colors = [Color(red:0.75,green:0.80,blue:0.77),Color(red:0.66,green:0.78,blue:0.68),Color(red:0.39,green:0.58,blue:0.35)]
                 case .coast: colors = [Color(red:0.97,green:0.94,blue:0.87),Color(red:0.95,green:0.92,blue:0.85)]
                 case .lamp: colors = [Color(red:0.13,green:0.07,blue:0.03),Color(red:0.52,green:0.33,blue:0.16),Color(red:0.35,green:0.26,blue:0.19)]
@@ -1466,7 +1498,7 @@ struct StudioArtwork: View, Animatable {
                 let j = offset+i
                 c.draw(label(String(i+1),22,.white.opacity(0.78)),at:CGPoint(x:96+Double(j%7)*152.5,y:781+Double(j/7)*h),anchor:.leading)
             }
-        case .winter,.cafe,.pet: return // All ornaments are real editable objects.
+        case .winter,.cafe,.pet,.noel: return // All ornaments are real editable objects.
         case .summer:
             c.opacity=progress
             var tape = c

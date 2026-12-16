@@ -1478,8 +1478,9 @@ struct JournalNewPageImportFlow:View {
         let actual=request.month?.recipe(candidate) ?? candidate
         let direct=creationScreen == .styles || (isMonth && !calendarDays.isEmpty)
         let mediaCount=preparedTemplateCount
+        let input=actual.hasTypedSlots ? styleSubmission(.template,template:actual):nil
         let slotPlan=try? store.creationTemplateSlotPlan(actual,source:creationTemplateSource,incomingCount:mediaCount,
-            month:calendarDays.isEmpty ? nil:request.month,dateKeys:calendarDays)
+            month:calendarDays.isEmpty ? nil:request.month,dateKeys:calendarDays,types:input?.orderedStudioTypes,liftable:input?.liftableStudioInputs ?? [])
         return Button {
             guard inputSettled,!finished else{return}
             guard let slotPlan else {
@@ -1591,6 +1592,7 @@ struct JournalNewPageImportFlow:View {
         let indices=ordered.entries.keys.sorted()
         let previews=styleFromSubjects ? selectedSubjectIDs.map{subjectPreviews[$0]}:indices.map{templateThumbnails[$0]}
         let order=styleFromSubjects ? subjectPermutation(stickers:stickerIDs):templatePermutation(originalIndices:indices,stickers:stickerIDs)
+        let input=recipe.hasTypedSlots && (withSelection || isMonth) && !planWasComputed ? styleSubmission(.template,template:recipe):nil
         let planned=withSelection || isMonth
         let count=calendarDays.isEmpty ? order.count:calendarDays.count
         let monthMedia=calendarLayers
@@ -1598,14 +1600,14 @@ struct JournalNewPageImportFlow:View {
         if !planned {plan=nil}
         else if planWasComputed {plan=sharedPlan}
         else {plan=try? store.creationTemplateSlotPlan(recipe,source:source,incomingCount:count,
-            month:calendarDays.isEmpty ? nil:request.month,dateKeys:calendarDays)}
+            month:calendarDays.isEmpty ? nil:request.month,dateKeys:calendarDays,types:input?.orderedStudioTypes,liftable:input?.liftableStudioInputs ?? [])}
         let incoming=Dictionary(uniqueKeysWithValues:(plan?.incoming ?? [:]).map{($0.value,$0.key)})
         let previousByID=Dictionary(uniqueKeysWithValues:source.studioMediaCandidates.map{($0.id,$0)})
         let previous=Dictionary(uniqueKeysWithValues:(plan?.previous ?? [:]).compactMap{entry in
             previousByID[entry.key].map{(entry.value,$0)}
         })
         let filled=planned ? (Array(incoming.keys)+Array(previous.keys)).sorted():
-            Array(0..<min(recipe.capacity,31)).filter{recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
+            Array(0..<min(recipe.capacity,31)).filter{recipe.noelID == nil && recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
         // Resolve media type after applying the same permutation as commit.
         // "Use original" can appear next to true cutouts in the same batch.
         let subjects=styleFromSubjects ? selectedSubjectMedia:[]
@@ -1637,7 +1639,11 @@ struct JournalNewPageImportFlow:View {
                     if previews.indices.contains(mediaIndex),let preview=previews[mediaIndex] {
                         let original = !styleFromSubjects && indices.indices.contains(mediaIndex) ? ordered.entries[indices[mediaIndex]]:nil
                         let crop=cutouts.contains(index) ? nil:selectionCrop(original,fallback:recipe.slot(index,in:paper).crop)
-                        StudioSlotPreview(image:UIImage(cgImage:preview),sticker:cutouts.contains(index),trimAlpha:staticSubjects.contains(mediaIndex),photoCrop:crop)
+                        if recipe.slots.indices.contains(index),recipe.slots[index].role == .sticker,!cutouts.contains(index) {
+                            StudioIsolatedPreview(source:preview)
+                        } else {
+                            StudioSlotPreview(image:UIImage(cgImage:preview),sticker:cutouts.contains(index),trimAlpha:staticSubjects.contains(mediaIndex),photoCrop:crop)
+                        }
                     } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
                         let stickerIndex=mediaIndex-previews.count
                         if let snapshot=frozenReferences,snapshot.layers.indices.contains(stickerIndex) {
@@ -1906,7 +1912,7 @@ struct JournalNewPageImportFlow:View {
                 if let recipe=submission.template,submission.expectedSlots==nil {
                     let amount=submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count
                     submission.expectedSlots=try store.creationTemplateSlotPlan(recipe,source:creationTemplateSource,incomingCount:amount+(submission.month?.journalMarks.count ?? 0),
-                        month:submission.month,dateKeys:submission.dailyRecords.map(\.day)+(submission.month?.journalDays ?? []))
+                        month:submission.month,dateKeys:submission.dailyRecords.map(\.day)+(submission.month?.journalDays ?? []),types:submission.orderedStudioTypes,liftable:submission.liftableStudioInputs)
                 }
                 if creationScreen == .templatePreview,let slots=submission.expectedSlots,
                    preparedTemplateCount>slots.incoming.count {
@@ -1933,6 +1939,30 @@ struct JournalNewPageImportFlow:View {
             }
             do {
                 if submission.template != nil {
+                    if let recipe=submission.template,recipe.hasTypedSlots,!submission.originals.isEmpty {
+                        let count=submission.orderedStudioTypes.count
+                        let plan=try store.creationTemplateSlotPlan(recipe,source:creationTemplateSource,incomingCount:count,
+                            types:submission.orderedStudioTypes,liftable:submission.liftableStudioInputs)
+                        let order=submission.mediaOrder ?? Array(0..<count)
+                        var prepared=submission.originals.map{JournalLayoutPreparedMedia.photo($0)}
+                        var changed=false
+                        for offset in plan.incoming.keys.sorted() {
+                            guard let slot=plan.incoming[offset],recipe.slots.indices.contains(slot),recipe.slots[slot].role == .sticker,
+                                  order.indices.contains(offset),submission.originals.indices.contains(order[offset]) else{continue}
+                            let i=order[offset],asset=submission.originals[i]
+                            let alpha=await Task.detached(priority:.userInitiated){Self.nativeTransparentSticker(asset.still)}.value
+                            let cut=try await Self.prepareSubject(asset,importTransparentSticker:alpha && asset.movie==nil)
+                            guard epoch==token,!finished,!Task.isCancelled else{return}
+                            prepared[i] = .sticker(cut);changed=true
+                        }
+                        if changed {
+                            submission.extracted=prepared+submission.extracted
+                            submission.originals=[]
+                            submission.expectedSlots=try store.creationTemplateSlotPlan(recipe,source:creationTemplateSource,
+                                incomingCount:count,types:submission.orderedStudioTypes)
+                            try store.validateCreationIntent(submission)
+                        }
+                    }
                     await store.prepareTemplateSubjects(submission)
                     guard epoch==token,!finished else{return}
                     guard scenePhase == .active else{throw PersonalStorageError.unavailable}

@@ -178,6 +178,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var photoBrightness: Double?
     var photoSaturation: Double?
     var photoGrade:ArtStudioColorGrade?
+    var studioPhotoShade:Double?
     var photoFilter:JournalPhotoFilter?
     // Per-placement filter: never rewrites the original collection pixels.
     var stickerFilter:JournalPhotoFilter?
@@ -295,6 +296,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               photoFrameWidth.map({isPhoto && $0.isFinite && ((directLayoutContainsPhoto ? 0.1:12.0)...680).contains($0)}) ?? true,
               photoFrameHeight.map({isPhoto && $0.isFinite && ((directLayoutContainsPhoto ? 0.1:12.0)...680).contains($0)}) ?? true,
               photoRatioLocked == nil || isPhoto,
+              studioPhotoShade.map({isPhoto && (0...1).contains($0)}) ?? true,
               photoGrade.map({isPhoto && $0.journalValid}) ?? true,
               photoFilter.map({isPhoto && $0.valid}) ?? true,
               stickerFilter.map({isSticker && $0.valid}) ?? true,
@@ -312,7 +314,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
               textMask.map({isText && JournalTextMaskStroke.validHistory($0)}) ?? true,
               stickerMask.map({isSticker && JournalTextMaskStroke.validHistory($0)}) ?? true,
               elementMask.map({supportsElementMask && JournalTextMaskStroke.validHistory($0)}) ?? true,
-              decorationMotion.map({isDecoration && $0.valid}) ?? true,
+              decorationMotion.map({(isDecoration || (isSticker && $0.studioLoop != nil && !$0.isSystemPreset)) && $0.valid}) ?? true,
               decorationFreeRatio == nil || supportsDecorationRatio else{return false}
         guard calendarHeaderRole.map({isText && ["title","subtitle","weekday-0","weekday-1","weekday-2","weekday-3","weekday-4","weekday-5","weekday-6"].contains($0)}) ?? true else{return false}
         return emptyPhotoFrame.map{$0 && isPhoto && sticker.isEmpty && photoMovie==nil && sourcePhoto==nil && artOriginal==nil && artColorBase==nil} ?? true
@@ -3055,7 +3057,7 @@ final class PersonalStore: ObservableObject {
                 page.paperRatio=ref == .diary ? Self.diaryPaperRatio(in:value):book.fixedPaperRatio
                 if let template {
                     let slots=try creationTemplateSlotPlan(template,source:page,incomingCount:incoming.count,
-                        month:month,dateKeys:dailyRecords.map(\.day)+(month?.journalDays ?? []))
+                        month:month,dateKeys:dailyRecords.map(\.day)+(month?.journalDays ?? []),types:incoming.map(\.isSticker))
                     let assigned=slots.assignments(for:incoming)
                     page.items=incoming
                     page=try studioProposal(template,source:page,keeping:Set(assigned.keys),slotAssignments:assigned)
@@ -3350,13 +3352,13 @@ final class PersonalStore: ObservableObject {
             if submission.baseline==nil {source.paperRatio=creationTargetRatio(submission)}
             let count=submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count
             let days=submission.dailyRecords.map(\.day)+(submission.month?.journalDays ?? [])
-            let actual=try creationTemplateSlotPlan(recipe,source:source,incomingCount:count+(submission.month?.journalMarks.count ?? 0),month:submission.month,dateKeys:days)
+            let actual=try creationTemplateSlotPlan(recipe,source:source,incomingCount:count+(submission.month?.journalMarks.count ?? 0),month:submission.month,dateKeys:days,types:submission.orderedStudioTypes,liftable:submission.liftableStudioInputs)
             guard actual==expected else{throw PersonalStorageError.invalid}
         }
     }
 
     func creationTemplateSlotPlan(_ recipe:MomentTemplate,source:PersonalPage,incomingCount:Int,
-                                  month:JournalCreationMonth?=nil,dateKeys:[String]=[])throws->JournalCreationTemplateSlotPlan {
+                                  month:JournalCreationMonth?=nil,dateKeys:[String]=[],types:[Bool]?=nil,liftable:Set<Int>=[])throws->JournalCreationTemplateSlotPlan {
         guard recipe.valid,(0...100).contains(incomingCount) else{throw PersonalStorageError.invalid}
         let paper=source.fixedBounds ?? JournalPaperRatio.portrait.extent
         if let definition=recipe.calendarDefinition {
@@ -3380,6 +3382,16 @@ final class PersonalStore: ObservableObject {
         // replacing an existing template with a month, its prior members
         // remain recoverable in the tray rather than filling missing days.
         if month==nil {
+            if recipe.hasTypedSlots,let types {
+                guard types.count==incomingCount else{throw PersonalStorageError.invalid}
+                let mapping=recipe.routes(previous.map(\.isSticker)+types,available:slots,existing:previous,
+                    keep:source.studio==recipe,canLift:Set(liftable.map{$0+previous.count}))
+                for (offset,slot) in mapping {
+                    if offset<previous.count {result.previous[previous[offset].id]=slot}
+                    else {result.incoming[offset-previous.count]=slot}
+                }
+                return result
+            }
             let positions=JournalTemplateSelection.positions(slots,for:recipe,existing:previous,
                 sameTemplate:source.studio==recipe,additional:incomingCount)
             for (prior,slot) in zip(previous,positions) {result.previous[prior.id]=slot}
@@ -3587,7 +3599,7 @@ final class PersonalStore: ObservableObject {
                 guard page==expected else{throw PersonalStorageError.invalid}
                 if let template {
                     let slots=try creationTemplateSlotPlan(template,source:page,incomingCount:incoming.count,
-                        month:month,dateKeys:dailyRecords.map(\.day)+(month?.journalDays ?? []))
+                        month:month,dateKeys:dailyRecords.map(\.day)+(month?.journalDays ?? []),types:incoming.map(\.isSticker))
                     let assigned=slots.assignments(for:incoming)
                     let ids=Set(incoming.map(\.id))
                     let previous=page.studio == nil ? []:page.studioMediaCandidates.filter{
@@ -3976,7 +3988,9 @@ final class PersonalStore: ObservableObject {
         next.directLayoutSlotFit=target.directLayoutSlotFit;next.directLayoutOuterBounds=target.directLayoutOuterBounds
         next.directLayoutGroupContain=target.directLayoutGroupContain
         next.directLayoutContainOverride=target.directLayoutContainOverride
+        if let index=target.studioSlotIndex,let recipe=page.studio,!recipe.fitsRole(index,sticker:true) {throw PersonalStorageError.invalid}
         if target.studioSlotIndex != nil && target.isSticker {
+            next.decorationMotion=target.decorationMotion
             next=next.applyingStickerAppearance(target)
             next.stickerFilter=target.stickerFilter;next.material=target.material
             next.flippedX=target.flippedX;next.flippedY=target.flippedY
@@ -4069,6 +4083,7 @@ final class PersonalStore: ObservableObject {
                 var page = Self.openPage(day, in: $0)
                 guard let i = page.items.firstIndex(where: { $0.id == objectID && ($0.isPhoto || ($0.isSticker && $0.studioSlotIndex != nil)) && $0.locked != true }) else { throw PersonalStorageError.invalid }
                 let original = page.items[i]
+                if let index=original.studioSlotIndex,let recipe=page.studio,!recipe.fitsRole(index,sticker:false) {throw PersonalStorageError.invalid}
                 let aspect = Double(image.size.width / image.size.height)
                 if original.isSticker {
                     let size=Self.replacementBounds(original,page:page)
@@ -4989,7 +5004,7 @@ final class PersonalStore: ObservableObject {
             result.photoFilter=item.photoFilter ?? result.photoFilter
             result.photoBrightness=item.photoBrightness ?? result.photoBrightness
             result.photoSaturation=item.photoSaturation ?? result.photoSaturation
-        } else if recipe.petLife == nil {
+        } else if recipe.petLife == nil && !recipe.hasTypedSlots {
             result.whiteEdge=item.whiteEdge
             result.edge=item.edge ?? result.edge
             result.edgeWidth=item.edgeWidth ?? result.edgeWidth
@@ -5002,7 +5017,7 @@ final class PersonalStore: ObservableObject {
         }
         // Includes explicitly stored none/zero; nil does not mean inherit
         // when this individual property is marked as overridden.
-        let local=recipe.petLife != nil && item.studioSlotIndex == nil ? (item.localStyleProperties ?? []):item.resolvedLocalStyle
+        let local=(recipe.hasTypedSlots || (recipe.petLife != nil && item.studioSlotIndex == nil)) ? (item.localStyleProperties ?? []):item.resolvedLocalStyle
         let slot=recipe.slot(index,in:bounds)
         for property in PageElementStyleProperty.allCases where property.category.accepts(item) {
             if local.contains(property) {
@@ -5028,6 +5043,9 @@ final class PersonalStore: ObservableObject {
             if !declared,property.supports(result),let value=defaults[property] {
                 property.write(value,to:&result)
             }
+        }
+        if recipe.hasTypedSlots {
+            if result.isSticker && !local.contains(.stickerEdge) {result.whiteEdge=slot.whiteEdge ?? false}
         }
         result.localStyleProperties=local
         result.studioSlotIndex=index;result.clearDirectLayoutGroup()
@@ -5087,7 +5105,13 @@ final class PersonalStore: ObservableObject {
         let candidates=allCandidates.filter{scope.contains($0.id)}
         let slots=studioAvailableSlots(recipe,source:source)
         let selected:[PersonalLayer]
-        if let keeping {
+        var routed=slotAssignments
+        if recipe.hasTypedSlots && slotAssignments==nil {
+            let pool=candidates.filter{keeping?.contains($0.id) ?? true}
+            let mapping=recipe.routes(pool.map(\.isSticker),available:slots,existing:pool,keep:source.studio==recipe)
+            selected=pool.indices.compactMap{mapping[$0] == nil ? nil:pool[$0]}
+            routed=Dictionary(uniqueKeysWithValues:mapping.map{(pool[$0.key].id,$0.value)})
+        } else if let keeping {
             let available=Set(candidates.map(\.id))
             guard keeping.isSubset(of:available), keeping.count<=slots.count else {throw PersonalStorageError.invalid}
             selected=candidates.filter{keeping.contains($0.id)}
@@ -5109,7 +5133,7 @@ final class PersonalStore: ObservableObject {
         next.items.append(contentsOf:nonparticipants)
         let bounds=next.paperRatio?.extent ?? JournalPaperRatio.portrait.extent
         let placement:[(Int,PersonalLayer)]
-        if let slotAssignments {
+        if let slotAssignments=routed {
             guard Set(slotAssignments.keys)==selectedIDs,
                   Set(slotAssignments.values).count==selected.count,
                   Set(slotAssignments.values).isSubset(of:Set(slots)) else{throw PersonalStorageError.invalid}
@@ -5286,7 +5310,7 @@ final class PersonalStore: ObservableObject {
         for item in preview.items where item.studioMedia {
             if let index=item.studioSlotIndex {assignments[item.id]=index}
         }
-        for (index,item) in zip(targets,incoming) {assignments[item.id]=index}
+        for (index,item) in zip(try recipe.targets(targets,for:incoming),incoming) {assignments[item.id]=index}
         guard Set(assignments.values).count==assignments.count else{throw PersonalStorageError.invalid}
         var result=staged
         result.studioPreviewRecipe=recipe;result.studioPreviewSlots=assignments
@@ -5356,7 +5380,7 @@ final class PersonalStore: ObservableObject {
         let targets=slot.map{vacant.contains($0) ? [$0]:[]} ?? vacant
         guard !incoming.isEmpty,incoming.count<=targets.count else{throw PersonalStorageError.paperOverflow}
         let transform=preview.studioInstanceTransform ?? StudioInstanceTransform()
-        let placed=try zip(targets,incoming).map {index,item in
+        let placed=try zip(recipe.targets(targets,for:incoming),incoming).map {index,item in
             try transform.applying(to:studioArranged(recipe,item:item,index:index,bounds:paper,defaults:preview.elementStyleDefaults ?? [:]))
         }
         var next=preview
@@ -5510,7 +5534,7 @@ final class PersonalStore: ObservableObject {
         let vacant=studioVacantSlots(in:page)
         let slots=slot.map{vacant.contains($0) ? [$0]:[]} ?? vacant
         guard !staged.layers.isEmpty,staged.layers.count<=slots.count else{throw PersonalStorageError.paperOverflow}
-        let placed=try zip(slots,staged.layers).map {index,item in
+        let placed=try zip(recipe.targets(slots,for:staged.layers),staged.layers).map {index,item in
             let placed=try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
             return try (page.studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed)
         }
@@ -5539,6 +5563,7 @@ final class PersonalStore: ObservableObject {
               source.studioAvailableIndices(for:recipe,usingInstance:true).contains(target),
               source.studioAvailableIndices(for:recipe,usingInstance:true).contains(origin)
         else{throw PersonalStorageError.invalid}
+        guard recipe.fitsRole(target,sticker:source.items[fromIndex].isSticker) else{throw PersonalStorageError.invalid}
         let occupied=source.items.indices.filter{source.items[$0].hasMedia && source.items[$0].studioSlotIndex==target}
         guard occupied.count<=1,occupied.allSatisfy({source.items[$0].studioMedia}) else{throw PersonalStorageError.invalid}
         let transform=source.studioInstanceTransform ?? StudioInstanceTransform()
@@ -5556,6 +5581,7 @@ final class PersonalStore: ObservableObject {
             .sorted{($0.studioSlotIndex ?? 0)<($1.studioSlotIndex ?? 0)}.map(\.id)
         let boundIDs=Set(bound)
         var iterator=bound.makeIterator()
+        recipe.orderStudioArtwork(in:&next)
         next.studioMediaOrder=source.studioMediaCandidates.map{item in
             boundIDs.contains(item.id) ? iterator.next() ?? item.id:item.id
         }
@@ -5586,7 +5612,7 @@ final class PersonalStore: ObservableObject {
             let vacant=studioVacantSlots(in:page)
             let available=slot.map{vacant.contains($0) ? [$0]:[]} ?? vacant
             guard selected.count<=available.count else {throw PersonalStorageError.paperOverflow}
-            for (index, item) in zip(available,selected) {
+            for (index, item) in zip(try recipe.targets(available,for:selected),selected) {
                 let placed=try studioArranged(recipe,item:item,index:index,bounds:paper,defaults:page.elementStyleDefaults ?? [:])
                 page.insertStudioBoundMedia([try (page.studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed)])
             }
@@ -7425,7 +7451,7 @@ final class PersonalStore: ObservableObject {
                       item.textMask.map({item.isText && JournalTextMaskStroke.validHistory($0)}) ?? true,
                        item.stickerMask.map({item.isSticker && JournalTextMaskStroke.validHistory($0)}) ?? true,
                       item.elementMask.map({item.supportsElementMask && JournalTextMaskStroke.validHistory($0)}) ?? true,
-                      item.decorationMotion.map({item.isDecoration && $0.valid}) ?? true,
+                      item.decorationMotion.map({(item.isDecoration || (item.isSticker && $0.studioLoop != nil && !$0.isSystemPreset)) && $0.valid}) ?? true,
                       item.decorationFreeRatio == nil || item.supportsDecorationRatio,
                       item.customInk?.valid ?? true, item.highlight?.valid ?? true,
                       item.textBackground?.valid ?? true, item.customEdge?.valid ?? true, item.backing?.valid ?? true,
@@ -7759,7 +7785,16 @@ extension PersonalPage {
     /// Preserve all existing layer ordering and independent additions.
     mutating func insertStudioBoundMedia(_ media:[PersonalLayer]) {
         let index=items.firstIndex{ $0.calendarLabelDate != nil && $0.studioOrnament == true } ?? items.endIndex
-        items.insert(contentsOf:media,at:index)
+        if let recipe=studio,recipe.noelID != nil {
+            // Insert only the new media, never reset a user-authored z-order.
+            for item in media {
+                let before=items
+                items.append(item)
+                recipe.orderStudioArtwork(in:&self)
+                let position=items.firstIndex(where:{$0.id==item.id}) ?? before.count
+                items=before;items.insert(item,at:min(position,items.count))
+            }
+        } else {items.insert(contentsOf:media,at:index)}
     }
 
     mutating func refreshStudioDateOpacity() {

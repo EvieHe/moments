@@ -6,6 +6,12 @@ struct JournalDecorationMotion:Codable,Equatable {
     var speed:Double=1
     var paused=false
     // A subtle authored sheen, without the generic sparkle icon. Optional for old pages.
+    var studioLoop:StudioLoop?
+    var studioPhase:Double?
+    init(studio:StudioLoop,phase:Double) {
+        self.init(effect:studio == .glow || studio == .trace ? .sparkle:.float)
+        studioLoop=studio;studioPhase=phase
+    }
     var subtleShimmer:Bool?=nil
     static var winterSilverHeart:Self {var value=Self(effect:.sparkle);value.subtleShimmer=true;return value}
     // Keep future catalog IDs intact through local reopen and exchange.
@@ -32,9 +38,20 @@ struct JournalDecorationMotion:Codable,Equatable {
         }
         return result
     }
-    var cycleDuration:Double {isSystemPreset ? (systemPreset?.cycleDuration ?? JournalSystemMotionPreset.duration):(effect == .sparkle && subtleShimmer == true ? 3.6:2.5)}
+    var cycleDuration:Double {
+        if let studioLoop {
+            switch studioLoop {
+            case .trace:return 3.55
+            case .snow:return 8
+            case .dance:return 2.4
+            case .swing:return 3.8
+            default:return 2.9
+            }
+        }
+        return isSystemPreset ? (systemPreset?.cycleDuration ?? JournalSystemMotionPreset.duration):(effect == .sparkle && subtleShimmer == true ? 3.6:2.5)}
     var valid:Bool {
-        speed.isFinite && (0.5...2).contains(speed) &&
+        (studioPhase.map{$0.isFinite && (0...1).contains($0)} ?? true) &&
+        (studioLoop==nil || !isSystemPreset) && speed.isFinite && (0.5...2).contains(speed) &&
         (perspective.map{$0.isFinite && (0.12...0.85).contains($0)} ?? true) &&
         (brightness.map{$0.isFinite && (0.5...1.5).contains($0)} ?? true) &&
         (ringText.map{$0.count<=64 && $0.utf8.count<=256} ?? true) &&
@@ -43,7 +60,7 @@ struct JournalDecorationMotion:Codable,Equatable {
     init(effect:Effect = .sparkle,speed:Double=1,paused:Bool=false,systemPreset:JournalSystemMotionPreset?=nil) {
         self.effect=effect;self.speed=speed;self.paused=paused;systemPresetID=systemPreset?.rawValue
     }
-    private enum CodingKeys:String,CodingKey {case effect,speed,paused,perspective,brightness,ringText,subtleShimmer;case systemPresetID="systemPreset"}
+    private enum CodingKeys:String,CodingKey {case effect,speed,paused,perspective,brightness,ringText,subtleShimmer,studioLoop,studioPhase;case systemPresetID="systemPreset"}
 }
 struct JournalAnimatedDecoration<Artwork:View>:View {
     let recipe:JournalDecorationMotion?
@@ -67,7 +84,13 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
         if let layer {value.modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheMask))}
         else {value}
     }
-    private func animated(_ recipe:JournalDecorationMotion,time:Double)->some View {
+    @ViewBuilder private func animated(_ recipe:JournalDecorationMotion,time:Double)->some View {
+        if let loop=recipe.studioLoop {
+            let fraction=time*recipe.speed/recipe.cycleDuration+(recipe.studioPhase ?? 0)
+            masked(artwork()).modifier(StudioLoopModifier(loop:loop,fraction:fraction-floor(fraction),unit:unit))
+        } else {standard(recipe,time:time)}
+    }
+    private func standard(_ recipe:JournalDecorationMotion,time:Double)->some View {
         let quiet=recipe.effect == .sparkle && recipe.subtleShimmer == true
         let phase=time*recipe.speed*2*Double.pi/recipe.cycleDuration
         let wave=(sin(phase)+1)/2
@@ -131,5 +154,43 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
                 }
             }
         } else {masked(artwork())}
+    }
+}
+
+/// Stateless phase sampling: reader, reduced-motion resting pose and movie
+/// export use the same artwork. No per-frame writes to persisted layers.
+private struct StudioLoopModifier:ViewModifier {
+    let loop:StudioLoop
+    let fraction:Double
+    let unit:CGFloat
+    @ViewBuilder func body(content:Content)->some View {
+        let wave=sin(2*Double.pi*fraction)
+        switch loop {
+        case .glow:
+            content.opacity(0.80+0.20*wave).scaleEffect(1+0.065*wave)
+        case .tilt,.rock:
+            content.rotationEffect(.degrees((loop == .tilt ? 3.6:5.2)*wave))
+                .offset(y:unit*1.2*wave)
+        case .swing:
+            content.rotationEffect(.degrees(6.5*wave),anchor:UnitPoint(x:0.5,y:0.12))
+        case .dance:
+            content.rotationEffect(.degrees(6*wave),anchor:.bottom)
+                .offset(y:unit*(1-4*abs(wave)))
+        case .trace:
+            content.overlay {
+                LinearGradient(colors:[.clear,.white.opacity(0.9),.clear],
+                               startPoint:UnitPoint(x:0.5,y:fraction*1.3-0.30),
+                               endPoint:UnitPoint(x:0.5,y:fraction*1.3))
+                    .mask(content).allowsHitTesting(false)
+            }
+        case .snow:
+            content.visualEffect { art,proxy in
+                art.offset(x:unit*1.6*wave,y:proxy.size.height*fraction)
+            }.overlay {
+                content.visualEffect { art,proxy in
+                    art.offset(x:unit*1.6*wave,y:proxy.size.height*(fraction-1))
+                }
+            }.clipped()
+        }
     }
 }

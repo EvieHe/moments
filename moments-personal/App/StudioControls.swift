@@ -633,11 +633,12 @@ struct StudioPicker: View {
                 let paper=target.fixedBounds ?? JournalPaperRatio.portrait.extent
                 let free=store.studioAvailableSlots(recipe,source:target)
                 let positions=media.isEmpty ? Array(free.prefix(31)):JournalTemplateSelection.positions(free,for:recipe,existing:media,sameTemplate:target.studio==recipe)
-                let shown=media.isEmpty ? positions.filter{i in recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil && (recipe.kind != .lamp || i%3 == 1)}:Array(positions.prefix(media.count))
+                let routed=recipe.hasTypedSlots ? recipe.routes(media.map(\.isSticker),available:free,existing:media,keep:target.studio==recipe):[:]
+                let shown=recipe.hasTypedSlots ? media.indices.compactMap{routed[$0]}:media.isEmpty ? positions.filter{i in recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil && (recipe.kind != .lamp || i%3 == 1)}:Array(positions.prefix(media.count))
                 let subjects=Set(zip(shown,media).compactMap{entry in entry.1.isSticker ? entry.0:nil})
                 StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:shown,catalogPoster:catalogSample && media.isEmpty,
                     stickerSlots:subjects) {slot in
-                    if let i=shown.firstIndex(of:slot),i<media.count {
+                    if let i=(recipe.hasTypedSlots ? routed.first(where:{$0.value==slot})?.key:shown.firstIndex(of:slot)),i<media.count {
                         if let image=stagedImage(media[i].sticker) {
                             StudioSlotPreview(image:image,layer:media[i],fallbackCrop:media[i].isPhoto ? recipe.slot(slot,in:paper).crop:nil)
                         } else {
@@ -661,7 +662,15 @@ struct StudioPicker: View {
 /// One bounded thumbnail scan per decoded static cutout, shared by cards.
 /// Dynamic sources keep their complete canvas across every frame.
 @MainActor
+private struct StudioPortraitPreviewKey:EnvironmentKey {static let defaultValue=false}
+private extension EnvironmentValues {
+    var studioPortraitPreview:Bool {
+        get{self[StudioPortraitPreviewKey.self]}
+        set{self[StudioPortraitPreviewKey.self]=newValue}
+    }
+}
 struct StudioSlotPreview:View {
+    @Environment(\.studioPortraitPreview) private var portraitPreview
     private static let crops:NSCache<CGImage,UIImage> = {
         let cache=NSCache<CGImage,UIImage>()
         cache.countLimit=64;cache.totalCostLimit=12*1024*1024
@@ -700,7 +709,12 @@ struct StudioSlotPreview:View {
         return result
     }
     var body:some View {
-        Image(uiImage:artwork).resizable().aspectRatio(contentMode:sticker ? .fit:.fill)
+        let value=artwork
+        if portraitPreview,let cg=value.cgImage {
+            Image(uiImage:value).resizable().scaledToFill().mask {StudioIsolatedPreview(source:cg,portraitMask:true)}
+        } else {
+            Image(uiImage:value).resizable().aspectRatio(contentMode:sticker ? .fit:.fill)
+        }
     }
 }
 
@@ -720,7 +734,13 @@ struct StudioTemplateArt<Media:View>:View {
         self.stickerSlots=stickerSlots
     }
     @ViewBuilder var body:some View {
-        if catalogPoster,let pet=recipe.petLife,PetLifeTemplate.assetsReady,UIImage(named:pet.posterName) != nil {
+        if let design=recipe.noel {
+            if catalogPoster,let image=UIImage(named:"Noel/"+design.id+"-poster.jpg") {
+                Image(uiImage:image).resizable().scaledToFit().accessibilityHidden(true)
+            } else {
+                StudioLayeredPreview(recipe:recipe,design:design,paper:paper,filled:Set(filledSlots),media:media)
+            }
+        } else if catalogPoster,let pet=recipe.petLife,PetLifeTemplate.assetsReady,UIImage(named:pet.posterName) != nil {
             Image(pet.posterName).resizable().scaledToFit()
                 .aspectRatio(paper.width/paper.height,contentMode:.fit).accessibilityHidden(true)
         } else if catalogPoster,let cafe=recipe.cafeLife,CafeLifeTemplate.assetsReady {
@@ -1086,5 +1106,74 @@ struct StudioInk:View {
                     if stroke.valid {commit(stroke)}
                 })
         }
+    }
+}
+
+/// Interleave media with authored layers; a ribbon between photos must not
+/// become a topmost sticker simply because this is a small preview.
+@MainActor
+private struct StudioLayeredPreview<Media:View>:View {
+    let recipe:MomentTemplate
+    let design:NoelDesign
+    let paper:CGRect
+    let filled:Set<Int>
+    let media:(Int)->Media
+
+    var body:some View {
+        StudioArtwork(recipe:recipe).aspectRatio(paper.width/paper.height,contentMode:.fit)
+            .overlay {
+                GeometryReader { proxy in
+                    let unit=proxy.size.width/paper.width
+                    let layers=Dictionary(uniqueKeysWithValues:recipe.generatedForeground(in:paper).map{($0.id,$0)})
+                    let slots=Dictionary(uniqueKeysWithValues:design.slots.enumerated().map{($0.element.id,$0.offset)})
+                    ZStack(alignment:.topLeading) {
+                        ForEach(design.nodes,id:\.id) { node in
+                            if let i=slots[node.id] {
+                                slotView(i,unit:unit)
+                            } else if let layer=layers[node.identity] {
+                                object(layer,unit:unit)
+                            }
+                        }
+                        if design.id=="noel-09",recipe.ornaments,filled.contains(0) {
+                            slotView(0,unit:unit).environment(\.studioPortraitPreview,true)
+                        }
+                    }.frame(width:proxy.size.width,height:proxy.size.height,alignment:.topLeading)
+                }
+            }.clipped()
+    }
+    private func object(_ item:PersonalLayer,unit:CGFloat)->some View {
+        let layer=(try? (recipe.initialTransform ?? StudioInstanceTransform()).applying(to:item)) ?? item
+        let size=layer.logicalSize()
+        return PaperObjectArt(layer:layer,image:nil,unit:unit)
+            .frame(width:size.width*unit,height:size.height*unit)
+            .rotationEffect(.degrees(layer.angle))
+            .position(x:layer.at.x*340*unit,y:layer.at.y*340*unit)
+    }
+    private func slotView(_ index:Int,unit:CGFloat)->some View {
+        let spec=recipe.slot(index,in:paper)
+        let tr=recipe.initialTransform ?? StudioInstanceTransform()
+        let f=spec.frame
+        let center=tr.point(LayerPoint(x:f.midX,y:f.midY*paper.height/340))
+        let w=f.width*paper.width*tr.factor*unit,h=f.height*paper.height*tr.factor*unit
+        return Group {
+            if filled.contains(index) {
+                if spec.role == .sticker {media(index).frame(width:w,height:h)}
+                else {
+                    media(index).frame(width:w,height:h).clipped()
+                        .journalGrade(spec.grade)
+                        .overlay(Color.black.opacity(spec.photoShade ?? 0))
+                        .clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
+                }
+            } else {
+                JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour)
+                    .fill(Color.secondary.opacity(0.14))
+                    .overlay {
+                        Image(systemName:spec.role == .sticker ? "square.stack":"photo")
+                            .font(.system(size:max(3,min(14,min(w,h)*0.28)))).foregroundStyle(.secondary)
+                    }.frame(width:w,height:h)
+            }
+        }.opacity(spec.opacity ?? 1)
+         .rotationEffect(.degrees(spec.angle+tr.angle))
+         .position(x:center.x*340*unit,y:center.y*340*unit)
     }
 }

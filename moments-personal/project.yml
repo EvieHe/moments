@@ -19,6 +19,10 @@ targets:
           - PrivacyInfo.xcprivacy
           - ReleaseNotesHistory.json
           - SystemMotionAssets
+          - Noel
+      - path: App/Noel
+        type: folder
+        buildPhase: resources
       - path: App/SystemMotionAssets
         buildPhase: resources
       - path: App/PrivacyInfo.xcprivacy
@@ -28,6 +32,15 @@ targets:
     info:
       path: GeneratedInfo.plist
       properties:
+        UIAppFonts:
+          - Noel/noel-Bold.ttf
+          - Noel/noel-Book.ttf
+          - Noel/noel-Didone.ttf
+          - Noel/noel-Hand.ttf
+          - Noel/noel-Italic.ttf
+          - Noel/noel-Mono.ttf
+          - Noel/noel-Pinyon.ttf
+          - Noel/noel-Sans.ttf
         NSLocalNetworkUsageDescription: Discover nearby Moments devices only when you choose to send or receive work.
         NSNearbyInteractionUsageDescription: Optional close-phone feedback during an explicitly paired Moments exchange.
         NSBonjourServices:
