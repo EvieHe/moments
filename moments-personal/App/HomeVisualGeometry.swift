@@ -72,6 +72,24 @@ enum HomeVisualGeometry {
         return min(width/2,min(30,max(12,width*0.125)))
     }
 
+    /// Approved Material Lab B: a 2–4pt neutral page block, never
+    /// the thick, beige physical simulation. Shared by shelf and flight.
+    struct NotebookBindingGeometry {
+        let frontSize:CGSize
+        let edge:CGFloat
+        let spine:CGFloat
+        let radius:CGFloat
+    }
+    static func notebookBinding(size:CGSize)->NotebookBindingGeometry {
+        let w=size.width.isFinite ? max(1,size.width):1
+        let h=size.height.isFinite ? max(1,size.height):1
+        let edge=min(max(0,min(w,h)-1),min(4,max(2,w*0.025)))
+        let front=CGSize(width:w-edge,height:h-edge)
+        let spine=min(front.width*0.16,min(12,max(3,front.width*0.075)))
+        return .init(frontSize:front,edge:edge,spine:spine,
+                     radius:min(cardCornerRadius(width:front.width),front.height/2))
+    }
+
     struct CoverFlight {
         let travel: CGFloat
         let angle: Double
@@ -83,13 +101,14 @@ enum HomeVisualGeometry {
 
     static func coverFlight(_ progress: CGFloat, referenceWidth: CGFloat) -> CoverFlight {
         let travel = phase(progress, from: 0, to: 0.77)
-        // A shallow, reversible card lift rather than a physical book hinge.
-        // Inner artwork is already visible before the cover fades, so there
-        // is no edge-on flash or gap. One progress value still owns both.
-        let turn = phase(progress, from: 0.16, to: 0.89)
+        // Material Lab B: a shallow front-only opening gesture. The
+        // page block remains behind the cover; both endpoints lie flat.
+        // One reversible progress value still owns the complete transition.
+        let q=progress.isFinite ? min(1,max(0,progress)):0
+        let bend=q==0 || q==1 ? 0:sin(q * .pi)
         let arc = sin(travel * .pi)
         return CoverFlight(travel: travel,
-                           angle: -12 * Double(turn),
+                           angle: -25 * Double(bend),
                            paperOpacity: Double(phase(progress, from: 0.14, to: 0.66)),
                            coverOpacity: Double(1 - phase(progress, from: 0.30, to: 0.84)),
                            lift: -CGFloat(10) * max(CGFloat(0), referenceWidth) / CGFloat(403) * arc,
