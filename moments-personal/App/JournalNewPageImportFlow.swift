@@ -1253,7 +1253,7 @@ struct JournalNewPageImportFlow:View {
             extracted:action.extracts ? selectedSubjectMedia:[],
             template:action == .template ? recipe:nil,alsoCollect:action == .extract && alsoCollect,
             dailyMetadata:action == .daily ? selectedSubjectIDs.map{originalSubjectSet[$0.source]?.importMetadata}:[],
-            mediaOrder:action == .template && includeSelection ? templatePermutation(originalIndices:originals.isEmpty ? []:ordered.entries.keys.sorted(),stickers:stickerIDs):nil)
+            mediaOrder:includeSelection && !action.extracts ? templatePermutation(originalIndices:originals.isEmpty ? []:ordered.entries.keys.sorted(),stickers:stickerIDs):nil)
     }
 
     private func submitCreation(_ submission:JournalCreationSubmission) {
