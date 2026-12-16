@@ -3831,6 +3831,44 @@ final class PersonalStore: ObservableObject {
         return object
     }
 
+    // A sticker is fitted inside its slot. Its visible silhouette is not
+    // the next replacement's frame. Recover the frame with the same aspect
+    // and the current scale, including user adjustments and group zoom.
+    static func replacementBounds(_ target:PersonalLayer,page:PersonalPage)->CGSize {
+        let visible=target.logicalSize()
+        guard target.isSticker,let index=target.studioSlotIndex,
+              let recipe=page.studio,(0..<recipe.capacity).contains(index) else{return visible}
+        let paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
+        let slot=recipe.slot(index,in:paper).frame
+        let w=slot.width*paper.width,h=slot.height*paper.height
+        guard w>0,h>0 else{return visible}
+        let scale=max(visible.width/w,visible.height/h)
+        guard scale.isFinite,scale>0 else{return visible}
+        return CGSize(width:w*scale,height:h*scale)
+    }
+
+    private static func fitReplacement(_ replacement:PersonalLayer,to target:PersonalLayer,page:PersonalPage)throws->PersonalLayer {
+        var next=replacement
+        let box=replacementBounds(target,page:page),natural=next.logicalSize()
+        guard natural.width>0,natural.height>0 else{throw PersonalStorageError.paperOverflow}
+        let fit=Double(min(box.width/natural.width,box.height/natural.height))
+        let scale=next.displayScale*fit
+        guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
+        if target.supportsFreeStickerSizing && next.supportsFreeStickerSizing {
+            next=JournalFreeStickerImport.resized(next,to:next.stickerLongestEdge*fit,paper:page.fixedBounds,importing:true)
+            return PaperBoardGeometry.authoredPlacement(next,in:page.fixedBounds)
+        }
+        let bound=target.studioSlotIndex != nil || target.calendarSlotDate != nil
+        guard bound || scale>=0.25 else{throw PersonalStorageError.paperOverflow}
+        next.scale=min(2.5,max(0.25,scale))
+        if bound && (scale<0.25 || scale>2.5) {
+            let edge=(next.templateStickerBaseEdge ?? 108.8)*scale/next.displayScale
+            guard edge<=JournalFreeStickerImport.maximumStoredEdge else{throw PersonalStorageError.paperOverflow}
+            next.templateStickerBaseEdge=max(JournalFreeStickerImport.minimumStoredEdge,edge)
+        }
+        return next
+    }
+
     func replaceWithCollectedSticker(_ key:String,target:PersonalLayer,day:String)throws {
         guard let record=notebook.stickers[key],target.locked != true,
               target.hasMedia || target.isEmptyPhotoFrame else{throw PersonalStorageError.invalid}
@@ -3851,20 +3889,7 @@ final class PersonalStore: ObservableObject {
             next=next.applyingStickerAppearance(styled)
             next.stickerFilter=styled.stickerFilter
         }
-        let box=target.logicalSize(),natural=next.logicalSize()
-        let scale=next.displayScale*Double(min(box.width/max(1,natural.width),box.height/max(1,natural.height)))
-        guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
-        if target.supportsFreeStickerSizing && next.supportsFreeStickerSizing {
-            let exact=Double(min(box.width/natural.width,box.height/natural.height))
-            next=JournalFreeStickerImport.resized(next,to:next.stickerLongestEdge*exact,paper:displayPage(day).fixedBounds,importing:true)
-            next=PaperBoardGeometry.authoredPlacement(next,in:displayPage(day).fixedBounds)
-        } else {
-            if scale<0.25 {
-                guard target.studioSlotIndex != nil || target.calendarSlotDate != nil else{throw PersonalStorageError.paperOverflow}
-                next.templateStickerBaseEdge=max(0.5,(next.templateStickerBaseEdge ?? 108.8)*scale/0.25)
-            }
-            next.scale=min(2.5,max(0.25,scale))
-        }
+        next=try Self.fitReplacement(next,to:target,page:displayPage(day))
         try write {value in
             var page=Self.openPage(day,in:value)
             guard let i=page.items.firstIndex(where:{$0==target}),value.stickers[key]==record else{throw PersonalStorageError.invalid}
@@ -3901,20 +3926,7 @@ final class PersonalStore: ObservableObject {
             next=next.applyingStickerAppearance(styled)
             next.stickerFilter=styled.stickerFilter
         }
-        let box=target.logicalSize(),natural=next.logicalSize()
-        let scale=next.displayScale*Double(min(box.width/max(1,natural.width),box.height/max(1,natural.height)))
-        guard scale.isFinite,scale>0 else{throw PersonalStorageError.paperOverflow}
-        if target.supportsFreeStickerSizing && next.supportsFreeStickerSizing {
-            let exact=Double(min(box.width/natural.width,box.height/natural.height))
-            next=JournalFreeStickerImport.resized(next,to:next.stickerLongestEdge*exact,paper:displayPage(day).fixedBounds,importing:true)
-            next=PaperBoardGeometry.authoredPlacement(next,in:displayPage(day).fixedBounds)
-        } else {
-            if scale<0.25 {
-                guard target.studioSlotIndex != nil || target.calendarSlotDate != nil else{throw PersonalStorageError.paperOverflow}
-                next.templateStickerBaseEdge=max(0.5,(next.templateStickerBaseEdge ?? 108.8)*scale/0.25)
-            }
-            next.scale=min(2.5,max(0.25,scale))
-        }
+        next=try Self.fitReplacement(next,to:target,page:expected)
         try withDurableMediaFiles(stills:staged.stills,movies:staged.movies,recoverableImport:true) {
             try write {value in
                 var page=Self.openPage(day,in:value)
@@ -3971,12 +3983,9 @@ final class PersonalStore: ObservableObject {
                 let original = page.items[i]
                 let aspect = Double(image.size.width / image.size.height)
                 if original.isSticker {
-                    let size=original.logicalSize()
-                    let scale=min(1,min(size.width,size.height)/12)
-                    guard scale>=0.25 else{throw PersonalStorageError.paperOverflow}
+                    let size=Self.replacementBounds(original,page:page)
                     var replacement=PersonalLayer(id:original.id,sticker:key,at:original.at,angle:original.angle,kind:.photo)
-                    replacement.scale=scale;replacement.photoAspect=aspect;replacement.photoMovie=movieKey
-                    replacement.photoFrameWidth=size.width/scale;replacement.photoFrameHeight=size.height/scale
+                    replacement.photoAspect=aspect;replacement.photoMovie=movieKey
                     replacement.photoRatioLocked=true;replacement.studioSlotIndex=original.studioSlotIndex
                     replacement.studioInstanceMember=original.studioInstanceMember
                     replacement.objectOpacity=original.objectOpacity;replacement.shadow=original.shadow;replacement.material=original.material
@@ -3984,7 +3993,19 @@ final class PersonalStore: ObservableObject {
                     if let recipe=page.studio,let index=original.studioSlotIndex,let paper=page.fixedBounds {
                         let spec=recipe.slot(index,in:paper)
                         replacement.photoShape=spec.shape;replacement.photoContour=spec.contour;replacement.cornerFraction=spec.corner
+                        replacement.photoFrame=spec.style ?? .original
+                        replacement.photoBorderWidth=spec.border;replacement.photoBorderColor=spec.borderColor
                     }
+                    // The recovered box includes the authored paper border.
+                    let pad=replacement.photoPadding
+                    let insetX=2*pad.side,insetY=pad.side+pad.bottom
+                    let lower=max(0.25,max(size.width/(680+insetX),size.height/(680+insetY)))
+                    let upper=min(2.5,min(size.width/(12+insetX),size.height/(12+insetY)))
+                    guard lower<=upper else{throw PersonalStorageError.paperOverflow}
+                    let scale=max(lower,min(1,upper))
+                    replacement.scale=scale
+                    replacement.photoFrameWidth=min(680,max(12,size.width/scale-insetX))
+                    replacement.photoFrameHeight=min(680,max(12,size.height/scale-insetY))
                     page.items[i]=replacement
                     try Self.save(page,day:day,in:&$0)
                     try Self.validateNotebook($0)
@@ -7629,11 +7650,15 @@ extension PersonalPage {
     func studioAvailableIndices(for recipe:MomentTemplate,usingInstance:Bool)->[Int] {
         guard recipe.valid else{return []}
         let paper=paperRatio?.extent ?? JournalPaperRatio.portrait.extent
-        if let definition=recipe.calendarDefinition,definition.slots(in:paper)?.count != recipe.capacity {return []}
+        let resolved=recipe.calendarDefinition?.slots(in:paper)
+        if recipe.calendarDefinition != nil,resolved?.count != recipe.capacity {return []}
         let transform=usingInstance ? studioInstanceTransform ?? StudioInstanceTransform():recipe.initialTransform ?? StudioInstanceTransform()
         let locked=items.filter{$0.locked == true && $0.hasMedia}
+        // A new page has no collisions. Do not rebuild every calendar date
+        // for every slot of every preview in the month picker.
+        if locked.isEmpty {return Array(0..<recipe.capacity)}
         return (0..<recipe.capacity).filter { index in
-            let spec=recipe.slot(index,in:paper)
+            let spec=recipe.slot(index,in:paper,calendarSlots:resolved)
             let target=transform.slotBounds(spec,in:paper)
             return !locked.contains {
                 if usingInstance,$0.studioSlotIndex==index {return true}

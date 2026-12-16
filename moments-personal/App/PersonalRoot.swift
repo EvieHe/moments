@@ -645,6 +645,17 @@ struct PersonalRoot: View {
     @State private var pendingCreatedBookPage: String?
     @EditorHeapState private var templateThemeRemovalDay:String? = nil
     @State private var newPageImport:JournalImportRequest?
+    private struct DraftReturn {
+        let key:String
+        let tab:Tab
+        let book:NotebookRef?
+        let cover:String?
+        let density:Int
+        let homeOrigin:HomeNotebookOrigin?
+        let daily:Bool
+        let dailyIDs:Set<UUID>
+    }
+    @EditorHeapState private var draftReturn:DraftReturn? = nil
     @EditorHeapState private var importedPageReceipt:JournalImportedPage? = nil
     @EditorHeapState private var importedCollectionReceipt:ImportedCollectionReceipt? = nil
     @EditorHeapState private var importedDailyReceipt:DailyCaptureDraft? = nil
@@ -723,7 +734,7 @@ struct PersonalRoot: View {
     private final class HomeNotebookFrameCache { var values: [String:CGRect] = [:] }
     @State private var homeNotebookFrames = HomeNotebookFrameCache()
     @State private var homeNotebookOrigin: HomeNotebookOrigin?
-    @State private var homeNotebookFlight: HomeNotebookFlight?
+    @EditorHeapState private var homeNotebookFlight: HomeNotebookFlight? = nil
     @State private var shelfMotion=NotebookReaderMotion()
     @State private var shelfDragBase:CGFloat?=nil
     @State private var shelfDragIntent:Bool?=nil
@@ -744,7 +755,7 @@ struct PersonalRoot: View {
         let coverArt:AnyView
     }
     @State private var coverOrigin: CoverOrigin?
-    @State private var coverFlight: CoverFlight?
+    @EditorHeapState private var coverFlight: CoverFlight? = nil
     @State private var coverMotion = NotebookReaderMotion()
     @State private var coverDragBase:CGFloat=1
     private struct CoverOrigin {
@@ -1392,6 +1403,17 @@ struct PersonalRoot: View {
                     }
                 }
             } else if next == .home {
+                // A drag can finish directly at home without passing through
+                // the editor Back button. Keep the draft during transient
+                // photo/target routes; release only its owned empty seed here.
+                if let abandoned=draftReturn,importedPageReceipt==nil {
+                    let orphaned=store.isCreationDraft(abandoned.key)
+                    store.cancelCreationDraft(abandoned.key)
+                    if orphaned && currentCover==abandoned.key {
+                        activeBook=nil;currentCover=nil;bookFocusRequest=nil;homeNotebookOrigin=nil
+                    }
+                    draftReturn=nil
+                }
                 notebookReaderSession=false; notebookReaderViewport=nil; notebookReaderCollapsing=false
                 paperViewDay = nil; paperZoom = 1; boardReserve = nil; paperWorkspaceSize = .zero
                 photoBrowseDay = nil; photoBrowseKey = nil
@@ -2678,7 +2700,7 @@ struct PersonalRoot: View {
         HStack(spacing: 2) {
             Button {
                 guard !target else { return }
-                jumpDate = min(date, Date())
+                jumpDate = date
                 jumpWeekView=weekView
                 monthJump = true
             } label: {
@@ -3936,6 +3958,7 @@ struct PersonalRoot: View {
         guard let ref = activeBook else { return }
         perform {
             let key = try store.beginCreationDraft(in:ref,day:PersonalDay.today)
+            rememberDraftReturn(key)
             open(key)
         }
     }
@@ -8166,6 +8189,21 @@ struct PersonalRoot: View {
         return AnyView(
         HStack(spacing: 2) {
             if let layer = selected {
+                let isSlot=layer.studioSlotIndex != nil && layer.locked != true
+                if isSlot && layer.isPhoto {
+                    editorDockButton("photo.badge.plus",layer.isEmptyPhotoFrame ? "Fill":"Replace","Replace photo") {
+                        beginPaperCapture(day,replacing:layer.id,fromLibrary:true)
+                    }
+                } else if isSlot && layer.isSticker {
+                    editorDockButton("photo.badge.plus","Replace",studioText("替换贴纸","Replace sticker")) {
+                        guard commitEditorProposal(day),
+                              let live=store.displayPage(day).items.first(where:{$0.id==layer.id}),
+                              live.isSticker,live.locked != true,live.studioSlotIndex != nil else{return}
+                        if store.notebook.stickers.isEmpty {
+                            beginLivePhotoImport(replacing:live.id,mixed:true,extract:true)
+                        } else {stickerTarget=StickerTarget(day:day,item:live)}
+                    }
+                }
                 if page.editableTemplateMemberIDs.contains(layer.id) && page.editableTemplateMemberIDs.count>=2 {
                     editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中模板整体","Select template group")) {selectTemplateGroup(day)}
                         .accessibilityIdentifier("editor-template-group")
@@ -8213,8 +8251,10 @@ struct PersonalRoot: View {
                 } else {
                     editorDockButton("crop", layer.preservesStudioPhotoFrame ? "Reframe":"Crop", "Crop photo") { beginEditorCrop(layer, day: day) }.disabled(layer.isEmptyPhotoFrame)
                     if layer.supportsEraser {editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)}
-                    editorDockButton("photo.badge.plus", layer.isEmptyPhotoFrame ? "Fill":"Replace", "Replace photo") {
-                        beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
+                    if !isSlot {
+                        editorDockButton("photo.badge.plus",layer.isEmptyPhotoFrame ? "Fill":"Replace","Replace photo") {
+                            beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
+                        }
                     }
                     editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
                     editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
@@ -8754,7 +8794,9 @@ struct PersonalRoot: View {
                                   board:PaperBoardGeometry,cropCenter:CGPoint) {
         guard let day=editorSession.cropDay,capture.route == .paper(day),!editorSession.cropSaveFailed,
               delta.width.isFinite,delta.height.isFinite,full.width.isFinite,full.height.isFinite,
-              full.width>0,full.height>0,angle.isFinite else{return}
+              full.width>0,full.height>0,angle.isFinite,
+              cropCenter.x.isFinite,cropCenter.y.isFinite,board.unit.isFinite,board.unit>0,
+              let original=editorSession.cropOriginal,editorSession.cropDraft?.id==original.id else{return}
         if editorSession.cropGestureStart==nil {
             cropGestureGeneration=UUID()
             editorSession.cropGestureStart=editorSession.cropDraft
@@ -8777,6 +8819,7 @@ struct PersonalRoot: View {
             return CGPoint(x:cropCenter.x+offset.x,y:cropCenter.y+offset.y)
         }
         func proposal(_ result:(source:PhotoCrop,window:PhotoCrop))->PersonalLayer? {
+            guard result.source.valid,result.window.valid else{return nil}
             var next=start
             next.crop=result.source
             let w=start.photoContentWidth*result.window.width/initial.width
@@ -8794,8 +8837,10 @@ struct PersonalRoot: View {
             return next.editorPropertiesValid ? next:nil
         }
         let raw=solve(delta)
-        let guides=preparedCornerGuides(start,day:day,board:board)
+        guard raw.source.valid,raw.window.valid else{return}
         let rawPoint=point(raw.window)
+        guard rawPoint.x.isFinite,rawPoint.y.isFinite else{return}
+        let guides=preparedCornerGuides(start,day:day,board:board)
         let correction:CGSize
         var alignment:PaperAlignment.Result
         if handle.xSide != 0 && handle.ySide != 0 {
@@ -12660,7 +12705,27 @@ struct PersonalRoot: View {
         if editing { store.beginHistory() }
     }
 
+    private func rememberDraftReturn(_ key:String) {
+        draftReturn=DraftReturn(key:key,tab:tab,book:activeBook,cover:currentCover,
+            density:bookDensity,homeOrigin:homeNotebookOrigin,daily:dailyExpanded,dailyIDs:dailySelection)
+    }
+
+    private func restoreDraftReturn(_ origin:DraftReturn) {
+        var book=origin.book
+        if case .custom(let id)?=book,!store.books.contains(where:{$0.id==id}) {book=nil}
+        let keys=book.map{store.pageKeys($0)} ?? []
+        let saved=origin.cover.flatMap{keys.contains($0) ? $0:nil}
+        let key=saved ?? book.flatMap{store.lastPage($0)} ?? keys.first
+        tab=origin.tab;activeBook=book;currentCover=key;bookDensity=origin.density
+        homeNotebookOrigin=book==nil ? nil:origin.homeOrigin
+        notebookPlaybackContinuity.reset();notebookFrameCache.values=[:]
+        if let key,let index=keys.firstIndex(of:key) {notebookPagerMotion.primeInitialPage(index:index)}
+        bookFocusRequest=key.map{NotebookFocusRequest(key:$0,density:origin.density)}
+        dailyExpanded=origin.daily;dailySelection=origin.dailyIDs
+    }
+
     private func leavePaper(_ day: String) {
+        guard capture.route == .paper(day) else{return}
         if notebookReaderSession && capture.held == nil {
             if editing { finishPaper(day) } else { leaveNotebookReader(day) }
             return
@@ -12668,17 +12733,27 @@ struct PersonalRoot: View {
         guard !promptBeforeDraftExit(day,{leavePaper(day)}) else{return}
         if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
         guard commitEditorProposal(day), finishInline(day) else { return }
+        returnToPaperOrigin(day)
+    }
+
+    // Back and Done have resolved pending edits and draft prompts already.
+    // Do not run them twice or persist navigation for a cancelled draft.
+    private func returnToPaperOrigin(_ day:String) {
+        guard capture.route == .paper(day) else{return}
         perform {
             try store.finish(day)
+            let cancelled=store.isCreationDraft(day)
             store.cancelCreationDraft(day)
-            store.endHistory()
-            if activeBook != nil, store.pageKeys(store.bookRef(day)).contains(day) {
+            if cancelled,let origin=draftReturn,origin.key==day {restoreDraftReturn(origin)}
+            if draftReturn?.key==day {draftReturn=nil}
+            if !cancelled,activeBook != nil, store.pageKeys(store.bookRef(day)).contains(day) {
                 try store.rememberPage(day)
                 currentCover = day
                 // Restore the exact page when the cover hierarchy remounts.
                 notebookFrameCache.values = [:]
                 bookFocusRequest = NotebookFocusRequest(key: day, density: bookDensity)
             }
+            store.endHistory()
             let origin = coverOrigin
             let readerRect = capture.frames[.paper(day)]
             coverOrigin = nil
@@ -12735,6 +12810,9 @@ struct PersonalRoot: View {
         guard capture.route == .paper(day),editing else{return}
         guard !promptBeforeDraftExit(day,{finishPaper(day)}) else{return}
         if editorSession.cropOriginal != nil && !commitEditorCrop(day) {return}
+        // Pending text/style edits must validate before allocating an empty
+        // page or notebook. A successful edit may itself commit the seed.
+        guard commitEditorProposal(day),finishInline(day),capture.route == .paper(day) else{return}
         if store.isCreationDraft(day) {
             do {try store.saveCreationDraft(day)}
             catch {show(error.localizedDescription,retry:{finishPaper(day)});return}
@@ -12742,10 +12820,9 @@ struct PersonalRoot: View {
         // Custom book pages return to their selected cover. Keep the existing
         // daily reading-mode Done behavior and direct library/search routes.
         if PageRef.isCustom(day), activeBook != nil, !returnToSearch, !notebookReaderSession {
-            leavePaper(day)
+            returnToPaperOrigin(day)
             return
         }
-        guard commitEditorProposal(day), finishInline(day) else { return }
         perform {
             try store.finish(day)
             // Done can keep the same paper route in reading mode. Cancel imports
@@ -12915,7 +12992,14 @@ struct PersonalRoot: View {
 
     private func openImportedPage() {
         guard let receipt=importedPageReceipt else{return}
-        guard capture.route == .home,store.canOpen(receipt.key) else{importedPageReceipt=nil;return}
+        guard capture.route == .home,store.canOpen(receipt.key) else {
+            // Do not strand the store's only draft if the route changed
+            // while the sheet was dismissing. Never delete a committed page.
+            if capture.route != .paper(receipt.key) {store.cancelCreationDraft(receipt.key)}
+            importedPageReceipt=nil
+            return
+        }
+        if store.isCreationDraft(receipt.key) {rememberDraftReturn(receipt.key)}
         dailyExpanded=false;dailySelection.removeAll()
         selectingLibrary=false;librarySelection.removeAll()
         let ref=store.bookRef(receipt.key)

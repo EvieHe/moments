@@ -100,7 +100,10 @@ private struct DailyRibbonSnap: ScrollTargetBehavior {
     let inset: CGFloat
     let enabled: Bool
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        guard enabled, context.axes.contains(.horizontal) else { return }
+        // An anchored scrollPosition target is a cell, not a viewport.
+        // Snapping its leading edge a second time displaces the first item.
+        guard enabled,context.axes.contains(.horizontal),
+              DailyRibbonGeometry.shouldSnap(targetWidth:target.rect.width,viewport:context.containerSize.width) else{return}
         target.rect.origin.x = DailyRibbonGeometry.snap(
             proposed: target.rect.minX, viewport: context.containerSize.width,
             content: context.contentSize.width, cellWidth: cellWidth, spacing: spacing, inset: inset)

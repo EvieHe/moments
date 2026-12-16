@@ -889,6 +889,8 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertLessThan(partial,overflow)
         XCTAssertTrue(JournalTemplateSelection.fillProgress(selected:4,capacity:4).hasSuffix("4 / 4"))
         XCTAssertTrue(JournalTemplateSelection.fillProgress(selected:3,capacity:4).hasSuffix("3 / 4"))
+        XCTAssertEqual(JournalTemplateSelection.fillProgress(selected:4,capacity:4),studioText("已选 4 / 4","Selected 4 / 4"))
+        XCTAssertEqual(JournalTemplateSelection.fillProgress(selected:4,capacity:1),studioText("入页 1 · 素材区 3","1 on page · 3 in tray"))
     }
 
     @MainActor
@@ -943,6 +945,93 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(created.layers.first?.dailyPlacementEvent?.day,day)
         XCTAssertEqual(reopened.dailyRecords(day),[record])
         XCTAssertThrowsError(try reopened.beginCreationDraft(in:.diary,day:day))
+    }
+
+    @MainActor
+    func testFullNovemberExportUsesBrowsedMonthAndKeepsEveryDate() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let calendar=PersonalDay.calendar
+        let date=try XCTUnwrap(PersonalDay.date("2024-11-01"))
+        let month=JournalCreationMonth(date:date,calendar:calendar)
+        let unrelated=try XCTUnwrap(PersonalDay.date("2024-12-16"))
+        let image=creationPhoto(CGSize(width:52,height:69))
+        let media=JournalLayoutPreparedMedia.sticker(.still(original:image,cutout:image))
+        XCTAssertEqual(month.days.count,30)
+        for key in month.days+["2024-12-16"] {
+            XCTAssertEqual(try store.recordCreationStickers([media],day:key,metadata:[nil]),1)
+        }
+        let records=month.days.compactMap{store.homeCalendarDailyMark($0)}
+        XCTAssertEqual(records.map(\.day),month.days)
+        let before=store.notebook.dailyStickers
+        let representatives=store.notebook.dailyRepresentatives
+        var source=PersonalPage();source.paperRatio = .portrait
+        let paper=try XCTUnwrap(source.fixedBounds)
+        let recipes=[MomentTemplate(.lamp,date:unrelated),
+            MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:unrelated)),
+            MomentTemplate(calendar:JournalCalendarRecipe(kind:.blue,date:unrelated))]
+        for original in recipes {
+            let recipe=try XCTUnwrap(month.recipe(original))
+            let planned=try store.creationTemplateSlotPlan(recipe,source:source,incomingCount:30,month:month,dateKeys:records.map(\.day))
+            let grid=recipe.calendarDefinition?.slots(in:paper)
+            for i in 0..<30 {
+                XCTAssertEqual(planned.incoming[i],i)
+                XCTAssertEqual(recipe.slot(i,in:paper,calendarSlots:grid).frame,recipe.slot(i,in:paper).frame)
+            }
+            let result=try store.createImportedPage([],in:.diary,automatic:false,template:recipe,dailyRecords:records,month:month)
+            let reopened=PersonalStore(root:root)
+            let layers=reopened.displayPage(result.key).items.filter{$0.dailyPlacementEvent != nil}
+            XCTAssertEqual(layers.count,30)
+            for i in records.indices {
+                let layer=try XCTUnwrap(layers.first{$0.studioSlotIndex==i})
+                XCTAssertEqual(layer.dailyPlacementEvent?.day,month.days[i])
+                XCTAssertEqual(layer.dailyPlacementEvent?.recordID,records[i].id)
+            }
+            XCTAssertEqual(reopened.notebook.dailyStickers,before)
+            XCTAssertEqual(reopened.notebook.dailyRepresentatives,representatives)
+        }
+    }
+
+    @MainActor
+    func testTinyTemplateReplacementRetainsFrameAcrossOrientationsAndSources() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let large=creationPhoto(CGSize(width:440,height:440))
+        let horizontal=creationPhoto(CGSize(width:24,height:8))
+        let vertical=creationPhoto(CGSize(width:8,height:24))
+        let recipe=MomentTemplate(cafe:.keepFrame)
+        let photos=(0..<4).map{_ in PickedPaperBackground(still:large,movie:nil)}
+        let created=try store.createImportedPage(photos,in:.diary,automatic:false,template:recipe)
+        let key=created.key
+        let original=store.displayPage(key)
+        let target=try XCTUnwrap(original.items.first{$0.studioSlotIndex==1 && $0.isPhoto})
+        let other=original.items.filter{$0.id != target.id}
+        let size=target.logicalSize()
+        let first=JournalLayoutPreparedMedia.sticker(.still(original:large,cutout:horizontal))
+        let second=JournalLayoutPreparedMedia.sticker(.still(original:large,cutout:vertical))
+        let sticker=try XCTUnwrap(store.collectCreationStickers([first],scope:nil,day:PersonalDay.today).first)
+        try store.replaceWithCollectedSticker(sticker,target:target,day:key)
+        let a=try XCTUnwrap(store.displayPage(key).items.first{$0.id==target.id})
+        XCTAssertEqual(a.logicalSize().width,size.width,accuracy:0.01)
+        try store.replaceWithReviewedSticker(second,target:a,day:key,expected:store.displayPage(key))
+        let b=try XCTUnwrap(store.displayPage(key).items.first{$0.id==target.id})
+        XCTAssertEqual(b.logicalSize().height,size.height,accuracy:0.01)
+        XCTAssertEqual(b.at,target.at)
+        XCTAssertEqual(b.angle,target.angle)
+        XCTAssertThrowsError(try store.replaceWithReviewedSticker(first,target:a,day:key,expected:original))
+        try store.replaceWithCollectedSticker(sticker,target:b,day:key)
+        let c=try XCTUnwrap(store.displayPage(key).items.first{$0.id==target.id})
+        XCTAssertEqual(c.logicalSize().width,size.width,accuracy:0.01)
+        try store.replacePhoto(large,objectID:target.id,day:key)
+        let saved=PersonalStore(root:root).displayPage(key)
+        let last=try XCTUnwrap(saved.items.first{$0.id==target.id})
+        XCTAssertTrue(last.isPhoto)
+        XCTAssertEqual(last.logicalSize().width,size.width,accuracy:0.01)
+        XCTAssertEqual(last.logicalSize().height,size.height,accuracy:0.01)
+        XCTAssertEqual(last.studioSlotIndex,target.studioSlotIndex)
+        XCTAssertEqual(saved.items.filter{$0.id != target.id},other)
     }
 
     @MainActor

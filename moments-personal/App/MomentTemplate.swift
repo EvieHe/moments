@@ -733,7 +733,13 @@ struct MomentTemplate: Codable, Equatable {
         return kind == .lamp ? days : slots.isEmpty ? (kind == .summer ? 4 : 1) : slots.count
     }
     func slot(_ i: Int, in paper:CGRect = JournalPaperRatio.portrait.extent) -> Slot {
-        if let definition=calendarDefinition,let generated=definition.slots(in:paper),generated.indices.contains(i) {
+        slot(i,in:paper,calendarSlots:calendarDefinition?.slots(in:paper))
+    }
+
+    // Rendering several cells of the same card should resolve one month
+    // grid, not a complete calendar for each individual cell.
+    func slot(_ i:Int,in paper:CGRect,calendarSlots:[JournalCalendarRecipe.Slot]?) -> Slot {
+        if let definition=calendarDefinition,let generated=calendarSlots,generated.indices.contains(i) {
             let f=generated[i].frame
             var result=Slot(frame:CGRect(x:f.minX/paper.width,y:f.minY/paper.height,width:f.width/paper.width,height:f.height/paper.height))
             result.shape=definition.kind == .quiet ? .circle:definition.kind == .blue ? .square:.original

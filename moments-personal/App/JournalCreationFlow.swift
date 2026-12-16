@@ -139,8 +139,13 @@ enum JournalTemplateSelection {
     }
 
     static func fillProgress(selected:Int,capacity:Int)->String {
-        let filled=min(capacity,selected)
-        return studioText("已填入 ","Filled ") + "\(filled) / \(capacity)"
+        // Selection happens before any write. Keep the real count even
+        // when the user changes to a smaller template after selecting.
+        if selected>capacity {
+            let extra=selected-capacity
+            return studioText("入页 \(capacity) · 素材区 \(extra)","\(capacity) on page · \(extra) in tray")
+        }
+        return studioText("已选 ","Selected ") + "\(selected) / \(capacity)"
     }
 }
 
@@ -215,6 +220,7 @@ struct JournalCreationStickerSelection: View {
     var confirmTitle:String?=nil
     var canConfirmWithOtherMedia=false
     var confirmEnabled=true
+    var selectionSummary:String?=nil
     @State private var query = ""
     @State private var collection: UUID?
     @State private var sweep = StickerSweepController()
@@ -250,19 +256,28 @@ struct JournalCreationStickerSelection: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack {
-                TextField(studioText("搜索贴纸", "Search stickers"), text: $query)
-                    .textFieldStyle(.roundedBorder)
-                Menu {
-                    Button(studioText("全部贴纸", "All stickers")) { collection = nil }
-                    ForEach(store.collections) { item in
-                        Button(item.name) { collection = item.id }
-                    }
-                } label: {
-                    Image(systemName: "line.3.horizontal.decrease").frame(width: 44, height: 44)
+            HStack(spacing:10) {
+                if !store.collections.isEmpty {
+                    let title=store.collections.first(where:{$0.id==collection})?.name ?? studioText("全部贴纸","All stickers")
+                    Menu {
+                        Button(studioText("全部贴纸","All stickers")) {collection=nil}
+                        ForEach(store.collections) { item in
+                            Button(item.name) {collection=item.id}
+                        }
+                    } label:{
+                        HStack(spacing:5) {
+                            Text(title).lineLimit(1).truncationMode(.middle)
+                            Image(systemName:"chevron.down").font(.caption2)
+                        }.font(.subheadline.weight(.medium)).frame(maxWidth:132,minHeight:44)
+                            .contentShape(Rectangle())
+                    }.accessibilityLabel(studioText("筛选收藏夹","Filter collections")).accessibilityValue(title)
                 }
-                .accessibilityLabel(studioText("筛选收藏夹", "Filter collections"))
-            }.padding(.horizontal, 16)
+                HStack(spacing:6) {
+                    Image(systemName:"magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                    TextField(studioText("搜索贴纸","Search stickers"),text:$query)
+                        .textFieldStyle(.plain).font(.subheadline)
+                }.padding(.horizontal,12).frame(minHeight:44).background(.thinMaterial,in:Capsule())
+            }.padding(.horizontal,16)
             if records.isEmpty {
                 ContentUnavailableView(studioText("没有符合条件的贴纸", "No matching stickers"), systemImage: "square.stack")
                 Button(studioText("制作贴纸", "Make stickers"), action: makeSticker).frame(minHeight: 44)
@@ -317,7 +332,7 @@ struct JournalCreationStickerSelection: View {
                     }.buttonStyle(.bordered).accessibilityIdentifier("creation-stickers-template")
                 }
             }.disabled(!confirmEnabled || (ids.isEmpty && !canConfirmWithOtherMedia) || ids.count > limit)
-            Text("\(ids.count) / \(limit)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Text(selectionSummary ?? "\(ids.count) / \(limit)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         .padding(.bottom, 12)
         .padding(.horizontal, 12)

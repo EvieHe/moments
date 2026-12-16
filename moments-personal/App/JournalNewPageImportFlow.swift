@@ -420,6 +420,10 @@ struct JournalNewPageImportFlow:View {
     var subjectSelectionLimit=12
     var onOpenDailyJournal: (() -> Void)? = nil
     var templateFillRemaining:Int? = nil
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var sheetSurface:Color {
+        v4Work && !reduceTransparency ? .clear:Color(uiColor:.systemBackground)
+    }
     @State private var reviewingExistingSubjects=false
     @State private var providers:[JournalImportSelection]=[]
     @State private var shots:[JournalImportCapture]=[]
@@ -436,6 +440,7 @@ struct JournalNewPageImportFlow:View {
     @State private var task:Task<Void,Never>?
     @State private var ordered=PersonalStore.OrderedLayoutImport()
     @State private var missing:[Int]=[]
+    @State private var overBudget:Set<Int>=[]
     @State private var frozenProviders:[JournalImportSelection]=[]
     @State private var frozenShots:[PickedPaperBackground]=[]
     private enum CreationSourceKey:Hashable {
@@ -445,6 +450,7 @@ struct JournalNewPageImportFlow:View {
         case provider(JournalImportSelection),camera(PickedPaperBackground)
     }
     @State private var sourceOrder:[CreationSourceKey]=[]
+    @State private var acceptedPartialSources:[CreationSourceKey]?
     private enum TemplatePick:Hashable {case original(CreationSourceKey),sticker(String)}
     @State private var templatePickOrder:[TemplatePick]=[]
     @State private var frozenSources:[CreationSource]=[]
@@ -514,6 +520,7 @@ struct JournalNewPageImportFlow:View {
         let styleFromSubjects:Bool
         let failed:JournalCreationSubmission?
         let missing:[Int]
+        let overBudget:Set<Int>
         let providers:[JournalImportSelection]
         let shots:[JournalImportCapture]
         let sourceOrder:[CreationSourceKey]
@@ -665,9 +672,10 @@ struct JournalNewPageImportFlow:View {
                 if busy && !reviewingSubjects {progressOverlay.transition(.opacity).zIndex(1)}
             }
         }
-        .background(Color(uiColor:.systemBackground))
+        .background(sheetSurface)
         .animation(JournalMotion.local(reduced:reduceMotion),value:busy)
         .presentationDetents(creationDetents)
+        .presentationBackground(.regularMaterial)
         .interactiveDismissDisabled(true)
         .fullScreenCover(isPresented:$camera) {
             JournalCaptureCamera(allowLive:!photosOnly,onGallery:{camera=false},onCancel:{camera=false},onPhoto:acceptShot)
@@ -684,7 +692,7 @@ struct JournalNewPageImportFlow:View {
             }
         }
         .alert(MomentL10n.text(saveError ? "Could not save page":"Could not import media"),isPresented:Binding(get:{errorMessage != nil},set:{if !$0 {errorMessage=nil}})) {
-            if let submission=draftRetry {
+            if saveError,let submission=draftRetry {
                 Button(MomentL10n.text("Retry")) {submitCreation(submission)}
                 if submission.page != nil || (submission.purpose != .collect && submission.purpose != .readySticker && submission.purpose != .daily) {
                     Button(MomentL10n.text("Choose another notebook")) {errorMessage=nil;navigate(1)}
@@ -697,11 +705,19 @@ struct JournalNewPageImportFlow:View {
             } else if saveError {
                 Button(MomentL10n.text("Retry")) {if reviewingSubjects {confirmSubjects()} else {commitLoaded()}}
             } else if loadError {
-                Button(MomentL10n.text("Retry")) {startLoad(indices:missing)}
-                if !ordered.entries.isEmpty {Button(MomentL10n.text("Use loaded items")) {commitLoaded()}}
+                if !retryableIndices.isEmpty {
+                    Button(MomentL10n.text("Retry")) {startLoad(indices:retryableIndices)}
+                }
+                if !ordered.entries.isEmpty {
+                    Button(MomentL10n.text("Use loaded items")) {
+                        if creationScreen == .templatePreview {acceptedPartialSources=sourceOrder}
+                        loadError=false
+                        commitLoaded()
+                    }
+                }
             }
             Button(MomentL10n.text("Cancel"),role:.cancel) {
-                if inCreation || reviewingExistingSubjects {errorMessage=nil;draftRetry=nil} else {cancelLoad()}
+                if inCreation || reviewingExistingSubjects {clearImportFailure()} else {cancelLoad()}
             }
         } message:{Text(errorMessage ?? "")}
         .onAppear {
@@ -756,15 +772,7 @@ struct JournalNewPageImportFlow:View {
                     else if creationScreens.last == .subjects {_=creationScreens.popLast();restoreCreationRoute()}
                     return
                 }
-                if busy {
-                    let preparingStyle=creationScreen == .styles
-                    stopPreparing()
-                    if preparingStyle {
-                        if creationScreens.count>1 {_=creationScreens.popLast();restoreCreationRoute()}
-                        else {dismissFlow()}
-                    }
-                    return
-                }
+                if busy {cancelPreparationFromUser();return}
                 if permission || preparingShot {
                     token=UUID();permission=false;preparingShot=false
                 }
@@ -887,16 +895,21 @@ struct JournalNewPageImportFlow:View {
             .disabled(!capacity.canContinue || permission || preparingShot || busy || finished)
             .accessibilityIdentifier(mode == .sticker ? "layout-import-stickers":"layout-import-photos")
     }
+    private func visibleCapacity(_ template:MomentTemplate)->Int {
+        guard let page=existingBaseline else{return template.capacity}
+        let plan=try? store.creationTemplateSlotPlan(template,source:page,incomingCount:template.capacity)
+        return plan?.incoming.count ?? 0
+    }
+
     private var selectionSummary:some View {
         VStack(alignment:.leading,spacing:3) {
-            Text(MomentL10n.format("%lld selected",Int64(count+(v4Work && !purpose.extracts ? stickerIDs.count:0)))).font(.subheadline.weight(.semibold))
+            let selected=count+(v4Work && !purpose.extracts ? stickerIDs.count:0)
+            let slots=templateFillRemaining ?? (templateFillAlbum ? recipe.map{visibleCapacity($0)}:nil)
+            let summary=slots.map{JournalTemplateSelection.fillProgress(selected:selected,capacity:$0)}
+            Text(summary ?? MomentL10n.format("%lld selected",Int64(selected)))
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
                 .accessibilityIdentifier("import-selected-count")
-            if let slots=templateFillRemaining ?? (templateFillAlbum ? recipe?.capacity:nil) {
-                let selected=count+(templateFillRemaining == nil ? stickerIDs.count:0)
-                Text(JournalTemplateSelection.fillProgress(selected:selected,capacity:slots))
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                    .accessibilityIdentifier("import-filled-count")
-            } else {
+            if slots==nil {
                 Text(count>=itemLimit ? MomentL10n.text("Selection is full."):MomentL10n.format("Up to %lld items",Int64(itemLimit)))
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -957,7 +970,7 @@ struct JournalNewPageImportFlow:View {
             suspendedMaker=SuspendedMakerSelection(pickerMounted:pickerMounted,stickerIDs:stickerIDs,
                 references:frozenReferences,destination:destination,newBook:newBook,page:existingPage,baseline:existingBaseline,
                 destinationName:destinationName,ratio:frozenTargetRatio,styleFromSubjects:styleFromSubjects,
-                failed:draftRetry,missing:missing,providers:providers,shots:shots,sourceOrder:sourceOrder,
+                failed:draftRetry,missing:missing,overBudget:overBudget,providers:providers,shots:shots,sourceOrder:sourceOrder,
                 pickOrder:templatePickOrder,loaded:ordered,thumbnails:templateThumbnails,prepared:preparedSubjects,
                 subjects:subjectSelection,sessions:dynamicSubjects,motion:motionResults,failedMotion:failedMotion,
                 subjectFailures:subjectFailures,subjectPreviews:subjectPreviews,originals:originalSubjectSet,
@@ -992,7 +1005,7 @@ struct JournalNewPageImportFlow:View {
                         purpose = .template;recipe=nil;pushCreation(.templates)
                     }
                 }.padding(16)
-            }.background(Color(uiColor:.systemBackground))
+            }.background(sheetSurface)
         case .stickers:
             if v4Work {VStack(spacing:0) {sourceTabs;v4StickerSelection}}
             else {JournalCreationStickerSelection(store:store,ids:$stickerIDs,
@@ -1004,7 +1017,7 @@ struct JournalNewPageImportFlow:View {
             },makeSticker:{openAlbum(for:.collect)},useTemplate:creationScreens.dropLast().last == .templatePreview ? nil:{
                 purpose = .template;recipe=nil;pushCreation(.templates)
             })
-                .background(Color(uiColor:.systemBackground))}
+                .background(sheetSurface)}
         case .templates:
             if isMonth {VStack(spacing:0){targetChip;templateList}} else {templateList}
         case .templatePreview:
@@ -1023,7 +1036,7 @@ struct JournalNewPageImportFlow:View {
                     purpose = .template;recipe=nil;pushCreation(.templates)
                 }.buttonStyle(.bordered).frame(minHeight:44)
                     .disabled(stickerIDs.isEmpty).accessibilityIdentifier("creation-reuse-template")
-            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(uiColor:.systemBackground))
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(sheetSurface)
         case .collected:
             VStack(spacing:14) {
                 Image(systemName:"checkmark.circle").font(.system(size:32)).accessibilityHidden(true)
@@ -1057,7 +1070,7 @@ struct JournalNewPageImportFlow:View {
                         while creationScreens.last != .stickers {_=creationScreens.popLast()}
                     } else {finished=true;close()}
                 }.frame(minHeight:44)
-            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(uiColor:.systemBackground))
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(sheetSurface)
         }
     }
 
@@ -1076,7 +1089,7 @@ struct JournalNewPageImportFlow:View {
             }.pickerStyle(.segmented).padding(.horizontal,16).accessibilityIdentifier("creation-center-tabs")
             if centerTab == .templates {templateList}
             else {v4StickerSelection}
-        }.background(Color(uiColor:.systemBackground))
+        }.background(sheetSurface)
     }
 
     private func centerShortcut(_ id:String,_ title:String,_ symbol:String,action:@escaping()->Void)->some View {
@@ -1085,7 +1098,8 @@ struct JournalNewPageImportFlow:View {
                 Image(systemName:symbol).font(.title3).accessibilityHidden(true)
                 Text(title).font(.caption).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
             }.frame(maxWidth:.infinity,minHeight:58)
-                .background(.quaternary,in:RoundedRectangle(cornerRadius:12))
+                .background(.thinMaterial,in:RoundedRectangle(cornerRadius:15,style:.continuous))
+                .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("creation-"+id)
     }
 
@@ -1127,7 +1141,9 @@ struct JournalNewPageImportFlow:View {
             },makeSticker:{openAlbum(for:.collect)},confirmTitle:fillSelection ? studioText("填充并使用","Fill and use"):studioText("选择款式","Choose style"),
             canConfirmWithOtherMedia:count>0,
             confirmEnabled:inputSettled && (fillSelection ? count+stickerIDs.count<=100:
-                JournalCreationCapacity.canSelectStyle(photos:count,stickers:stickerIDs.count)))
+                JournalCreationCapacity.canSelectStyle(photos:count,stickers:stickerIDs.count)),
+            selectionSummary:fillSelection ? recipe.map{JournalTemplateSelection.fillProgress(
+                selected:count+stickerIDs.count,capacity:visibleCapacity($0))}:nil)
     }
 
     private func resumeMaker(keepCurrentTarget:Bool=false) {
@@ -1135,7 +1151,7 @@ struct JournalNewPageImportFlow:View {
         token=UUID();task?.cancel();task=nil
         resetPreparedSelection()
         providers=saved.providers;shots=saved.shots;sourceOrder=saved.sourceOrder;templatePickOrder=saved.pickOrder
-        ordered=saved.loaded;templateThumbnails=saved.thumbnails;missing=saved.missing
+        ordered=saved.loaded;templateThumbnails=saved.thumbnails;missing=saved.missing;overBudget=saved.overBudget
         stickerIDs=saved.stickerIDs;frozenReferences=saved.references;styleFromSubjects=saved.styleFromSubjects
         if !keepCurrentTarget {
             destination=saved.destination;newBook=saved.newBook;existingPage=saved.page;existingBaseline=saved.baseline
@@ -1196,6 +1212,7 @@ struct JournalNewPageImportFlow:View {
 
     private func refreshStylePreview(reuseLayers:Bool=false) {
         guard !committing,!finished,creationScreen == .styles else{return}
+        saveError=false;loadError=false
         let previous=reuseLayers ? stylePreview:nil
         freezeReferencesIfNeeded()
         let plan=styleSubmission(.free),epoch=UUID()
@@ -1277,7 +1294,7 @@ struct JournalNewPageImportFlow:View {
                     creationRow("make-sticker",studioText("制作贴纸","Make stickers"),"scissors") {openAlbum(for:.collect)}
                 }
             }.padding(16)
-        }.background(Color(uiColor:.systemBackground))
+        }.background(sheetSurface)
     }
 
     private func creationRow(_ id:String,_ title:String,_ icon:String,action:@escaping()->Void)->some View {
@@ -1387,7 +1404,7 @@ struct JournalNewPageImportFlow:View {
                     }
                 }.padding(16)
             }
-        }.background(Color(uiColor:.systemBackground))
+        }.background(sheetSurface)
     }
 
     private var creationTemplateSource:PersonalPage {
@@ -1397,10 +1414,17 @@ struct JournalNewPageImportFlow:View {
         return page
     }
 
+    // Loaded items, not all checked PHPicker placeholders, make up the
+    // submission after the user explicitly chooses "Use loaded items".
+    private var preparedTemplateCount:Int {
+        if !request.dailyRecords.isEmpty {return request.dailyRecords.count}
+        return (styleFromSubjects ? selectedSubjectMedia.count:ordered.entries.count)+stickerIDs.count
+    }
+
     private func creationTemplateCard(_ candidate:MomentTemplate,title:String,id:String)->some View {
         let actual=request.month?.recipe(candidate) ?? candidate
         let direct=creationScreen == .styles || (isMonth && !request.dailyRecords.isEmpty)
-        let mediaCount=request.dailyRecords.isEmpty ? (styleFromSubjects ? selectedSubjectMedia.count:ordered.entries.count)+stickerIDs.count:request.dailyRecords.count
+        let mediaCount=preparedTemplateCount
         let slotPlan=try? store.creationTemplateSlotPlan(actual,source:creationTemplateSource,incomingCount:mediaCount,
             month:request.dailyRecords.isEmpty ? nil:request.month,dateKeys:request.dailyRecords.map(\.day))
         return Button {
@@ -1440,14 +1464,14 @@ struct JournalNewPageImportFlow:View {
     }
 
     private var templateCandidates:[MomentTemplate] {
-        let amount=styleFromSubjects ? selectedSubjectMedia.count+stickerIDs.count:count+stickerIDs.count+request.dailyRecords.count
+        let amount=preparedTemplateCount
         let raw=MomentTemplate.catalog()
         let catalog=isMonth ? raw.compactMap{request.month?.recipe($0)}:raw
         guard amount>0,!isMonth else{return catalog}
         let stickersOnly=styleFromSubjects ? !selectedSubjectMedia.contains { media in
             if case .photo = media {return true}
             return false
-        } : count==0
+        } : ordered.entries.isEmpty
         return catalog.sorted {
             JournalTemplateSelection.priority($0,count:amount,stickersOnly:stickersOnly) <
             JournalTemplateSelection.priority($1,count:amount,stickersOnly:stickersOnly)
@@ -1461,14 +1485,15 @@ struct JournalNewPageImportFlow:View {
                     if isMonth {targetChip}
                     creationTemplateArt(recipe,withSelection:true).frame(maxWidth:300)
                     if recipe.periodDriven && !isMonth {StudioTemplatePeriodBar(recipe:recipe){self.recipe=$0}}
-                    Text(studioText("已选素材 ","Selected ")+"\(min(count+stickerIDs.count,recipe.capacity))/\(recipe.capacity)").font(.caption).foregroundStyle(.secondary)
-                    if count+stickerIDs.count>recipe.capacity {
-                        Text(studioText("多出的素材会保留在本页素材区。","Extra items stay in this page’s media tray."))
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
+                    Text(JournalTemplateSelection.fillProgress(selected:preparedTemplateCount,capacity:visibleCapacity(recipe)))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     if count+stickerIDs.count>0 {
                         creationRow("apply-template",studioText("使用模板和已选素材","Use template with selection"),"checkmark") {
-                            if count>0 {loadCreation(.template)}
+                            if !ordered.entries.isEmpty,acceptedPartialSources==sourceOrder {
+                                // Exactly the subset visible in the accepted preview.
+                                // Do not re-fetch an item the user explicitly skipped.
+                                submitCreation(creationSubmission(using:.template,originals:ordered.ordered))
+                            } else if count>0 {loadCreation(.template)}
                             else {submitCreation(creationSubmission(using:.template))}
                         }
                     } else {
@@ -1480,7 +1505,7 @@ struct JournalNewPageImportFlow:View {
                     creationRow("fill-stickers",studioText("从贴纸列表填充","Fill from stickers"),"square.stack") {pushCreation(.stickers)}
                 }.padding(16)
             }
-        }.frame(maxWidth:.infinity).background(Color(uiColor:.systemBackground))
+        }.frame(maxWidth:.infinity).background(sheetSurface)
     }
 
     private func creationTemplateArt(_ recipe:MomentTemplate,withSelection:Bool=false,catalogSample:Bool=false,
@@ -1561,7 +1586,7 @@ struct JournalNewPageImportFlow:View {
                     }
                 }
             }.padding(16)
-        }.background(Color(uiColor:.systemBackground))
+        }.background(sheetSurface)
     }
 
     private func selectCreationTarget(_ ref:NotebookRef,new:JournalBook?=nil) {
@@ -1591,6 +1616,9 @@ struct JournalNewPageImportFlow:View {
             referenceSnapshot:failed.referenceSnapshot,expectedPaperRatio:frozenTargetRatio,alsoCollect:failed.alsoCollect,
             dailyMetadata:failed.dailyMetadata,mediaOrder:failed.mediaOrder)
         draftRetry=failed
+        // Keep retargeted input, but never offer it as the retry for an
+        // unrelated camera, picker or preview error.
+        saveError=false;loadError=false
     }
 
     private func acceptProviders(_ items:[JournalImportSelection]) {
@@ -1617,6 +1645,7 @@ struct JournalNewPageImportFlow:View {
         let seen=Set(old)
         let next=old+keys.filter{!seen.contains($0)}
         if previous != next {
+            acceptedPartialSources=nil
             let loaded=ordered.entries,thumbnails=templateThumbnails
             let prepared=preparedSubjects,previews=subjectPreviews,selection=subjectSelection
             let sessions=dynamicSubjects,results=motionResults
@@ -1683,7 +1712,9 @@ struct JournalNewPageImportFlow:View {
         var source:[CreationSourceKey:CreationSource]=[:]
         for provider in providers {source[sourceKey(provider)] = .provider(provider)}
         for shot in shots {source[.camera(shot.id)] = .camera(shot.media)}
-        frozenSources=sourceOrder.compactMap{source[$0]}
+        let inputs=sourceOrder.compactMap{source[$0]}
+        // Never compress a missing offset into a different photo's slot.
+        frozenSources=inputs.count==sourceOrder.count ? inputs:[]
     }
 
     private func clearSubjectResults(preservingMotion:Bool=false) {
@@ -1692,9 +1723,23 @@ struct JournalNewPageImportFlow:View {
         preparedSubjects=[:];subjectSelection = .init();subjectFailures=[];subjectPreviews=[:];originalSubjectSet=[:]
     }
     private func resetPreparedSelection(preservingMotion:Bool=false) {
-        ordered = .init();missing=[];frozenProviders=[];frozenShots=[];frozenSources=[]
+        ordered = .init();missing=[];overBudget=[];frozenProviders=[];frozenShots=[];frozenSources=[]
         clearSubjectResults(preservingMotion:preservingMotion)
         templateThumbnails=[:]
+    }
+
+    private func cancelPreparationFromUser() {
+        guard !committing else{return}
+        let preparingStyle=creationScreen == .styles
+        stopPreparing()
+        guard preparingStyle else{return}
+        if creationScreens.count>1 {_=creationScreens.popLast();restoreCreationRoute()}
+        else {dismissFlow()}
+    }
+
+    private func clearImportFailure() {
+        errorMessage=nil;loadError=false;saveError=false
+        targetUnavailable=false;draftRetry=nil
     }
 
     private func stopPreparing() {
@@ -1714,9 +1759,22 @@ struct JournalNewPageImportFlow:View {
         } else {cancelLoad()}
     }
 
+    private func refreshInputProviders()->Bool {
+        // Same ID can carry a fresh provider. Keep prepared successes at
+        // their exact offsets. Never navigate into an empty review on failure.
+        freezeCreationSources()
+        guard frozenSources.count==count else {
+            clearImportFailure();loadingStyles=false;loadingTemplatePreview=false
+            errorMessage=studioText("所选照片已变化，请重新选择。","The photo selection changed. Select again.")
+            return false
+        }
+        return true
+    }
+
     private func loadCreation(_ action:JournalCreationPurpose,previewOnly:Bool=false) {
         let retainedTemplateInput=v4Work && action == .template && count>0 && count+stickerIDs.count<=100
         guard inputSettled,!finished,capacity.canContinue || retainedTemplateInput else{return}
+        guard refreshInputProviders() else{return}
         if directlyIngest != (action == .readySticker) {
             clearSubjectResults()
         }
@@ -1724,7 +1782,6 @@ struct JournalNewPageImportFlow:View {
         if action.extracts && creationScreen != .subjects {pushCreation(.subjects)}
         loadingTemplatePreview=previewOnly
         destination=creationRef
-        if frozenSources.isEmpty {freezeCreationSources()}
         let waiting=Array(0..<total).filter{ordered.entries[$0]==nil}
         if waiting.isEmpty {commitLoaded()}
         else {startLoad(indices:waiting)}
@@ -1749,6 +1806,7 @@ struct JournalNewPageImportFlow:View {
 
     private func submitCreation(_ input:JournalCreationSubmission) {
         guard let onCreation,inputSettled,!finished else{return}
+        clearImportFailure()
         var submission=input
         let work=submission.purpose == .free || submission.purpose == .collage || submission.purpose == .template || submission.purpose == .extract
         if v4Work && work {
@@ -1796,9 +1854,9 @@ struct JournalNewPageImportFlow:View {
     private func beginExistingSubjectReview() {
         guard !busy,!finished,capacity.canContinue,onSubjectSelection != nil else{return}
         updateSourceOrder()
+        guard refreshInputProviders() else{return}
         directlyIngest=false;destination = .diary
         reviewingExistingSubjects=true
-        if frozenSources.isEmpty {freezeCreationSources()}
         let waiting=Array(0..<total).filter{ordered.entries[$0]==nil}
         if waiting.isEmpty {commitLoaded()} else {startLoad(indices:waiting)}
     }
@@ -1939,7 +1997,8 @@ struct JournalNewPageImportFlow:View {
             return
         }
         guard let onSubjectSelection else{return}
-        committing=true;errorMessage=nil;saveError=false
+        clearImportFailure()
+        committing=true
         let epoch=token
         Task { @MainActor in
             await Task.yield()
@@ -2030,6 +2089,12 @@ struct JournalNewPageImportFlow:View {
         guard trackingSubjects else{return studioText("正在提取主体","Extracting subjects")}
         return studioText("正在生成动态贴纸","Creating dynamic stickers")+" \(trackedCount)/\(trackingTotal)"
     }
+    private var retryableIndices:[Int] {missing.filter{!overBudget.contains($0)}}
+    private var capacityMessage:String {
+        let positions=overBudget.sorted().map{String($0+1)}.joined(separator:", ")
+        return studioText("第 \(positions) 项超出导入容量，请减少所选素材。",
+                          "Items \(positions) exceed the import limit. Select fewer items.")
+    }
     @ViewBuilder private var subjectRecovery:some View {
         ForEach(failedMotion.intersection(subjectSelection.selected).sorted(),id:\.self) {id in
             JournalSubjectTrackRecovery(id:id,disabled:busy,still:{useStaticSubject(id)},
@@ -2050,9 +2115,10 @@ struct JournalNewPageImportFlow:View {
                 }.frame(minHeight:44).disabled(busy)
             }
         }
-        if !missing.isEmpty {
-            let positions=missing.sorted().map{String($0+1)}.joined(separator:", ")
-            Button(studioText("重试未加载的第 \(positions) 项","Retry unavailable items \(positions)")) {startLoad(indices:missing)}
+        if !overBudget.isEmpty {Text(capacityMessage).font(.caption).foregroundStyle(.secondary)}
+        if !retryableIndices.isEmpty {
+            let positions=retryableIndices.sorted().map{String($0+1)}.joined(separator:", ")
+            Button(studioText("重试未加载的第 \(positions) 项","Retry unavailable items \(positions)")) {startLoad(indices:retryableIndices)}
                 .frame(minHeight:44).disabled(busy)
         }
     }
@@ -2111,12 +2177,18 @@ struct JournalNewPageImportFlow:View {
                                         ratio:store.bookPaperRatio(ref),preferred:ref==request.preferred)
         }
     }
+    private var destinationMediaCount:Int {
+        if creationScreen == .styles || creationScreen == .templatePreview || !request.dailyRecords.isEmpty {
+            return preparedTemplateCount
+        }
+        return (styleFromSubjects ? selectedSubjectIDs.count:(reselectLoaded ? ordered.entries.count:count))+stickerIDs.count
+    }
     private var notebookPage:some View {
         ScrollView {
             LazyVStack(alignment:.leading,spacing:0) {
                 VStack(alignment:.leading,spacing:5) {
-                    Text(MomentL10n.format("%lld selected",Int64(!request.dailyRecords.isEmpty ? request.dailyRecords.count:
-                        (styleFromSubjects ? selectedSubjectIDs.count:(reselectLoaded ? ordered.entries.count:count))+stickerIDs.count))).font(.title2.weight(.semibold))
+                    Text(MomentL10n.format("%lld selected",Int64(destinationMediaCount))).font(.title2.weight(.semibold))
+                        .accessibilityIdentifier("creation-target-count")
                     Text(MomentL10n.text("Choose where to create your new page.")).font(.subheadline).foregroundStyle(.secondary)
                 }.padding(.bottom,18)
                 ForEach(bookRows) {row in
@@ -2147,7 +2219,7 @@ struct JournalNewPageImportFlow:View {
                     }.padding(.vertical,12).frame(minHeight:58).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("import-new-book")
             }.padding(.horizontal,20).padding(.vertical,16)
-        }.background(Color(uiColor:.systemBackground))
+        }.background(sheetSurface)
             .transition(.opacity)
     }
     private func notebookRow(_ row:JournalImportBookRow)->some View {
@@ -2186,7 +2258,7 @@ struct JournalNewPageImportFlow:View {
                 let book=JournalBook(name:String(title.prefix(80)),finish:finish,paperRatio:ratio)
                 if inCreation {selectCreationTarget(.custom(book.id),new:book)} else {select(.custom(book.id),new:book)}
             }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-        }.scrollContentBackground(.hidden).background(Color(uiColor:.systemBackground)).transition(.opacity)
+        }.scrollContentBackground(.hidden).background(sheetSurface).transition(.opacity)
     }
     private var progressOverlay:some View {
         ZStack {
@@ -2199,7 +2271,7 @@ struct JournalNewPageImportFlow:View {
                 Text(committing ? MomentL10n.text("Keeping your original media."):MomentL10n.format("Importing %lld / %lld",Int64(progress),Int64(total)))
                     .font(.subheadline).foregroundStyle(.secondary)
                 if !committing {
-                    Button(MomentL10n.text("Cancel"),role:.cancel,action:stopPreparing)
+                    Button(MomentL10n.text("Cancel"),role:.cancel,action:cancelPreparationFromUser)
                         .frame(minHeight:44).frame(maxWidth:.infinity)
                 }
             }.padding(22).frame(maxWidth:300)
@@ -2216,6 +2288,7 @@ struct JournalNewPageImportFlow:View {
     }
     private func openCamera() {
         guard !permission,!camera,!preparingShot,!busy,capacity.remaining>0 else{return}
+        clearImportFailure()
         guard AVCaptureDevice.default(.builtInWideAngleCamera,for:.video,position:.back) != nil else {
             loadError=false;errorMessage=MomentL10n.text("Camera unavailable. Choose a photo from your library.");return
         }
@@ -2265,12 +2338,13 @@ struct JournalNewPageImportFlow:View {
         if reselectLoaded,!ordered.entries.isEmpty {
             reselectLoaded=false;commitLoaded();return
         }
-        ordered = .init();missing=[];frozenProviders=providers;frozenShots=shots.map(\.media)
+        ordered = .init();missing=[];overBudget=[];frozenProviders=providers;frozenShots=shots.map(\.media)
         startLoad(indices:Array(0..<count))
     }
     private func startLoad(indices:[Int]) {
         guard !busy,!finished,destination != nil else{return}
-        errorMessage=nil;loadError=false;saveError=false;targetUnavailable=false
+        clearImportFailure()
+        acceptedPartialSources=nil
         let frozen=frozenProviders,photos=frozenShots,creation=frozenSources,epoch=UUID()
         let loadingTotal=total
         token=epoch;progress=ordered.entries.count
@@ -2278,7 +2352,8 @@ struct JournalNewPageImportFlow:View {
             let span=JournalTrace.begin("ImportPrepareMedia")
             defer {JournalTrace.end(span)}
             var loaded=ordered
-            var failures:[Int]=[]
+            var exceeded=overBudget.subtracting(indices)
+            var failures=missing.filter{!indices.contains($0)}
             for index in indices {
                 guard !Task.isCancelled,token==epoch else{return}
                 do {
@@ -2313,23 +2388,30 @@ struct JournalNewPageImportFlow:View {
                     guard !Task.isCancelled,token==epoch else{return}
                     if loaded.insert(picked,at:index) {
                         if inCreation || reviewingExistingSubjects {ordered=loaded}
-                    } else {failures.append(index)}
+                    } else {
+                        failures.append(index)
+                        if loaded.entries[index]==nil {exceeded.insert(index)}
+                    }
                 } catch {if Task.isCancelled || token != epoch{return};failures.append(index)}
                 progress+=1
             }
             guard token==epoch,!Task.isCancelled else{return}
-            ordered=loaded;missing=failures;task=nil
+            ordered=loaded;missing=failures.sorted();overBudget=exceeded;task=nil
             if reviewingSubjects {
                 if !ordered.entries.isEmpty {showSubjects()}
             } else if failures.isEmpty {commitLoaded()}
-            else {loadError=true;errorMessage=MomentL10n.format("%lld of %lld items could not be loaded.",Int64(failures.count),Int64(loadingTotal))}
+            else {
+                loadError=true
+                let summary=MomentL10n.format("%lld of %lld items could not be loaded.",Int64(failures.count),Int64(loadingTotal))
+                errorMessage=exceeded.isEmpty ? summary : summary+" "+capacityMessage
+            }
         }
     }
     private func cancelLoad() {
         guard !committing else{return}
         token=UUID();task?.cancel();task=nil
         errorMessage=nil;loadError=false;saveError=false;targetUnavailable=false;reselectLoaded=false;progress=0
-        ordered = .init();missing=[];destination=nil;newBook=nil;frozenProviders=[];frozenShots=[]
+        ordered = .init();missing=[];overBudget=[];destination=nil;newBook=nil;frozenProviders=[];frozenShots=[]
     }
     private func commitLoaded() {
         guard !busy,!finished,let destination,!ordered.ordered.isEmpty else{return}

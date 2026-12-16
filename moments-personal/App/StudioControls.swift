@@ -724,9 +724,10 @@ struct StudioTemplateArt<Media:View>:View {
             .overlay {
                 GeometryReader { proxy in
                     let transform=recipe.initialTransform ?? StudioInstanceTransform()
-                    let fits=recipe.calendarDefinition.map{$0.slots(in:paper)?.count==recipe.capacity} ?? true
+                    let calendarSlots=recipe.calendarDefinition?.slots(in:paper)
+                    let fits=recipe.calendarDefinition == nil || calendarSlots?.count==recipe.capacity
                     ForEach(fits ? filledSlots:[],id:\.self) { index in
-                        let spec=recipe.slot(index,in:paper),frame=spec.frame
+                        let spec=recipe.slot(index,in:paper,calendarSlots:calendarSlots),frame=spec.frame
                         let paperHeight = Double(paper.height)
                         let normalizedY = Double(frame.midY) * paperHeight / 340.0
                         let center = transform.point(LayerPoint(x: Double(frame.midX), y: normalizedY))

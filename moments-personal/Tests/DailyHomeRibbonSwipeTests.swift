@@ -3,6 +3,19 @@ import CoreGraphics
 @testable import MomentsPersonal
 
 final class DailyHomeRibbonSwipeTests: XCTestCase {
+    func testCenteredCellIsNotSnappedAsAViewportAgain() {
+        let width:CGFloat=357
+        let cell=DailyRibbonGeometry.cellWidth(viewport:width-48,density:3,spacing:10)
+        XCTAssertFalse(DailyRibbonGeometry.shouldSnap(targetWidth:cell,viewport:width))
+        XCTAssertFalse(DailyRibbonGeometry.shouldSnap(targetWidth:0,viewport:0))
+        XCTAssertTrue(DailyRibbonGeometry.shouldSnap(targetWidth:width,viewport:width))
+        let pad=DailyRibbonGeometry.centeredInset(count:5,cellWidth:cell,spacing:10,viewport:width,inset:24)
+        XCTAssertEqual(pad+cell/2,width/2,accuracy:0.001)
+        let end=DailyRibbonGeometry.contentWidth(count:5,cellWidth:cell,spacing:10)+2*pad
+        XCTAssertEqual(DailyRibbonGeometry.snap(proposed:cell+16,viewport:width,content:end,
+            cellWidth:cell,spacing:10,inset:pad),cell+10,accuracy:0.001)
+    }
+
     func testEndingAtEdgeDoesNotRetroactivelyCrossTheDay() {
         let interior = DailyHomeRibbonSwipe.Edge(offset: 60, minimum: 0, maximum: 120)
         XCTAssertNil(DailyHomeRibbonSwipe.dayOffset(from: interior, translation: CGPoint(x: 180, y: 0)))
