@@ -288,7 +288,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     }
 
     var isScrolling:Bool {
-        if stripStart != nil { return true }
+        if stripStart != nil || initialFocus != nil { return true }
         guard let scroll else{return false}
         return scroll.isTracking || scroll.isDragging || scroll.isDecelerating || sample.moving
     }
@@ -303,6 +303,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         sample = Sample(position:position)
         window.update(position)
         layerInertia.update(displacement:0)
+        if let link { previousTime=0;link.isPaused=false }
     }
     func pausePreparation(_ paused:Bool) {
         guard paused != preparationPaused else{return}
@@ -347,7 +348,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         }
         let pendingFocus = initialFocus
         stop()
-        initialFocus = pendingFocus
+        initialFocus = pendingFocus.map { ($0.index, ProcessInfo.processInfo.systemUptime + 0.35) }
         scroll = view
         lastScrollActivity=ProcessInfo.processInfo.systemUptime
         previousOffset = view.contentOffset.x + view.adjustedContentInset.left
