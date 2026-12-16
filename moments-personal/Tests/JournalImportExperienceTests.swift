@@ -424,6 +424,37 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    func testV4BackgroundStylePreparationMatchesCommitAndNeverWrites() async throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let original=creationPhoto(CGSize(width:1600,height:1200))
+        let cutout=creationPhoto(CGSize(width:340,height:760))
+        let photo=try PickedPaperBackground(still:original,movie:nil).preparingImportGeometry()
+        let subject=JournalLayoutPreparedMedia.sticker(.still(original:original,cutout:cutout))
+        let id=try XCTUnwrap(store.collectCreationStickers([subject],scope:nil,day:PersonalDay.today).first)
+        let plan=JournalCreationSubmission(purpose:.collage,notebook:.diary,originals:[photo],stickers:[id],extracted:[subject],mediaOrder:[2,0,1])
+        let before=store.notebook
+        let started=ProcessInfo.processInfo.systemUptime
+        let prepared=try await store.prepareCreationStylePreview(plan)
+        print("MOMENTS_V4_TIMING|mixed-style-prepare|"+String(ProcessInfo.processInfo.systemUptime-started))
+        XCTAssertEqual(store.notebook,before)
+        let synchronous=try store.creationLayoutPreview(plan)
+        XCTAssertEqual(prepared.page.items.map(\.sticker),synchronous.items.map(\.sticker))
+        XCTAssertEqual(prepared.page.items.map(\.stickerAspect),synchronous.items.map(\.stickerAspect))
+        XCTAssertEqual(prepared.page.items.map(\.photoAspect),synchronous.items.map(\.photoAspect))
+        XCTAssertFalse(prepared.allowed.isEmpty)
+        let choice=try XCTUnwrap(JournalDirectLayout.allCatalogChoices(count:3).first(where:{prepared.allowed.contains($0.id)}))
+        let reused=try await store.prepareCreationStylePreview(plan,reusing:prepared.page)
+        XCTAssertEqual(reused.page.items,prepared.page.items)
+        XCTAssertEqual(reused.allowed,prepared.allowed)
+        let result=try store.createImportedPage([photo],in:.diary,stickerIDs:[id],extracted:[subject],mediaOrder:[2,0,1],layoutChoice:choice)
+        XCTAssertEqual(result.layers.map(\.sticker),prepared.page.items.map(\.sticker))
+        XCTAssertTrue(result.layers.allSatisfy{$0.directLayoutChoice==choice.id})
+        XCTAssertEqual(store.pageKeys(.diary),[result.key])
+    }
+
+    @MainActor
     func testV4PreparedExtractionStylesPreserveOriginalRecordingAndExplicitCollection() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}

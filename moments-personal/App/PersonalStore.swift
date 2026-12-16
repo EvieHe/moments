@@ -2740,7 +2740,7 @@ final class PersonalStore: ObservableObject {
         return try? Data(contentsOf: mediaDirectory.appendingPathComponent(key))
     }
 
-    static func previewImage(_ data: Data) -> UIImage? {
+    private nonisolated static func previewCGImage(_ data:Data)->CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -2748,8 +2748,11 @@ final class PersonalStore: ObservableObject {
             kCGImageSourceThumbnailMaxPixelSize: 1600,
             kCGImageSourceShouldCacheImmediately: true
         ]
-        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return UIImage(cgImage: thumbnail)
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+    static func previewImage(_ data: Data) -> UIImage? {
+        guard let thumbnail=previewCGImage(data) else{return nil}
+        return UIImage(cgImage:thumbnail)
     }
 
     func releasePaperPreviewMemory() {
@@ -2934,11 +2937,17 @@ final class PersonalStore: ObservableObject {
     }
 
     private func prepareImportedMedia(_ picked:[PickedPaperBackground],cameraAspect:JournalCameraAspect?=nil,maximumCount:Int=12)throws->([String:Data],[String:Data],[PersonalLayer]) {
-        guard (1...maximumCount).contains(picked.count),!stagingPlacement,pendingPlacement==nil,
+        guard !stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
+        return try Self.prepareImportedBytes(picked,cameraAspect:cameraAspect,maximumCount:maximumCount)
+    }
+
+    private nonisolated static func prepareImportedBytes(_ picked:[PickedPaperBackground],cameraAspect:JournalCameraAspect?=nil,maximumCount:Int=12,cancellable:Bool=false)throws->([String:Data],[String:Data],[PersonalLayer]) {
+        guard (1...maximumCount).contains(picked.count),
               picked.reduce(0,{$0+$1.still.count+($1.movie?.count ?? 0)})<=128_000_000 else{throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         var incoming:[PersonalLayer]=[]
         for pair in picked {
+            if cancellable {try Task.checkCancellation()}
             let geometry=try pair.preparingImportGeometry().importGeometry
             guard let geometry else{throw PersonalStorageError.invalid}
             let aspect=geometry.aspect,stillKey=geometry.stillKey
@@ -3174,18 +3183,28 @@ final class PersonalStore: ObservableObject {
 
     private func prepareCreationMedia(_ prepared:[JournalLayoutPreparedMedia])throws->
         (stills:[String:Data],movies:[String:Data],layers:[PersonalLayer],records:[CreationStickerRecord]) {
+        if prepared.contains(where:{if case .photo = $0 {return true};return false}) {
+            guard !stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
+        }
+        return try Self.prepareCreationBytes(prepared)
+    }
+
+    private nonisolated static func prepareCreationBytes(_ prepared:[JournalLayoutPreparedMedia],cancellable:Bool=false)throws->
+        (stills:[String:Data],movies:[String:Data],layers:[PersonalLayer],records:[CreationStickerRecord]) {
+        if cancellable {try Task.checkCancellation()}
         guard JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(prepared)) else{throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         var incoming:[PersonalLayer]=[]
         var records:[(String,String,JournalDynamicSticker?)]=[]
         for item in prepared {
+            if cancellable {try Task.checkCancellation()}
             let sticker:JournalLayoutPreparedSticker
             switch item {
             case .photo(let asset):
                 // Original fallback uses the same lossless source geometry and
                 // camera framing as a regular import, including still captures.
                 guard asset.still.count<=40_000_000 else{throw PersonalStorageError.invalid}
-                let (photoStills,photoMovies,photoLayers)=try prepareImportedMedia([asset])
+                let (photoStills,photoMovies,photoLayers)=try Self.prepareImportedBytes([asset],cancellable:cancellable)
                 guard let layer=photoLayers.first else{throw PersonalStorageError.invalid}
                 stills.merge(photoStills){_,new in new}
                 movies.merge(photoMovies){_,new in new}
@@ -3208,28 +3227,34 @@ final class PersonalStore: ObservableObject {
                 guard motion.valid else{throw PersonalStorageError.invalid}
                 original=result.still;firstFrame=first;sequence=motion
             }
-            guard let image=Self.previewImage(firstFrame),image.size.height>0,
-                  Self.previewImage(original) != nil else{throw PersonalStorageError.invalid}
+            guard let image=Self.previewCGImage(firstFrame),image.height>0,
+                  Self.previewCGImage(original) != nil else{throw PersonalStorageError.invalid}
             let key=Self.digest(firstFrame),source=Self.digest(original)
             stills[key]=firstFrame;stills[source]=original
             var layer=PersonalLayer(sticker:key,at:.center,sourcePhoto:source)
-            layer.stickerAspect=Double(image.size.width/image.size.height);layer.dynamicSticker=sequence
+            layer.stickerAspect=Double(image.width)/Double(image.height);layer.dynamicSticker=sequence
             layer.templateStickerBaseEdge=Self.freeStickerBaseEdge(cutout:firstFrame,source:original)
             incoming.append(layer);records.append((key,source,sequence))
         }
         return (stills,movies,incoming,records)
     }
 
-    private static func orderedCreationLayers(_ layers:[PersonalLayer],order:[Int]?)throws->[PersonalLayer] {
+    private nonisolated static func orderedCreationLayers(_ layers:[PersonalLayer],order:[Int]?)throws->[PersonalLayer] {
         guard let order else{return layers}
         guard order.count==layers.count,Set(order)==Set(layers.indices) else{throw PersonalStorageError.invalid}
         return order.map{layers[$0]}
     }
 
-    private func creationStickerLayers(_ ids:[String])throws->[PersonalLayer] {
+    private func creationAssetAvailable(_ key:String,preview:Bool)->Bool {
+        if !preview {return bytes(key) != nil}
+        guard let url=thumbnailURL(key) else{return false}
+        return FileManager.default.fileExists(atPath:url.path)
+    }
+
+    private func creationStickerLayers(_ ids:[String],preview:Bool=false)throws->[PersonalLayer] {
         try ids.map { id in
             guard let item=notebook.stickers[id] ?? notebook.retainedDailyStickers?[id],
-                  bytes(item.displayAsset) != nil else{throw PersonalStorageError.invalid}
+                  creationAssetAvailable(item.displayAsset,preview:preview) else{throw PersonalStorageError.invalid}
             var layer=item.snapshotLayer(source:item.sourcePhoto,at:.center)
             layer.stickerAspect=mediaAspect(layer.sticker).map{min(100,max(0.01,$0))}
             return layer
@@ -3238,16 +3263,17 @@ final class PersonalStore: ObservableObject {
 
     /// Resolve record UUIDs against the live manifest, not the asset hash.
     /// A collection deletion retains the daily asset; a record deletion fails.
-    private func creationDailyLayers(_ records:[DailyStickerRecord])throws->[PersonalLayer] {
+    private func creationDailyLayers(_ records:[DailyStickerRecord],preview:Bool=false)throws->[PersonalLayer] {
         guard Set(records.map(\.id)).count==records.count else{throw PersonalStorageError.invalid}
         let live=Dictionary(grouping:notebook.dailyStickers ?? [],by:\.id)
         return try records.map { snapshot in
             guard let record=live[snapshot.id]?.first,record.day==snapshot.day,record.asset==snapshot.asset,
-                  record.source==snapshot.source,bytes(record.asset) != nil,bytes(record.source) != nil else{throw PersonalStorageError.invalid}
+                  record.source==snapshot.source,creationAssetAvailable(record.asset,preview:preview),
+                  creationAssetAvailable(record.source,preview:preview) else{throw PersonalStorageError.invalid}
             let sticker=notebook.stickers[record.asset] ?? notebook.retainedDailyStickers?[record.asset]
             var layer=sticker?.snapshotLayer(source:record.source,at:.center) ??
                 PersonalLayer(sticker:record.asset,at:.center,sourcePhoto:record.source)
-            guard bytes(layer.sticker) != nil else{throw PersonalStorageError.invalid}
+            guard creationAssetAvailable(layer.sticker,preview:preview) else{throw PersonalStorageError.invalid}
             layer.stickerAspect=mediaAspect(layer.sticker).map{min(100,max(0.01,$0))}
             layer.dailyPlacementEvent=DailyPlacementEvent(record)
             return layer
@@ -3267,9 +3293,9 @@ final class PersonalStore: ObservableObject {
         }
         var result=JournalCreationTemplateSlotPlan()
         if let month {
-            guard month.recipe(recipe)==recipe,dateKeys.count==incomingCount else{throw PersonalStorageError.invalid}
+            guard dateKeys.count==incomingCount,let dateSlots=month.slotIndices(recipe:recipe,paper:paper) else{throw PersonalStorageError.invalid}
             for (offset,day) in dateKeys.enumerated() {
-                guard let index=month.slotIndex(day:day,recipe:recipe,paper:paper),
+                guard let index=dateSlots[day],
                       let position=slots.firstIndex(of:index) else{throw PersonalStorageError.invalid}
                 result.incoming[offset]=index
                 slots.remove(at:position)
@@ -3299,6 +3325,41 @@ final class PersonalStore: ObservableObject {
         let records=try creationDailyLayers(submission.dailyRecords)
         page.items=try Self.orderedCreationLayers(originals+subjects+stickers+records,order:submission.mediaOrder)
         return page
+    }
+
+    /// Capture reference metadata on the store actor. Decode and solve using
+    /// immutable values away from the UI; the durable commit revalidates.
+    func prepareCreationStylePreview(_ submission:JournalCreationSubmission,reusing:PersonalPage?=nil) async throws->(page:PersonalPage,allowed:Set<String>) {
+        let count=submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count
+        guard (1...100).contains(count),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
+        let ratio=submission.baseline?.paperRatio ?? submission.newBook?.fixedPaperRatio ?? bookPaperRatio(submission.notebook)
+        let referenceLayers:[PersonalLayer]
+        if reusing == nil {
+            referenceLayers=try creationStickerLayers(submission.stickers,preview:true)+creationDailyLayers(submission.dailyRecords,preview:true)
+        } else {referenceLayers=[]}
+        let originals=submission.originals,subjects=submission.extracted,order=submission.mediaOrder,baseline=submission.baseline
+        let worker=Task.detached(priority:.userInitiated) { () throws -> (page:PersonalPage,allowed:Set<String>) in
+            try Task.checkCancellation()
+            var page=reusing ?? PersonalPage()
+            page.paperRatio=ratio
+            if reusing==nil {
+                let photos=originals.isEmpty ? [] : try Self.prepareImportedBytes(originals,maximumCount:100,cancellable:true).2
+                let extracted=try Self.prepareCreationBytes(subjects,cancellable:true).layers
+                page.items=try Self.orderedCreationLayers(photos+extracted+referenceLayers,order:order)
+            }
+            var target=baseline ?? page
+            if baseline==nil {target.items=[]}
+            let members=page.items,paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
+            let choices=members.count==1 ? JournalDirectLayout.singleChoices(members[0],in:paper):JournalDirectLayout.allCatalogChoices(count:members.count)
+            var allowed=Set<String>()
+            for choice in choices {
+                try Task.checkCancellation()
+                if (try? JournalDirectLayout.initial(members,on:target,choice:choice)) != nil {allowed.insert(choice.id)}
+            }
+            try Task.checkCancellation()
+            return (page,allowed)
+        }
+        return try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
     }
 
     private func registerCreationStickers(_ records:[CreationStickerRecord],in value:inout PersonalNotebook,

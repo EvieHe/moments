@@ -80,12 +80,18 @@ struct JournalCreationMonth:Equatable {
         next.year=year;next.month=month
         return next.valid ? next:nil
     }
-    func slotIndex(day:String,recipe:MomentTemplate,paper:CGRect)->Int? {
-        guard days.contains(day),self.recipe(recipe)==recipe else{return nil}
+    func slotIndices(recipe:MomentTemplate,paper:CGRect)->[String:Int]? {
+        guard self.recipe(recipe)==recipe else{return nil}
+        let keys:[String]
         if let definition=recipe.calendarDefinition {
-            return definition.slots(in:paper)?.firstIndex(where:{$0.key==day})
-        }
-        return days.firstIndex(of:day)
+            guard let slots=definition.slots(in:paper) else{return nil}
+            keys=slots.map(\.key)
+        } else {keys=days}
+        guard keys.count==recipe.capacity,Set(keys).count==keys.count else{return nil}
+        return Dictionary(uniqueKeysWithValues:keys.enumerated().map{($0.element,$0.offset)})
+    }
+    func slotIndex(day:String,recipe:MomentTemplate,paper:CGRect)->Int? {
+        slotIndices(recipe:recipe,paper:paper)?[day]
     }
 }
 
