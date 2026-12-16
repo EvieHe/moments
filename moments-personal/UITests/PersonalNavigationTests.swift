@@ -1423,6 +1423,48 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testV4MixedPhotoStickerSourceSwitchAndExplicitLayout() throws {
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        let plus=app.buttons["write-today"]
+        XCTAssertTrue(plus.waitForExistence(timeout:8));plus.tap()
+        let album=app.buttons["creation-album"]
+        XCTAssertTrue(album.waitForExistence(timeout:8));album.tap()
+        let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        let tile=grid.images.matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@","Photo,","Image,")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout:10))
+        let frame=tile.frame,center=CGPoint(x:frame.midX,y:frame.midY)
+        XCTAssertTrue(grid.frame.intersection(app.frame).contains(center))
+        if tile.isHittable {tile.tap()}
+        else {app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()}
+        let chooseStyle=app.buttons["creation-use-free"]
+        XCTAssertEqual(XCTWaiter.wait(for:[XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in chooseStyle.exists && chooseStyle.isEnabled},object:nil)],timeout:8),.completed)
+        app.buttons["creation-source-stickers"].tap()
+        let sticker=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","creation-sticker-")).firstMatch
+        XCTAssertTrue(sticker.waitForExistence(timeout:8));sticker.tap()
+        let selectedID=sticker.identifier
+        app.buttons["creation-source-photos"].tap()
+        XCTAssertTrue(chooseStyle.waitForExistence(timeout:8))
+        XCTAssertTrue(chooseStyle.isEnabled)
+        app.buttons["creation-source-stickers"].tap()
+        let retained=app.buttons[selectedID]
+        XCTAssertTrue(retained.waitForExistence(timeout:8));XCTAssertTrue(retained.isSelected)
+        captureScreenshot(app,name:"V4-mixed-source-retained")
+        let confirm=app.buttons["creation-use-stickers"]
+        XCTAssertTrue(confirm.isEnabled);confirm.tap()
+        let choices=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","direct-layout-"))
+        XCTAssertTrue(choices.firstMatch.waitForExistence(timeout:20))
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        captureScreenshot(app,name:"V4-mixed-layout-choices")
+        choices.firstMatch.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:20))
+        XCTAssertEqual(self.r4MediaIDs(app,label:"Placed photo").count,1)
+        XCTAssertEqual(self.r4MediaIDs(app,label:"Placed sticker").count,1)
+        captureScreenshot(app,name:"V4-mixed-layout-result")
+    }
+
+    @MainActor
     func testV4MonthExportWithRecordedStickerCreatesPageInTwoActions() throws {
         let fixture=try mixedJournalBackup()
         var root=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])

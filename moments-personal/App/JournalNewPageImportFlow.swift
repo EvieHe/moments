@@ -461,7 +461,11 @@ struct JournalNewPageImportFlow:View {
     private var count:Int {providers.count+shots.count}
     private var itemLimit:Int {
         if inCreation && purpose.extracts {return JournalFreeStickerImport.limit}
-        if v4Work && fillSelection {return JournalCreationCapacity.photoLimit(stickers:stickerIDs.count,templateCapacity:recipe?.capacity ?? limit)}
+        if v4Work && fillSelection {
+            // A smaller recipe/period does not retroactively invalidate
+            // already chosen media. It only prevents additional selection.
+            return max(count,JournalCreationCapacity.photoLimit(stickers:stickerIDs.count,templateCapacity:recipe?.capacity ?? limit))
+        }
         if v4Work {return JournalCreationCapacity.photoLimit(stickers:stickerIDs.count)}
         guard inCreation,purpose == .template,let recipe,creationScreens.contains(.templatePreview) else{return limit}
         return max(count,min(100,max(0,recipe.capacity-stickerIDs.count)))
@@ -498,6 +502,17 @@ struct JournalNewPageImportFlow:View {
     @State private var pickerMounted=false
     private struct SuspendedMakerSelection {
         let pickerMounted:Bool
+        let stickerIDs:[String]
+        let references:JournalCreationReferenceSnapshot?
+        let destination:NotebookRef?
+        let newBook:JournalBook?
+        let page:String?
+        let baseline:PersonalPage?
+        let destinationName:String?
+        let ratio:JournalPaperRatio?
+        let styleFromSubjects:Bool
+        let failed:JournalCreationSubmission?
+        let missing:[Int]
         let providers:[JournalImportSelection]
         let shots:[JournalImportCapture]
         let sourceOrder:[CreationSourceKey]
@@ -936,12 +951,16 @@ struct JournalNewPageImportFlow:View {
         guard inputSettled else{return}
         pickerEpoch=UUID()
         if v4Work && next == .collect && suspendedMaker==nil {
-            suspendedMaker=SuspendedMakerSelection(pickerMounted:pickerMounted,providers:providers,shots:shots,sourceOrder:sourceOrder,
+            suspendedMaker=SuspendedMakerSelection(pickerMounted:pickerMounted,stickerIDs:stickerIDs,
+                references:frozenReferences,destination:destination,newBook:newBook,page:existingPage,baseline:existingBaseline,
+                destinationName:destinationName,ratio:frozenTargetRatio,styleFromSubjects:styleFromSubjects,
+                failed:draftRetry,missing:missing,providers:providers,shots:shots,sourceOrder:sourceOrder,
                 pickOrder:templatePickOrder,loaded:ordered,thumbnails:templateThumbnails,prepared:preparedSubjects,
                 subjects:subjectSelection,sessions:dynamicSubjects,motion:motionResults,failedMotion:failedMotion,
                 subjectFailures:subjectFailures,subjectPreviews:subjectPreviews,originals:originalSubjectSet,
                 alsoCollect:alsoCollect,directlyIngest:directlyIngest,purpose:purpose,recipe:recipe,depth:creationScreens.count)
             token=UUID();providers=[];shots=[];sourceOrder=[];templatePickOrder=[]
+            stickerIDs=[];frozenReferences=nil;styleFromSubjects=false;draftRetry=nil
             resetPreparedSelection(preservingMotion:true);pickerEpoch=UUID()
         }
         purpose=next;pickerMounted=true
@@ -1009,13 +1028,18 @@ struct JournalNewPageImportFlow:View {
                 Button(studioText("贴到手帐","Add to journal")) {
                     if v4Work, suspendedMaker != nil {
                         let added=collectedIDs
-                        resumeMaker()
-                        if added.count+stickerIDs.count<=(fillSelection ? 100 : JournalFreeStickerImport.limit) {
-                            stickerIDs += added.filter{!stickerIDs.contains($0)}
-                            syncTemplatePickOrder()
+                        resumeMaker(keepCurrentTarget:true)
+                        let extra=added.filter{!stickerIDs.contains($0)}
+                        let maximum=JournalCreationCapacity.stickerLimit(photos:count,templateCapacity:fillSelection ? recipe?.capacity:nil)
+                        if extra.count+stickerIDs.count<=maximum {
+                            stickerIDs += extra
+                            syncTemplatePickOrder();freezeReferencesIfNeeded()
                             if !fillSelection {prepareStyles()}
                         } else {
-                            if creationScreen != .stickers {pushCreation(.stickers)}
+                            // The independent collection is already saved.
+                            // Let the existing picker select a legal subset.
+                            if creationScreen == .album {switchSource(.stickers)}
+                            else if creationScreen != .stickers {pushCreation(.stickers)}
                         }
                     } else if collectedIDs.count<=JournalFreeStickerImport.limit {
                         stickerIDs=collectedIDs
@@ -1085,34 +1109,44 @@ struct JournalNewPageImportFlow:View {
 
     private var v4StickerSelection:some View {
         let maximum=JournalCreationCapacity.stickerLimit(photos:count,templateCapacity:fillSelection ? (recipe?.capacity ?? limit):nil)
+        let retainedLimit=fillSelection ? max(stickerIDs.count,maximum):maximum
         return JournalCreationStickerSelection(store:store,ids:$stickerIDs,
-            limit:maximum,
+            limit:retainedLimit,
             allowedIDs:nil,confirm:{
-                syncTemplatePickOrder()
+                syncTemplatePickOrder();freezeReferencesIfNeeded()
                 if fillSelection {finishTemplateFill()}
                 else {prepareStyles()}
             },makeSticker:{openAlbum(for:.collect)},confirmTitle:fillSelection ? studioText("填充并使用","Fill and use"):studioText("选择款式","Choose style"),
-            canConfirmWithOtherMedia:count>0)
+            canConfirmWithOtherMedia:count>0,
+            confirmEnabled:inputSettled && (fillSelection ? count+stickerIDs.count<=100:
+                JournalCreationCapacity.canSelectStyle(photos:count,stickers:stickerIDs.count)))
     }
 
-    private func resumeMaker() {
+    private func resumeMaker(keepCurrentTarget:Bool=false) {
         guard let saved=suspendedMaker else{return}
         token=UUID();task?.cancel();task=nil
         resetPreparedSelection()
         providers=saved.providers;shots=saved.shots;sourceOrder=saved.sourceOrder;templatePickOrder=saved.pickOrder
-        ordered=saved.loaded;templateThumbnails=saved.thumbnails
+        ordered=saved.loaded;templateThumbnails=saved.thumbnails;missing=saved.missing
+        stickerIDs=saved.stickerIDs;frozenReferences=saved.references;styleFromSubjects=saved.styleFromSubjects
+        if !keepCurrentTarget {
+            destination=saved.destination;newBook=saved.newBook;existingPage=saved.page;existingBaseline=saved.baseline
+            destinationName=saved.destinationName;frozenTargetRatio=saved.ratio
+        }
         preparedSubjects=saved.prepared;subjectSelection=saved.subjects;dynamicSubjects=saved.sessions
         motionResults=saved.motion;failedMotion=saved.failedMotion;subjectFailures=saved.subjectFailures
         subjectPreviews=saved.subjectPreviews;originalSubjectSet=saved.originals
         alsoCollect=saved.alsoCollect;directlyIngest=saved.directlyIngest;purpose=saved.purpose;recipe=saved.recipe
         creationScreens=Array(creationScreens.prefix(saved.depth))
-        suspendedMaker=nil;pickerMounted=saved.pickerMounted;pickerEpoch=UUID();draftRetry=nil
-        syncTemplatePickOrder()
+        suspendedMaker=nil;pickerMounted=saved.pickerMounted;pickerEpoch=UUID();draftRetry=saved.failed
+        if keepCurrentTarget {retargetFailedSubmission()}
+        freezeCreationSources();syncTemplatePickOrder()
     }
 
     private func restoreCreationRoute() {
         guard v4Work else{return}
         loadingStyles=false;loadingTemplatePreview=false;draftRetry=nil
+        pickerEpoch=UUID()
         if let saved=suspendedMaker {
             if creationScreens.count<=saved.depth {resumeMaker()}
             else {purpose = .collect}
@@ -1207,7 +1241,7 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func finishTemplateFill() {
-        guard recipe != nil,inputSettled,count+stickerIDs.count>0,count<=itemLimit,
+        guard recipe != nil,inputSettled,count+stickerIDs.count>0,
               count+stickerIDs.count<=100 else{return}
         if count>0 {loadCreation(.template)}
         else {submitCreation(creationSubmission(using:.template))}
@@ -1311,8 +1345,19 @@ struct JournalNewPageImportFlow:View {
                 .padding(.horizontal,10).padding(.vertical,6)
                 .frame(maxWidth:.infinity,minHeight:44)
         }.buttonStyle(.bordered).buttonBorderShape(.capsule)
-            .disabled((!capacity.canContinue && !(v4Work && !action.extracts && !stickerIDs.isEmpty && count==0)) || permission || preparingShot || busy || finished)
+            .disabled(!creationActionEnabled(action))
             .accessibilityIdentifier("creation-use-"+action.id)
+    }
+
+    private func creationActionEnabled(_ action:JournalCreationPurpose)->Bool {
+        guard inputSettled,!finished else{return false}
+        if v4Work && action == .free {
+            return JournalCreationCapacity.canSelectStyle(photos:count,stickers:stickerIDs.count)
+        }
+        if v4Work && action == .template && templateFillAlbum {
+            return (1...100).contains(count+stickerIDs.count)
+        }
+        return capacity.canContinue
     }
 
     private var templateList:some View {
@@ -1630,7 +1675,8 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func loadCreation(_ action:JournalCreationPurpose,previewOnly:Bool=false) {
-        guard inputSettled,!finished,capacity.canContinue else{return}
+        let retainedTemplateInput=v4Work && action == .template && count>0 && count+stickerIDs.count<=100
+        guard inputSettled,!finished,capacity.canContinue || retainedTemplateInput else{return}
         if directlyIngest != (action == .readySticker) {
             clearSubjectResults()
         }
@@ -1902,7 +1948,9 @@ struct JournalNewPageImportFlow:View {
     private var subjectActionTitle:String {
         if !inCreation {return studioText("确认使用","Use stickers")}
         if purpose == .daily {return studioText("记录","Record")}
-        if purpose == .extract {return studioText("贴到手帐","Add to journal")}
+        if purpose == .extract {
+            return v4Work ? studioText("选择款式","Choose style"):studioText("贴到手帐","Add to journal")
+        }
         return studioText("收藏","Collect")
     }
 

@@ -474,6 +474,11 @@ final class JournalImportExperienceTests:XCTestCase {
         let result=try store.createImportedPage([photo],in:.diary,stickerIDs:[id],extracted:[subject],mediaOrder:[2,0,1],layoutChoice:choice)
         XCTAssertEqual(result.layers.map(\.sticker),prepared.page.items.map(\.sticker))
         XCTAssertTrue(result.layers.allSatisfy{$0.directLayoutChoice==choice.id})
+        var target=prepared.page;target.items=[]
+        let predicted=try JournalDirectLayout.initial(prepared.page.items,on:target,choice:choice)
+        XCTAssertEqual(result.layers.map(\.directLayoutOuterBounds),predicted.map(\.directLayoutOuterBounds))
+        XCTAssertEqual(result.layers.map(\.at),predicted.map(\.at))
+        XCTAssertEqual(result.layers.map(\.photoFrameWidth),predicted.map(\.photoFrameWidth))
         XCTAssertEqual(store.pageKeys(.diary),[result.key])
     }
 

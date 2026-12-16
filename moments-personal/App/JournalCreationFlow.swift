@@ -177,6 +177,7 @@ struct JournalCreationStickerSelection: View {
     var useTemplate: (() -> Void)? = nil
     var confirmTitle:String?=nil
     var canConfirmWithOtherMedia=false
+    var confirmEnabled=true
     @State private var query = ""
     @State private var collection: UUID?
     @State private var sweep = StickerSweepController()
@@ -231,6 +232,7 @@ struct JournalCreationStickerSelection: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(record.name ?? MomentL10n.text("Sticker"))
+                            .accessibilityIdentifier("creation-sticker-"+record.id)
                             .accessibilityAddTraits(selected.contains(record.id) ? .isSelected : [])
                             .background { StickerSweepFrame(id: record.id) }
                         }
@@ -256,7 +258,7 @@ struct JournalCreationStickerSelection: View {
                             .frame(maxWidth:.infinity,minHeight:44)
                     }.buttonStyle(.bordered).accessibilityIdentifier("creation-stickers-template")
                 }
-            }.disabled((ids.isEmpty && !canConfirmWithOtherMedia) || ids.count > limit)
+            }.disabled(!confirmEnabled || (ids.isEmpty && !canConfirmWithOtherMedia) || ids.count > limit)
             Text("\(ids.count) / \(limit)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
         .padding(.bottom, 12)
