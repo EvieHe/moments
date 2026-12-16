@@ -1,0 +1,31 @@
+name: Moments V4 design preview
+on:
+  push:
+    branches: [design/two-step-creation]
+    paths:
+      - 'design-tools/two-step-creation/**'
+      - '.github/workflows/design-creation-v4.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  prototype:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 design-tools/two-step-creation/pack.py
+      - run: node design-tools/two-step-creation/test-v4.mjs
+      - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python3 design-tools/two-step-creation/test-browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: moments-v4-design-preview
+          path: |
+            design-tools/two-step-creation/Moments-Two-Steps.html
+            design-tools/two-step-creation/v4-narrow.png
+            design-tools/two-step-creation/PROTOTYPE_TEST.md

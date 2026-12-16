@@ -4,7 +4,7 @@ const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll
 const signs={back:'M15 5l-7 7 7 7',arrow:'M9 5l7 7-7 7',up:'M6 18 18 6M7 6h11v11',down:'M5 9l7 7 7-7',close:'M5 5l14 14M5 19 19 5',plus:'M12 3v18M3 12h18',dots:'M5 12h.35M11.82 12h.36M18.65 12H19',calendar:'M4 5h16q2 0 2 2v12q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM7 3v4m10-4v4M2 10h20M7 14h1m3.5 0h1m3.5 0h1M7 17.5h1m3.5 0h1',grid:'M5 3h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm11 0h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM5 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2Zm11 0h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2Z',photo:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM3 17l7-7 7 7m-3-3 3-3 4 4M15 7a1 1 0 1 0 .01 0',camera:'M4 6h3l2-3h6l2 3h3q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V8q0-2 2-2ZM12 9a4 4 0 1 1-.01 0',tick:'M4 13l5 5L20 6',share:'M12 15V2m-4 4 4-4 4 4M7 9H5q-2 0-2 2v8q0 2 2 2h14q2 0 2-2v-8q0-2-2-2h-2',swap:'M4 8h16l-4-4M20 16H4l4 4',undo:'M3 5v6h6M3 11q4-7 11-5a8 8 0 0 1 3 14',book:'M6 3h12q2 0 2 2v14q0 2-2 2H6q-2 0-2-2V5q0-2 2-2Zm2 0v18',pen:'m15 5 4 4M4 15 16 3q1-1 2 0l3 3q1 1 0 2L9 20l-6 1z',page:'M5 4q0-2 2-2h7l5 5v13q0 2-2 2H7q-2 0-2-2Zm8-2v6h6'}
 const icon=(k,size=20)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${k==='dots'?3:1.65}" stroke-linejoin="round" stroke-linecap="round"><path d="${signs[k]}"/></svg>`
 const btn=(act,content,cl='',label='')=>`<button data-do="${act}" class="${cl}" ${label?`aria-label="${label}"`:''}>${content}</button>`
-const pic=(k,alt='')=>`<img src="${G[k].src}" alt="${alt}" draggable="false">`
+const pic=(k,alt='')=>G[k]?`<img src="${G[k].src}" alt="${alt}" draggable="false">`:""
 const pad=n=>String(n).padStart(2,'0'),ids=Array.from({length:31},(_,i)=>i+1)
 const original={1:'sky-polaroid',2:'latte',4:'lily',5:'books',7:'cherries',8:'iced-americano',10:'envelope',11:'eucalyptus',12:'croissant',13:'headphones',15:'matcha',16:'cake'}
 const records={12:original,11:{1:'cherries',4:'latte',11:'lily',16:'croissant',22:'books',24:'cake'}}
@@ -152,8 +152,9 @@ function v4Engine(seed=[]){
  const catalogs=["quiet","grid","blue","pink","typed","stamp","busy","pour","post"], caps={quiet:31,grid:31,blue:31,hero:1,pink:1,typed:1,stamp:1,busy:12,pour:1,post:1};
  const stickerSeed=[...S.library], books=["日记本","生活手帐"], recordsV={11:Object.fromEntries(Object.entries(records[11]).map(([d,k])=>[d,[k]])),12:Object.fromEntries(Object.entries(original).map(([d,k])=>[d,[k]]))};
  recordsV[12][16]=["cake","latte","cherries"];
- let dateMonth=12,dateDay=16,isNew=false,homeTab="home",homeBook=null,focus=0,selectedDaily=[],librarySel=[],reviewSelection=[],reviewMode="collect",returnHome="home",lastBook="日记本",failure=[],externalCount=0,gesture=null;
- const q=()=>S.session, days=()=>isNew?{}:recordsV[dateMonth]||{}, dayItems=()=>days()[dateDay]||[], marks=()=>Object.fromEntries(Object.entries(days()).filter(([,v])=>v.length).map(([d,v])=>[d,v[0]]));
+ const initialRecords=JSON.parse(JSON.stringify(recordsV));
+ let dateMonth=12,dateDay=16,isNew=false,homeTab="home",homeBook=null,focus=0,selectedDaily=[],librarySel=[],reviewSelection=[],reviewCandidates=[],reviewMode="collect",returnHome="home",lastBook="日记本",failure=[],externalCount=0,gesture=null;
+ const q=()=>S.session, days=()=>recordsV[dateMonth]||{}, dayItems=()=>days()[dateDay]||[], marks=()=>Object.fromEntries(Object.entries(days()).filter(([,v])=>v.length).map(([d,v])=>[d,v[0]]));
  const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const B=(a,t,c="",l="")=>btn(a,t,c,l), I=(a,k,l)=>B(a,icon(k),"tap",l), txt=(a,t,c="")=>B(a,esc(t),c);
  const name=k=>title[k]||({free:"自由",blank:"空白",layout0:"布局 1",layout1:"布局 2",layout2:"布局 3"}[k])||k;
@@ -219,7 +220,7 @@ function v4Engine(seed=[]){
    const k=t.template,filled=!!t.media.length;
    sheet("模板",`<div class="v4-template"><canvas data-paper="${k}" data-preview="session"></canvas></div><div class="list">${actionRow("fill-photo","从相册或相机填充","photo")}${actionRow("fill-sticker","从贴纸列表填充","grid")}${actionRow("use-template",filled?"使用已选素材":"直接使用","tick")}</div>`,`<div class="choiceFoot">${txt("target",t.book+" ▾")}</div>`)
   }else if(r==="review"){
-   sheet("主体预览",gridItems(reviewSelection,reviewSelection,"review-toggle")+`<div class="list">${actionRow("review-confirm",reviewMode==="daily"?"记录到当日":"收藏贴纸","tick")}${reviewMode!=="daily"?actionRow("review-create","用于创作","book"):""}</div>`)
+   sheet("主体预览",gridItems(reviewCandidates,reviewSelection,"review-toggle")+`<div class="list">${actionRow("review-confirm",reviewMode==="daily"?"记录到当日":"收藏贴纸","tick")}${reviewMode!=="daily"?actionRow("review-create","用于创作","book"):""}</div>`)
   }else if(r==="target"){
    sheet("选择手帐本",`<div class="list">${books.map(k=>actionRow("choose-book:"+k,k,"book")).join("")}${S.pages.filter(p=>p.book===t.book).map(p=>actionRow("choose-page:"+p.id,"追加："+name(p.kind),"page")).join("")}${actionRow("new-book","新建手帐本","plus")}</div>`)
   }else if(r==="newbook"){
@@ -240,11 +241,11 @@ function v4Engine(seed=[]){
   const p=E.commit(kind,caps[kind]??Infinity);
   if(p){lastBook=t.book;render()}else note("未生成，保留选材后重试")
  }
- function review(mode){reviewMode=mode;reviewSelection=qMedia().map((k,i)=>isSticker(k)?k:stickerSeed[i%stickerSeed.length]).filter((v,i,a)=>a.indexOf(v)===i);go("review")}
+ function review(mode){reviewMode=mode;reviewCandidates=qMedia().map((k,i)=>isSticker(k)?k:stickerSeed[i%stickerSeed.length]).filter((v,i,a)=>a.indexOf(v)===i);reviewSelection=[...reviewCandidates];go("review")}
  function handle(raw){
   const [a,...parts]=raw.split(":"),v=parts.join(":"),t=q();
   switch(a){
-   case "regular":case "new":isNew=a==="new";S.library=isNew?[]:[...stickerSeed];S.pages=[];S.active=null;homeTab="home";homeBook=null;lastBook="日记本";dateMonth=12;dateDay=16;focus=0;selectedDaily=[];librarySel=[];E.cancel();render();return;
+   case "regular":case "new":isNew=a==="new";for(const k of Object.keys(recordsV))delete recordsV[k];if(!isNew)Object.assign(recordsV,JSON.parse(JSON.stringify(initialRecords)));S.library=isNew?[]:[...stickerSeed];S.pages=[];S.next=0;S.active=null;failure=[];books.splice(0,books.length,"日记本","生活手帐");homeTab="home";homeBook=null;lastBook="日记本";dateMonth=12;dateDay=16;focus=0;selectedDaily=[];librarySel=[];E.cancel();render();return;
    case "reset":case "home":E.cancel();homeTab="home";homeBook=null;render();return;
    case "library":E.cancel();homeTab="library";homeBook=null;render();return;
    case "month-prev":case "month-next":dateMonth=Math.max(1,Math.min(12,dateMonth+(a==="month-prev"?-1:1)));dateDay=Math.min(dateDay,new Date(2026,dateMonth,0).getDate());focus=0;selectedDaily=[];break;
@@ -280,11 +281,11 @@ function v4Engine(seed=[]){
    case "fill-sticker":pick("fill","sticker");return;
    case "more-media":pick("style",t.source);return;
    case "use-template":create(t.template);return;
-   case "pick-done":if(!t.media.length)return;if(t.purpose==="fill"){create(t.template);return}if(t.purpose==="review"){review(reviewMode);return}t.kind=t.origin==="daily"?"template":"layout";go("style");return;
+   case "pick-done":if(!t.media.length)return;if(t.purpose==="fill"){create(t.template);return}if(t.purpose==="review"){review(reviewMode);return}if(S.stack.at(-1)==="style"){back();return}t.kind=t.origin==="daily"?"template":"layout";go("style");return;
    case "to-style":if(t.media.length){t.kind="layout";go("style")}return;
    case "extract-selected":if(t.media.length){review("collect")}return;
    case "review-toggle":reviewSelection=reviewSelection.includes(v)?reviewSelection.filter(k=>k!==v):[...reviewSelection,v];break;
-   case "review-confirm":if(!reviewSelection.length)return;E.collect(reviewSelection);if(reviewMode==="daily"){let m=recordsV[dateMonth]??(recordsV[dateMonth]={});m[dateDay]=[...new Set([...(m[dateDay]||[]),...reviewSelection])];isNew=false}close();return;
+   case "review-confirm":if(!reviewSelection.length)return;E.collect(reviewSelection);if(reviewMode==="daily"){let m=recordsV[dateMonth]??(recordsV[dateMonth]={});m[dateDay]=[...new Set([...(m[dateDay]||[]),...reviewSelection])]}close();return;
    case "review-create":if(!reviewSelection.length)return;t.media=[...reviewSelection];t.kind="template";go("style");return;
    case "apply":if(S.route==="style"&&!t.media.length)return;create(v);return;
    case "target":go("target");return;
