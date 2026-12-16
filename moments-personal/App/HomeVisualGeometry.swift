@@ -18,16 +18,20 @@ enum MomentGlassTone {
         }
     }
     static let ink=RGB(24.0/255,46.0/255,45.0/255)
-    static let deep=RGB(43.0/255,65.0/255,65.0/255)
-    static let light=RGB(238.0/255,245.0/255,242.0/255)
+    // Selection is a luminous lens, not an inverted dark button.
+    // Keep the material family consistent on light and dark scenery.
+    static let deep=RGB(17.0/255,37.0/255,35.0/255)
+    static let light=RGB(232.0/255,241.0/255,236.0/255)
+    static let lens=RGB(252.0/255,254.0/255,250.0/255)
     static let white=RGB(1,1,1)
     static let black=RGB(0,0,0)
-    static let inactiveOpacity=0.86
+    static let inactiveOpacity=0.70
+    static let selectedOpacity=0.92
     static func foreground(selected:Bool,darkSurface:Bool)->RGB {
-        selected != darkSurface ? white:ink
+        selected ? deep:ink
     }
     static func background(selected:Bool,darkSurface:Bool)->RGB {
-        selected != darkSurface ? deep:light
+        selected ? lens:light
     }
 }
 
