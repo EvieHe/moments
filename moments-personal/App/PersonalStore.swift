@@ -2806,8 +2806,10 @@ final class PersonalStore: ObservableObject {
         let rows=pages.map { page -> [String] in
             var result:[String]=[]
             if let background=page.paperBackground {result.append(background.still);medium.insert(background.still)}
-            let unit=screenPixels/max(1,page.compositionExtent().width)
-            for item in page.items where item.hasMedia {
+            let bounds=page.compositionExtent()
+            let unit=screenPixels/max(1,bounds.width)
+            for item in page.items where item.hasMedia && item.displayOpacity>0.04 {
+                guard PaperBoardGeometry.occupied([item]).intersects(bounds) else{continue}
                 result.append(item.sticker)
                 if unit<=0 || NotebookReaderImageBudget.editorTier(item,unit:unit,scale:1,cropping:false) != .small {
                     medium.insert(item.sticker)

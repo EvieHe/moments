@@ -389,6 +389,24 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertFalse(NotebookReaderImageBudget.tiers(layers,unit:1,scale:3,allowDetail:false).values.contains(.detail))
     }
 
+    func testTemplateSubjectMovesOnceWithoutAnimatingItsFrameOrLockedArt() {
+        var layer=PersonalLayer(sticker:"cat",at:.center)
+        let loose=NotebookStickerMotion.zero.weight(layer,order:0)
+        layer.studioSlotIndex=1;layer.studioInstanceMember=true
+        let weight=NotebookStickerMotion.zero.weight(layer,order:0)
+        XCTAssertGreaterThan(weight,0);XCTAssertLessThan(weight,loose)
+        XCTAssertEqual(NotebookStickerMotion.zero.offset(layer,order:0),.zero)
+        XCTAssertTrue(NotebookArrivalPolicy.eligible(layer,authored:nil))
+        var authored=JournalPageRevealRecipe.initial;authored.effect = .none
+        XCTAssertFalse(NotebookArrivalPolicy.eligible(layer,authored:authored))
+        layer.locked=true
+        XCTAssertEqual(NotebookStickerMotion.zero.weight(layer,order:0),0)
+        XCTAssertFalse(NotebookArrivalPolicy.eligible(layer,authored:nil))
+        layer.locked=nil;layer.kind = .photo
+        XCTAssertEqual(NotebookStickerMotion.zero.weight(layer,order:0),0)
+        XCTAssertFalse(NotebookArrivalPolicy.eligible(layer,authored:nil))
+    }
+
     func testDefaultReaderArrivalDoesNotOverrideAuthoredNone() {
         XCTAssertEqual(NotebookArrivalPolicy.resolved(nil).effect,.together)
         var authored=JournalPageRevealRecipe.initial;authored.effect = .none

@@ -775,6 +775,7 @@ struct PersonalRoot: View {
         let page: PersonalPage
         let theme: PaperTheme
         var readerRect: CGRect
+        var awaitingPaperFrame=false
         var upwardReturn = false
         var neighbors:[CoverFlightNeighbor]=[]
     }
@@ -1216,7 +1217,10 @@ struct PersonalRoot: View {
             })
         }
         .environment(\.captureLayoutEpoch, capture.layoutEpoch)
-        .onPreferenceChange(PersonalFrames.self) { capture.acceptFrames($0) }
+        .onPreferenceChange(PersonalFrames.self) { frames in
+            capture.acceptFrames(frames)
+            startMeasuredOpeningIfReady()
+        }
         .onPreferenceChange(HomeNotebookCoverFrames.self) { frames in
             if capture.route == .home { homeNotebookFrames.values = frames }
         }
@@ -1228,18 +1232,21 @@ struct PersonalRoot: View {
         .disabled(pendingDrop != nil || savingDrop)
         .overlay(alignment: .bottom) { pendingPlacementNotice }
         .background {
-            if capture.route == .home || notebookReaderEnvironment || themedPaperWorkspace {
+            if themedPaperWorkspace {
+                // A single, static theme wash covers both system bars and
+                // the workbench. Paper rendering and export stay independent.
+                paperWorkspaceChrome.overlay(homeInk.opacity(0.025)).ignoresSafeArea()
+            } else if capture.route == .home || notebookReaderEnvironment {
                 ZStack {
                     ivory
-                    HomeAppearanceSurface(appearance: notebookReaderEnvironment || themedPaperWorkspace || tab == .time ? homeAppearance : libraryAppearance, store:store,
+                    HomeAppearanceSurface(appearance: notebookReaderEnvironment || tab == .time ? homeAppearance : libraryAppearance, store:store,
                         play:tab == .time && homeMotionEnabled && activeBook == nil && capture.route == .home && !settings,
                         nativeVideoAllowed:homeNotebookFlight==nil && activeBook==nil && capture.route == .home && !settings,
-                        library:tab == .library && !notebookReaderEnvironment && !themedPaperWorkspace)
+                        library:tab == .library && !notebookReaderEnvironment)
                         .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.backdrop,reduceTransparency:reduceTransparency,mist:homeAppearance.source == .original))
                     if notebookReaderEnvironment,immersiveNotebookBrowse,let day=mountedPaperDay {
                         immersiveReaderBackground(day)
                     }
-                    if themedPaperWorkspace {paperWorkspaceChrome.opacity(0.76)}
                 }.ignoresSafeArea()
             } else if case .paper=capture.route {
                 paperWorkspaceChrome.ignoresSafeArea()
@@ -4870,7 +4877,7 @@ struct PersonalRoot: View {
             .padding(.top,NotebookBrowseGeometry.readerTop(height:viewport.height,paper:board.size.height,
                                                             fixed:notebookReaderSession && page.paperRatio != nil))
             .frame(width:viewport.width,height:viewport.height,alignment:.top)
-            .background(notebookReaderEnvironment ? Color.clear : paperWorkspaceChrome)
+            .background(notebookReaderEnvironment || themedPaperWorkspace ? Color.clear : paperWorkspaceChrome)
             .clipped())
     }
 
@@ -12555,26 +12562,36 @@ struct PersonalRoot: View {
 
     private func startCoverFlight(_ origin: CoverOrigin, opening: Bool, readerRect: CGRect? = nil, upwardReturn:Bool = false) {
         guard homeMotionEnabled, capture.held == nil, opening || readerRect != nil else { coverFlight = nil; return }
-        let flight = preparedCoverFlight(origin,readerRect:readerRect ?? origin.rect,upwardReturn:upwardReturn)
+        var flight=preparedCoverFlight(origin,readerRect:readerRect ?? origin.rect,upwardReturn:upwardReturn)
+        flight.awaitingPaperFrame=opening
+        let id=flight.id
         coverMotion.reset()
         coverMotion.update(offset:opening ? 0:1,inertia:0)
-        coverFlight = flight
+        coverFlight=flight
         Task { @MainActor in
             await Task.yield()
-            guard coverFlight?.id == flight.id,!notebookReaderCollapsing else { return }
-            if opening {
-                var found=false
-                for _ in 0..<4 {
-                    if let rect=capture.frames[.paper(origin.day)], rect.width>1, rect.height>1 {
-                        coverFlight?.readerRect=rect;found=true;break
-                    }
-                    try? await Task.sleep(for:.milliseconds(16))
-                    guard coverFlight?.id==flight.id,!notebookReaderCollapsing else{return}
-                }
-                guard found else {coverFlight=nil;coverMotion.reset();return}
-            }
-            animateCoverFlight(flight.id,to:opening ? 1:0)
+            guard coverFlight?.id==id,!notebookReaderCollapsing else{return}
+            if !opening {animateCoverFlight(id,to:0);return}
+            startMeasuredOpeningIfReady()
+            guard coverFlight?.awaitingPaperFrame==true else{return}
+            // Geometry arrives via PersonalFrames. Only a missing destination
+            // needs a timeout. Never delay an opening that has a real frame.
+            try? await Task.sleep(for:.milliseconds(450))
+            guard coverFlight?.id==id,coverFlight?.awaitingPaperFrame==true,
+                  !notebookReaderCollapsing else{return}
+            coverFlight=nil;coverMotion.reset()
         }
+    }
+
+    private func startMeasuredOpeningIfReady() {
+        guard var flight=coverFlight,flight.awaitingPaperFrame,!notebookReaderCollapsing,
+              capture.route == .paper(flight.origin.day),
+              let frame=capture.frames[.paper(flight.origin.day)],
+              frame.width>1,frame.height>1 else{return}
+        flight.readerRect=frame
+        flight.awaitingPaperFrame=false
+        coverFlight=flight
+        animateCoverFlight(flight.id,to:1)
     }
 
     private func animateCoverFlight(_ id:UUID,to progress:CGFloat) {

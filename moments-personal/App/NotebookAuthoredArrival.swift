@@ -41,6 +41,7 @@ enum NotebookArrivalPolicy {
     static func eligible(_ layer:PersonalLayer,authored:JournalPageRevealRecipe?)->Bool {
         guard !layer.isEmptyPhotoFrame else{return false}
         if authored != nil {return authored?.effect != JournalPageRevealRecipe.Effect.none}
+        if NotebookStickerMotion.movableTemplateSubject(layer) {return true}
         return layer.locked != true && layer.compositionGenerated != true && layer.calendarSlotDate == nil && layer.calendarLabelDate == nil && layer.studioSlotIndex == nil && layer.studioInstanceMember != true
     }
 }

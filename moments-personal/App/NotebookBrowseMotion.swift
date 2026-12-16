@@ -27,7 +27,14 @@ extension EnvironmentValues {
 struct NotebookStickerMotion: Equatable {
     var displacement: CGFloat = 0
     static let zero = Self()
+    static func movableTemplateSubject(_ layer:PersonalLayer)->Bool {
+        layer.isSticker && layer.studioSlotIndex != nil && layer.locked != true &&
+        layer.studioOrnament == nil && layer.compositionGenerated != true &&
+        layer.calendarSlotDate == nil && layer.dailyPlacementEvent == nil &&
+        layer.directLayoutGroup == nil && layer.motionPaused != true
+    }
     func weight(_ layer: PersonalLayer, order: Int) -> CGFloat {
+        if Self.movableTemplateSubject(layer) {return 0.32}
         if layer.locked == true || layer.isPrimary || layer.isEmptyPhotoFrame || layer.compositionGenerated == true || layer.calendarSlotDate != nil || layer.calendarLabelDate != nil || layer.studioSlotIndex != nil || layer.studioInstanceMember == true { return 0 }
         if layer.isText { return 0.12 }
         if layer.isPhoto { return layer.photoMovie == nil ? 0.42 : 0.44 }
@@ -317,7 +324,9 @@ final class NotebookPagerLayerDriver:ObservableObject {
         var stale:[ObjectIdentifier]=[]
         for (key,entry) in entries {
             guard let layer=entry.layer else{stale.append(key);continue}
-            layer.setAffineTransform(Self.pose(next,index:entry.index,weight:entry.weight,order:entry.order,reduced:entry.reduced).affine)
+            // Registration and reuse already reset stationary layers.
+            guard !entry.reduced,entry.weight != 0 else{continue}
+            layer.setAffineTransform(Self.pose(next,index:entry.index,weight:entry.weight,order:entry.order,reduced:false).affine)
         }
         CATransaction.commit()
         for key in stale {entries.removeValue(forKey:key)}

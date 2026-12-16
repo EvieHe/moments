@@ -500,7 +500,12 @@ struct NotebookImmersiveBackdrop:View {
     private var mediaKey:String? {
         // Use only media already visible on this paper; never expose an
         // untrimmed sticker's original photo or hidden/off-paper objects.
-        page.paperBackground?.still ?? page.items.first(where:{$0.isPhoto && $0.hasMedia})?.sticker
+        if let background=page.paperBackground {return background.still}
+        let bounds=page.boardExtent()
+        return page.items.first(where:{item in
+            guard item.isPhoto,item.hasMedia,item.displayOpacity>0.04 else{return false}
+            return PaperBoardGeometry.occupied([item]).intersects(bounds)
+        })?.sticker
     }
     private var paperTone:Color {page.paperColor?.color ?? theme.tint}
     var body:some View {
@@ -526,7 +531,14 @@ struct NotebookImmersiveBackdrop:View {
             loaded=nil;loadedKey=nil
             guard !reduced,let key else{return}
             if let cached=NotebookAmbientRaster.shared.cached(key) {loaded=cached;loadedKey=key;return}
-            guard let image=await store.thumbnail(key,tier:.small),!Task.isCancelled else{return}
+            let image:UIImage
+            if let warm=store.cachedThumbnail(key,tier:.small) ?? store.cachedThumbnail(key,tier:.medium) {
+                image=warm
+            } else {
+                guard let fetched=await store.thumbnail(key,tier:.small) else{return}
+                image=fetched
+            }
+            guard !Task.isCancelled else{return}
             guard let result=await NotebookAmbientRaster.shared.image(image,key:key),!Task.isCancelled else{return}
             loaded=result;loadedKey=key
         }
