@@ -3892,7 +3892,7 @@ final class PersonalStore: ObservableObject {
     // the canvas shared by every frame of a dynamic sticker intact.
     private func templateSubject(_ layer:PersonalLayer,bytes:Data?=nil)->PersonalLayer {
         guard layer.isSticker,layer.dynamicSticker==nil,layer.templateStickerTrim==nil,
-              layer.elementMask==nil,layer.refinement==nil else{return layer}
+              layer.elementMask==nil,layer.stickerMask==nil,layer.refinement==nil else{return layer}
         let key=layer.sticker
         var geometry=templateAlphaCache[key]
         if geometry==nil {
@@ -3911,6 +3911,11 @@ final class PersonalStore: ObservableObject {
 
     func prepareTemplateSubjects(_ plan:JournalCreationSubmission) async {
         guard plan.template != nil else{return}
+        // Keep only one full-resolution alpha scan in memory at a time.
+        var layers=plan.referenceSnapshot?.layers ?? []
+        if let month=plan.month {layers.append(contentsOf:month.journalMarks.values)}
+        _=await dailyVisibleGeometry(layers.filter{$0.isSticker && $0.dynamicSticker==nil}.map(\.sticker))
+        guard !Task.isCancelled,!plan.extracted.isEmpty else{return}
         let inputs=plan.extracted
         let work=Task.detached(priority:.userInitiated) { () -> [String:KitStickerVisibleGeometry] in
             var scanned=[String:KitStickerVisibleGeometry]()
@@ -3922,9 +3927,8 @@ final class PersonalStore: ObservableObject {
             }
             return scanned
         }
-        let layers=(plan.referenceSnapshot?.layers ?? [])+Array(plan.month?.journalMarks.values.map{$0} ?? [])
-        _=await dailyVisibleGeometry(layers.filter{$0.isSticker && $0.dynamicSticker==nil}.map(\.sticker))
-        let geometry=await work.value
+        let geometry=await withTaskCancellationHandler(operation:{await work.value},onCancel:{work.cancel()})
+        guard !Task.isCancelled else{return}
         if templateAlphaCache.count+geometry.count>256 {templateAlphaCache.removeAll(keepingCapacity:true)}
         templateAlphaCache.merge(geometry){_,current in current}
     }

@@ -12655,6 +12655,7 @@ struct PersonalRoot: View {
         if !notebookReaderCollapsing {
             guard readerPageIntent==nil, -value.translation.height>abs(value.translation.width)*1.4 else{return false}
             if let flight=coverFlight,flight.origin.day==day {
+                guard !flight.awaitingPaperFrame else{return false}
                 // Retain actual destination and source; changing geometry
                 // here would jump on the first touch after interruption.
                 coverMotion.interrupt()

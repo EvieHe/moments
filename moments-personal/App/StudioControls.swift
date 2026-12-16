@@ -667,7 +667,7 @@ struct StudioSlotPreview:View {
     }
     init(image:UIImage,layer:PersonalLayer) {
         self.image=image;sticker=layer.isSticker;trim=layer.templateStickerTrim
-        trimAlpha=layer.dynamicSticker==nil && layer.refinement==nil && layer.elementMask==nil
+        trimAlpha=layer.dynamicSticker==nil && layer.refinement==nil && layer.elementMask==nil && layer.stickerMask==nil
     }
     private var artwork:UIImage {
         guard sticker else{return image}

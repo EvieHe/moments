@@ -504,6 +504,7 @@ struct JournalNewPageImportFlow:View {
     @State private var styleTab:CreationTab = .stickers
     @State private var styleFromSubjects=false
     @State private var loadingStyles=false
+    @State private var templateCommit:Task<Void,Never>?
     @State private var layoutPreparation:Task<Void,Never>?
     @State private var layoutGeneration=UUID()
     private func stopLayoutPreparation() {
@@ -735,7 +736,7 @@ struct JournalNewPageImportFlow:View {
                 }
             }
             Button(MomentL10n.text("Cancel"),role:.cancel) {
-                if inCreation || reviewingExistingSubjects {clearImportFailure()} else {cancelLoad()}
+                if inCreation || reviewingExistingSubjects {clearImportFailure();resumeLayoutIfNeeded()} else {cancelLoad()}
             }
         } message:{Text(errorMessage ?? "")}
         .onAppear {
@@ -756,6 +757,7 @@ struct JournalNewPageImportFlow:View {
         .onDisappear {
             if !camera && !preparingShot && subjectEdit==nil {
                 stopLayoutPreparation()
+                templateCommit?.cancel()
                 token=UUID();task?.cancel();task=nil
                 for session in dynamicSubjects.values {session.cancel()}
                 if let suspendedMaker {for session in suspendedMaker.sessions.values {session.cancel()}}
@@ -773,12 +775,10 @@ struct JournalNewPageImportFlow:View {
                 if task != nil {stopPreparing()}
                 // A yielded commit has not begun its synchronous transaction.
                 // Invalidate it rather than allowing it to resume after unlock.
-                if committing {token=UUID()}
+                if committing {token=UUID();templateCommit?.cancel()}
                 if permission || preparingShot {token=UUID();permission=false;preparingShot=false}
                 pickerEpoch=UUID()
-            } else if phase == .active && creationScreen == .styles && stylePreview==nil && !busy && !finished {
-                refreshStylePreview()
-            }
+            } else if phase == .active {resumeLayoutIfNeeded()}
         }
     }
     private var header:some View {
@@ -1229,6 +1229,12 @@ struct JournalNewPageImportFlow:View {
         }
         if !calendarDays.isEmpty {result.mediaOrder=nil}
         return result
+    }
+
+    private func resumeLayoutIfNeeded() {
+        guard creationScreen == .styles,scenePhase == .active,!finished,!busy,
+              !saveError,stylePreview==nil,layoutPreparation==nil else{return}
+        refreshStylePreview()
     }
 
     private func refreshStylePreview(reuseLayers:Bool=false) {
@@ -1876,9 +1882,12 @@ struct JournalNewPageImportFlow:View {
         stopLayoutPreparation()
         committing=true;errorMessage=nil;saveError=false
         let epoch=token
-        Task { @MainActor in
+        templateCommit=Task { @MainActor in
             await Task.yield()
-            defer {committing=false}
+            defer {
+                committing=false;templateCommit=nil
+                if epoch != token {resumeLayoutIfNeeded()}
+            }
             guard epoch==token,!finished else{return}
             guard scenePhase == .active else {
                 draftRetry=submission;saveError=true;errorMessage=PersonalStorageError.unavailable.localizedDescription
@@ -1887,7 +1896,8 @@ struct JournalNewPageImportFlow:View {
             do {
                 if submission.template != nil {
                     await store.prepareTemplateSubjects(submission)
-                    guard epoch==token,!finished,scenePhase == .active else{return}
+                    guard epoch==token,!finished else{return}
+                    guard scenePhase == .active else{throw PersonalStorageError.unavailable}
                 }
                 let ids=try onCreation(submission)
                 // The selected originals already have validated content keys.
