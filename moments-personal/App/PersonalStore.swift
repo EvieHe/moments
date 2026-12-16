@@ -3886,27 +3886,80 @@ final class PersonalStore: ObservableObject {
         return next
     }
 
-    func replaceWithCollectedSticker(_ key:String,target:PersonalLayer,day:String)throws {
-        guard let record=notebook.stickers[key],target.locked != true,
-              target.hasMedia || target.isEmptyPhotoFrame else{throw PersonalStorageError.invalid}
-        var next=record.snapshotLayer(id:target.id,source:record.sourcePhoto,at:target.at)
-        next.stickerAspect=mediaAspect(next.sticker).map{min(100,max(0.01,$0))}
-        next.angle=target.angle
+    // Only template instances acquire a trim. Keep the original bytes and
+    // the canvas shared by every frame of a dynamic sticker intact.
+    private func templateSubject(_ layer:PersonalLayer,bytes:Data?=nil)->PersonalLayer {
+        guard layer.isSticker,layer.dynamicSticker==nil,layer.templateStickerTrim==nil,
+              layer.elementMask==nil,layer.refinement==nil else{return layer}
+        let key=layer.sticker
+        var geometry=templateAlphaCache[key]
+        if geometry==nil {
+            if let bytes {geometry=try? JournalStickerAlpha.analyzeCutout(bytes)}
+            else if let url=thumbnailURL(key) {geometry=try? JournalStickerAlpha.analyze(url)}
+            if let geometry {
+                if templateAlphaCache.count>=256 {templateAlphaCache.removeAll(keepingCapacity:true)}
+                templateAlphaCache[key]=geometry
+            }
+        }
+        guard let geometry,let trim=geometry.trim else{return layer}
+        var result=layer
+        result.templateStickerTrim=trim;result.stickerAspect=geometry.aspect
+        return result
+    }
+
+    func prepareTemplateSubjects(_ plan:JournalCreationSubmission) async {
+        guard plan.template != nil else{return}
+        let inputs=plan.extracted
+        let work=Task.detached(priority:.userInitiated) { () -> [String:KitStickerVisibleGeometry] in
+            var scanned=[String:KitStickerVisibleGeometry]()
+            for item in inputs {
+                if Task.isCancelled {break}
+                guard case .sticker(.still(_,let cutout))=item else{continue}
+                let key=Self.digest(cutout)
+                if scanned[key]==nil {scanned[key]=autoreleasepool {try? JournalStickerAlpha.analyzeCutout(cutout)}}
+            }
+            return scanned
+        }
+        let layers=(plan.referenceSnapshot?.layers ?? [])+Array(plan.month?.journalMarks.values.map{$0} ?? [])
+        _=await dailyVisibleGeometry(layers.filter{$0.isSticker && $0.dynamicSticker==nil}.map(\.sticker))
+        let geometry=await work.value
+        if templateAlphaCache.count+geometry.count>256 {templateAlphaCache.removeAll(keepingCapacity:true)}
+        templateAlphaCache.merge(geometry){_,current in current}
+    }
+
+    private func stickerReplacement(_ incoming:PersonalLayer,target:PersonalLayer,page:PersonalPage,bytes:Data?=nil)throws->PersonalLayer {
+        var next=target.studioSlotIndex==nil ? incoming:templateSubject(incoming,bytes:bytes)
+        next.id=target.id;next.at=target.at;next.angle=target.angle
         next.calendarSlotDate=target.calendarSlotDate
         next.studioSlotIndex=target.studioSlotIndex;next.studioInstanceMember=target.studioInstanceMember
-        next.objectOpacity=target.objectOpacity
+        next.directLayoutGroup=target.directLayoutGroup
+        next.directLayoutChoice=target.directLayoutChoice;next.directLayoutOrder=target.directLayoutOrder
+        next.directLayoutGap=target.directLayoutGap;next.directLayoutMargin=target.directLayoutMargin
+        next.directLayoutSlotFit=target.directLayoutSlotFit;next.directLayoutOuterBounds=target.directLayoutOuterBounds
+        next.directLayoutGroupContain=target.directLayoutGroupContain
+        next.directLayoutContainOverride=target.directLayoutContainOverride
         if target.studioSlotIndex != nil && target.isSticker {
             next=next.applyingStickerAppearance(target)
             next.stickerFilter=target.stickerFilter;next.material=target.material
             next.flippedX=target.flippedX;next.flippedY=target.flippedY
             next.localStyleProperties=target.localStyleProperties
-        } else if let index=target.studioSlotIndex,let recipe=displayPage(day).studio,recipe.petLife != nil {
-            let bounds=displayPage(day).fixedBounds ?? JournalPaperRatio.portrait.extent
+        } else if let index=target.studioSlotIndex,let recipe=page.studio {
+            let bounds=page.fixedBounds ?? JournalPaperRatio.portrait.extent
             let styled=try recipe.arranged(next,index:index,in:bounds)
-            next=next.applyingStickerAppearance(styled)
-            next.stickerFilter=styled.stickerFilter
+            next=next.applyingStickerAppearance(styled);next.stickerFilter=styled.stickerFilter
+            next.flippedX=target.flippedX ?? styled.flippedX;next.flippedY=target.flippedY ?? styled.flippedY
         }
-        next=try Self.fitReplacement(next,to:target,page:displayPage(day))
+        next.objectOpacity=target.objectOpacity ?? next.objectOpacity
+        next.motionPaused=next.dynamicSticker == nil ? nil:target.motionPaused
+        return try Self.fitReplacement(next,to:target,page:page)
+    }
+
+    func replaceWithCollectedSticker(_ key:String,target:PersonalLayer,day:String)throws {
+        guard let record=notebook.stickers[key],target.locked != true,
+              target.hasMedia || target.isEmptyPhotoFrame else{throw PersonalStorageError.invalid}
+        var next=record.snapshotLayer(id:target.id,source:record.sourcePhoto,at:target.at)
+        next.stickerAspect=mediaAspect(next.sticker).map{min(100,max(0.01,$0))}
+        next=try stickerReplacement(next,target:target,page:displayPage(day))
         try write {value in
             var page=Self.openPage(day,in:value)
             guard let i=page.items.firstIndex(where:{$0==target}),value.stickers[key]==record else{throw PersonalStorageError.invalid}
@@ -3921,29 +3974,7 @@ final class PersonalStore: ObservableObject {
               target.hasMedia || target.isEmptyPhotoFrame,case .sticker=prepared else{throw PersonalStorageError.invalid}
         let staged=try prepareCreationMedia([prepared])
         guard var next=staged.layers.first else{throw PersonalStorageError.invalid}
-        next.id=target.id;next.at=target.at;next.angle=target.angle
-        next.calendarSlotDate=target.calendarSlotDate
-        next.studioSlotIndex=target.studioSlotIndex;next.studioInstanceMember=target.studioInstanceMember
-        next.directLayoutGroup=target.directLayoutGroup
-        next.directLayoutChoice=target.directLayoutChoice
-        next.directLayoutOrder=target.directLayoutOrder
-        next.directLayoutGap=target.directLayoutGap;next.directLayoutMargin=target.directLayoutMargin
-        next.directLayoutSlotFit=target.directLayoutSlotFit
-        next.directLayoutGroupContain=target.directLayoutGroupContain
-        next.directLayoutContainOverride=target.directLayoutContainOverride
-        next.objectOpacity=target.objectOpacity
-        if target.studioSlotIndex != nil && target.isSticker {
-            next=next.applyingStickerAppearance(target)
-            next.stickerFilter=target.stickerFilter;next.material=target.material
-            next.flippedX=target.flippedX;next.flippedY=target.flippedY
-            next.localStyleProperties=target.localStyleProperties
-        } else if let index=target.studioSlotIndex,let recipe=displayPage(day).studio,recipe.petLife != nil {
-            let bounds=displayPage(day).fixedBounds ?? JournalPaperRatio.portrait.extent
-            let styled=try recipe.arranged(next,index:index,in:bounds)
-            next=next.applyingStickerAppearance(styled)
-            next.stickerFilter=styled.stickerFilter
-        }
-        next=try Self.fitReplacement(next,to:target,page:expected)
+        next=try stickerReplacement(next,target:target,page:expected,bytes:staged.stills[next.sticker])
         try withDurableMediaFiles(stills:staged.stills,movies:staged.movies,recoverableImport:true) {
             try write {value in
                 var page=Self.openPage(day,in:value)
@@ -4003,6 +4034,7 @@ final class PersonalStore: ObservableObject {
                     let size=Self.replacementBounds(original,page:page)
                     var replacement=PersonalLayer(id:original.id,sticker:key,at:original.at,angle:original.angle,kind:.photo)
                     replacement.photoAspect=aspect;replacement.photoMovie=movieKey
+                    replacement.motionPaused=movieKey==nil ? nil:original.motionPaused
                     replacement.photoRatioLocked=true;replacement.studioSlotIndex=original.studioSlotIndex
                     replacement.studioInstanceMember=original.studioInstanceMember
                     replacement.objectOpacity=original.objectOpacity;replacement.shadow=original.shadow;replacement.material=original.material
@@ -4011,6 +4043,9 @@ final class PersonalStore: ObservableObject {
                         let spec=recipe.slot(index,in:paper)
                         replacement.photoShape=spec.shape;replacement.photoContour=spec.contour;replacement.cornerFraction=spec.corner
                         replacement.photoFrame=spec.style ?? .original
+                        replacement.crop=spec.crop;replacement.photoGrade=spec.grade
+                        replacement.photoFilter=spec.filter;replacement.photoBrightness=spec.brightness
+                        replacement.photoSaturation=spec.saturation
                         replacement.photoBorderWidth=spec.border;replacement.photoBorderColor=spec.borderColor
                     }
                     // The recovered box includes the authored paper border.
@@ -4032,7 +4067,7 @@ final class PersonalStore: ObservableObject {
                 replacement.sticker = key
                 if original.sticker != key {replacement.elementMask=nil} // A different source starts un-erased; Undo restores the old source and mask.
                 replacement.emptyPhotoFrame=nil
-                replacement.photoMovie=movieKey;replacement.motionPaused=nil
+                replacement.photoMovie=movieKey;replacement.motionPaused=movieKey==nil ? nil:original.motionPaused
                 replacement.photoAspect = aspect
                 let prior = original.effectivePhotoCrop
                 let target = original.logicalAspect
@@ -4901,7 +4936,7 @@ final class PersonalStore: ObservableObject {
     }
 
     private func studioArranged(_ recipe:MomentTemplate,item:PersonalLayer,index:Int,bounds:CGRect,defaults:[PageElementStyleProperty:Data]) throws -> PersonalLayer {
-        var result=try recipe.arranged(item,index:index,in:bounds)
+        var result=try recipe.arranged(templateSubject(item),index:index,in:bounds)
         // Preserve explicit media appearance; only the destination slot's
         // geometry and compatible crop are allowed to override it.
         result.objectOpacity=item.objectOpacity ?? result.objectOpacity
@@ -5042,7 +5077,10 @@ final class PersonalStore: ObservableObject {
                 guard let index=slotAssignments[item.id] else{throw PersonalStorageError.invalid}
                 return (index,item)
             }
-        } else {placement=Array(zip(slots,selected))}
+        } else {
+            let chosen=JournalTemplateSelection.slots(slots,for:recipe,count:selected.count)
+            placement=Array(zip(chosen,selected))
+        }
         let byID=Dictionary(uniqueKeysWithValues:try placement.map { index,item in
             var placed=try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:])
             if let transform=next.studioInstanceTransform {placed=try transform.applying(to:placed)}

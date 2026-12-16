@@ -625,25 +625,62 @@ struct StudioPicker: View {
             VStack(spacing:5) {
                 let media=mediaCandidates
                 let count=min(recipe.capacity,31)
-                let shown=Array(0..<count).filter{i in media.isEmpty ? (recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil && (recipe.kind != .lamp || i%3 == 1)):i<media.count}
+                let positions=JournalTemplateSelection.slots(Array(0..<count),for:recipe,count:media.count)
+                let shown=media.isEmpty ? positions.filter{i in recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil && (recipe.kind != .lamp || i%3 == 1)}:Array(positions.prefix(media.count))
+                let subjects=Set(zip(shown,media).compactMap{entry in entry.1.isSticker ? entry.0:nil})
                 StudioTemplateArt(recipe:recipe,store:store,paper:page.fixedBounds ?? JournalPaperRatio.portrait.extent,filledSlots:shown,catalogPoster:catalogSample && media.isEmpty,
-                    stickerSlots:Set(shown.filter {media.indices.contains($0) && media[$0].isSticker})) {i in
-                    if i<media.count {
+                    stickerSlots:subjects) {slot in
+                    if let i=shown.firstIndex(of:slot),i<media.count {
                         if let image=stagedImage(media[i].sticker) {
-                            Image(uiImage:image).resizable().aspectRatio(contentMode:media[i].isSticker ? .fit:.fill)
+                            StudioSlotPreview(image:image,layer:media[i])
                         } else {
                             JournalThumbnail(store:store,key:media[i].sticker,tier:.small,showProgress:false){ image in
-                                Image(uiImage:image).resizable().aspectRatio(contentMode:media[i].isSticker ? .fit:.fill)
+                                StudioSlotPreview(image:image,layer:media[i])
                             }
                         }
                     } else {
-                        Image(i%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
+                        Image(slot%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
                     }
                 }.frame(width:66,height:88).clipShape(RoundedRectangle(cornerRadius:7))
                  .overlay {if recipe == (selectedTemplate ?? page.studio) {RoundedRectangle(cornerRadius:7).strokeBorder(lineWidth:2)}}
                 Text(verbatim:name).font(.caption)
             }
         }.accessibilityLabel(Text(verbatim:name))
+    }
+}
+
+/// One bounded thumbnail scan per decoded static cutout, shared by cards.
+/// Dynamic sources keep their complete canvas across every frame.
+@MainActor
+struct StudioSlotPreview:View {
+    private static let crops:NSCache<CGImage,UIImage> = {
+        let cache=NSCache<CGImage,UIImage>()
+        cache.countLimit=64;cache.totalCostLimit=12*1024*1024
+        return cache
+    }()
+    let image:UIImage
+    let sticker:Bool
+    let trimAlpha:Bool
+    var trim:TemplateStickerTrim?
+    init(image:UIImage,sticker:Bool,trimAlpha:Bool) {
+        self.image=image;self.sticker=sticker;self.trimAlpha=trimAlpha
+    }
+    init(image:UIImage,layer:PersonalLayer) {
+        self.image=image;sticker=layer.isSticker;trim=layer.templateStickerTrim
+        trimAlpha=layer.dynamicSticker==nil && layer.refinement==nil && layer.elementMask==nil
+    }
+    private var artwork:UIImage {
+        guard sticker else{return image}
+        if let trim {return JournalStickerAlpha.crop(image,trim:trim) ?? image}
+        guard trimAlpha,let cg=image.cgImage,cg.width<=512,cg.height<=512 else{return image}
+        if let cached=Self.crops.object(forKey:cg) {return cached}
+        let bounds=try? JournalStickerAlpha.analyzeImage(cg)
+        let result=JournalStickerAlpha.crop(image,trim:bounds?.trim) ?? image
+        Self.crops.setObject(result,forKey:cg,cost:cg.bytesPerRow*cg.height)
+        return result
+    }
+    var body:some View {
+        Image(uiImage:artwork).resizable().aspectRatio(contentMode:sticker ? .fit:.fill)
     }
 }
 
@@ -753,6 +790,8 @@ struct StudioTemplateArt<Media:View>:View {
                                     .clipped().clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
                             }
                         }
+                        .scaleEffect(x:spec.flipX == true ? -1:1,y:spec.flipY == true ? -1:1)
+                        .opacity(spec.opacity ?? 1)
                         .rotationEffect(.degrees(spec.angle+transform.angle))
                         .position(x:positionX,y:positionY)
                     }

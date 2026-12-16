@@ -1025,6 +1025,31 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    func testTemplateUsesVisibleCutoutWithoutChangingCollectionOrDate() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=1;format.opaque=false
+        let data=UIGraphicsImageRenderer(size:CGSize(width:180,height:160),format:format).pngData {ctx in
+            UIColor.red.setFill()
+            ctx.fill(CGRect(x:20,y:32,width:20,height:60))
+        }
+        let media=JournalLayoutPreparedMedia.sticker(.still(original:creationPhoto(CGSize(width:180,height:160)),cutout:data))
+        let key=try XCTUnwrap(store.collectCreationStickers([media],scope:nil,day:PersonalDay.today).first)
+        let before=store.notebook.dailyStickers
+        let recipe=MomentTemplate(pet:.adventure)
+        let work=try store.createImportedPage([],in:.diary,automatic:false,template:recipe,stickerIDs:[key])
+        let reopened=PersonalStore(root:root)
+        let layer=try XCTUnwrap(reopened.displayPage(work.key).items.first{$0.studioSlotIndex==0 && $0.isSticker})
+        XCTAssertEqual(try XCTUnwrap(layer.stickerAspect),1.0/3.0,accuracy:0.001)
+        let trim=try XCTUnwrap(layer.templateStickerTrim)
+        XCTAssertEqual(trim.pixelRect(width:180,height:160).size,CGSize(width:20,height:60))
+        XCTAssertEqual(reopened.bytes(key),data)
+        XCTAssertEqual(reopened.notebook.dailyStickers,before)
+    }
+
+    @MainActor
     func testTinyTemplateReplacementRetainsFrameAcrossOrientationsAndSources() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer {try? FileManager.default.removeItem(at:root)}

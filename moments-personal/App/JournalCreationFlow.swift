@@ -132,14 +132,27 @@ enum JournalTemplateSelection {
     }
 
     static func priority(_ recipe:MomentTemplate,count:Int,stickersOnly:Bool)->Int {
+        priority(recipe,subjects:Array(repeating:stickersOnly,count:max(0,count)))
+    }
+
+    // Earlier choices keep their order. Score actual occupied slots, with
+    // capacity before fit. A template that fits cannot lose to overflow.
+    static func priority(_ recipe:MomentTemplate,subjects:[Bool])->Int {
         let capacity=recipe.capacity
-        let overflow=capacity<count
-        // Do not recommend throwing selected items into the tray simply
-        // because the media type matches. Respect exact counts first.
-        let distance=abs(capacity-count)
-        let subjectDesign=recipe.petLife != nil && recipe.petLife != .issue
-        let mismatch=subjectDesign != stickersOnly
-        return (overflow ? 1000:0) + distance*2 + (mismatch ? 1:0)
+        let count=subjects.count
+        let selected=slots(Array(0..<capacity),for:recipe,count:count)
+        let pet=recipe.petLife != nil && recipe.petLife != .issue
+        var penalty=0
+        for (slot,subject) in zip(selected,subjects) {
+            let spec=recipe.slots.indices.contains(slot) ? recipe.slots[slot]:nil
+            let cutout=pet || spec?.stickerFilter != nil || spec?.whiteEdge == true
+            let framed=spec?.crop != nil || spec?.contour != nil || spec?.shape != nil ||
+                recipe.cafeLife != nil || recipe.winterLife != nil || recipe.petLife == .issue
+            if cutout {penalty += subject ? 0:2}
+            else if framed {penalty += subject ? 2:0}
+            else {penalty += 1}
+        }
+        return (capacity<count ? 100000:0)+abs(capacity-count)*256+penalty
     }
 
     static func fillProgress(selected:Int,capacity:Int)->String {

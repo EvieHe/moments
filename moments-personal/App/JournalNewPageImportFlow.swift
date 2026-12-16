@@ -1482,14 +1482,17 @@ struct JournalNewPageImportFlow:View {
         let raw=MomentTemplate.catalog()
         let catalog=isMonth ? raw.compactMap{request.month?.recipe($0)}:raw
         guard amount>0,!isMonth else{return catalog}
-        let stickersOnly=styleFromSubjects ? !selectedSubjectMedia.contains { media in
-            if case .photo = media {return true}
-            return false
-        } : ordered.entries.isEmpty
-        return catalog.sorted {
-            JournalTemplateSelection.priority($0,count:amount,stickersOnly:stickersOnly) <
-            JournalTemplateSelection.priority($1,count:amount,stickersOnly:stickersOnly)
-        }
+        let originals=ordered.entries.keys.sorted()
+        let types:[Bool]=styleFromSubjects ? selectedSubjectMedia.map { media in
+            if case .sticker=media {return true};return false
+        }:Array(repeating:false,count:originals.count)
+        let sources=types+Array(repeating:true,count:stickerIDs.count)
+        let order=styleFromSubjects ? subjectPermutation(stickers:stickerIDs):
+            templatePermutation(originalIndices:originals,stickers:stickerIDs)
+        let subjects=calendarDays.isEmpty ? order.compactMap{sources.indices.contains($0) ? sources[$0]:nil}:
+            Array(repeating:true,count:amount)
+        return catalog.map{($0,JournalTemplateSelection.priority($0,subjects:subjects))}
+            .sorted{$0.1<$1.1}.map{$0.0}
     }
 
     private var templatePreview:some View {
@@ -1556,6 +1559,10 @@ struct JournalNewPageImportFlow:View {
             else if subjects.indices.contains(i),case .sticker = subjects[i] {stickerSlots.insert(slot)}
         }
         let cutouts=stickerSlots
+        let staticSubjects=Set(subjects.indices.filter{index in
+            if case .sticker(.still)=subjects[index] {return true}
+            return false
+        })
         return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample,
                                  stickerSlots:cutouts) { index in
             if let offset=incoming[index] {
@@ -1563,25 +1570,25 @@ struct JournalNewPageImportFlow:View {
                     Group {
                         let layer=monthMedia[offset]
                         JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) {image in
-                            Image(uiImage:image).resizable().aspectRatio(contentMode:.fit)
+                            StudioSlotPreview(image:image,layer:layer)
                         }
                     }
                 } else if order.indices.contains(offset) {
                     let mediaIndex=order[offset]
                     if previews.indices.contains(mediaIndex),let preview=previews[mediaIndex] {
-                        Image(decorative:preview,scale:1).resizable().aspectRatio(contentMode:cutouts.contains(index) ? .fit:.fill)
+                        StudioSlotPreview(image:UIImage(cgImage:preview),sticker:cutouts.contains(index),trimAlpha:staticSubjects.contains(mediaIndex))
                     } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
                         let stickerIndex=mediaIndex-previews.count
                         if let snapshot=frozenReferences,snapshot.layers.indices.contains(stickerIndex) {
                             JournalThumbnail(store:store,key:snapshot.layers[stickerIndex].sticker,tier:.small,showProgress:false) {image in
-                                Image(uiImage:image).resizable().aspectRatio(contentMode:.fit)
+                                StudioSlotPreview(image:image,layer:snapshot.layers[stickerIndex])
                             }
                         }
                     }
                 }
             } else if let layer=previous[index] {
                 JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) { image in
-                    Image(uiImage:image).resizable().aspectRatio(contentMode:layer.isSticker ? .fit:.fill)
+                    StudioSlotPreview(image:image,layer:layer)
                 }
             } else if !planned {
                 Image(index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
@@ -1857,6 +1864,10 @@ struct JournalNewPageImportFlow:View {
                 return
             }
             do {
+                if submission.template != nil {
+                    await store.prepareTemplateSubjects(submission)
+                    guard epoch==token,!finished,scenePhase == .active else{return}
+                }
                 let ids=try onCreation(submission)
                 // The selected originals already have validated content keys.
                 // Never populate the cache from a failed/cancelled transaction.
