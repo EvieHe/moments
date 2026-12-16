@@ -1198,6 +1198,87 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testNotebookStripScrubsWithoutEditingAndRestoresPage() throws {
+        let fixture = try mixedJournalBackup()
+        var backup = try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook = try XCTUnwrap(backup["notebook"] as? [String:Any])
+        var pages = try XCTUnwrap(notebook["pages"] as? [String:Any])
+        var other = try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier:"en_US_POSIX")
+        formatter.calendar = Calendar(identifier:.gregorian)
+        formatter.dateFormat = "yyyy-MM-dd"
+        let previous = formatter.string(from:try XCTUnwrap(Calendar.current.date(byAdding:.day,value:-1,to:.now)))
+        var objects = try XCTUnwrap(other["items"] as? [[String:Any]])
+        for i in objects.indices { objects[i]["id"] = UUID().uuidString }
+        other["items"] = objects
+        other.removeValue(forKey:"representative")
+        pages[previous] = other
+        notebook["pages"] = pages
+        backup["notebook"] = notebook
+
+        let app = app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:backup))
+        openLibrary(app,section:"Journals")
+        let strip = app.descendants(matching:.any)["notebook-page-strip"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout:8))
+        let second = app.buttons["cover-"+previous]
+        func waitForSecond() {
+            let centered = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+                second.exists && second.isHittable && abs(second.frame.midX - app.frame.midX) < 2
+            }, object:second)
+            XCTAssertEqual(XCTWaiter.wait(for:[centered],timeout:8),.completed)
+            XCTAssertFalse(app.buttons["journal-done"].exists)
+        }
+        let origin = strip.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+        origin.press(forDuration:0.08,thenDragTo:origin.withOffset(CGVector(dx:-65,dy:0)))
+        waitForSecond()
+        XCTAssertTrue(app.buttons["notebook-page-jump"].exists)
+        second.tap()
+        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        returnFromNotebookReader(app)
+        waitForSecond()
+        app.buttons["Back to journal"].tap()
+        let diary = app.buttons["notebook-diary"]
+        XCTAssertTrue(diary.waitForExistence(timeout:8))
+        diary.tap()
+        waitForSecond()
+    }
+
+    @MainActor
+    func testWeekViewCancelAndMonthRestoreLeaveCreationUntouched() {
+        let app = app(run:UUID().uuidString)
+        let header = app.buttons["Go to month"]
+        let mode = app.segmentedControls["home-calendar-mode"]
+        let dates = app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","day-"))
+        func openPicker() {
+            XCTAssertTrue(header.waitForExistence(timeout:5))
+            header.tap()
+            XCTAssertTrue(mode.waitForExistence(timeout:5))
+        }
+        func expectWeek(_ week:Bool) {
+            let settled = XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+                !mode.exists && (week ? dates.count == 7 : dates.count >= 28)
+            },object:nil)
+            XCTAssertEqual(XCTWaiter.wait(for:[settled],timeout:8),.completed)
+            XCTAssertFalse(app.buttons["journal-done"].exists)
+            XCTAssertTrue(app.buttons["write-today"].exists)
+        }
+        openPicker()
+        mode.buttons.element(boundBy:0).tap()
+        app.buttons["Cancel"].tap()
+        expectWeek(false)
+        openPicker()
+        mode.buttons.element(boundBy:0).tap()
+        app.buttons["Go"].tap()
+        expectWeek(true)
+        openPicker()
+        mode.buttons.element(boundBy:1).tap()
+        app.buttons["Go"].tap()
+        expectWeek(false)
+    }
+
+    @MainActor
     func testReaderPageTurnsReturnToExactPageAndCancelShortDrag() throws {
         let fixture=try mixedJournalBackup()
         var backup=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])

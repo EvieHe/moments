@@ -3509,7 +3509,8 @@ struct PersonalRoot: View {
             VStack(spacing:0) {
                 if stripHeight > 0 {
                     NotebookPageStrip(motion:notebookPagerMotion,keys:bookKeys,store:store,
-                                      theme:theme,current:currentCover) { key in
+                                      theme:theme,current:currentCover,
+                                      deferPreviews:homeNotebookFlight != nil || coverFlight != nil) { key in
                         guard canDismissNotebookBrowser, bookKeys.contains(key) else { return }
                         changeBookDensity(1,focus:key)
                     }
@@ -3903,10 +3904,10 @@ struct PersonalRoot: View {
                         playbackSurface:.notebookPager)
                         .environment(\.notebookPlaybackScope,notebookPlaybackScope(day))
                         .id(day)
+                        .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.paperRadius(width:plan.size.width)))
                 }
             }
             .frame(width:plan.size.width,height:plan.size.height)
-            .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.paperRadius(width:plan.size.width)))
         }
         .buttonStyle(CalendarTapOnlyStyle())
         .accessibilityLabel(plan.accessibilityTitle)

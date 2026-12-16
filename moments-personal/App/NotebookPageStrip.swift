@@ -9,16 +9,26 @@ struct NotebookPageStrip: View {
     let store: PersonalStore
     let theme: PaperTheme
     let current: String?
+    let deferPreviews: Bool
     let select: (String) -> Void
     @GestureState private var touching = false
     @State private var horizontal: Bool?
+    @State private var prepared = false
     @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
         GeometryReader { geo in
             let width = min(geo.size.width, 340)
-            NotebookStripWindow(window: motion.window, motion: motion, keys: keys,
-                                store: store, theme: theme, revision: store.contentRevision)
+            // Reserve space throughout the flight without decoding a second
+            // set of papers while the actual cover is being opened. Retain
+            // the existing thumbnails when a closing drag is interrupted.
+            Group {
+                if prepared {
+                    NotebookStripWindow(window: motion.window, motion: motion, keys: keys,
+                                        store: store, theme: theme, revision: store.contentRevision)
+                        .transition(.opacity)
+                } else { Color.clear }
+            }
                 .frame(width: width, height: geo.size.height)
                 .mask(LinearGradient(stops: [
                     .init(color:.clear,location:0),.init(color:.white,location:0.15),
@@ -28,11 +38,20 @@ struct NotebookPageStrip: View {
                 .gesture(scrub(width:width))
                 .frame(maxWidth:.infinity)
         }
+        .onChange(of:deferPreviews,initial:true) { _, deferred in
+            if !deferred && !prepared {
+                withAnimation(reduced ? nil : .easeOut(duration:0.14)) { prepared=true }
+            }
+        }
         .onChange(of: touching) { _, active in
             if !active {
                 // onEnded is skipped on system cancellation or a lost touch.
-                horizontal = nil
-                motion.cancelStrip()
+                Task { @MainActor in
+                    await Task.yield()
+                    guard !touching else {return}
+                    horizontal = nil
+                    motion.cancelStrip()
+                }
             }
         }
         .onDisappear { motion.cancelStrip() }
