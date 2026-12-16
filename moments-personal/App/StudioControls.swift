@@ -532,7 +532,8 @@ struct StudioPicker: View {
                     } else if vacant.contains(index) {
                         Button {slot(index)} label:{
                             VStack(spacing:2) {
-                                Image(systemName:"plus").frame(width:46,height:46)
+                                let role=recipe.slots.indices.contains(index) ? recipe.slots[index].role:nil
+                                Image(systemName:role == .sticker ? "square.stack":role == .photo ? "photo.badge.plus":"plus").frame(width:46,height:46)
                                     .overlay(RoundedRectangle(cornerRadius:5).strokeBorder(Color.secondary.opacity(0.4),style:StrokeStyle(lineWidth:1,dash:[3,3])))
                                 Text(String(index+1)).font(.caption2)
                             }
@@ -727,18 +728,21 @@ struct StudioTemplateArt<Media:View>:View {
     let filledSlots:[Int]
     let catalogPoster:Bool
     let stickerSlots:Set<Int>
+    let animatePreview:Bool
     let media:(Int)->Media
     init(recipe:MomentTemplate,store:PersonalStore,paper:CGRect,filledSlots:[Int],catalogPoster:Bool=false,
-         stickerSlots:Set<Int>=[],@ViewBuilder media:@escaping(Int)->Media) {
+         stickerSlots:Set<Int>=[],animatePreview:Bool=false,@ViewBuilder media:@escaping(Int)->Media) {
         self.recipe=recipe;self.store=store;self.paper=paper;self.filledSlots=filledSlots;self.catalogPoster=catalogPoster;self.media=media
-        self.stickerSlots=stickerSlots
+        self.stickerSlots=stickerSlots;self.animatePreview=animatePreview
     }
     @ViewBuilder var body:some View {
         if let design=recipe.noel {
             if catalogPoster,let image=UIImage(named:"Noel/"+design.id+"-poster.jpg") {
                 Image(uiImage:image).resizable().scaledToFit().accessibilityHidden(true)
             } else {
-                StudioLayeredPreview(recipe:recipe,design:design,paper:paper,filled:Set(filledSlots),media:media)
+                backdrop.overlay {
+                    StudioLayeredPreview(recipe:recipe,design:design,paper:paper,filled:Set(filledSlots),animate:animatePreview,media:media)
+                }.clipped()
             }
         } else if catalogPoster,let pet=recipe.petLife,PetLifeTemplate.assetsReady,UIImage(named:pet.posterName) != nil {
             Image(pet.posterName).resizable().scaledToFit()
@@ -754,7 +758,7 @@ struct StudioTemplateArt<Media:View>:View {
                 .accessibilityHidden(true)
         } else { liveArt }
     }
-    private var liveArt:some View {
+    private var backdrop:some View {
         Rectangle().fill(.clear).aspectRatio(paper.width/paper.height,contentMode:.fit)
             .overlay {
                 GeometryReader { proxy in
@@ -767,7 +771,9 @@ struct StudioTemplateArt<Media:View>:View {
                 }
                 .journalMaterial(recipe.paperMaterial,unit:1)
             }
-            .overlay {
+    }
+    private var liveArt:some View {
+        backdrop.overlay {
                 if let pet=recipe.petLife {
                     GeometryReader { proxy in
                         let unit=proxy.size.width/paper.width
@@ -1117,34 +1123,32 @@ private struct StudioLayeredPreview<Media:View>:View {
     let design:NoelDesign
     let paper:CGRect
     let filled:Set<Int>
+    let animate:Bool
     let media:(Int)->Media
 
     var body:some View {
-        StudioArtwork(recipe:recipe).aspectRatio(paper.width/paper.height,contentMode:.fit)
-            .overlay {
-                GeometryReader { proxy in
-                    let unit=proxy.size.width/paper.width
-                    let layers=Dictionary(uniqueKeysWithValues:recipe.generatedForeground(in:paper).map{($0.id,$0)})
-                    let slots=Dictionary(uniqueKeysWithValues:design.slots.enumerated().map{($0.element.id,$0.offset)})
-                    ZStack(alignment:.topLeading) {
-                        ForEach(design.nodes,id:\.id) { node in
-                            if let i=slots[node.id] {
-                                slotView(i,unit:unit)
-                            } else if let layer=layers[node.identity] {
-                                object(layer,unit:unit)
-                            }
-                        }
-                        if design.id=="noel-09",recipe.ornaments,filled.contains(0) {
-                            slotView(0,unit:unit).environment(\.studioPortraitPreview,true)
-                        }
-                    }.frame(width:proxy.size.width,height:proxy.size.height,alignment:.topLeading)
+        GeometryReader { proxy in
+            let unit=proxy.size.width/paper.width
+            let layers=Dictionary(uniqueKeysWithValues:recipe.generatedForeground(in:paper).map{($0.id,$0)})
+            let slots=Dictionary(uniqueKeysWithValues:design.slots.enumerated().map{($0.element.id,$0.offset)})
+            ZStack(alignment:.topLeading) {
+                ForEach(design.nodes,id:\.id) { node in
+                    if let i=slots[node.id] {
+                        slotView(i,unit:unit)
+                    } else if let layer=layers[node.identity] {
+                        object(layer,unit:unit)
+                    }
                 }
-            }.clipped()
+                if design.id=="noel-09",recipe.ornaments,filled.contains(0) {
+                    slotView(0,unit:unit).environment(\.studioPortraitPreview,true)
+                }
+            }.frame(width:proxy.size.width,height:proxy.size.height,alignment:.topLeading)
+        }
     }
     private func object(_ item:PersonalLayer,unit:CGFloat)->some View {
         let layer=(try? (recipe.initialTransform ?? StudioInstanceTransform()).applying(to:item)) ?? item
         let size=layer.logicalSize()
-        return PaperObjectArt(layer:layer,image:nil,unit:unit)
+        return PaperObjectArt(layer:layer,image:nil,unit:unit,playDecoration:animate)
             .frame(width:size.width*unit,height:size.height*unit)
             .rotationEffect(.degrees(layer.angle))
             .position(x:layer.at.x*340*unit,y:layer.at.y*340*unit)
@@ -1157,8 +1161,12 @@ private struct StudioLayeredPreview<Media:View>:View {
         let w=f.width*paper.width*tr.factor*unit,h=f.height*paper.height*tr.factor*unit
         return Group {
             if filled.contains(index) {
-                if spec.role == .sticker {media(index).frame(width:w,height:h)}
-                else {
+                if spec.role == .sticker {
+                    if animate,let loop=spec.loop {
+                        JournalAnimatedDecoration(recipe:JournalDecorationMotion(studio:loop,phase:Double(index%7)/7),
+                            playing:true,unit:unit) {media(index).frame(width:w,height:h)}
+                    } else {media(index).frame(width:w,height:h)}
+                } else {
                     media(index).frame(width:w,height:h).clipped()
                         .journalGrade(spec.grade)
                         .overlay(Color.black.opacity(spec.photoShade ?? 0))
@@ -1172,7 +1180,8 @@ private struct StudioLayeredPreview<Media:View>:View {
                             .font(.system(size:max(3,min(14,min(w,h)*0.28)))).foregroundStyle(.secondary)
                     }.frame(width:w,height:h)
             }
-        }.opacity(spec.opacity ?? 1)
+        }.scaleEffect(x:spec.flipX == true ? -1:1,y:spec.flipY == true ? -1:1)
+         .opacity(spec.opacity ?? 1)
          .rotationEffect(.degrees(spec.angle+tr.angle))
          .position(x:center.x*340*unit,y:center.y*340*unit)
     }

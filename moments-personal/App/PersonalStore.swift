@@ -4990,7 +4990,7 @@ final class PersonalStore: ObservableObject {
         source.studioAvailableIndices(for:recipe,usingInstance:false)
     }
 
-    private func studioArranged(_ recipe:MomentTemplate,item:PersonalLayer,index:Int,bounds:CGRect,defaults:[PageElementStyleProperty:Data]) throws -> PersonalLayer {
+    private func studioArranged(_ recipe:MomentTemplate,item:PersonalLayer,index:Int,bounds:CGRect,defaults:[PageElementStyleProperty:Data],previous:MomentTemplate?=nil) throws -> PersonalLayer {
         var result=try recipe.arranged(templateSubject(item),index:index,in:bounds)
         // Preserve explicit media appearance; only the destination slot's
         // geometry and compatible crop are allowed to override it.
@@ -5000,7 +5000,13 @@ final class PersonalStore: ObservableObject {
         result.shadow=item.shadow ?? result.shadow
         result.outlinePattern=item.outlinePattern ?? result.outlinePattern
         if item.isPhoto {
-            result.photoGrade=item.photoGrade ?? result.photoGrade
+            // Move a custom adjustment with its photo. A grade inherited from
+            // the old template is replaced by the destination's own recipe.
+            let inherited:Bool
+            if recipe.hasTypedSlots,let prior=previous,let i=item.studioSlotIndex,prior.slots.indices.contains(i) {
+                inherited=prior.slots[i].grade==item.photoGrade
+            } else {inherited=false}
+            if !inherited {result.photoGrade=item.photoGrade ?? result.photoGrade}
             result.photoFilter=item.photoFilter ?? result.photoFilter
             result.photoBrightness=item.photoBrightness ?? result.photoBrightness
             result.photoSaturation=item.photoSaturation ?? result.photoSaturation
@@ -5146,7 +5152,7 @@ final class PersonalStore: ObservableObject {
             placement=Array(zip(chosen,selected))
         }
         let byID=Dictionary(uniqueKeysWithValues:try placement.map { index,item in
-            var placed=try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:])
+            var placed=try studioArranged(recipe,item:item,index:index,bounds:bounds,defaults:next.elementStyleDefaults ?? [:],previous:source.studio)
             if let transform=next.studioInstanceTransform {placed=try transform.applying(to:placed)}
             placed.calendarSlotDate=nil;placed.calendarGeometryEdited=nil
             return (item.id,placed)
@@ -5568,12 +5574,16 @@ final class PersonalStore: ObservableObject {
         guard occupied.count<=1,occupied.allSatisfy({source.items[$0].studioMedia}) else{throw PersonalStorageError.invalid}
         let transform=source.studioInstanceTransform ?? StudioInstanceTransform()
         func place(_ item:PersonalLayer,_ slot:Int)throws->PersonalLayer {
-            try transform.applying(to:studioArranged(recipe,item:item,index:slot,bounds:paper,defaults:source.elementStyleDefaults ?? [:]))
+            try transform.applying(to:studioArranged(recipe,item:item,index:slot,bounds:paper,defaults:source.elementStyleDefaults ?? [:],previous:recipe))
         }
         var next=source
         next.items[fromIndex]=try place(source.items[fromIndex],target)
         if let other=occupied.first {
             next.items[other]=try place(source.items[other],origin)
+            if recipe.hasTypedSlots {next.items.swapAt(fromIndex,other)}
+        } else if recipe.hasTypedSlots {
+            let moved=next.items.remove(at:fromIndex)
+            next.insertStudioBoundMedia([moved])
         }
         // Retain the media ordering for unrelated items, while the moved
         // template members now follow their explicit visual slot order.
@@ -5581,7 +5591,6 @@ final class PersonalStore: ObservableObject {
             .sorted{($0.studioSlotIndex ?? 0)<($1.studioSlotIndex ?? 0)}.map(\.id)
         let boundIDs=Set(bound)
         var iterator=bound.makeIterator()
-        recipe.orderStudioArtwork(in:&next)
         next.studioMediaOrder=source.studioMediaCandidates.map{item in
             boundIDs.contains(item.id) ? iterator.next() ?? item.id:item.id
         }

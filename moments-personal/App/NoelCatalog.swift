@@ -287,3 +287,22 @@ extension MomentTemplate {
         for (before,after) in zip(members,sorted) {page.items[before.0]=after.2}
     }
 }
+
+extension PersonalPage {
+    func compatibleVacancies(target:Int?,sticker:Bool?=nil)->[Int] {
+        guard let studio else{return []}
+        return studioVacantIndices.filter { index in
+            if let target,index != target {return false}
+            return sticker.map{studio.fitsRole(index,sticker:$0)} ?? true
+        }
+    }
+
+    func compatibleTrayItems(_ items:[PersonalLayer],target:Int?)->[PersonalLayer] {
+        guard let studio else{return []}
+        let candidates=items.filter(\.studioMedia)
+        let available=compatibleVacancies(target:target)
+        guard studio.hasTypedSlots else{return Array(candidates.prefix(available.count))}
+        let plan=studio.routes(candidates.map(\.isSticker),available:available)
+        return candidates.enumerated().compactMap{plan[$0.offset] == nil ? nil:$0.element}
+    }
+}

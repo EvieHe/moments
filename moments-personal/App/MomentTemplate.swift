@@ -1301,7 +1301,7 @@ extension PersonalPage {
         }
         let slots=studioVacantIndices
         guard items.count<=slots.count else {throw PersonalStorageError.paperOverflow}
-        return try zip(slots,items).map { index,item in
+        return try zip(studio.targets(slots,for:items),items).map { index,item in
             let placed=try studio.arranged(item,index:index,in:bounds)
             return try (studioInstanceTransform ?? StudioInstanceTransform()).applying(to:placed)
         }

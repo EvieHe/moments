@@ -89,6 +89,14 @@ final class NoelTemplateTests:XCTestCase {
         var pinned=PersonalLayer(sticker:"photo",at:.center,kind:.photo)
         pinned.studioSlotIndex=plan[4]
         XCTAssertEqual(mixed.routes([false,true],available:ids,existing:[pinned],keep:true)[0],plan[4])
+        let empty=try mixed.apply(to:PersonalPage())
+        let cutout=PersonalLayer(sticker:"user",at:.center,kind:.sticker)
+        XCTAssertEqual(empty.compatibleTrayItems([pinned,cutout],target:plan[0]).map(\.id),[cutout.id])
+        let batch=try empty.studioBatch([cutout,pinned],fillTemplate:true)
+        XCTAssertEqual(batch.first?.studioSlotIndex,plan[0])
+        XCTAssertEqual(batch.last?.studioSlotIndex,plan[1])
+        XCTAssertEqual(empty.compatibleVacancies(target:nil,sticker:false).count,4)
+        XCTAssertEqual(empty.compatibleVacancies(target:nil,sticker:true).count,1)
         let legacy=MomentTemplate.builtIn(.coast)
         XCTAssertFalse(legacy.hasTypedSlots)
         XCTAssertTrue(legacy.fitsRole(0,sticker:true) && legacy.fitsRole(0,sticker:false))
@@ -133,5 +141,74 @@ final class NoelTemplateTests:XCTestCase {
         let light=try render(.white),dark=try render(.black)
         XCTAssertEqual(light.size,dark.size)
         XCTAssertNotEqual(try XCTUnwrap(light.pngData()),try XCTUnwrap(dark.pngData()))
+    }
+}
+
+extension NoelTemplateTests {
+    @MainActor func testMixedPageReopenReplacementShelfAndUndo() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=1;format.opaque=false
+        let size=CGSize(width:200,height:200)
+        func png(_ bounds:CGRect,_ color:UIColor)->Data {
+            UIGraphicsImageRenderer(size:size,format:format).pngData { context in
+                color.setFill();context.fill(bounds)
+            }
+        }
+        let original=png(CGRect(origin:.zero,size:size),.blue)
+        let tall=png(CGRect(x:70,y:12,width:40,height:160),.red)
+        let wide=png(CGRect(x:10,y:40,width:160,height:40),.green)
+        let store=PersonalStore(root:root)
+        let first=JournalLayoutPreparedMedia.sticker(.still(original:original,cutout:tall))
+        let second=JournalLayoutPreparedMedia.sticker(.still(original:original,cutout:wide))
+        let r=try recipe("noel-22")
+        let pageID=try store.createImportedPage([PickedPaperBackground(still:original,movie:nil)],
+            in:.diary,automatic:false,template:r,extracted:[first,second],mediaOrder:[1,0,2]).key
+        let before=store.displayPage(pageID)
+        XCTAssertEqual(before.offPaperMedia.count,1)
+        let target=try XCTUnwrap(before.items.first(where:{$0.isSticker}))
+        XCTAssertEqual(try XCTUnwrap(target.stickerAspect),0.25,accuracy:0.001)
+        XCTAssertEqual(target.decorationMotion?.studioLoop,.swing)
+        let photo=try XCTUnwrap(before.items.first(where:{$0.isPhoto}))
+        let slot=try XCTUnwrap(photo.studioSlotIndex)
+        XCTAssertThrowsError(try store.studioMovedMediaProposal(before,id:target.id,to:slot))
+        XCTAssertEqual(store.displayPage(pageID),before)
+        store.beginHistory()
+        try store.replaceWithReviewedSticker(second,target:target,day:pageID,expected:before)
+        let replaced=store.displayPage(pageID)
+        let layer=try XCTUnwrap(replaced.items.first(where:{$0.id==target.id}))
+        XCTAssertEqual(layer.at,target.at)
+        XCTAssertEqual(layer.decorationMotion,target.decorationMotion)
+        XCTAssertEqual(try XCTUnwrap(layer.stickerAspect),4,accuracy:0.001)
+        XCTAssertEqual(PersonalStore(root:root).displayPage(pageID),replaced)
+        try store.undoEdit()
+        XCTAssertEqual(store.displayPage(pageID),before)
+        try store.redoEdit()
+        XCTAssertEqual(store.displayPage(pageID),replaced)
+        let more=try store.studioProposal(recipe("noel-04"),source:replaced)
+        XCTAssertEqual(more.items.filter(\.isSticker).count,2)
+        XCTAssertTrue(more.offPaperMedia.isEmpty)
+    }
+
+    @MainActor func testSwapPreservesUserLayerOrderAndMovesOnlyCustomGrade() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let r=try recipe("noel-02")
+        var source=PersonalPage()
+        source.items=["one","two"].map{PersonalLayer(sticker:$0,at:.center,kind:.photo)}
+        var page=try r.apply(to:source)
+        let first=try XCTUnwrap(page.items.firstIndex(where:{$0.studioSlotIndex==0}))
+        let second=try XCTUnwrap(page.items.firstIndex(where:{$0.studioSlotIndex==1}))
+        let custom=ArtStudioColorGrade(brightness:22)
+        page.items[second].photoGrade=custom
+        let ornaments=page.items.indices.filter{page.items[$0].studioOrnament==true}
+        page.items.swapAt(try XCTUnwrap(ornaments.first),try XCTUnwrap(ornaments.last))
+        let next=try store.studioMovedMediaProposal(page,id:page.items[first].id,to:1)
+        XCTAssertEqual(next.items[first].photoGrade,custom)
+        XCTAssertEqual(next.items[second].photoGrade,r.slots[1].grade)
+        XCTAssertEqual(next.items[first].studioPhotoShade,r.slots[0].photoShade)
+        XCTAssertEqual(next.items.filter{!$0.hasMedia},page.items.filter{!$0.hasMedia})
     }
 }

@@ -924,6 +924,16 @@ struct JournalNewPageImportFlow:View {
             .accessibilityIdentifier(mode == .sticker ? "layout-import-stickers":"layout-import-photos")
     }
     private func visibleCapacity(_ template:MomentTemplate)->Int {
+        if template.hasTypedSlots {
+            let page=creationTemplateSource
+            let input=styleSubmission(.template,template:template)
+            let types=input.orderedStudioTypes
+            if let plan=try? store.creationTemplateSlotPlan(template,source:page,incomingCount:types.count,
+                types:types,liftable:input.liftableStudioInputs) {
+                if plan.incoming.count<types.count {return plan.incoming.count}
+                return max(0,store.studioAvailableSlots(template,source:page).count-plan.previous.count)
+            }
+        }
         guard let page=existingBaseline else{return template.capacity}
         let plan=try? store.creationTemplateSlotPlan(template,source:page,incomingCount:template.capacity)
         return plan?.incoming.count ?? 0
@@ -1625,7 +1635,7 @@ struct JournalNewPageImportFlow:View {
             return false
         })
         return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample,
-                                 stickerSlots:cutouts) { index in
+                                 stickerSlots:cutouts,animatePreview:creationScreen == .templatePreview) { index in
             if let offset=incoming[index] {
                 if monthMedia.indices.contains(offset) {
                     Group {

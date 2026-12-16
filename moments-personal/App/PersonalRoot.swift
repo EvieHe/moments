@@ -455,11 +455,11 @@ struct PersonalRoot: View {
     @State private var studioSlotDragTarget:Int?
     @EditorHeapState private var studioSlotDragSource:PersonalPage? = nil
     @GestureState private var studioSlotGestureActive=false
-    private var studioFillRemaining:Int? {
+    private var studioFillRemaining:Int? {studioFillCount(sticker:nil)}
+    private func studioFillCount(sticker:Bool?)->Int? {
         guard let day=studioFillDay,capture.route == .paper(day),let baseline=studioFillBaseline else{return nil}
-        let vacant=store.studioVacantSlots(in:studioDraft?.day==day ? studioDraft?.proposed ?? baseline:baseline)
-        if let studioFillSlot {return vacant.contains(studioFillSlot) ? 1:0}
-        return vacant.count
+        let sheet=studioDraft?.day==day ? studioDraft?.proposed ?? baseline:baseline
+        return sheet.compatibleVacancies(target:studioFillSlot,sticker:sticker).count
     }
     @State private var pendingDraftExit:(() -> Void)?
     @State private var confirmingDraftExit=false
@@ -494,7 +494,7 @@ struct PersonalRoot: View {
     @State private var calendarLayoutDay:String?
     @State private var calendarSlotImportTarget:String?
     private var explicitFillRemaining:Int? {
-        if let studioFillRemaining {return studioFillRemaining}
+        if let remaining=studioFillCount(sticker:layoutAfterPicker ? true:nil) {return remaining}
         if let group=directImportGroup,case .paper(let day)=capture.route {
             return max(0,12-store.displayPage(day).items.filter{$0.directLayoutGroup==group}.count)
         }
@@ -1679,8 +1679,8 @@ struct PersonalRoot: View {
                     }
                 }.padding(.horizontal,12)
             }.frame(height:52)
-            let eligible=media.filter(\.studioMedia)
-            let fillCount=min(eligible.count,studioFillDay==day ? (studioFillRemaining ?? 0):store.studioVacantSlots(in:store.displayPage(day)).count)
+            let eligible=store.displayPage(day).compatibleTrayItems(media,target:studioFillDay==day ? studioFillSlot:nil)
+            let fillCount=eligible.count
             if fillCount>0 {
                 Button(MomentL10n.format("Fill %lld template slots",Int64(fillCount))) {
                     perform {
@@ -1719,20 +1719,24 @@ struct PersonalRoot: View {
         let studio=AnyView(result.confirmationDialog(MomentL10n.text("Choose media"),isPresented:$studioFillChoice,titleVisibility:.visible) {
             if let day=studioFillDay {
                 let sheet=studioDraft?.proposed ?? store.displayPage(day)
-                let choices=studioFillSlot.map{[$0]} ?? sheet.studioVacantIndices
-                let wantsCutout = !choices.isEmpty && choices.allSatisfy{sheet.studio?.fitsRole($0,sticker:false)==false}
-                if studioDraft==nil,store.displayPage(day).offPaperMedia.contains(where:{$0.studioMedia}) {
+                let canUseSticker = !sheet.compatibleVacancies(target:studioFillSlot,sticker:true).isEmpty
+                let wantsCutout = canUseSticker && sheet.compatibleVacancies(target:studioFillSlot,sticker:false).isEmpty
+                if studioDraft==nil,!sheet.compatibleTrayItems(sheet.offPaperMedia,target:studioFillSlot).isEmpty {
                     Button(studioText("从本页素材区填充","Fill from this page")) {
                         layoutAfterPicker=false;librarySelection.removeAll();selectingLibrary=false
                         showsEditorSources=true;showsTrayStickers=false;palette=true
                     }
                 }
                 Button(MomentL10n.text("Photo library")) {beginPaperCapture(day,fromLibrary:true,intent:wantsCutout ? .extract:.originals,layoutDraftOnly:true)}
-                Button(studioText("从照片提取贴纸","Extract stickers from photos")) {beginPaperCapture(day,fromLibrary:true,intent:.extract,layoutDraftOnly:true)}
+                if canUseSticker {
+                    Button(studioText("从照片提取贴纸","Extract stickers from photos")) {beginPaperCapture(day,fromLibrary:true,intent:.extract,layoutDraftOnly:true)}
+                }
                 Button(MomentL10n.text("Live Photos")) {beginLivePhotoImport(layoutDraftOnly:true,extract:wantsCutout)}
                 Button(MomentL10n.text("Take photo")) {beginPaperCapture(day,intent:wantsCutout ? .extract:.originals,layoutDraftOnly:true)}
-                Button(MomentL10n.text("Choose from stickers")) {
-                    layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+                if canUseSticker {
+                    Button(MomentL10n.text("Choose from stickers")) {
+                        layoutAfterPicker=true;librarySelection.removeAll();selectingLibrary=true;palette=true
+                    }
                 }
             }
             Button(MomentL10n.text("Cancel"),role:.cancel) {clearStudioFill()}
@@ -9261,14 +9265,15 @@ struct PersonalRoot: View {
         let photosOnly=livePhotoImportPhotosOnly,extract=livePhotoImportExtract
         let handoff=paperLayoutImportHandoff(day:day,session:session)
         let remaining=directImportGroup.map{group in day.map{12-JournalDirectLayout.members(store.displayPage($0),group:group).count} ?? 12} ?? 12
-        let limit=replacement == nil ? max(1,min(extract ? 30:12,explicitFillRemaining ?? (extract ? 30:12),handoff == nil ? 30:remaining)):1
+        let matchingCount=studioFillCount(sticker:extract)
+        let limit=replacement == nil ? max(1,min(extract ? 30:12,matchingCount ?? explicitFillRemaining ?? (extract ? 30:12),handoff == nil ? 30:remaining)):1
         let group=directImportGroup
         let fixed=layoutImportEpoch != nil || group != nil
         let studioFill=studioFillDay==day && studioFillDay != nil
         let calendarFill=calendarDraft != nil && calendarLayoutDay==day
         let expectedStage=stagedLayoutMedia?.source,expectedStudio=studioDraft?.proposed,expectedCalendar=calendarDraft?.draftID
         let expectedSlot=studioFillSlot,expectedCalendarSlot=calendarSlotImportTarget
-        let reviewLimit=replacement != nil || expectedCalendarSlot != nil ? 1 : (fixed || studioFill || calendarFill ? max(1,min(12,remaining,explicitFillRemaining ?? 12)) : JournalFreeStickerImport.limit)
+        let reviewLimit=replacement != nil || expectedCalendarSlot != nil ? 1 : (fixed || studioFill || calendarFill ? max(1,min(12,remaining,matchingCount ?? explicitFillRemaining ?? 12)) : JournalFreeStickerImport.limit)
         let subjectCommit:(([JournalLayoutPreparedMedia])throws->Void)? = (extract || handoff != nil) ? {media in
             guard let day,let session,livePhotoImportSession==session,let baseline=livePhotoImportBaseline,
                   capture.route == .paper(day),editing,scenePhase == .active,(!privacyEnabled || unlocked),
@@ -9333,7 +9338,7 @@ struct PersonalRoot: View {
             },close:{if livePhotoImportSession==session || livePhotoImportSession==nil {livePhotoImportOpen=false}},
             requiresNotebook:false,mixed:mixed,limit:limit,photosOnly:photosOnly,onLayoutSelection:handoff,
             onSubjectSelection:subjectCommit,extractOnly:extract,subjectSelectionLimit:reviewLimit,
-            templateFillRemaining:studioFill ? studioFillRemaining:nil).tint(theme.ink)
+            templateFillRemaining:studioFill ? matchingCount:nil).tint(theme.ink)
     }
 
     private struct PaperLayoutImport {
