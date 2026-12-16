@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#f4eee7" />
+  <title>给姐姐的长情书 · Moments</title>
+  <style>
+    :root{
+      --paper:#f4eee7;--paper-2:#ece3d9;--ink:#2b2723;--muted:#756b62;
+      --line:rgba(43,39,35,.12);--card:rgba(255,255,255,.58);--accent:#8b5f57;
+      --shadow:0 18px 50px rgba(67,48,37,.08)
+    }
+    *{box-sizing:border-box}
+    html{scroll-behavior:smooth}
+    body{margin:0;background:
+      radial-gradient(circle at 15% 0%,rgba(255,255,255,.8),transparent 30%),
+      linear-gradient(180deg,var(--paper),#efe7df 62%,#e9ded3);
+      color:var(--ink);font-family:"Songti SC","Noto Serif SC","STSong",serif;min-height:100vh}
+    button,input,textarea{font:inherit}
+    button{cursor:pointer}
+    .shell{max-width:980px;margin:0 auto;padding:28px 20px 80px}
+    .topbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:44px}
+    .brand{font-size:14px;letter-spacing:.18em;color:var(--muted);text-transform:uppercase}
+    .nav{display:flex;gap:8px;flex-wrap:wrap}
+    .nav button,.ghost{border:1px solid var(--line);background:rgba(255,255,255,.38);color:var(--ink);
+      border-radius:999px;padding:9px 14px}
+    .nav button.active{background:var(--ink);color:white;border-color:var(--ink)}
+    .hero{padding:34px 0 46px;border-bottom:1px solid var(--line)}
+    .eyebrow{font-size:12px;letter-spacing:.18em;color:var(--muted);margin-bottom:12px}
+    h1{font-size:clamp(36px,6vw,72px);font-weight:500;line-height:1.06;margin:0 0 18px;letter-spacing:-.04em}
+    .hero p{max-width:680px;font-size:18px;line-height:1.9;color:#514941;margin:0}
+    .hero-meta{display:flex;gap:24px;flex-wrap:wrap;margin-top:28px;color:var(--muted);font-size:13px}
+    .section{display:none;padding-top:38px}.section.active{display:block}
+    .section-head{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:20px}
+    .section-head h2{font-size:28px;font-weight:500;margin:0}
+    .section-head p{margin:0;color:var(--muted);font-size:14px}
+    .timeline{display:grid;gap:18px}
+    .moment{background:var(--card);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.7);
+      box-shadow:var(--shadow);border-radius:22px;padding:24px}
+    .moment-top{display:flex;justify-content:space-between;gap:16px;align-items:start}
+    .date{font-size:12px;letter-spacing:.08em;color:var(--muted)}
+    .moment h3{font-size:22px;font-weight:500;margin:8px 0 10px}
+    .moment p{font-size:16px;line-height:1.9;margin:0;color:#4c443d;white-space:pre-wrap}
+    .tags{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+    .tag{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:6px 9px;color:var(--muted)}
+    .delete{border:0;background:none;color:#9a8178;padding:0;font-size:12px}
+    .composer{background:rgba(255,255,255,.56);border:1px solid rgba(255,255,255,.75);border-radius:24px;padding:24px;box-shadow:var(--shadow)}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+    label{display:block;font-size:12px;letter-spacing:.08em;color:var(--muted);margin-bottom:7px}
+    input,textarea{width:100%;border:1px solid var(--line);background:rgba(255,255,255,.55);border-radius:14px;padding:13px 14px;color:var(--ink);outline:none}
+    input:focus,textarea:focus{border-color:rgba(139,95,87,.45);box-shadow:0 0 0 3px rgba(139,95,87,.08)}
+    textarea{min-height:170px;resize:vertical;line-height:1.7}
+    .full{grid-column:1/-1}.actions{display:flex;justify-content:flex-end;margin-top:14px}
+    .primary{border:0;background:var(--ink);color:white;border-radius:999px;padding:12px 18px}
+    .letter{max-width:760px;margin:0 auto;background:rgba(255,255,255,.6);border:1px solid rgba(255,255,255,.8);
+      box-shadow:var(--shadow);border-radius:24px;padding:clamp(28px,6vw,64px)}
+    .letter-kicker{font-size:12px;letter-spacing:.16em;color:var(--muted)}
+    .letter h2{font-size:36px;font-weight:500;margin:10px 0 28px}
+    .letter-intro,.letter-block,.letter-outro{font-size:17px;line-height:2;color:#463f39}
+    .letter-block{margin:26px 0}.letter-date{font-size:12px;color:var(--muted);letter-spacing:.08em;margin-bottom:8px}
+    .empty{padding:34px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:18px}
+    footer{margin-top:48px;text-align:center;color:var(--muted);font-size:12px}
+    @media(max-width:680px){
+      .shell{padding:18px 14px 56px}.topbar{align-items:flex-start;flex-direction:column;margin-bottom:30px}
+      .grid{grid-template-columns:1fr}.full{grid-column:auto}.hero{padding-top:12px}.moment{padding:19px}
+      .section-head{align-items:flex-start;flex-direction:column}.letter{padding:28px 22px}
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <div class="topbar">
+      <div class="brand">Moments · for us</div>
+      <nav class="nav" aria-label="页面切换">
+        <button data-tab="timeline" class="active">小幸福</button>
+        <button data-tab="write">写下来</button>
+        <button data-tab="letter">长情书</button>
+      </nav>
+    </div>
+
+    <section class="hero">
+      <div class="eyebrow">一些很小，但我不想忘记的事</div>
+      <h1>给姐姐的长情书</h1>
+      <p>不是一次写完的一封信。是把一起吃过的饭、喝过的酒、睡得很香的夜晚、临时起意去看的演出，还有那些当时觉得很普通的小事，一点一点存下来。</p>
+      <div class="hero-meta">
+        <span id="count">0 个瞬间</span><span>从日常里慢慢长出来</span><span>只写真实发生过的事</span>
+      </div>
+    </section>
+
+    <section id="timeline" class="section active">
+      <div class="section-head"><div><h2>最近的小幸福</h2><p>按发生时间倒序排列</p></div></div>
+      <div id="timelineList" class="timeline"></div>
+    </section>
+
+    <section id="write" class="section">
+      <div class="section-head"><div><h2>今天想记什么</h2><p>先写事实，再写当时的感觉。</p></div></div>
+      <form id="momentForm" class="composer">
+        <div class="grid">
+          <div><label for="date">日期</label><input id="date" type="date" required /></div>
+          <div><label for="title">一句话标题</label><input id="title" placeholder="比如：海底捞、白葡萄酒和睡得香香的一晚" required /></div>
+          <div class="full"><label for="content">发生了什么</label><textarea id="content" placeholder="不用写得漂亮，写具体就好。" required></textarea></div>
+          <div><label for="mood">心情</label><input id="mood" placeholder="放松 / 开心 / 安稳" /></div>
+          <div><label for="tags">标签</label><input id="tags" placeholder="姐姐, 演出, 周末" /></div>
+        </div>
+        <div class="actions"><button class="primary" type="submit">存进我们的日子里</button></div>
+      </form>
+    </section>
+
+    <section id="letter" class="section">
+      <article class="letter">
+        <div class="letter-kicker">TO 姐姐</div>
+        <h2>这封信，我想写很久。</h2>
+        <p class="letter-intro">我发现真正让我觉得幸福的，很多都不是特别大的事情。它们往往很具体：某一顿饭、某一杯酒、某一个睡得很好的晚上、某一次一起出门，或者只是我终于把脑子放空了一会儿。</p>
+        <div id="letterBody"></div>
+        <p class="letter-outro">以后我还会继续往这里面写。不是为了证明我们有多轰轰烈烈，只是想把这些很小、很真的幸福留下来。</p>
+      </article>
+    </section>
+
+    <footer>Moments / Love Letter Prototype · data stays in this browser</footer>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "moments.loveletter.v1";
+    const seed = [
+      {
+        id:"2026-09-19-bika",
+        date:"2026-09-19",
+        title:"去看 BIKA 的演出",
+        content:"周六去看了 BIKA 的演出，放松了大脑。虽然有一点点没有提前到。",
+        mood:"放松",
+        tags:["演出","周末"]
+      },
+      {
+        id:"2026-09-18-sister",
+        date:"2026-09-18",
+        title:"海底捞、白葡萄酒和睡得香香的一晚",
+        content:"周五去姐姐那里，吃了海底捞，喝了白葡萄酒，睡得香香的。第二天白天也一直在睡觉。",
+        mood:"安稳",
+        tags:["姐姐","海底捞","白葡萄酒"]
+      }
+    ];
+
+    function load(){
+      try{
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        if(Array.isArray(saved) && saved.length) return saved;
+      }catch(e){}
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(seed));
+      return [...seed];
+    }
+
+    let moments = load();
+
+    const esc = (s="") => s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    const fmtDate = d => new Intl.DateTimeFormat("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"short"}).format(new Date(d+"T12:00:00"));
+    const sortMoments = () => [...moments].sort((a,b)=>b.date.localeCompare(a.date));
+
+    function renderTimeline(){
+      const list = document.querySelector("#timelineList");
+      document.querySelector("#count").textContent = moments.length + " 个瞬间";
+      if(!moments.length){ list.innerHTML = '<div class="empty">还没有记录。去写下第一个小幸福吧。</div>'; return; }
+      list.innerHTML = sortMoments().map(m => `
+        <article class="moment">
+          <div class="moment-top">
+            <div><div class="date">${esc(fmtDate(m.date))}</div><h3>${esc(m.title)}</h3></div>
+            <button class="delete" data-delete="${esc(m.id)}">删除</button>
+          </div>
+          <p>${esc(m.content)}</p>
+          <div class="tags">
+            ${m.mood ? `<span class="tag">${esc(m.mood)}</span>` : ""}
+            ${(m.tags||[]).map(t=>`<span class="tag">#${esc(t)}</span>`).join("")}
+          </div>
+        </article>`).join("");
+
+      list.querySelectorAll("[data-delete]").forEach(btn => btn.addEventListener("click",()=>{
+        moments = moments.filter(m=>m.id !== btn.dataset.delete);
+        persist();
+      }));
+    }
+
+    function renderLetter(){
+      const body = document.querySelector("#letterBody");
+      const sorted = [...moments].sort((a,b)=>a.date.localeCompare(b.date));
+      body.innerHTML = sorted.map(m=>`
+        <div class="letter-block">
+          <div class="letter-date">${esc(fmtDate(m.date))}</div>
+          <div>${esc(m.content)}</div>
+        </div>`).join("");
+    }
+
+    function persist(){
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(moments));
+      renderTimeline(); renderLetter();
+    }
+
+    document.querySelectorAll("[data-tab]").forEach(btn=>btn.addEventListener("click",()=>{
+      document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===btn));
+      document.querySelectorAll(".section").forEach(x=>x.classList.remove("active"));
+      document.querySelector("#"+btn.dataset.tab).classList.add("active");
+    }));
+
+    const dateInput = document.querySelector("#date");
+    dateInput.value = new Date().toISOString().slice(0,10);
+
+    document.querySelector("#momentForm").addEventListener("submit",e=>{
+      e.preventDefault();
+      const tags = document.querySelector("#tags").value.split(/[,，]/).map(s=>s.trim()).filter(Boolean);
+      moments.push({
+        id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
+        date: dateInput.value,
+        title: document.querySelector("#title").value.trim(),
+        content: document.querySelector("#content").value.trim(),
+        mood: document.querySelector("#mood").value.trim(),
+        tags
+      });
+      persist();
+      e.target.reset();
+      dateInput.value = new Date().toISOString().slice(0,10);
+      document.querySelector('[data-tab="timeline"]').click();
+    });
+
+    renderTimeline(); renderLetter();
+  </script>
+</body>
+</html>
