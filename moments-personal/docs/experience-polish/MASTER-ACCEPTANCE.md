@@ -917,3 +917,20 @@ Diary shelf opening (8–11s) and kitty reader after repeated turns (7–22s) bo
 ### Mainline P0 stability evidence retained at integration
 RPReplay_Final1797403206: diary shelf opening around 8s; card visible 9–10s; app leaves foreground around 11s. RPReplay_Final1797403268: kitty opens around 7s; reader and repeated turns 10–21s; app leaves foreground around 22s. No symbolicated .ips/JetsamEvent or exact installed build number provided; cause not yet established. Source fixes address a concrete high-risk allocation path: every reader asset formerly requested 1600px independently. Now choose actual displayed pixel tier, cap detail on dense pages, avoid retaining high-res source for small assets, clear offscreen reader state and caches under pressure, and fetch explicit original-photo detail on demand. Isolate read-only asset, adjacent page and ImageRenderer generic boundaries; guard duplicate rank keys rather than trap. Editor data, controls, z-order, motion and user steps unchanged. Regression unit test added; Release compile, crash reproduction and device trace pending. Status: mitigation source 1/1; verified crash fix 0/1. Do not claim resolved or publish an unverified build as stable.
 Follow-up: pressure eviction retains in-flight visible decoding; ported the independent rotated-artwork metadata boundary from feature commit 215b450 without merging experimental compositor or changing geometry. Both fixes require current-source device verification.
+
+
+### 手帐翻页及打开性能专项（2026-12-16）
+
+独立分支 `fix/notebook-turn-render-performance`；基线 `4f6421bf5f30a69624dbbbc9c234fd65cda5f413`。源码候选 `799cdf6949c9b6b8c757fc2632a5054ef087808c`。本轮不改变视觉参数、纸面画质、导航层级或存储格式。
+
+| 验收项 | 实现 | 自测执行 | 产品符合 | 验证边界 |
+|---|---|---|---|---|
+| CF-01-PERF-02 非首页冷打开直接准备记忆页，避免先挂载第一页附近；原生滚动定位成功、手指接管或有限超时后以真实偏移为准 | I | 待 | 待 | testNotebookPagerPrimesRememberedPageAndClearsPendingFocus；真机验证第 1/中间/末页、不同纸张比例、返回重新进入 |
+| CF-01-PERF-03 封面打开、内页放大及回退的冻结纸面内容与逐帧变换解耦，动态媒体环境与缓存版本仍生效 | I | 待 | 待 | NotebookFlightPaper；冷/热缓存、动态贴纸/Live Photo、反向接管与关闭的视觉连续性 |
+| CF-01-PERF-04 页面移动与贴纸惯性使用独立发布信号，零惯性平移不通知每个贴纸；固定结构和 Reduce Motion 保持 | I | 待 | 待 | testNotebookInertiaSignalIgnoresPurePageTranslation；全屏和卡片连续快翻、急停后贴纸不继续跳动 |
+| CF-01-PERF-05 转场期间优先可见资产解码，邻页推测性预取延至原生滚动与转场静止后，取消旧任务 | I | 待 | 待 | 冷缓存打开、快速正反翻页、长书、缓存压力与资产出现时机 |
+
+实现 4/4；执行通过 0/4；产品符合 0/4（均待验证，不把源码提交等同通过）。现有回归测试未删除。实际可感知优化程度必须在同一 iPhone、相同数据与构建配置下对比基线：Animation Hitches、Time Profiler、SwiftUI Updates、峰值内存，60Hz 帧预算 16.7ms / 120Hz 帧预算 8.3ms。关注首触到动画开始、冷/热打开、连续正反翻页、全屏查看与上滑返回；若仍有卡顿，按采样热点推进合成层/原生承载优化，不先假定渲染架构已彻底修复。本次新增用户步骤、入口、文案 0；旧行为不做产品取舍；未发布、未合并主开发分支。
+
+
+整合说明：以上历史候选已合入主开发线；浏览卡片保留潮汐分支的 CALayer driver、到达状态 admission 和全屏布局，独立惯性信号仅用于阅读层；新增记忆页初始定位时不提前触发到达动画。两边测试保留，整合后的 CI 与真机验收单独记录。

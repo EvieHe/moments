@@ -530,6 +530,34 @@ struct NotebookImmersivePageSurface:ViewModifier {
     }
 }
 
+/// Flight documents are frozen at admission. Reuse the same paper subtree
+/// while its transform changes, instead of diffing every layer on each tick.
+/// Playback environment and asset-local state remain independently live.
+@MainActor
+struct NotebookFlightPaper: View, Equatable {
+    let flightID: UUID
+    let day: String
+    let page: PersonalPage
+    let theme: PaperTheme
+    let store: PersonalStore
+    let mediaEpoch: UInt64
+    var playMedia = true
+    var playEffects = true
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.flightID == rhs.flightID && lhs.day == rhs.day &&
+        lhs.theme == rhs.theme && lhs.store === rhs.store &&
+        lhs.mediaEpoch == rhs.mediaEpoch && lhs.playMedia == rhs.playMedia &&
+        lhs.playEffects == rhs.playEffects
+    }
+
+    var body: some View {
+        JournalCoverPreview(day:day,page:page,theme:theme,store:store,fullPage:true,
+            playBackground:playMedia,playbackSurface:.notebookPager,
+            playForeground:playMedia,playAuthoredEffects:playEffects)
+    }
+}
+
 /// A single inert moving sheet for ordinary cover navigation. The actual
 /// destination canvas is already at its final geometry: capture and editing
 /// never inherit this animation's coordinate transform.
@@ -541,6 +569,7 @@ struct JournalCoverFlight: View, Animatable {
     let store: PersonalStore
     let source: CGRect
     let destination: CGRect
+    var flightID: UUID? = nil
     // Only the value-semantic animation scalar is nonisolated.
     // Reading the store and constructing the view remain on the main actor.
     nonisolated var progress: CGFloat
@@ -559,8 +588,17 @@ struct JournalCoverFlight: View, Animatable {
         let sourceRadius=sourcePresentation == .fullScreen ? 0:HomeVisualGeometry.paperRadius(width:source.width)
         let destinationRadius:CGFloat=page.paperRatio == nil ? 0:HomeVisualGeometry.paperRadius(width:destination.width,reading:1)
         let radius: CGFloat = (sourceRadius*(1-q)+destinationRadius*q)/max(0.01,min(sx,sy))
-        JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true,playBackground:true,playbackSurface:.notebookPager)
+        Group {
+            if let flightID {
+                NotebookFlightPaper(flightID:flightID,day:day,page:page,theme:theme,store:store,
+                    mediaEpoch:store.previewCacheEpoch).equatable()
+            } else {
+                JournalCoverPreview(day:day,page:page,theme:theme,store:store,fullPage:true,
+                    playBackground:true,playbackSurface:.notebookPager)
+            }
+        }
             .frame(width:base.width,height:base.height)
+
             .modifier(NotebookPaperEdge(radius:radius,depth:1-q))
             .scaleEffect(x:sx,y:sy)
             .position(x:destination.midX,y:destination.midY)

@@ -3,6 +3,42 @@ import SwiftUI
 @testable import MomentsPersonal
 
 final class JournalMotionTests: XCTestCase {
+    @MainActor func testNotebookInertiaSignalIgnoresPurePageTranslation() {
+        let signal=NotebookLayerInertiaSignal()
+        signal.update(displacement:0,position:3)
+        XCTAssertEqual(signal.sample, .init())
+        signal.update(displacement:4,position:3)
+        XCTAssertEqual(signal.sample.displacement,4)
+        XCTAssertEqual(signal.sample.position,3)
+        signal.update(displacement:4,position:3.5)
+        XCTAssertEqual(signal.sample.position,3.5)
+        signal.update(displacement:0,position:9)
+        XCTAssertEqual(signal.sample, .init())
+        let reader=NotebookReaderMotion()
+        reader.update(offset:150,inertia:0)
+        XCTAssertEqual(reader.layerInertia.sample, .init())
+        reader.update(offset:155,inertia:2)
+        XCTAssertEqual(reader.layerInertia.sample.displacement,2)
+        reader.reset()
+        XCTAssertEqual(reader.layerInertia.sample, .init())
+    }
+
+    @MainActor func testNotebookPagerPrimesRememberedPageAndClearsPendingFocus() {
+        let pager=NotebookPagerMotion()
+        pager.primeInitialPage(index:27)
+        XCTAssertEqual(pager.sample.position,27)
+        XCTAssertEqual(pager.window.position,27)
+        XCTAssertTrue(pager.isScrolling)
+        XCTAssertFalse(pager.canPrepare(index:27))
+        XCTAssertEqual(pager.layerDriver.sample, .init())
+        XCTAssertNil(pager.window.arrivalIndex)
+        pager.stop()
+        XCTAssertFalse(pager.isScrolling)
+        pager.primeInitialPage(index:0)
+        XCTAssertEqual(pager.window.position,0)
+        pager.stop()
+    }
+
     @MainActor func testNotebookPlaybackContinuityIsScopedAndResetsOnlyOnSessionEnd() {
         let state=NotebookPlaybackContinuity()
         let pageA=NotebookPlaybackScope(continuity:state,page:"a")
