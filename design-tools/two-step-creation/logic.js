@@ -161,13 +161,14 @@ function v4Engine(seed=[]){
  const assetName=k=>names[k]||"导入照片";
  const isSticker=k=>S.library.includes(k)||isCut(k), getPhotoIds=()=>[...photos,...Object.keys(G).filter(k=>k.startsWith("user-"))];
  const qMedia=()=>q()?.media||[];
- const session=(origin,route,opts={})=>{returnHome=homeTab;E.start(origin,route,{month:dateMonth,day:dateDay,book:homeBook||lastBook,...opts});render()};
- const go=r=>{E.push(r);render()}, close=()=>{E.cancel();homeTab=returnHome;render()}, back=()=>{E.back();render()};
+ const clearNotice=()=>{clearTimeout(noticeTimer);$("#toast").hidden=true};
+ const session=(origin,route,opts={})=>{clearNotice();returnHome=homeTab;E.start(origin,route,{month:dateMonth,day:dateDay,book:homeBook||lastBook,...opts});render()};
+ const go=r=>{E.push(r);render()}, close=()=>{clearNotice();E.cancel();homeTab=returnHome;render()}, back=()=>{E.back();render()};
  function actionRow(a,t,k){return B(a,`<span>${icon(k)} ${esc(t)}</span>${icon("arrow",16)}`)}
  function cards(kinds,action,opts={}){return `<div class="works">${kinds.map(k=>B(action+":"+k,`<canvas data-paper="${k}" data-preview="${opts.catalog?"catalog":"session"}"></canvas><span class="under">${esc(name(k))}${icon("arrow",13)}</span>`,"variant")).join("")}</div>`}
  function tabs(items,selected,action){return `<div class="pickswitch">${items.map(([v,t])=>txt(action+":"+v,t,v===selected?"picked":"")).join("")}</div>`}
  function gridItems(items,selected,action){return `<div class="pick">${items.map(k=>B(action+":"+k,`${G[k]?pic(k,assetName(k)):""}${selected.includes(k)?`<span class="v4-check">${selected.indexOf(k)+1}</span>`:""}`,`pic ${isSticker(k)?"cut":""} ${selected.includes(k)?"v4-chosen":""}`,assetName(k))).join("")}</div>`}
- function sheet(label,body,foot=""){veil.hidden=false;veil.innerHTML=`<section class="sheet" role="dialog" aria-label="${esc(label)}"><div class="handle"></div><header class="sheetHeader">${I("back","back","返回")}<strong>${esc(label)}</strong>${I("cancel","close","关闭")}</header><div class="scroll">${body}</div>${foot}</section>`}
+ function sheet(label,body,foot=""){veil.hidden=false;veil.innerHTML=`<section class="sheet" role="dialog" aria-label="${esc(label)}"><div class="handle"></div><header class="sheetHeader">${S.stack.length?I("back","back","返回"):"<span></span>"}<strong>${esc(label)}</strong>${I("cancel","close","关闭")}</header><div class="scroll">${body}</div>${foot}</section>`}
  const footer=(a,t,disabled=false)=>`<div class="choiceFoot"><span>${qMedia().length?`已选 ${qMedia().length}`:""}</span><button data-do="${a}" ${disabled?"disabled":""} class="v4-primary">${esc(t)} ${icon("arrow",14)}</button></div>`;
  function draw(canvas,kind,media,opts={}){
   const marks=opts.marks||{}, o={kind,asset:media[0],month:opts.month||dateMonth,day:opts.day||dateDay,records:{...marks},book:opts.book||"日记本",zoom:1};
@@ -179,7 +180,7 @@ function v4Engine(seed=[]){
   if(kind==="free"){media.forEach((k,i)=>{let n=Math.min(i,10),w=media.length===1?290:158,h=media.length===1?380:172;imageAt(k,(W-w)/2+n*6-30*(media.length>1),(H-h)/2+n*6-30*(media.length>1),w,h,false)});return}
   let n=media.length, variant=Number(kind.slice(-1)),cols=n===1?1:variant===1?Math.min(3,n):n<=4?2:3,rows=Math.ceil(n/cols);
   if(variant===2&&n>=2){imageAt(media[0],12,12,336,220,!isSticker(media[0]));let col=Math.min(3,n-1),row=Math.ceil((n-1)/col),w=(336-(col-1)*8)/col,h=(228-(row-1)*8)/row;media.slice(1).forEach((k,i)=>imageAt(k,12+i%col*(w+8),240+Math.floor(i/col)*(h+8),w,h,!isSticker(k)));return}
-  let w=(336-(cols-1)*8)/cols,h=(456-(rows-1)*8)/rows;media.forEach((k,i)=>imageAt(k,12+i%cols*(w+8),12+Math.floor(i/cols)*(h+8),w,h,!isSticker(k)));
+  let h=(456-(rows-1)*8)/rows;media.forEach((k,i)=>{let row=Math.floor(i/cols),inRow=Math.min(cols,n-row*cols),w=(336-(inRow-1)*8)/inRow;imageAt(k,12+i%cols*(w+8),12+row*(h+8),w,h,!isSticker(k))});
  }
  function calendarOptions(){return q().origin==="month"&&Object.keys(q().marks).length?["quiet","grid","blue"]:["quiet","grid","blue"]}
  function previewMedia(k,catalog=false){
@@ -191,7 +192,7 @@ function v4Engine(seed=[]){
  function home(){
   const list=dayItems(),current=list[Math.min(focus,Math.max(0,list.length-1))], prev=list[focus-1]||Object.values(days()).flat().find(k=>k!==current),next=list[focus+1]||Object.values(days()).flat().reverse().find(k=>k!==current);
   const nd=new Date(2026,dateMonth,0).getDate(),off=new Date(2026,dateMonth-1,1).getDay();
-  return `<div class="home"><div class="toprow">${B("month-prev",icon("back"),"tap","上月")}<span class="date"><b>${pad(dateMonth)}</b> / 2026</span>${B("month-next",icon("arrow"),"tap","下月")}<span class="flex"></span>${B("month-create",icon("calendar",17)+" 做月历","little")}</div><div class="week">${["S","M","T","W","T","F","S"].map(t=>`<span>${t}</span>`).join("")}</div><div class="grid" id="calendar-grid">${Array.from({length:off},()=>"<span></span>").join("")}${Array.from({length:nd},(_,i)=>{let d=i+1,k=days()[d]?.[0];return B("day:"+d,k?`<i>${d}</i>${pic(k)}`:String(d),`day ${k?"mark":""} ${dateDay===d?"on":""}`,`${dateMonth}月${d}日`)}).join("")}</div><section class="focus"><div class="ribbon" id="daily-ribbon">${prev?B("focus-prev",pic(prev),"side","上一贴纸"):""}${current?B("daily-open",pic(current),"main","查看每日贴纸"):B("daily-add",icon("plus",44),"main","添加每日贴纸")}${next?B("focus-next",pic(next),"side next","下一贴纸"):""}</div><div class="flowrow">${I("daily-add","plus","添加每日贴纸")}<span class="num">${pad(dateMonth)}.${pad(dateDay)}</span><i></i>${B("daily-create",icon("book",17)+" 做手帐")}</div></section><div class="list v4-books">${books.map(k=>actionRow("book:"+k,k,"book")).join("")}</div></div>`
+  return `<div class="home"><div class="toprow">${B("month-prev",icon("back"),"tap","上月")}<span class="date"><b>${pad(dateMonth)}</b> / 2026</span>${B("month-next",icon("arrow"),"tap","下月")}<span class="flex"></span>${B("month-create",icon("calendar",17)+" 做月历","little")}</div><div class="week">${["S","M","T","W","T","F","S"].map(t=>`<span>${t}</span>`).join("")}</div><div class="grid" id="calendar-grid">${Array.from({length:off},()=>"<span></span>").join("")}${Array.from({length:nd},(_,i)=>{let d=i+1,k=days()[d]?.[0];return B("day:"+d,k?`<i>${d}</i>${pic(k)}`:String(d),`day ${k?"mark":""} ${dateDay===d?"on":""}`,`${dateMonth}月${d}日`)}).join("")}</div><section class="focus"><div class="ribbon" id="daily-ribbon">${prev?B("focus-prev",pic(prev),"side","上一贴纸"):""}${current?B("daily-open",pic(current),"main","查看每日贴纸"):B("daily-add",icon("plus",44),"main","添加每日贴纸")}${next?B("focus-next",pic(next),"side next","下一贴纸"):""}</div><div class="flowrow">${I("daily-add","plus","添加每日贴纸")}${B(current?"daily-open":"daily-add",`${pad(dateMonth)}.${pad(dateDay)} ${icon("arrow",12)}`,"num","查看每日记录")}<i></i>${B("daily-create",icon("book",17)+" 做手帐")}</div></section><div class="list v4-books">${books.map(k=>actionRow("book:"+k,k,"book")).join("")}</div></div>`
  }
  function library(){return `<div class="home"><header class="toprow"><strong>Stickers</strong><span class="flex"></span>${I("library-add","plus","添加贴纸")}</header>${gridItems(S.library,librarySel,"lib-select")}<div class="choiceFoot">${txt("lib-clear","取消")}${txt("lib-create","贴到手帐","v4-primary")}</div></div>`}
  function daily(){return `<div class="home"><header class="toprow">${I("home","back","返回")}<strong>${dateMonth}.${dateDay}</strong><span class="flex"></span>${I("daily-add","plus","添加每日贴纸")}</header>${gridItems(dayItems(),selectedDaily,"daily-select")}<div class="choiceFoot">${txt("daily-clear","取消")}${txt("daily-create","生成手帐","v4-primary")}</div></div>`}
@@ -226,7 +227,7 @@ function v4Engine(seed=[]){
   }else if(r==="newbook"){
    sheet("新建手帐本",'<div class="list"><input id="v4-book-name" placeholder="名称" maxlength="30" style="padding:12px;border:1px solid #ccd3ca;border-radius:10px;font:inherit"></div>',footer("save-book","确定"))
   }else if(r==="result"||r==="editor"){
-   dock.hidden=true;let p=S.active;root.innerHTML=`<div class="result"><header class="resultHeader">${I(r==="editor"?"result-return":"result-close","back","返回")}<strong>${esc(p.book)}</strong>${I("share","share","分享")}</header><div class="fullpaper"><canvas id="result-paper" data-paper="${p.kind}" data-preview="result"></canvas></div>${r==="result"?`<div class="actions">${B("editor",icon("pen",17)+" 编辑")}${B("share",icon("share",17)+" 分享")}</div>`:""}</div>`
+   dock.hidden=true;let p=S.active;root.innerHTML=`<div class="result"><header class="resultHeader">${I(r==="editor"?"result-return":"result-close","back","返回")}<strong>${esc(p.book)}</strong>${I("share","share","分享")}</header><div class="fullpaper"><canvas id="result-paper" data-paper="${p.kind}" data-preview="result"></canvas></div>${r==="result"?`<div class="actions">${B("editor",icon("pen",17)+" 编辑")}</div>`:""}</div>`
   }
   paint();
   $$("aside .switch button").forEach(b=>b.classList.toggle("active",b.dataset.do===(isNew?"new":"regular")));
@@ -239,14 +240,14 @@ function v4Engine(seed=[]){
   if(kind==="blank")t.media=[];
   if(isCal(kind)&&!Object.keys(t.marks).length&&kind!=="hero")t.marks=Object.fromEntries(t.media.slice(0,31).map((k,i)=>[i+1,k]));
   const p=E.commit(kind,caps[kind]??Infinity);
-  if(p){lastBook=t.book;render()}else note("未生成，保留选材后重试")
+  if(p){clearNotice();lastBook=t.book;render()}else note("未生成，保留选材后重试")
  }
  function review(mode){reviewMode=mode;reviewCandidates=qMedia().map((k,i)=>isSticker(k)?k:stickerSeed[i%stickerSeed.length]).filter((v,i,a)=>a.indexOf(v)===i);reviewSelection=[...reviewCandidates];go("review")}
  function handle(raw){
   const [a,...parts]=raw.split(":"),v=parts.join(":"),t=q();
   switch(a){
-   case "regular":case "new":isNew=a==="new";for(const k of Object.keys(recordsV))delete recordsV[k];if(!isNew)Object.assign(recordsV,JSON.parse(JSON.stringify(initialRecords)));S.library=isNew?[]:[...stickerSeed];S.pages=[];S.next=0;S.active=null;failure=[];books.splice(0,books.length,"日记本","生活手帐");homeTab="home";homeBook=null;lastBook="日记本";dateMonth=12;dateDay=16;focus=0;selectedDaily=[];librarySel=[];E.cancel();render();return;
-   case "reset":case "home":E.cancel();homeTab="home";homeBook=null;render();return;
+   case "regular":case "new":clearNotice();isNew=a==="new";for(const k of Object.keys(recordsV))delete recordsV[k];if(!isNew)Object.assign(recordsV,JSON.parse(JSON.stringify(initialRecords)));S.library=isNew?[]:[...stickerSeed];S.pages=[];S.next=0;S.active=null;failure=[];books.splice(0,books.length,"日记本","生活手帐");homeTab="home";homeBook=null;lastBook="日记本";dateMonth=12;dateDay=16;focus=0;selectedDaily=[];librarySel=[];E.cancel();render();return;
+   case "reset":case "home":clearNotice();E.cancel();homeTab="home";homeBook=null;render();return;
    case "library":E.cancel();homeTab="library";homeBook=null;render();return;
    case "month-prev":case "month-next":dateMonth=Math.max(1,Math.min(12,dateMonth+(a==="month-prev"?-1:1)));dateDay=Math.min(dateDay,new Date(2026,dateMonth,0).getDate());focus=0;selectedDaily=[];break;
    case "day":dateDay=Number(v);focus=0;selectedDaily=[];break;

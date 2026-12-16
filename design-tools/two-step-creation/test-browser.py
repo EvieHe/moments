@@ -67,6 +67,8 @@ with sync_playwright() as pw:
     assert not errors, errors
     p.set_viewport_size({"width":375,"height":667})
     click("plus"); expect(p.get_by_role("dialog",name="创作")).to_be_visible()
+    assert p.locator("#veil [data-do=back]").count()==0
+    assert p.locator("#toast").is_hidden()
     assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
     p.screenshot(path=str(path.with_name("v4-narrow.png")))
     print("PASS A15 narrow dialog smoke (not native performance)")
