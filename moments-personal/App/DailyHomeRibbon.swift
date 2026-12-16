@@ -111,14 +111,15 @@ enum DailyRibbonGeometry {
     // copy, translate it back into the viewport or compress the x stride.
     static func depth(center:CGFloat, viewport:CGFloat, cellWidth:CGFloat)->Depth {
         let d=focusDistance(center:center,viewport:viewport)
-        // Reference distance is in .232-width strides; preserve the real
-        // viewport edge fade instead of modulo-wrapping the user's records.
-        let a=d/0.464
-        let edge=smooth(min(1,max(0,(d-0.82)/0.18)))
-        let scale=max(0.35,1-0.30*a)
-        let alpha=max(0,1-0.37*a-0.038*a*a)
+        // Adapt to density without compressing the horizontal stride.
+        // One neighbor at the default density is ~71% of the central tile.
+        let adjacent = min(0.74, max(0.42, 2*(cellWidth+10)/max(1,viewport)))
+        let distance = d / adjacent
+        let edge = smooth((d-0.78)/0.22)
+        let scale = max(0.40,1-0.29*distance)
+        let alpha = max(0.12,1-0.38*distance)
         return Depth(scale:scale+(0.35-scale)*edge,
-                     opacity:Double(alpha*(1-edge)),y:6*a+(18-6*a)*edge)
+                     opacity:Double(alpha*(1-edge)),y:7*distance+(18-7*distance)*edge)
     }
     static let edgeInset:CGFloat=24
     static func contentWidth(count:Int,cellWidth:CGFloat,spacing:CGFloat)->CGFloat {
@@ -132,12 +133,12 @@ enum DailyRibbonGeometry {
     // The adjacent day has a real row, not a collapsed overflow stack.
     // At rest only its closest record peeks into the side gutter.
     static func neighborTranslation(direction:Int,first:CGFloat,last:CGFloat,viewport:CGFloat,cellWidth:CGFloat)->CGFloat {
-        let peek=min(28,max(12,cellWidth*0.42))
+        let peek=min(edgeInset-2,max(12,cellWidth*0.42))
         return direction<0 ? peek-last : viewport-peek-first
     }
     static func rowHeight(viewport:CGFloat,density:Double,spacing:CGFloat,inset:CGFloat)->CGFloat {
         let cell=cellWidth(viewport:max(1,viewport-2*inset),density:density,spacing:spacing)
-        return max(max(116,viewport*0.42),min(216,cell+32))
+        return max(max(108,min(172,viewport*0.36)),min(216,cell+28))
     }
     static func snap(proposed: CGFloat, viewport: CGFloat, content: CGFloat,
                      cellWidth: CGFloat, spacing: CGFloat, inset: CGFloat) -> CGFloat {
@@ -475,7 +476,7 @@ struct DailyHomeRibbon: View {
             // adding an opaque background card or duplicating real stickers.
             Color.clear
             if !records.isEmpty {
-                Ellipse().fill(RadialGradient(colors: [.black.opacity(0.24), .clear], center: .center, startRadius: 0, endRadius: width*0.18))
+                Ellipse().fill(RadialGradient(colors: [.black.opacity(0.145), .clear], center: .center, startRadius: 0, endRadius: width*0.18))
                     .frame(width: width*0.38, height: width*0.04)
                     .blur(radius: 3)
                     .position(x: width/2, y: rowHeight-width*0.035)

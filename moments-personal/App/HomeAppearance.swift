@@ -33,8 +33,8 @@ struct HomeAppearance: Codable, Equatable {
     var calendarPanelOpacity: Double?
     var calendarDayOpacity: Double?
     var calendarDayShape: HomeDayShape?
-    var panelOpacity: Double { calendarPanelOpacity ?? (calendar == .original ? 0.48 : 0) }
-    var dayOpacity: Double { calendarDayOpacity ?? (calendar == .original ? 0.40 : calendar == .soft ? 0.21 : 0) }
+    var panelOpacity: Double { calendarPanelOpacity ?? (calendar == .original ? (source == .original ? 0.28 : 0.48) : 0) }
+    var dayOpacity: Double { calendarDayOpacity ?? (calendar == .original ? (source == .original ? 0.12 : 0.40) : calendar == .soft ? 0.21 : 0) }
     var dayShape: HomeDayShape { calendarDayShape ?? .rounded }
     var valid: Bool {
         color.valid && (material?.valid ?? true) && (photo?.valid ?? true) &&
@@ -85,6 +85,7 @@ struct HomeAppearanceSurface: View {
     let store: PersonalStore
     let play: Bool
     var nativeVideoAllowed=false
+    var library=false
     // Keep the scenery independent of the scroll observer.
     var body: some View {
         GeometryReader { geometry in
@@ -105,7 +106,7 @@ struct HomeAppearanceSurface: View {
                 } else if appearance.source == .solid {
                     appearance.color.color
                 } else {
-                    Color(red: 0.997, green: 0.991, blue: 0.979)
+                    DecemberMistSurface(library:library)
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -117,9 +118,31 @@ struct HomeAppearanceSurface: View {
     }
 }
 
-/// A thin, continuous native-style card shell shared by automatic and
-/// user-authored covers. User-selected artwork/material remains independent
-/// of the chrome; no simulated spine, stacked boards or cream page block.
+/// Precomposed, local UI artwork. A mild lower wash keeps shelf text
+/// readable over both the treetops and the mist as the user scrolls.
+struct DecemberMistSurface: View {
+    var library = false
+    var body: some View {
+        GeometryReader { geo in
+            Image(decorative:"DecemberMist")
+                .resizable().scaledToFill()
+                .frame(width:geo.size.width,height:geo.size.height)
+                .clipped()
+                .overlay {
+                    if library { Color.white.opacity(0.67) }
+                    else {
+                        LinearGradient(stops:[.init(color:.clear,location:0.50),
+                            .init(color:.white.opacity(0.19),location:0.71),
+                            .init(color:.white.opacity(0.58),location:0.87)],
+                            startPoint:.top,endPoint:.bottom)
+                    }
+                }
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// Same trim for automatic, material and custom covers, including their
+/// settings previews. No decoration becomes part of the underlying artwork.
 struct NotebookBindingSurface<Front:View>:View {
     let front:(CGSize)->Front
     init(@ViewBuilder front:@escaping (CGSize)->Front) {self.front=front}
@@ -127,17 +150,32 @@ struct NotebookBindingSurface<Front:View>:View {
         GeometryReader { geometry in
             let size=CGSize(width:max(1,geometry.size.width),height:max(1,geometry.size.height))
             let radius=HomeVisualGeometry.cardCornerRadius(width:size.width)
-            let shell=RoundedRectangle(cornerRadius:radius,style:.continuous)
+            let spine = radius * 0.58
+            let shell=UnevenRoundedRectangle(topLeadingRadius:spine,bottomLeadingRadius:spine,
+                                             bottomTrailingRadius:radius,topTrailingRadius:radius,style:.continuous)
+            let thickness = min(4,max(1,size.width*0.023))
             front(size)
                 .frame(width:size.width,height:size.height)
-                .clipShape(shell)
                 .overlay {
-                    shell.strokeBorder(Color.white.opacity(0.46),lineWidth:0.7)
-                        .allowsHitTesting(false)
+                    LinearGradient(stops:[
+                        .init(color:.black.opacity(0.13),location:0),
+                        .init(color:.white.opacity(0.12),location:0.03),
+                        .init(color:.clear,location:0.05),
+                        .init(color:.black.opacity(0.12),location:0.067),
+                        .init(color:.white.opacity(0.20),location:0.076),
+                        .init(color:.clear,location:0.09),
+                        .init(color:.clear,location:0.96),
+                        .init(color:.black.opacity(0.065),location:1)
+                    ],startPoint:.leading,endPoint:.trailing)
+                    .allowsHitTesting(false)
                 }
+                .clipShape(shell)
+                .overlay { shell.strokeBorder(Color.white.opacity(0.46),lineWidth:0.7).allowsHitTesting(false) }
                 .background {
-                    shell.fill(Color.white)
-                        .shadow(color:.black.opacity(0.10),radius:9,x:0,y:4)
+                    shell.fill(Color(red:0.96,green:0.95,blue:0.91))
+                        .overlay {shell.strokeBorder(Color.black.opacity(0.16),lineWidth:0.65)}
+                        .offset(x:thickness*0.28,y:thickness)
+                        .shadow(color:.black.opacity(0.17),radius:9,x:1,y:6)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
         }.aspectRatio(3.0/4.0,contentMode:.fit)
@@ -499,20 +537,57 @@ struct NotebookCoverAppearanceEditor: View {
 }
 
 
+struct NotebookShelfCaption: View {
+    let name: String
+    let count: Int
+    let ink: Color
+    @Environment(\.dynamicTypeSize) private var size
+    var body: some View {
+        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment:.leading,spacing:3))
+            : AnyLayout(HStackLayout(alignment:.firstTextBaseline,spacing:4))
+        layout {
+            Text(name).font(MomentSpaceTypography.item)
+                .lineLimit(size.isAccessibilitySize ? 2:1)
+                .frame(maxWidth:.infinity,alignment:.leading)
+            Text(MomentL10n.format(count == 1 ? "%lld page":"%lld pages",Int64(count)))
+                .font(MomentSpaceTypography.metadata).opacity(0.84).lineLimit(1).minimumScaleFactor(0.78)
+                .layoutPriority(1)
+        }.padding(.horizontal,3).foregroundStyle(ink)
+    }
+}
+
+struct HomeDayNumber: View {
+    let number: String
+    let today: Bool
+    let ink: Color
+    let marked: Bool
+    var body: some View {
+        Text(number)
+            .font(.system(size:marked ? 10:13, weight:today ? .semibold:.regular))
+            .monospacedDigit()
+            .foregroundStyle(today ? Color.white:ink.opacity(marked ? 0.94:0.86))
+            .frame(minWidth:today ? (marked ? 18:25):nil,
+                   minHeight:today ? (marked ? 18:25):nil)
+            .background { if today { Circle().fill(MomentGlassChrome.ink) } }
+            .padding(.leading,marked ? (today ? 1:4):0)
+            .padding(.top,marked ? (today ? 1:4):0)
+    }
+}
+
 // Shared space typography and control vocabulary. The paper artwork and
 // editor font choices remain independent of the app's chrome.
 enum MomentSpaceTypography {
     static let title=Font.largeTitle.weight(.semibold)
     static let section=Font.title3.weight(.semibold)
     static let item=Font.subheadline.weight(.medium)
-    static let metadata=Font.caption2
+    static let metadata=Font.caption.monospacedDigit()
 }
 
 /// Glass is an interactive background, never a tint/opacity on the label
 /// or sticker artwork. A light local backing makes the dark ink independent
 /// of pastel themes and arbitrary photographic backgrounds.
 enum MomentGlassChrome {
-    static let ink=Color(red:36/255,green:41/255,blue:39/255)
+    static let ink=Color(red:24/255,green:46/255,blue:45/255)
     static let backing=Color.white
 }
 
@@ -523,7 +598,7 @@ struct MomentGlassCapsule:View {
     let reducedTransparency:Bool
     var body:some View {
         Capsule()
-            .fill(MomentGlassChrome.backing.opacity(reducedTransparency ? 1:0.62))
+            .fill(MomentGlassChrome.backing.opacity(reducedTransparency ? 1:0.53))
             .background {
                 if !reducedTransparency {Capsule().fill(.ultraThinMaterial)}
             }
@@ -560,7 +635,7 @@ struct MomentGlassSelectionIndicator:View {
     let nativeGlass:Bool
     @ViewBuilder var body:some View {
         if #available(iOS 26.0,*),nativeGlass {
-            Capsule().fill(MomentGlassChrome.backing.opacity(0.35))
+            Capsule().fill(MomentGlassChrome.backing.opacity(0.54))
                 .glassEffect(.regular.tint(.white.opacity(0.24)).interactive(),in:Capsule())
                 .glassEffectID("moment-selection",in:namespace)
                 .allowsHitTesting(false)
@@ -586,26 +661,30 @@ struct NotebookEditorialCover:View {
         identity.utf8.reduce(0) { ($0*31+Int($1))%6 }
     }
     var body:some View {
-        let palette=HomeAppearancePalette.colors
+        let palette: [Color] = [
+            Color(red:0.85,green:0.89,blue:0.91), Color(red:0.91,green:0.85,blue:0.74),
+            Color(red:0.84,green:0.88,blue:0.80), Color(red:0.89,green:0.81,blue:0.77),
+            Color(red:0.84,green:0.82,blue:0.85), Color(red:0.78,green:0.85,blue:0.82)
+        ]
         let color=palette[paletteIndex]
-        let ink=Color(red:0.26,green:0.23,blue:0.19)
+        let ink=Color(red:0.20,green:0.25,blue:0.24)
         NotebookBindingSurface { size in
             let w=size.width,h=size.height
             ZStack {
-                Color.white
-                color.color.opacity(0.30)
+                color
+                LinearGradient(colors:[.white.opacity(0.20),.clear,.black.opacity(0.035)],
+                               startPoint:.topLeading,endPoint:.bottomTrailing)
                 if let hero=items.first {
                     if hero.isPhoto {
                         JournalThumbnail(store:store,key:hero.sticker,tier:.medium,showProgress:false) { image in
                             Image(uiImage:image).resizable().scaledToFill()
                         }
-                        .frame(width:w*0.74,height:h*0.53)
-                        .clipShape(RoundedRectangle(cornerRadius:HomeVisualGeometry.cardCornerRadius(width:w*0.74)*0.65,style:.continuous))
-                        .offset(y:-h*0.02)
+                        .frame(width:w,height:h)
+                        .clipped()
                     } else {
                         JournalStickerStrip(items:[hero],store:store,contactShadow:false)
-                            .frame(width:w*0.75,height:h*0.55)
-                            .offset(y:-h*0.02)
+                            .frame(width:w*0.72,height:h*0.55)
+                            .offset(x:w*0.025,y:-h*0.02)
                     }
                 } else if let note,!note.isEmpty {
                     Text(note).font(.system(size:max(8,w*0.075),weight:.regular,design:.serif))

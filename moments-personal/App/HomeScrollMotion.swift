@@ -56,8 +56,8 @@ struct HomeDirectionalDock: ViewModifier {
 }
 
 
-/// The source cover itself tilts with viewport position, not with an arbitrary
-/// delayed animation. Native vertical scroll remains the only gesture owner.
+/// Keep the bound cover exactly on its measured source rectangle. A 3D tilt
+/// here would not be reflected in the layout frame used for the opening.
 struct HomeShelfPerspective: ViewModifier {
     let enabled: Bool
     let viewport: CGRect
@@ -68,10 +68,7 @@ struct HomeShelfPerspective: ViewModifier {
             let raw = enabled && !viewport.isEmpty ? min(1,max(0,(top-height*0.48)/(height*0.52))) : 0
             let f = raw * raw * (3 - 2 * raw)
             return surface
-                .scaleEffect(1-f*0.075,anchor:.top)
-                .rotation3DEffect(.degrees(Double(f*8)),axis:(x:1,y:0,z:0),anchor:.top,perspective:0.25)
-                .offset(y:22*f)
-                .opacity(Double(1-0.32*f))
+                .opacity(Double(1-0.10*f))
         }
     }
 }

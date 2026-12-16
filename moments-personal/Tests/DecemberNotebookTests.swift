@@ -79,4 +79,39 @@ final class DecemberNotebookTests: XCTestCase {
         XCTAssertEqual(NotebookStripGeometry.position(from:5,translation:-500,count:6),5)
         XCTAssertEqual(NotebookStripGeometry.position(from:0,translation:80,count:6),0)
     }
+
+    func testWeekModeDoesNotShiftAtDSTOrNewYear() throws {
+        var calendar=Calendar(identifier:.gregorian)
+        calendar.timeZone=try XCTUnwrap(TimeZone(identifier:"America/Los_Angeles"))
+        calendar.firstWeekday=2
+        for (month,day) in [(1,1),(3,8),(11,1),(12,31)] {
+            let date=try XCTUnwrap(calendar.date(from:DateComponents(year:2026,month:month,day:day)))
+            let week=HomeVisualGeometry.week(containing:date,calendar:calendar).compactMap { $0 }
+            XCTAssertEqual(week.count,7)
+            XCTAssertTrue(week.contains(date))
+            XCTAssertEqual(week.map {calendar.component(.weekday,from:$0)},Array(1...7))
+        }
+    }
+
+    func testGridSizingReservesEveryRowWithoutChangingHitArea() {
+        for width:CGFloat in [320,375,390,430,768] {
+            let cell=HomeVisualGeometry.calendarCellHeight(width:width)
+            XCTAssertGreaterThanOrEqual(cell,44)
+            for count in [1,4,5,6] {
+                for joined in [true,false] {
+                    let height=HomeVisualGeometry.calendarGridHeight(rows:count,width:width,joined:joined)
+                    let rows=cell*CGFloat(count)
+                    let gaps:CGFloat=joined ? 0:CGFloat(count-1)*3
+                    XCTAssertEqual(height,43+rows+gaps,accuracy:0.001)
+                }
+            }
+        }
+    }
+
+    func testReaderCentersOnlyWhenItFitsAndKeepsLegacyScrollAnchor() {
+        XCTAssertEqual(NotebookBrowseGeometry.readerTop(height:680,paper:360,fixed:true),160)
+        XCTAssertEqual(NotebookBrowseGeometry.readerTop(height:680,paper:360,fixed:false),16)
+        XCTAssertEqual(NotebookBrowseGeometry.readerTop(height:610,paper:550,fixed:true),19)
+        XCTAssertEqual(NotebookBrowseGeometry.readerTop(height:500,paper:870,fixed:true),16)
+    }
 }

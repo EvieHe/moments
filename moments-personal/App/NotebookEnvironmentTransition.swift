@@ -5,6 +5,7 @@ import SwiftUI
 struct NotebookEnvironmentTransition: AnimatableModifier {
     var progress: CGFloat
     let reduceTransparency: Bool
+    var mist = false
 
     var animatableData: CGFloat {
         get { progress }
@@ -17,9 +18,20 @@ struct NotebookEnvironmentTransition: AnimatableModifier {
         // The full-bleed surface already owns the configured soft focus.
         content
             .overlay {
-                Color(red: 14/255, green: 29/255, blue: 42/255)
-                    .opacity(Double(strength) * (reduceTransparency ? 1 : 0.56))
-                    .allowsHitTesting(false)
+                if mist && !reduceTransparency && strength > 0 {
+                    GeometryReader { geo in
+                        Image(decorative:"DecemberFocus").resizable().scaledToFill()
+                            .frame(width:geo.size.width,height:geo.size.height).clipped()
+                    }
+                    .opacity(Double(strength)).allowsHitTesting(false)
+                } else {
+                    LinearGradient(colors:[Color(red:0.08,green:0.16,blue:0.18),
+                                           Color(red:0.12,green:0.22,blue:0.23),
+                                           Color(red:0.05,green:0.13,blue:0.15)],
+                                   startPoint:.top,endPoint:.bottom)
+                        .opacity(Double(strength) * (reduceTransparency ? 1 : 0.63))
+                        .allowsHitTesting(false)
+                }
             }
     }
 }
@@ -83,13 +95,14 @@ struct NotebookShelfPresentation:ViewModifier {
     let settled:CGFloat
     let role:Role
     var reduceTransparency=false
+    var mist=false
     @ViewBuilder func body(content:Content)->some View {
         let q=active ? min(1,max(0,motion.sample.offset)):settled
         switch role {
         case .home:content.modifier(NotebookHomeContentTransition(progress:q))
         case .dock:content.modifier(NotebookFlightDock(progress:q))
         case .chrome:content.modifier(NotebookFlightChrome(progress:q))
-        case .backdrop:content.modifier(NotebookEnvironmentTransition(progress:q,reduceTransparency:reduceTransparency))
+        case .backdrop:content.modifier(NotebookEnvironmentTransition(progress:q,reduceTransparency:reduceTransparency,mist:mist))
         }
     }
 }

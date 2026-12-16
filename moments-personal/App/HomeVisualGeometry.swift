@@ -21,6 +21,22 @@ enum HomeVisualGeometry {
         return -32 * sin(min(1,max(0,progress))*CGFloat.pi)
     }
 
+    // Match the seven weekday columns without relying on locale-specific
+    // firstWeekday settings. Addition by calendar day preserves DST boundaries.
+    static func week(containing date: Date, calendar: Calendar) -> [Date?] {
+        let offset = calendar.component(.weekday, from: date) - 1
+        let firstDay = calendar.startOfDay(for: date)
+        return (0..<7).map { calendar.date(byAdding: .day, value: $0-offset, to: firstDay) }
+    }
+
+    static func calendarCellHeight(width: CGFloat) -> CGFloat {
+        min(55, max(44, width * 0.115))
+    }
+    static func calendarGridHeight(rows: Int, width: CGFloat, joined: Bool) -> CGFloat {
+        22 + 5 + CGFloat(rows) * calendarCellHeight(width:width)
+            + CGFloat(max(0,rows - 1)) * (joined ? 0 : 3) + 16
+    }
+
     static func rows(leading: Int, days: Int) -> Int {
         guard (0...6).contains(leading), (28...31).contains(days) else { return 0 }
         return (leading + days + 6) / 7

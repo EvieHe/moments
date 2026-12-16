@@ -807,6 +807,8 @@ struct PersonalRoot: View {
     @State private var searchAnchor: String?
     @State private var returnToSearch = false
     @State private var monthJump = false
+    @State private var weekView = false
+    @State private var jumpWeekView = false
     @State private var jumpDate = Date()
     @State private var libraryQuery = ""
     @State private var librarySearchVisible = false
@@ -919,11 +921,11 @@ struct PersonalRoot: View {
     private var libraryAppearance: HomeAppearance { store.notebook.libraryAppearance ?? HomeAppearance() }
     private var themedPaperWorkspace:Bool {
         guard case .paper=capture.route else{return false}
-        return editing && capture.held==nil && homeAppearance.source != .original && !reduceTransparency
+        return editing && capture.held==nil && !reduceTransparency
     }
     private var homeMotionEnabled: Bool { homeAppearance.motion && !reduceMotion }
     private var spacePalette:SpacePalette? {store.notebook.spacePalette}
-    private var homeInk: Color { spacePalette?.foreground(for:homeAppearance) ?? (homeAppearance.source == .original ? browseInk : homeAppearance.ink) }
+    private var homeInk: Color { spacePalette?.foreground(for:homeAppearance) ?? (homeAppearance.source == .original ? MomentGlassChrome.ink : homeAppearance.ink) }
     private var homeShelfInk: Color { homeInk }
     private var libraryInk:Color {spacePalette?.foreground(for:libraryAppearance) ?? libraryAppearance.ink}
     private var spaceDockInk:Color {MomentGlassChrome.ink}
@@ -1207,8 +1209,9 @@ struct PersonalRoot: View {
                     ivory
                     HomeAppearanceSurface(appearance: notebookReaderEnvironment || themedPaperWorkspace || tab == .time ? homeAppearance : libraryAppearance, store:store,
                         play:tab == .time && homeMotionEnabled && activeBook == nil && capture.route == .home && !settings,
-                        nativeVideoAllowed:homeNotebookFlight==nil && activeBook==nil && capture.route == .home && !settings)
-                        .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.backdrop,reduceTransparency:reduceTransparency))
+                        nativeVideoAllowed:homeNotebookFlight==nil && activeBook==nil && capture.route == .home && !settings,
+                        library:tab == .library && !notebookReaderEnvironment && !themedPaperWorkspace)
+                        .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.backdrop,reduceTransparency:reduceTransparency,mist:homeAppearance.source == .original))
                     if themedPaperWorkspace {paperWorkspaceChrome.opacity(0.76)}
                 }.ignoresSafeArea()
             } else if case .paper=capture.route {
@@ -1983,11 +1986,17 @@ struct PersonalRoot: View {
         .startupBoundSheet(isPresented: $searchOpen) { searchView }
         .startupBoundSheet(isPresented: $monthJump) {
             NavigationStack {
-                JournalMonthPicker(date: $jumpDate).padding()
+                VStack(spacing:12) {
+                    JournalMonthPicker(date: $jumpDate)
+                    Picker(studioText("日历视图","Calendar view"),selection:$jumpWeekView) {
+                        Text(studioText("周","Week")).tag(true)
+                        Text(studioText("月","Month")).tag(false)
+                    }.pickerStyle(.segmented).accessibilityIdentifier("home-calendar-mode")
+                }.padding()
                     .navigationTitle("Go to month")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { monthJump = false } }
-                        ToolbarItem(placement: .confirmationAction) { Button("Go") { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil;monthDrag=CalendarSwipeState();month=jumpDate;monthJump=false } }
+                        ToolbarItem(placement: .confirmationAction) { Button("Go") { monthTransitionID=UUID();monthSettling=false;outgoingMonth=nil;monthPresentationRows=nil;monthDrag=CalendarSwipeState();month=jumpDate;weekView=jumpWeekView;monthJump=false } }
                     }
             }.presentationDetents([.medium, .large])
         }
@@ -2329,7 +2338,7 @@ struct PersonalRoot: View {
                     .frame(width: 54, height: 54)
                     .background {
                         if reduceTransparency {Circle().fill(MomentGlassChrome.backing)}
-                        else {Circle().fill(.regularMaterial).overlay {Circle().fill(MomentGlassChrome.backing.opacity(0.60)).allowsHitTesting(false)}}
+                        else {Circle().fill(.regularMaterial).overlay {Circle().fill(MomentGlassChrome.backing.opacity(0.78)).allowsHitTesting(false)}}
                     }
                     .overlay {Circle().strokeBorder(.white.opacity(0.65),lineWidth:1)}
             }
@@ -2343,10 +2352,11 @@ struct PersonalRoot: View {
         .padding(.vertical,6)
         .background {
             if reduceTransparency {Capsule().fill(MomentGlassChrome.backing)}
-            else {Capsule().fill(.ultraThinMaterial).overlay {Capsule().fill(MomentGlassChrome.backing.opacity(0.62)).allowsHitTesting(false)}}
+            else {Capsule().fill(.ultraThinMaterial).overlay {Capsule().fill(MomentGlassChrome.backing.opacity(0.44)).allowsHitTesting(false)}}
         }
         .overlay {Capsule().strokeBorder(.white.opacity(0.62),lineWidth:1).allowsHitTesting(false)}
         .shadow(color:.black.opacity(0.10),radius:12,x:0,y:5)
+        .shadow(color:.black.opacity(reduceTransparency ? 0:0.085),radius:9,y:4)
         .padding(.horizontal,28)
         .environment(\.colorScheme,.light)
         .animation(reduceMotion ? nil:.spring(response:0.34,dampingFraction:0.86),value:tab)
@@ -2504,7 +2514,7 @@ struct PersonalRoot: View {
     /// container, exactly as in the last passing implementation. The
     /// adjacent month is presentation only; it cannot own the recognizer.
     private var calendarMonthPager:AnyView {
-        AnyView(VStack(spacing:12) {
+        AnyView(VStack(spacing:8) {
             StartupDeferredView { AnyView(browseMonthHeader(month)) }
                 .contentTransition(.opacity)
             StartupDeferredView { calendarGrid(month,target:false,reveal:monthSettling ? .concealed:.reveal) }
@@ -2519,7 +2529,7 @@ struct PersonalRoot: View {
                                     .allowsHitTesting(false).accessibilityHidden(true)
                             } else if monthDrag.isDragging && abs(monthDrag.offset)>0.5 {
                                 let direction=monthDrag.offset<0 ? 1:-1
-                                if let adjacent=PersonalDay.calendar.date(byAdding:.month,value:direction,to:month) {
+                                if let adjacent=adjacentCalendarPeriod(direction) {
                                     calendarGrid(adjacent,target:false,reveal:.concealed)
                                         .frame(width:geo.size.width,height:geo.size.height,alignment:.top)
                                         .offset(x:monthDrag.offset+CGFloat(direction)*geo.size.width)
@@ -2529,7 +2539,7 @@ struct PersonalRoot: View {
                         }
                     }.allowsHitTesting(false)
                 }
-                .frame(height: homeCalendarGridHeight(rows: monthPresentationRows ?? calendarCells(for: month).count / 7), alignment: .top)
+                .frame(height: homeCalendarGridHeight(rows: monthPresentationRows ?? homeCalendarRows(month)), alignment: .top)
                 .clipped()
                 .background {
                     GeometryReader { geo in
@@ -2558,28 +2568,43 @@ struct PersonalRoot: View {
     }
 
     private var homeCalendarCellHeight: CGFloat {
-        max(44, (monthPanelWidth + 28) * 0.126)
+        HomeVisualGeometry.calendarCellHeight(width:monthPanelWidth + 28)
     }
 
     private func homeFirstScreen(viewportHeight: CGFloat) -> AnyView {
-        let gap = min(34,max(16,viewportHeight * 0.04))
+        let gap = min(18,max(8,viewportHeight * 0.016))
         return AnyView(VStack(spacing: gap) {
             StartupDeferredView { calendarMonthPager }
                 .modifier(HomeForegroundDepth(enabled:homeMotionEnabled && capture.held == nil,viewport:dailyRibbonHostViewport,isCalendar:true))
             StartupDeferredView { AnyView(dailyBanner) }
                 .modifier(HomeForegroundDepth(enabled:homeMotionEnabled && capture.held == nil,viewport:dailyRibbonHostViewport,isCalendar:false))
-        }.frame(minHeight: max(0, viewportHeight - 105), alignment: .center)
-            .padding(.bottom,12))
+        }.padding(.bottom,4))
     }
 
     private func homeCalendarGridHeight(rows: Int) -> CGFloat {
         // Match the live grid's row height, including small-screen adaptation.
-        22 + 5 + CGFloat(rows) * homeCalendarCellHeight + CGFloat(max(0, rows - 1)) * (homeAppearance.dayShape == .square ? 0 : 5) + 16
+        HomeVisualGeometry.calendarGridHeight(rows:rows,width:monthPanelWidth+28,joined:homeAppearance.dayShape == .square)
+    }
+
+    private func adjacentCalendarPeriod(_ step:Int) -> Date? {
+        PersonalDay.calendar.date(byAdding:weekView ? .day : .month,value:weekView ? 7*step : step,to:month)
+    }
+
+    private func homeCalendarRows(_ date:Date) -> Int {
+        weekView ? 1 : calendarCells(for:date).count/7
+    }
+
+    private func displayedCalendarDay(_ day:String) -> Bool {
+        guard let date=PersonalDay.date(day) else { return false }
+        let calendar=PersonalDay.calendar
+        if !weekView {return calendar.isDate(date,equalTo:month,toGranularity:.month)}
+        return HomeVisualGeometry.week(containing:month,calendar:calendar).compactMap { $0 }
+            .contains { calendar.isDate($0,inSameDayAs:date) }
     }
 
     private func settleMonth(_ direction:Int) {
         guard direction != 0,
-              let next=PersonalDay.calendar.date(byAdding:.month,value:direction,to:month)
+              let next=adjacentCalendarPeriod(direction)
         else {
             withAnimation(JournalMotion.route(reduced:reduceMotion)) { monthDrag=CalendarSwipeState() }
             return
@@ -2592,7 +2617,7 @@ struct PersonalRoot: View {
             // The logical date commits synchronously with release, before
             // the cosmetic animation, so fast consecutive swipes and AX
             // reads cannot see a stale month.
-            monthPresentationRows = reduceMotion ? nil : calendarCells(for: previous).count / 7
+            monthPresentationRows = reduceMotion ? nil : homeCalendarRows(previous)
             month=next
             outgoingMonth=reduceMotion ? nil:previous
             outgoingDirection=direction
@@ -2605,7 +2630,7 @@ struct PersonalRoot: View {
             await Task.yield()
             guard monthTransitionID==token,monthSettling,capture.route == .home else { return }
             withAnimation(.timingCurve(0.2, 0.76, 0.22, 1, duration: 0.4),completionCriteria:.logicallyComplete) {
-                monthPresentationRows=calendarCells(for: next).count / 7
+                monthPresentationRows=homeCalendarRows(next)
                 monthDrag=CalendarSwipeState()
             } completion: {
                 guard monthTransitionID==token else { return }
@@ -2619,6 +2644,7 @@ struct PersonalRoot: View {
             Button {
                 guard !target else { return }
                 jumpDate = min(date, Date())
+                jumpWeekView=weekView
                 monthJump = true
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
@@ -2626,15 +2652,17 @@ struct PersonalRoot: View {
                         Text(date.formatted(.dateTime.month(.wide).locale(MomentL10n.locale)))
                             .font(.system(size: 30, weight: .semibold)).tracking(-0.8)
                     } else {
-                        Text("\(PersonalDay.calendar.component(.month, from: date))")
-                            .font(.system(size: min(58, max(42, monthPanelWidth * 0.156)), weight: .regular, design: .serif))
-                            .tracking(-2)
-                        Text(studioText("月", ""))
-                            .font(.system(size: 17, design: .serif))
+                        Text(String(format:"%02d",PersonalDay.calendar.component(.month, from:date)))
+                            .font(.custom("CourierNewPSMT",fixedSize:min(50,max(39,monthPanelWidth * 0.12))))
+                            .tracking(-2.4)
                     }
                     Text(date.formatted(.dateTime.year().locale(MomentL10n.locale)))
                         .font(target ? .system(size: 17, weight: .medium) : .system(size: 14, design: .monospaced))
-                        .foregroundStyle((target ? browseInk : homeInk).opacity(0.65))
+                        .foregroundStyle((target ? browseInk : homeInk).opacity(0.82))
+                    if !target {
+                        Image(systemName:"chevron.down").font(.system(size:10,weight:.medium))
+                            .accessibilityHidden(true)
+                    }
                 }
                 .foregroundStyle(target ? browseInk : homeInk)
                 .lineLimit(1)
@@ -2672,7 +2700,7 @@ struct PersonalRoot: View {
         let ink = target ? browseInk : (palette?.foreground(for:appearance) ?? appearance.ink)
         let joined = !target && appearance.dayShape == .square
         let columnGap: CGFloat = joined ? 0 : 3
-        let rowGap: CGFloat = joined ? 0 : 5
+        let rowGap: CGFloat = joined ? 0 : (target ? 5 : 3)
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: columnGap), count: 7)
         return AnyView(VStack(spacing: 5) {
             LazyVGrid(columns: columns, spacing: 0) {
@@ -2682,7 +2710,7 @@ struct PersonalRoot: View {
             }
                 // A month is at most 42 cells. Mount the complete calendar
                 // rather than recycling positional lazy-grid accessibility nodes.
-                let cells = calendarCells(for: date, target: target)
+                let cells = !target && preview == nil && weekView ? HomeVisualGeometry.week(containing:date,calendar:PersonalDay.calendar) : calendarCells(for: date, target: target)
                 VStack(spacing: rowGap) {
                     ForEach(0..<(cells.count / 7), id: \.self) { week in
                         HStack(spacing: columnGap) {
@@ -2706,7 +2734,13 @@ struct PersonalRoot: View {
 
         }
         .padding(8)
-        .background((target ? Color.white:(palette?.control.color ?? .white)).opacity(target || reduceTransparency ? 1 : appearance.panelOpacity), in: RoundedRectangle(cornerRadius:22))
+        .background((target ? Color.white:(palette?.control.color ?? .white)).opacity(target || reduceTransparency ? 1 : appearance.panelOpacity), in: RoundedRectangle(cornerRadius:target ? 22:28,style:.continuous))
+        .overlay {
+            if !target && appearance.panelOpacity>0 && !reduceTransparency {
+                RoundedRectangle(cornerRadius:28,style:.continuous)
+                    .strokeBorder(Color.white.opacity(0.32),lineWidth:0.6).allowsHitTesting(false)
+            }
+        }
         )
     }
 
@@ -2722,7 +2756,7 @@ struct PersonalRoot: View {
             dailyRibbonAnchor = store.dailyRibbonRecords(key).first?.id
             dailyDay = key
             dailySelection.removeAll()
-            if !PersonalDay.calendar.isDate(next, equalTo: month, toGranularity: .month) {
+            if !displayedCalendarDay(key) || weekView {
                 month = next
             }
         }
@@ -2730,7 +2764,8 @@ struct PersonalRoot: View {
 
     private var dailyBanner: some View {
         let records = store.dailyRibbonRecords(dailyDay)
-        return DailyHomeRibbon(day: dailyDay, store: store, records: records, enterAtEnd: dailyRibbonTailDay == dailyDay,
+        return VStack(spacing:0) {
+            DailyHomeRibbon(day: dailyDay, store: store, records: records, enterAtEnd: dailyRibbonTailDay == dailyDay,
             showTime: false, showPlace: false, ink: homeInk,
             openCollection: { dailyRibbonFocusID=nil;openDailyCollection() },
             add: { beginDailyCapture(dailyDay) }, stepDay: stepHomeRibbon,
@@ -2746,6 +2781,24 @@ struct PersonalRoot: View {
             .transition(.identity)
             .padding(.horizontal,4)
             .matchedGeometryEffect(id:"daily-panel",in:dailyMotion,isSource:!dailyExpanded)
+            if let date=PersonalDay.date(dailyDay) {
+                Button {
+                    guard !dailyRibbonTouches.blocked else { return }
+                    if records.isEmpty { beginDailyCapture(dailyDay) }
+                    else { dailyRibbonFocusID=dailyRibbonAnchor;openDailyCollection() }
+                } label: {
+                    HStack(spacing:7) {
+                        Text(String(format:"%02d.%02d",PersonalDay.calendar.component(.month,from:date),
+                                    PersonalDay.calendar.component(.day,from:date)))
+                            .font(.system(.caption,design:.monospaced))
+                        Text(date.formatted(.dateTime.weekday(.abbreviated).locale(MomentL10n.locale)))
+                            .font(.caption.weight(.medium))
+                        Image(systemName:"chevron.right").font(.system(size:9,weight:.medium))
+                    }.foregroundStyle(homeInk).padding(.horizontal,12)
+                        .frame(minHeight:44).contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityIdentifier("daily-ribbon-date")
+            }
+        }
     }
 
     private func openDailyCollection() {
@@ -2756,7 +2809,7 @@ struct PersonalRoot: View {
 
     private var dailyCollectionView: some View {
         DailyCollectionBrowser(store: store, day: $dailyDay, selected: $dailySelection,
-            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, landingHandoff:dailyLandingHandoff, ink: browseInk, paper: ivory.opacity(homeAppearance.source == .original || reduceTransparency ? 1:0.74),
+            showTime: $dailyCollectionTime, showPlace: $dailyCollectionPlace, smart: $dailySmart, landingIDs:dailyLandingIDs, landingHandoff:dailyLandingHandoff, ink: browseInk, paper: ivory.opacity(reduceTransparency ? 1:0.74),
             close: {
                 dailySelection.removeAll()
                 dailyRibbonFocusID=nil
@@ -2875,7 +2928,7 @@ struct PersonalRoot: View {
             } else {
                 // Keep drop-target regions and hover routing in the existing
                 // banner; the browse surface uses the approved two-column cover.
-                LazyVGrid(columns:[GridItem(.flexible(),spacing:14),GridItem(.flexible(),spacing:14)],spacing:14) {
+                LazyVGrid(columns:[GridItem(.flexible(),spacing:20),GridItem(.flexible(),spacing:20)],spacing:24) {
                     ForEach([NotebookRef.diary] + store.books.map { .custom($0.id) }) {ref in
                         StartupDeferredView { AnyView(notebookCoverTile(ref)) }
                     }
@@ -2900,7 +2953,7 @@ struct PersonalRoot: View {
             guard coverAppearanceRef == nil else { return }
             enterBook(ref,source:homeNotebookFrames.values[ref.id])
         } label:{
-            VStack(alignment:.leading,spacing:5) {
+            VStack(alignment:.leading,spacing:12) {
                 notebookCoverArt(ref)
                     .modifier(HomeShelfPerspective(enabled:homeMotionEnabled && capture.held == nil,viewport:dailyRibbonHostViewport))
                     .background {
@@ -2909,12 +2962,7 @@ struct PersonalRoot: View {
                         }
                     }
                     .opacity(homeNotebookFlight?.origin.ref == ref ? 0 : 1)
-                VStack(alignment:.leading,spacing:2) {
-                    Text(store.bookName(ref)).font(MomentSpaceTypography.item)
-                        .lineLimit(1).foregroundStyle(homeShelfInk)
-                    Text(MomentL10n.format(keys.count==1 ? "%lld page":"%lld pages",Int64(keys.count)))
-                        .font(MomentSpaceTypography.metadata).foregroundStyle(homeShelfInk.opacity(0.70))
-                }.padding(.leading,5)
+                NotebookShelfCaption(name:store.bookName(ref),count:keys.count,ink:homeShelfInk)
             }.foregroundStyle(browseInk).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.49, maximumDistance: 8).onEnded { _ in
@@ -3152,8 +3200,12 @@ struct PersonalRoot: View {
 
     private func homeDateCellFill(_ day: String, target: Bool, hovering: Bool, appearance: HomeAppearance, palette:SpacePalette?) -> Color {
         if target { return hovering ? theme.tint.opacity(0.65) : calendarTile }
-        if dailyDay == day { return (palette?.tint.color ?? theme.tint).opacity(0.75) }
-        return Color(red: 239.0/255, green: 238.0/255, blue: 234.0/255).opacity(reduceTransparency ? 1 : appearance.dayOpacity)
+        if dailyDay == day {
+            if appearance.source == .original && palette == nil { return .white.opacity(reduceTransparency ? 1:0.65) }
+            return (palette?.tint.color ?? theme.tint).opacity(0.75)
+        }
+        let surface:Color = appearance.source == .original ? .white : Color(red:239/255,green:238/255,blue:234/255)
+        return surface.opacity(reduceTransparency ? 1 : appearance.dayOpacity)
     }
 
     private func dayCell(_ day: String,target:Bool,reveal:JournalRevealPhase = .immediate,order:Int=0,preview: HomeAppearance? = nil,previewPalette:SpacePalette?=nil) -> some View {
@@ -3171,12 +3223,13 @@ struct PersonalRoot: View {
             else {
                 guard !monthDrag.isDragging,
                       capture.route == .home, tab == .time, activeBook == nil,
-                      PersonalDay.date(day).map({ PersonalDay.calendar.isDate($0, equalTo: month, toGranularity: .month) }) == true else { return }
+                      displayedCalendarDay(day) else { return }
                 var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
                 withTransaction(transaction) {
                     dailyRibbonTailDay = nil
                     dailyRibbonAnchor = store.dailyRibbonRecords(day).first?.id
                     dailyDay = day
+                    if weekView,let date=PersonalDay.date(day) {month=date}
                     dailySelection.removeAll()
                 }
                 if dailyMark != nil {
@@ -3192,8 +3245,7 @@ struct PersonalRoot: View {
                                 .id(dailyMark.id)
                                 .padding(.horizontal, 3).padding(.top, 15).padding(.bottom, 2)
                                 .journalReveal(reveal,style:.calendar,order:order)
-                            Text(dayNumber).font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(target ? calendarDateInk : ink.opacity(0.9)).padding(.leading, 4).padding(.top, 4)
+                            HomeDayNumber(number:dayNumber,today:day == PersonalDay.today,ink:ink,marked:true)
                         } else if hasContent {
                             StartupDeferredView { AnyView(JournalDayMark(page: page, theme: theme, store: store,
                                            draft: store.notebook.drafts[day] != nil, enlarged: true)) }
@@ -3201,15 +3253,11 @@ struct PersonalRoot: View {
                                 .padding(.top, 15)
                                 .padding(.bottom, 2)
                                 .journalReveal(reveal,style:.calendar,order:order)
-                            Text(dayNumber)
-                                .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(target ? (day == PersonalDay.today ? browseInk : calendarDateInk) : ink.opacity(day == PersonalDay.today ? 1 : 0.74))
-                                .padding(.leading, 4)
-                                .padding(.top, 4)
+                            HomeDayNumber(number:dayNumber,today:!target && day == PersonalDay.today,
+                                          ink:target ? calendarDateInk : ink,marked:true)
                         } else {
-                            Text(dayNumber)
-                                .font(.system(size: 14, weight: .regular))
-                                .foregroundStyle(target ? (day == PersonalDay.today ? browseInk : calendarDateInk) : ink.opacity(day == PersonalDay.today ? 1 : 0.74))
+                            HomeDayNumber(number:dayNumber,today:!target && day == PersonalDay.today,
+                                          ink:target ? calendarDateInk : ink,marked:false)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
@@ -3226,8 +3274,8 @@ struct PersonalRoot: View {
                         }
                     }
                     .overlay(alignment: .topTrailing) {
-                        if day == PersonalDay.today {
-                            Circle().fill(target ? theme.ink:(palette?.accent.color ?? theme.ink)).frame(width: 5, height: 5).padding(5)
+                        if target && day == PersonalDay.today {
+                            Circle().fill(theme.ink).frame(width: 5, height: 5).padding(5)
                         }
                     }
 
@@ -3242,7 +3290,7 @@ struct PersonalRoot: View {
         }
         .modifier(CalendarDateActivation(target: target))
         .disabled(day > PersonalDay.today)
-        .opacity(day > PersonalDay.today ? 0.45 : 1)
+        .opacity(day > PersonalDay.today ? (target ? 0.45:0.71) : 1)
         .accessibilityLabel("\(PersonalDay.label(day))\(hasContent ? ", journal" : "")\(dailyMark != nil ? ", "+MomentL10n.text("Daily stickers") : "")")
         .accessibilityIdentifier("day-\(day)")
         .accessibilityHint(store.notebook.drafts[day] == nil ? "" : "Unfinished draft")
@@ -4669,7 +4717,8 @@ struct PersonalRoot: View {
             .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(key):nil)
             .environment(\.notebookDefaultArrivalEnabled,homeMotionEnabled)
             .frame(maxWidth:.infinity,alignment:.top)
-            .padding(.top,16)
+            .padding(.top,NotebookBrowseGeometry.readerTop(height:viewport.height,paper:board.size.height,
+                                                            fixed:notebookReaderSession && page.paperRatio != nil))
             .frame(width:viewport.width,height:viewport.height,alignment:.top)
             .background(notebookReaderEnvironment ? Color.clear : paperWorkspaceChrome)
             .clipped()
@@ -4901,7 +4950,7 @@ struct PersonalRoot: View {
                     let basisWidth = editing ? PaperBoardGeometry.basis : max(1, extent.width)
                     let board = PaperBoardGeometry(extent: extent, unit: width / basisWidth * paperZoom)
                     ZStack(alignment: .topLeading) {
-                        paperContent(day, page: page, board: board, baseWidth: page.paperRatio == nil ? width : availableWidth)
+                        paperContent(day, page: page, board: board, baseWidth: page.paperRatio == nil ? width : availableWidth, viewportHeight:geometry.size.height)
                             .frame(width:geometry.size.width,height:geometry.size.height)
                             .clipped()
                             .modifier(NotebookReaderPageOffset(motion:readerMotion))
@@ -5529,8 +5578,10 @@ struct PersonalRoot: View {
         if next != current { boardReserve = next }
     }
 
-    private func paperContent(_ day: String, page: PersonalPage, board: PaperBoardGeometry, baseWidth: CGFloat) -> some View {
-        ScrollView([.vertical, .horizontal]) {
+    private func paperContent(_ day: String, page: PersonalPage, board: PaperBoardGeometry, baseWidth: CGFloat, viewportHeight: CGFloat) -> some View {
+        let centered = notebookReaderSession && !editing && page.paperRatio != nil && capture.held == nil && paperZoom <= 1.001
+        let top = NotebookBrowseGeometry.readerTop(height:viewportHeight,paper:board.size.height,fixed:centered)
+        return ScrollView([.vertical, .horizontal]) {
             VStack(alignment: .center, spacing: 12) {
                 if capture.selectingPlacement {
                     Text("Tap a spot for the sticker.").font(.caption).foregroundStyle(theme.ink)
@@ -5556,7 +5607,7 @@ struct PersonalRoot: View {
                 }
             }
             .frame(width: max(baseWidth, board.size.width), alignment: .center)
-            .padding(.horizontal, page.paperRatio == nil ? 25:10).padding(.top, 16).padding(.bottom, 40)
+            .padding(.horizontal, page.paperRatio == nil ? 25:10).padding(.top, top).padding(.bottom, 40)
             .background {
                 Color.clear.contentShape(Rectangle()).onTapGesture {
                     guard editing,!paperTouches.blocked,!paperPinching,capture.held==nil,
@@ -12010,7 +12061,7 @@ struct PersonalRoot: View {
             if library {libraryAppearancePreview(appearance,palette:palette)}
             else {
                 HStack {
-                    Text(month.formatted(.dateTime.month(.wide))).font(.system(size:26,weight:.medium,design:.serif))
+                    Text(String(format:"%02d",PersonalDay.calendar.component(.month,from:month))).font(.custom("CourierNewPSMT",size:30))
                     Spacer()
                     Text(month.formatted(.dateTime.year())).font(.caption)
                 }.foregroundStyle(palette.foreground(for:appearance)).padding(.horizontal,14)
@@ -12030,7 +12081,7 @@ struct PersonalRoot: View {
             }.foregroundStyle(palette.ink.color).padding(9)
                 .background(palette.control.color.opacity(0.76),in:Capsule())
         }.padding(.vertical,10).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
-            .background {HomeAppearanceSurface(appearance:appearance,store:store,play:false)}
+            .background {HomeAppearanceSurface(appearance:appearance,store:store,play:false,library:library)}
             .allowsHitTesting(false).accessibilityHidden(true))
     }
 

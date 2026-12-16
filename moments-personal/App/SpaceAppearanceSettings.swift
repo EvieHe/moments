@@ -48,7 +48,7 @@ struct SpaceThemeSwatch:View {
             ZStack {
                 surface(h)
                 VStack(alignment:.leading,spacing:4) {
-                    Text("12").font(.system(size:20,weight:.regular,design:.serif))
+                    Text("12").font(.custom("CourierNewPSMT",size:20))
                         .foregroundStyle(p.foreground(for:h))
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:2),count:7),spacing:2) {
                         ForEach(0..<28,id:\.self) {i in
@@ -60,7 +60,7 @@ struct SpaceThemeSwatch:View {
                 }.padding(7)
             }.clipShape(RoundedRectangle(cornerRadius:8))
             ZStack {
-                surface(snapshot.library.appearance())
+                surface(snapshot.library.appearance(),library:true)
                 VStack(spacing:5) {
                     ForEach(0..<3,id:\.self) {i in
                         RoundedRectangle(cornerRadius:4).fill(p.control.color.opacity(0.45))
@@ -71,9 +71,10 @@ struct SpaceThemeSwatch:View {
             }.clipShape(RoundedRectangle(cornerRadius:8))
         }.frame(height:86).accessibilityHidden(true)
     }
-    @ViewBuilder private func surface(_ a:HomeAppearance)->some View {
+    @ViewBuilder private func surface(_ a:HomeAppearance,library:Bool=false)->some View {
         ZStack {
-            (a.source == .original ? Color(red:0.997,green:0.991,blue:0.979):a.color.color)
+            if a.source == .original { DecemberMistSurface(library:library) }
+            else { a.color.color }
             if a.source == .photo,let photo=a.photo {
                 GeometryReader {geo in
                     JournalThumbnail(store:store,key:photo.still,tier:.small,showProgress:false) {image in

@@ -7,6 +7,14 @@ enum NotebookBrowseGeometry {
     static func stride(_ width: CGFloat, reduced: Bool = false) -> CGFloat {
         max(1, width * (reduced ? 0.755 : 0.658))
     }
+    /// The focused and incoming fixed sheets must have identical vertical
+    /// placement while paging. Legacy scrollable paper keeps its top anchor.
+    static func readerTop(height:CGFloat,paper:CGFloat,fixed:Bool) -> CGFloat {
+        guard fixed,height.isFinite,paper.isFinite,paper>0 else { return 16 }
+        let free=height-paper
+        return max(16,min(free/2,free-41))
+    }
+
     static func paperRect(in viewport: CGRect, extent: CGSize) -> CGRect {
         let size = paperSize(in: viewport.size, extent: extent)
         return CGRect(x: viewport.midX - size.width / 2, y: viewport.midY - size.height / 2,

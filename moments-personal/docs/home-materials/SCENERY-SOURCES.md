@@ -32,3 +32,9 @@
 预览取360px CDN 缩略图，选中取2400px并解码/缩小、JPEG编码，走已有原子媒体导入，成功后使用本地媒体；失败保留原外观并支持重新点选。未把第三方原图提交到公开仓库；尚未下载或验证全部 CDN 实际响应。容器 DNS 无法连接 images.pexels.com，无法确认图片视觉/下载成功；必须在 iPhone 联网测试。当前为静态照片候选，不是自然视频，未完成动态实景背景专项。新增 XCTest 检查完整候选集合和封面映射，未执行 iOS 编译或测试。独立 HTML demo 已生成且 JS 语法检查通过；远端图片加载和实际 UI 尚待验证。
 
 代码检查点 `386d7e1473e21e6a043ad024db36a65c18c4fb85`。
+
+### December · 原生首页组合界面
+
+2026-12-16 核对 F3，Joey Cedé 的 [Misty Forest with Tall Trees in Dense Fog](https://www.pexels.com/photo/misty-forest-with-tall-trees-in-dense-fog-35898950/) 及 [Pexels 使用规则](https://help.pexels.com/hc/en-us/articles/360042332714-What-are-the-rules-for-using-Pexels-photos-or-videos)。页面列为免费摄影。画面是雾、天空和树木，未见人物、商标或可识别的私人信息。用途限于本应用组合界面的衬底，不设壁纸下载、导出或独立素材分享。公开仓库未加入原始库存文件。正式分发前仍按本文件复核届时的授权与来源状态。
+
+使用当日取得的 2400 × 3600 CDN 版本，按已确认原型的竖版视口、缩放、裁切、饱和度和雾面渐变预合成，在 DecemberScenery.xcassets 存储两张静态界面底图。首页 DecemberMist 为 1290 × 2796，SHA-256 为 75dd417e80637c3e1e1a3fcef5d7f336503257cac81179334afe2df6e61616fb。翻阅层 DecemberFocus 为 215 × 466，SHA-256 为 198e621fbfb42f921563a6cb09be867d89ecc1c2f6d2d310d5195dc45e649a05。后者只用于失焦背景，开合过程中按同一时钟改变透明度。两者全部离线可用，不请求网络，不追加用户相册、主题或手帐记录。已有自选照片、实景主题、纯色和动态背景仍从原入口读取。
