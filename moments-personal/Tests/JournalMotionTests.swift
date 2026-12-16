@@ -261,6 +261,23 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertFalse(NotebookArrivalPolicy.eligible(decoration,authored:recipe))
     }
 
+    func testReaderImageBudgetBoundsDenseOverlappingPages() {
+        XCTAssertEqual(NotebookReaderImageBudget.tier(edge:120,detailAllowed:true),.small)
+        XCTAssertEqual(NotebookReaderImageBudget.tier(edge:400,detailAllowed:true),.medium)
+        XCTAssertEqual(NotebookReaderImageBudget.tier(edge:900,detailAllowed:true),.detail)
+        XCTAssertEqual(NotebookReaderImageBudget.tier(edge:900,detailAllowed:false),.medium)
+        var layers:[PersonalLayer]=[]
+        for _ in 0..<60 {
+            var photo=PersonalLayer(sticker:String(repeating:"a",count:64),at:.center,kind:.photo)
+            photo.photoAspect=1;photo.photoFrameWidth=300;photo.photoFrameHeight=300
+            layers.append(photo)
+        }
+        let tiers=NotebookReaderImageBudget.tiers(layers,unit:1,scale:3,allowDetail:true)
+        XCTAssertEqual(tiers.count,60)
+        XCTAssertLessThanOrEqual(tiers.values.filter{$0 == .detail}.count,2)
+        XCTAssertFalse(NotebookReaderImageBudget.tiers(layers,unit:1,scale:3,allowDetail:false).values.contains(.detail))
+    }
+
     func testDefaultReaderArrivalDoesNotOverrideAuthoredNone() {
         XCTAssertEqual(NotebookArrivalPolicy.resolved(nil).effect,.together)
         var authored=JournalPageRevealRecipe.initial;authored.effect = .none

@@ -8,6 +8,29 @@ enum JournalPreviewTier: Int, Hashable {
     case detail = 1600
 }
 
+/// Reader pixels follow the actual displayed footprint; dense overlapping
+/// pages cannot admit an unbounded number of large source textures.
+enum NotebookReaderImageBudget {
+    static func pixelEdge(_ size:CGSize,unit:CGFloat,scale:CGFloat)->CGFloat {
+        let edge=max(size.width,size.height)*unit*scale
+        return edge.isFinite ? max(0,edge):0
+    }
+    static func tier(edge:CGFloat,detailAllowed:Bool)->JournalPreviewTier {
+        if edge<=CGFloat(JournalPreviewTier.small.rawValue) {return .small}
+        if detailAllowed && edge>CGFloat(JournalPreviewTier.medium.rawValue) {return .detail}
+        return .medium
+    }
+    static func tiers(_ layers:[PersonalLayer],unit:CGFloat,scale:CGFloat,allowDetail:Bool)->[UUID:JournalPreviewTier] {
+        let media=layers.filter(\.hasMedia)
+        let candidates=media.map{($0.id,pixelEdge($0.logicalSize(),unit:unit,scale:scale))}
+        let detailLimit=media.count>12 ? 2:4
+        let detailIDs:Set<UUID>=allowDetail ? Set(candidates.filter{$0.1>CGFloat(JournalPreviewTier.medium.rawValue)}
+            .sorted{$0.1>$1.1}.prefix(detailLimit).map{$0.0}):[]
+        return Dictionary(candidates.map{($0.0,tier(edge:$0.1,detailAllowed:detailIDs.contains($0.0)))},
+            uniquingKeysWith:{first,_ in first})
+    }
+}
+
 @MainActor
 final class JournalThumbnailLoader {
     private let cache = NSCache<NSString, UIImage>()
@@ -111,6 +134,9 @@ final class JournalThumbnailLoader {
         } else { requests[key]=request }
     }
 
+    /// Drop resident cache entries without cancelling a visible decode.
+    func releaseMemory() {cache.removeAllObjects()}
+
     func clear() {
         generation += 1
         for request in requests.values { request.ticket.cancel(); request.task.cancel() }
@@ -168,6 +194,7 @@ struct JournalPaperMedia<Content: View>: View {
     let store: PersonalStore
     let key: String
     var tier: JournalPreviewTier = .detail
+    var boundedPreview=false
     @ViewBuilder let content: (UIImage?) -> Content
     @State private var loaded: UIImage?
     @State private var loadedKey: String?
@@ -175,6 +202,11 @@ struct JournalPaperMedia<Content: View>: View {
 
     private var requestID: String { key + ":" + String(tier.rawValue) }
     private var cachedImage: UIImage? {
+        if boundedPreview {
+            return store.cachedThumbnail(key,tier:tier)
+                ?? (tier == .detail ? store.cachedThumbnail(key,tier:.medium):nil)
+                ?? (tier != .small ? store.cachedThumbnail(key,tier:.small):nil)
+        }
         if tier == .detail {
             return store.cachedPaperImage(key) ?? store.cachedThumbnail(key, tier: .medium)
         }
@@ -182,7 +214,7 @@ struct JournalPaperMedia<Content: View>: View {
     }
 
     var body: some View {
-        let visible=cachedImage ?? (loadedAsset == key ? loaded:nil)
+        let visible=cachedImage ?? (loadedAsset == key && (!boundedPreview || loadedKey == requestID) ? loaded:nil)
             ?? (loadedKey == requestID ? nil:store.cachedThumbnail(key,tier:.small))
         // A still-loading resource is transparent; an actual failed decode
         // may show the existing missing-media affordance. A tier change
@@ -192,11 +224,16 @@ struct JournalPaperMedia<Content: View>: View {
             .opacity(visible != nil || loadedKey == requestID ? 1:0)
             .task(id: requestID) {
                 let requested=key,requestedID=requestID,requestedTier=tier
-                if loadedAsset != requested {loaded=nil;loadedAsset=nil;loadedKey=nil}
-                let image=await store.paperImage(requested,tier:requestedTier)
+                if loadedAsset != requested || (boundedPreview && loadedKey != requestedID) {loaded=nil;loadedAsset=nil;loadedKey=nil}
+                let image:UIImage?
+                if boundedPreview {image=await store.thumbnail(requested,tier:requestedTier)}
+                else {image=await store.paperImage(requested,tier:requestedTier)}
                 guard !Task.isCancelled,requestedID==requestID else{return}
                 if let image {loaded=image;loadedAsset=requested}
                 loadedKey=requestedID
+            }
+            .onDisappear {
+                if boundedPreview {loaded=nil;loadedAsset=nil;loadedKey=nil}
             }
     }
 }

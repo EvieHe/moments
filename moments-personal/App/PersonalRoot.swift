@@ -1408,6 +1408,7 @@ struct PersonalRoot: View {
         .momentsTypeBoundary()
         .onReceive(NotificationCenter.default.publisher(for:UIApplication.didReceiveMemoryWarningNotification)) {_ in
             JournalPreparedRasterResources.memoryPressure()
+            store.releasePaperPreviewMemory()
             notebookPlaybackContinuity.releaseFrames()
             JournalSystemMotionFrames.shared.releaseDecodedFrames()
             StickerContourCache.shared.clear()
@@ -4793,11 +4794,11 @@ struct PersonalRoot: View {
         return page.paperRatio.map { min(available, max(1,viewport.height-60)*340/$0.height) } ?? max(100,available)
     }
 
-    private func readerAdjacentPaper(_ key: String, viewport: CGSize, fitViewport: CGSize) -> some View {
+    private func readerAdjacentPaper(_ key: String, viewport: CGSize, fitViewport: CGSize) -> AnyView {
         let page = store.displayPage(key)
         let extent = page.compositionExtent()
         let board = PaperBoardGeometry(extent:extent,unit:readerPaperWidth(page,viewport:fitViewport)/max(1,extent.width))
-        return NotebookReadPaper(page:page,board:board,theme:theme,store:store,play:notebookReaderSession && !reduceMotion)
+        return AnyView(NotebookReadPaper(page:page,board:board,theme:theme,store:store,play:notebookReaderSession && !reduceMotion)
             .modifier(NotebookAuthoredArrival(recipe:page.revealRecipe,itemCount:page.items.count,enabled:false))
             .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(key):nil)
             .environment(\.notebookDefaultArrivalEnabled,homeMotionEnabled)
@@ -4806,7 +4807,7 @@ struct PersonalRoot: View {
                                                             fixed:notebookReaderSession && page.paperRatio != nil))
             .frame(width:viewport.width,height:viewport.height,alignment:.top)
             .background(notebookReaderEnvironment ? Color.clear : paperWorkspaceChrome)
-            .clipped()
+            .clipped())
     }
 
     private func updateReaderTurn(_ day:String,value:DragGesture.Value) {
@@ -5987,6 +5988,15 @@ struct PersonalRoot: View {
         }
     }
 
+    private func openReaderOriginal(_ key:String,preview:UIImage) {
+        readingPhoto=JournalReadingPhoto(id:key,image:preview)
+        Task { @MainActor in
+            guard let image=await store.paperImage(key,tier:.detail),
+                  !Task.isCancelled,readingPhoto?.id==key else{return}
+            readingPhoto=JournalReadingPhoto(id:key,image:image)
+        }
+    }
+
     private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry,localizedTransforms:Bool=false) -> AnyView {
         // Fixed notebook pages share the read-only renderer with adjacent
         // pages. Keep the legacy/unbounded and held-capture paths unchanged.
@@ -5996,7 +6006,7 @@ struct PersonalRoot: View {
                 leaveNotebookReader(day)
             },edit:{beginNotebookReaderEdit(day)},original:{layer,image in
                 guard capture.route == .paper(day),!paperTouches.blocked,!paperPinching else{return}
-                readingPhoto=JournalReadingPhoto(id:layer.sticker,image:image)
+                openReaderOriginal(layer.sticker,preview:image)
             },zoom:{setBoardZoom(paperZoom*1.35)},fit:{fitBoard(day)})
             return AnyView(PaperLiveZoom(feedback:paperFeedback) {
                 NotebookReadPaper(page:page,board:board,theme:theme,store:store,

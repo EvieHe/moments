@@ -243,7 +243,7 @@ struct JournalPreparedRaster<Snapshot:View,Fallback:View>:View {
             if JournalPreparedRasterCache.shared.image(request) != nil {resolvedRequest=request;return}
             let span=JournalTrace.begin("PreparedPaperRaster")
             defer {JournalRasterAdmission.shared.finished(milliseconds:JournalTrace.end(span))}
-            let renderer=ImageRenderer(content:snapshot(loaded)
+            let renderer=ImageRenderer(content:AnyView(snapshot(loaded))
                 .frame(width:size.width,height:size.height)
                 .environment(\.colorScheme,colorScheme).environment(\.dynamicTypeSize,dynamicType).environment(\.locale,locale))
             renderer.scale=displayScale
