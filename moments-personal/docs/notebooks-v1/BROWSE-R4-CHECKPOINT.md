@@ -47,3 +47,6 @@ Home transition correction: keep both real home and book surfaces mounted during
 ### 集中合并决策 · 2026-12-16
 用户要求把 December 原生优化与已确认 Material Lab B 合入唯一产品分支。December 11d14b4 已包含体验分支 6c97c22 的完整历史（6 ahead/0 behind），无需分别合两次。与 integration/ios-v1 9da33778 的 4 个共同改动文件逐 hunk 合并：DynamicStickerEditor 保留解码所有权并接入原 alpha 像素滤镜；JournalColorGrade 保留 tiledImage 性能实现及宠物滤镜缓存；PersonalStore 保留 page journal、导入/页面索引并合入 stickerFilter 及宠物模板样式；StudioControls 保留系统 segmented 及宠物模板封面、前景/背景。其余主线新增素材和模板保留原 blob。用户最新 B 设计优先：内页沿用大圆角 12.5%/30pt 上限，保留 December 的缩略图条、混合比例布局、首屏/背景、反向手势、48°/窄邻页20°自适应投影；玻璃局部浅底恢复 0.62 保证前景对比。无新步骤，原数据和素材不删。更新已有半径断言与正式视觉基线一致。
 合并候选的源码差异复核并不代表设备验收。按 Runbook 的正式合并门禁，须以合并后的精确 HEAD 完成 full native、Release smoke、完整回归；先开启现有 workflow 的该候选分支 push allowlist，不改变任何断言、签名、正式门禁或发布流程。
+
+### 合并候选原生回归修复
+Run 49695190848: Debug Native build 成功；ARM64/Release 编译在 HomeVisualGeometry.swift 147 行 CGFloat 运算符歧义失败，显式类型修正。UI shard 0 实际失败：单页手帐宽度 277.33 未达到既有 84% 屏幕宽度断言；采用单页独立 90% 宽度上限，共享飞行/浏览/返回几何，多页不变，保留原比例和高度上限。原始裁剪测试未找到 topLeft 角点：补充父容器保留子元素和角点明确的 accessibility element，不更改手势和裁剪边界。原断言均保留；单页新增几何回归。上述修复待精确 HEAD 原生重验，裁剪根因及其他分片未确认，不宣称 UI 回归通过。

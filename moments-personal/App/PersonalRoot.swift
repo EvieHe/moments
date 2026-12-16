@@ -3356,7 +3356,7 @@ struct PersonalRoot: View {
     private func notebookFlightInnerRect(_ key:String?, viewport:CGRect)->CGRect {
         let area=NotebookBrowseGeometry.viewport(in:viewport,stripHeight:bookStripHeight(in:viewport.size))
         let extent=key.map { store.displayPage($0).compositionExtent() }
-        return NotebookBrowseGeometry.paperRect(in:area,extent:CGSize(width:extent?.width ?? 340,height:extent?.height ?? 453))
+        return NotebookBrowseGeometry.paperRect(in:area,extent:CGSize(width:extent?.width ?? 340,height:extent?.height ?? 453),pageCount:bookKeys.count)
     }
 
     private func runHomeNotebookFlight(_ origin:HomeNotebookOrigin,page:String?,opening:Bool,inner:CGRect?,interactive:Bool=false) {
@@ -3637,7 +3637,7 @@ struct PersonalRoot: View {
                                         prepare:{ key in
                                             let page=store.displayPage(key)
                                             let extent=page.compositionExtent()
-                                            let size=NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height))
+                                            let size=NotebookBrowseGeometry.paperSize(in:geometry.size,extent:CGSize(width:extent.width,height:extent.height),pageCount:keys.count)
                                             let count=page.items.filter {
                                                 JournalPlaybackBudget.playsInReader($0) || JournalPlaybackBudget.playsAuthoredEffect($0)
                                             }.count+(page.paperBackground?.movie != nil ? 1:0)
@@ -8475,6 +8475,7 @@ struct PersonalRoot: View {
         return content.frame(width:region.width,height:region.height)
             .rotationEffect(.degrees(original.angle))
             .position(renderCenter)
+            .accessibilityElement(children:.contain)
             .accessibilityLabel("Crop photo on paper")
             .accessibilityIdentifier("editor-crop-surface")
             .onChange(of: cropGestureActive) { was, active in
@@ -8590,6 +8591,7 @@ struct PersonalRoot: View {
             .frame(width: width, height: height).shadow(color: .black.opacity(0.45), radius: 1)
             .frame(width: 44, height: 44).contentShape(Rectangle()).position(x: x, y: y))
         return artwork.highPriorityGesture(gesture)
+            .accessibilityElement(children:.ignore)
             .accessibilityLabel("Crop handle " + String(describing: handle))
             .accessibilityIdentifier("crop-resize-"+String(describing:handle))
     }
@@ -12415,7 +12417,7 @@ struct PersonalRoot: View {
     private func notebookReaderOrigin(_ day:String)->CoverOrigin? {
         guard let frame=notebookReaderViewport, bookKeys.contains(day) else{return nil}
         let extent=store.displayPage(day).compositionExtent()
-        let rect=NotebookBrowseGeometry.paperRect(in:frame,extent:CGSize(width:extent.width,height:extent.height))
+        let rect=NotebookBrowseGeometry.paperRect(in:frame,extent:CGSize(width:extent.width,height:extent.height),pageCount:bookKeys.count)
         return CoverOrigin(day:day,rect:rect,viewport:frame)
     }
 

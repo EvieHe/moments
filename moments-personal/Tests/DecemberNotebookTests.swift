@@ -2,6 +2,18 @@ import XCTest
 @testable import MomentsPersonal
 
 final class DecemberNotebookTests: XCTestCase {
+    func testSinglePageUsesGenerousWidthAndSameFlightGeometry() {
+        let viewport=CGRect(x:0,y:0,width:393,height:650)
+        let extent=CGSize(width:340,height:453)
+        let single=NotebookBrowseGeometry.paperSize(in:viewport.size,extent:extent,pageCount:1)
+        let multi=NotebookBrowseGeometry.paperSize(in:viewport.size,extent:extent,pageCount:2)
+        XCTAssertGreaterThan(single.width,viewport.width*0.84)
+        XCTAssertEqual(multi.width,viewport.width*NotebookBrowseGeometry.paperFraction,accuracy:0.001)
+        XCTAssertEqual(single.width/single.height,extent.width/extent.height,accuracy:0.001)
+        XCTAssertEqual(NotebookBrowseGeometry.paperRect(in:viewport,extent:extent,pageCount:1).size,single)
+        XCTAssertLessThanOrEqual(single.height,viewport.height-16)
+    }
+
     func testBindingRemainsOpaqueUntilInnerArtworkIsReady() {
         for shelf: CGFloat in [145, 420, 785] {
             let start = HomeVisualGeometry.coverFlight(0, referenceWidth: 390)

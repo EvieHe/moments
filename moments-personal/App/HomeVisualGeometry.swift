@@ -144,7 +144,7 @@ enum HomeVisualGeometry {
                            angle: -25 * Double(bend),
                            paperOpacity: Double(phase(p, from: 0.11, to: 0.33)),
                            coverOpacity: Double(1 - phase(p, from: 0.59, to: 0.84)),
-                           lift: -10 * max(0, referenceWidth) / 403 * arc,
+                           lift: -CGFloat(10) * max(CGFloat.zero, referenceWidth) / CGFloat(403) * arc,
                            tilt: -Double(arc),
                            progress: p)
     }

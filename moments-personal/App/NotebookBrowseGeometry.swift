@@ -15,8 +15,8 @@ enum NotebookBrowseGeometry {
         return max(16,min(free/2,free-41))
     }
 
-    static func paperRect(in viewport: CGRect, extent: CGSize) -> CGRect {
-        let size = paperSize(in: viewport.size, extent: extent)
+    static func paperRect(in viewport: CGRect, extent: CGSize, pageCount:Int = 2) -> CGRect {
+        let size = paperSize(in: viewport.size, extent: extent, pageCount:pageCount)
         return CGRect(x: viewport.midX - size.width / 2, y: viewport.midY - size.height / 2,
                       width: size.width, height: size.height)
     }
@@ -28,9 +28,12 @@ enum NotebookBrowseGeometry {
         return CGRect(x: bounds.minX, y: bounds.minY + top,
                       width: bounds.width, height: max(1, bounds.height - top - bottom))
     }
-    static func paperSize(in viewport: CGSize, extent: CGSize) -> CGSize {
+    static func paperSize(in viewport: CGSize, extent: CGSize, pageCount:Int = 2) -> CGSize {
         let ratio = max(0.01, extent.width / max(1, extent.height))
-        let w = min(max(1, viewport.width * paperFraction), max(1, viewport.height - 16) * ratio)
+        // A lone page needs no adjacent-page exposure. Restore its generous
+        // reading width without changing the multi-page rail or aspect ratio.
+        let fraction:CGFloat = pageCount == 1 ? 0.90:paperFraction
+        let w = min(max(1, viewport.width * fraction), max(1, viewport.height - 16) * ratio)
         return CGSize(width: w, height: w / ratio)
     }
     struct Projection {
