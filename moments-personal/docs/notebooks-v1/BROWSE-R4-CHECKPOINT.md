@@ -42,3 +42,8 @@ Home transition correction: keep both real home and book surfaces mounted during
 上述 5 组路径均已接入代码。Linux Swift 6.0.3、Swift 5 模式下用临时 SwiftPM 测试目标运行实际可移植源码和测试方法。DailyHomeRibbonSwipeTests 14 项、DecemberNotebookTests 7 项、HomeVisualGeometryTests 中 13 项、JournalMotionTests 中 4 项，共 38/38 通过，失败 0。覆盖可移植部分，未将依赖 Apple 框架的测试计入通过数。App、Tests、UITests 全量 Swift 语法解析及 git diff --check 通过。ci-fast.py 六组便携检查通过，另跑过播放相位、页面事务和解码队列脚本。
 
 本机无 Xcode。本分支独立原生构建 0/1、新增 UI 自动化 0/2、上述五组真机体验验收 0/5，均未执行。源分支 CI 不计入本版本验收。未改 workflow、签名、数据模型或发布分支。
+
+
+### 集中合并决策 · 2026-12-16
+用户要求把 December 原生优化与已确认 Material Lab B 合入唯一产品分支。December 11d14b4 已包含体验分支 6c97c22 的完整历史（6 ahead/0 behind），无需分别合两次。与 integration/ios-v1 9da33778 的 4 个共同改动文件逐 hunk 合并：DynamicStickerEditor 保留解码所有权并接入原 alpha 像素滤镜；JournalColorGrade 保留 tiledImage 性能实现及宠物滤镜缓存；PersonalStore 保留 page journal、导入/页面索引并合入 stickerFilter 及宠物模板样式；StudioControls 保留系统 segmented 及宠物模板封面、前景/背景。其余主线新增素材和模板保留原 blob。用户最新 B 设计优先：内页沿用大圆角 12.5%/30pt 上限，保留 December 的缩略图条、混合比例布局、首屏/背景、反向手势、48°/窄邻页20°自适应投影；玻璃局部浅底恢复 0.62 保证前景对比。无新步骤，原数据和素材不删。更新已有半径断言与正式视觉基线一致。
+合并候选的源码差异复核并不代表设备验收。按 Runbook 的正式合并门禁，须以合并后的精确 HEAD 完成 full native、Release smoke、完整回归；先开启现有 workflow 的该候选分支 push allowlist，不改变任何断言、签名、正式门禁或发布流程。

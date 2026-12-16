@@ -95,7 +95,7 @@ struct PaperObjectArt: View {
                         .scaleEffect(x:layer.flippedX == true ? -1:1,y:layer.flippedY == true ? -1:1).opacity(layer.displayOpacity)
                 } else if let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
                 let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:layer.sticker+String(describing:layer.templateStickerTrim))
-                PersonalCutout(image: visible, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
+                PersonalCutout(image: JournalStickerGradeRaster.apply(visible,layer:layer), whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
                                width: layer.displayEdgeWidth, hasShadow: layer.displayShadow,
                                customTint: layer.customEdge?.color, backingTint: layer.backing?.color, raised: layer.raisedShadow == true,
                                outlinePattern:layer.outlinePattern, outlineGap:layer.outlineGap ?? 0, outlineUnit:unit*layer.displayScale,material:layer.material,materialUnit:unit*layer.displayScale)

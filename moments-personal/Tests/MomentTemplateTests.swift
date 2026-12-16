@@ -1564,3 +1564,97 @@ extension MomentTemplateTests {
         XCTAssertEqual(scaled.items.map(\.id),source.items.map(\.id))
     }
 }
+
+
+extension MomentTemplateTests {
+    func testLittlePawsCatalogAndPortableAppearance() throws {
+        XCTAssertTrue(PetLifeTemplate.assetsReady)
+        let recipes=MomentTemplate.petCatalog()
+        XCTAssertEqual(recipes.count,10)
+        XCTAssertEqual(Set(recipes.map(\.catalogID)).count,10)
+        XCTAssertEqual(recipes.map(\.capacity),[1,1,1,1,1,1,12,1,1,12])
+        XCTAssertEqual(recipes.filter{$0.catalogID=="pet-busy-day"}.count,1)
+        XCTAssertEqual(MomentTemplate.catalog().filter{$0.petLife != nil}.count,10)
+        XCTAssertEqual(MomentTemplate.catalog().filter{$0.cafeLife != nil}.count,11)
+        for recipe in recipes {
+            XCTAssertTrue(recipe.valid)
+            XCTAssertEqual(recipe,try JSONDecoder().decode(MomentTemplate.self,from:JSONEncoder().encode(recipe)))
+            let empty=try recipe.apply(to:page(0))
+            XCTAssertFalse(empty.items.contains(where:\.studioMedia))
+            XCTAssertEqual(empty.paperMaterial,recipe.paperMaterial)
+            let roles=recipe.generatedForeground(in:JournalPaperRatio.portrait.extent).map(\.id)
+            XCTAssertEqual(Set(roles).count,roles.count)
+            XCTAssertEqual(roles,recipe.generatedForeground(in:JournalPaperRatio.portrait.extent).map(\.id))
+        }
+        let issue=MomentTemplate(pet:.issue)
+        XCTAssertEqual(issue.slot(0).frame,CGRect(x:0,y:0,width:1,height:1))
+        XCTAssertNil(issue.paperMaterial)
+    }
+
+    @MainActor
+    func testLittlePawsRawStickerFillAndReplacementKeepsCurrentStyle() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=try store.createBook(name:"Pet appearance",finish:.fine)
+        let recipe=MomentTemplate(pet:.peek)
+        let source=store.displayPage(day)
+        let preview=try store.studioProposal(recipe,source:source)
+        func png(_ color:UIColor,_ size:CGSize)throws->Data {
+            try XCTUnwrap(UIGraphicsImageRenderer(size:size).image { context in
+                color.setFill()
+                context.cgContext.fillEllipse(in:CGRect(origin:.zero,size:size).insetBy(dx:5,dy:5))
+            }.pngData())
+        }
+        let original=try png(.white,CGSize(width:100,height:100))
+        let first=try png(.red,CGSize(width:80,height:60))
+        let other=try png(.blue,CGSize(width:60,height:100))
+        let staged=try store.stageReviewedLayoutMedia([.sticker(.still(original:original,cutout:first))],day:day)
+        let assigned=try store.assigningStudioPreviewFill(staged,preview:preview,slot:0)
+        try store.applyStudio(recipe,day:day,expected:source,staged:assigned)
+        let saved=store.displayPage(day)
+        let target=try XCTUnwrap(saved.items.first{$0.isSticker && $0.studioSlotIndex==0})
+        XCTAssertEqual(target.displayEdge,recipe.slot(0).outline)
+        XCTAssertEqual(target.edgeWidth,recipe.slot(0).outlineWidth)
+        XCTAssertEqual(target.customEdge,recipe.slot(0).outlineColor)
+        XCTAssertEqual(target.stickerFilter,recipe.slot(0).stickerFilter)
+        try store.replaceWithReviewedSticker(.sticker(.still(original:original,cutout:other)),target:target,day:day,expected:saved)
+        let replaced=try XCTUnwrap(store.displayPage(day).items.first{$0.id==target.id})
+        XCTAssertEqual(replaced.studioSlotIndex,0)
+        XCTAssertEqual(replaced.at,target.at)
+        XCTAssertEqual(replaced.angle,target.angle)
+        XCTAssertEqual(replaced.edgeWidth,target.edgeWidth)
+        XCTAssertEqual(replaced.customEdge,target.customEdge)
+        XCTAssertEqual(replaced.stickerFilter,target.stickerFilter)
+        XCTAssertEqual(replaced.sticker,PersonalStore.digest(other))
+        XCTAssertEqual(PersonalStore(root:root).displayPage(day),store.displayPage(day))
+    }
+}
+
+extension MomentTemplateTests {
+    func testBusyDayIndependentClockAndUnifiedTitle() throws {
+        let recipe=MomentTemplate(pet:.busyDay)
+        XCTAssertTrue(recipe.valid)
+        XCTAssertEqual(recipe.capacity,12)
+        let definition=PetLifeTemplate.busyDay
+        let titles=definition.labels.filter{["a very","busy","day"].contains($0.value)}
+        XCTAssertEqual(titles.count,3)
+        XCTAssertEqual(Set(titles.map(\.font)),Set([PetLifeTemplate.busyTitleFont]))
+        XCTAssertTrue(JournalFontCatalog.isInstalled(PetLifeTemplate.busyTitleFont))
+        XCTAssertEqual(Set(definition.labels.compactMap{Int($0.value)}),Set(1...12))
+        let foreground=recipe.generatedForeground(in:JournalPaperRatio.portrait.extent)
+        XCTAssertEqual(foreground.filter(\.isDecoration).count,4)
+        XCTAssertEqual(foreground.filter(\.isText).count,15)
+        XCTAssertEqual(Set(foreground.map(\.id)).count,19)
+        for i in 0..<12 {
+            XCTAssertEqual(recipe.slot(i).outline,.white)
+            XCTAssertEqual(recipe.slot(i).outlineWidth,2)
+        }
+        let empty=try recipe.apply(to:page(0))
+        XCTAssertFalse(empty.items.contains(where:\.studioMedia))
+        XCTAssertEqual(empty.paperMaterial,recipe.paperMaterial)
+        let applied=try recipe.apply(to:page(12))
+        XCTAssertEqual(Set(applied.items.filter(\.studioMedia).compactMap(\.studioSlotIndex)),Set(0..<12))
+        XCTAssertEqual(recipe,try JSONDecoder().decode(MomentTemplate.self,from:JSONEncoder().encode(recipe)))
+    }
+}

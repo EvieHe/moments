@@ -292,3 +292,30 @@ struct JournalMaterialPresets:View {
             .accessibilityAddTraits(selected ? .isSelected:[])
     }
 }
+
+
+/// Grading is applied to source alpha pixels, never to a colored outline.
+/// Reuse the existing export-quality shader math; bounded cache keys include
+/// content address, resolution and mask/trim so changing an object is local.
+@MainActor enum JournalStickerGradeRaster {
+    private static let cache:NSCache<NSString,UIImage> = {
+        let value=NSCache<NSString,UIImage>();value.totalCostLimit=24_000_000;return value
+    }()
+    static func apply(_ image:UIImage,layer:PersonalLayer,frameKey:String?=nil)->UIImage {
+        guard let filter=layer.stickerFilter,filter.valid,!filter.grade.isNeutral else{return image}
+        let refinement=layer.refinement.flatMap{try? JSONEncoder().encode($0)}?.base64EncodedString() ?? ""
+        let source: String = frameKey ?? layer.sticker
+        let width: String = String(Double(image.size.width))
+        let height: String = String(Double(image.size.height))
+        let scale: String = String(Double(image.scale))
+        let trim: String = String(describing: layer.templateStickerTrim)
+        let preset: String = filter.preset.rawValue
+        let intensity: String = String(filter.intensity)
+        let fields: [String] = [source, width, height, scale, trim, refinement, preset, intensity]
+        let key = fields.joined(separator: "|") as NSString
+        if let found=cache.object(forKey:key){return found}
+        guard let graded=try? JournalGradeRaster.apply(image,grade:filter.grade) else{return image}
+        cache.setObject(graded,forKey:key,cost:(graded.cgImage?.bytesPerRow ?? 0)*(graded.cgImage?.height ?? 0))
+        return graded
+    }
+}

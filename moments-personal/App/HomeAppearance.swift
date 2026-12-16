@@ -615,7 +615,7 @@ struct MomentGlassCapsule:View {
     let reducedTransparency:Bool
     var body:some View {
         Capsule()
-            .fill(MomentGlassChrome.backing.opacity(reducedTransparency ? 1:0.53))
+            .fill(MomentGlassChrome.backing.opacity(reducedTransparency ? 1:0.62))
             .background {
                 if !reducedTransparency {Capsule().fill(.ultraThinMaterial)}
             }

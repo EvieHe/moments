@@ -923,7 +923,7 @@ struct JournalDynamicStickerFrame:View {
         let image=showingFrame ? (candidate ?? still):still
         let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) ?? image
         let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:(showingFrame ? (candidateKey ?? layer.sticker):layer.sticker)+String(describing:layer.templateStickerTrim))
-        PersonalCutout(image:visible,whiteEdge:layer.whiteEdge,edge:layer.displayEdge,
+        PersonalCutout(image:JournalStickerGradeRaster.apply(visible,layer:layer,frameKey:showingFrame ? candidateKey:nil),whiteEdge:layer.whiteEdge,edge:layer.displayEdge,
             width:layer.displayEdgeWidth,hasShadow:layer.displayShadow,customTint:layer.customEdge?.color,
             backingTint:layer.backing?.color,raised:layer.raisedShadow==true,outlinePattern:layer.outlinePattern,
             outlineGap:layer.outlineGap ?? 0,outlineUnit:unit*layer.displayScale,material:layer.material,materialUnit:unit*layer.displayScale)

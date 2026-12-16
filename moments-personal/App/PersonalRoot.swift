@@ -2352,7 +2352,7 @@ struct PersonalRoot: View {
         .padding(.vertical,6)
         .background {
             if reduceTransparency {Capsule().fill(MomentGlassChrome.backing)}
-            else {Capsule().fill(.ultraThinMaterial).overlay {Capsule().fill(MomentGlassChrome.backing.opacity(0.44)).allowsHitTesting(false)}}
+            else {Capsule().fill(.ultraThinMaterial).overlay {Capsule().fill(MomentGlassChrome.backing.opacity(0.62)).allowsHitTesting(false)}}
         }
         .overlay {Capsule().strokeBorder(.white.opacity(0.62),lineWidth:1).allowsHitTesting(false)}
         .shadow(color:.black.opacity(0.10),radius:12,x:0,y:5)

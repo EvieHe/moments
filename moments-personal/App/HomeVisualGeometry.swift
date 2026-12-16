@@ -91,8 +91,8 @@ enum HomeVisualGeometry {
     static func paperRadius(width: CGFloat, reading: CGFloat = 0) -> CGFloat {
         guard width.isFinite, width > 0 else { return 0 }
         let q = min(1, max(0, reading))
-        let rail = min(20, width * 0.061)
-        let reader = min(11, width * 0.027)
+        let rail = cardCornerRadius(width:width)
+        let reader = cardCornerRadius(width:width)
         return rail + (reader - rail) * q
     }
 

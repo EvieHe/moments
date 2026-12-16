@@ -38,8 +38,8 @@ final class DecemberNotebookTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(HomeVisualGeometry.paperRadius(width:280),17.08,accuracy:0.01)
-        XCTAssertEqual(HomeVisualGeometry.paperRadius(width:370,reading:1),9.99,accuracy:0.01)
+        XCTAssertEqual(HomeVisualGeometry.paperRadius(width:280),30,accuracy:0.01)
+        XCTAssertEqual(HomeVisualGeometry.paperRadius(width:370,reading:1),30,accuracy:0.01)
     }
 
     func testMixedAspectSideTapersWithoutOccludingCenter() {
