@@ -708,6 +708,9 @@ struct JournalNewPageImportFlow:View {
         .onChange(of:scenePhase) {_,phase in
             if phase == .background {
                 if task != nil {stopPreparing()}
+                // A yielded commit has not begun its synchronous transaction.
+                // Invalidate it rather than allowing it to resume after unlock.
+                if committing {token=UUID()}
                 if permission || preparingShot {token=UUID();permission=false;preparingShot=false}
             }
         }
@@ -760,9 +763,10 @@ struct JournalNewPageImportFlow:View {
         }.buttonStyle(.plain).padding(.horizontal,12).padding(.vertical,4)
     }
     private var pickerPage:some View {
-        VStack(spacing:0) {
+        let session=pickerEpoch
+        return VStack(spacing:0) {
             if v4Work && creationScreen == .album && !purpose.extracts {sourceTabs}
-            JournalInlinePhotoPicker(limit:capacity.pickerLimit,mixed:mixed,photosOnly:photosOnly,preselected:providers,changed:{if step==0 && !reviewingSubjects && !busy && !finished && (!inCreation || creationScreen == .album) {acceptProviders($0)}})
+            JournalInlinePhotoPicker(limit:capacity.pickerLimit,mixed:mixed,photosOnly:photosOnly,preselected:providers,changed:{if pickerEpoch==session && step==0 && !reviewingSubjects && !busy && !finished && (!inCreation || creationScreen == .album) {acceptProviders($0)}})
                 .id(pickerEpoch)
                 .allowsHitTesting(shots.count<itemLimit && !preparingShot)
                 .frame(maxWidth:.infinity,maxHeight:.infinity)

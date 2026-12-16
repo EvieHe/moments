@@ -3288,6 +3288,9 @@ final class PersonalStore: ObservableObject {
     /// Snapshot geometry for the existing native layout gallery. No files or
     /// manifest are written; real store validation still runs at commit.
     func creationLayoutPreview(_ submission:JournalCreationSubmission)throws->PersonalPage {
+        guard submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count<=100 else{
+            throw PersonalStorageError.invalid
+        }
         var page=PersonalPage()
         page.paperRatio=submission.baseline?.paperRatio ?? submission.newBook?.fixedPaperRatio ?? bookPaperRatio(submission.notebook)
         let originals=submission.originals.isEmpty ? [] : try prepareImportedMedia(submission.originals,maximumCount:100).2

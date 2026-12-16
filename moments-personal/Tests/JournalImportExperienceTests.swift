@@ -413,6 +413,37 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    func testV4PreparedExtractionStylesPreserveOriginalRecordingAndExplicitCollection() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let original=creationPhoto(CGSize(width:120,height:90))
+        let cutout=creationPhoto(CGSize(width:60,height:80))
+        let day=PersonalDay.today,id=PersonalStore.digest(cutout)
+        let media=JournalLayoutPreparedMedia.sticker(.still(original:original,cutout:cutout))
+        let free=try store.createImportedPage([],in:.diary,automatic:false,extracted:[media])
+        XCTAssertEqual(free.layers.first?.sourcePhoto,PersonalStore.digest(original))
+        let records=store.dailyRecords(day)
+        XCTAssertEqual(records.count,1)
+        XCTAssertNil(store.notebook.stickers[id])
+        XCTAssertNotNil(store.notebook.retainedDailyStickers?[id])
+        let preview=try store.creationLayoutPreview(JournalCreationSubmission(purpose:.collage,notebook:.diary,extracted:[media]))
+        let paper=try XCTUnwrap(preview.fixedBounds)
+        let layout=try XCTUnwrap(JournalDirectLayout.singleChoices(try XCTUnwrap(preview.items.first),in:paper).first)
+        let before=store.notebook
+        XCTAssertThrowsError(try store.createImportedPage([],in:.diary,automatic:false,extracted:[media],collect:true,layoutChoice:layout))
+        XCTAssertEqual(store.notebook,before)
+        let collage=try store.createImportedPage([],in:.diary,extracted:[media],layoutChoice:layout)
+        XCTAssertEqual(collage.layers.first?.directLayoutChoice,layout.id)
+        let template=try store.createImportedPage([],in:.diary,automatic:false,template:MomentTemplate(.coast),extracted:[media],collect:true)
+        XCTAssertEqual(template.layers.count,1)
+        XCTAssertNotNil(store.notebook.stickers[id])
+        XCTAssertEqual(store.dailyRecords(day),records)
+        _=try store.createImportedPage([],in:.diary,automatic:false,stickerIDs:[id])
+        XCTAssertEqual(PersonalStore(root:root).dailyRecords(day),records)
+    }
+
+    @MainActor
     func testV4DailyRecordReuseKeepsRecordIdentityAndDoesNotWriteNewDailyRecords() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}
