@@ -2348,7 +2348,7 @@ struct PersonalRoot: View {
                     .foregroundStyle(spaceDockInk)
                     .frame(width: 54, height: 54)
                     .background {
-                        Circle().fill(MomentGlassChrome.surface(darkSurface:dockDarkSurface,reduced:reduceTransparency))
+                        Circle().fill(Color.white.opacity(reduceTransparency ? 0.85:0.24))
                     }
                     .overlay {Circle().strokeBorder(MomentGlassChrome.edge(darkSurface:dockDarkSurface),lineWidth:0.65)}
             }
@@ -2361,11 +2361,13 @@ struct PersonalRoot: View {
         .padding(.horizontal,8)
         .padding(.vertical,6)
         .background {
-            if !reduceTransparency {Capsule().fill(.ultraThinMaterial)}
+            // One shared light material; the + and selection sit inside it.
+            // Never stack dark/opaque button plates over the glass dock.
+            if !reduceTransparency {Capsule().fill(.ultraThinMaterial).environment(\.colorScheme,.light)}
             Capsule().fill(MomentGlassChrome.surface(darkSurface:dockDarkSurface,reduced:reduceTransparency))
         }
         .overlay {Capsule().strokeBorder(MomentGlassChrome.edge(darkSurface:dockDarkSurface),lineWidth:0.7).allowsHitTesting(false)}
-        .shadow(color:.black.opacity(reduceTransparency ? 0:0.08),radius:10,x:0,y:4)
+        .shadow(color:.black.opacity(reduceTransparency ? 0:0.045),radius:8,x:0,y:3)
         .padding(.horizontal,28)
         .environment(\.colorScheme,.light)
         .animation(reduceMotion ? nil:.spring(response:0.34,dampingFraction:0.86),value:tab)
