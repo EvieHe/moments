@@ -489,6 +489,8 @@ struct JournalNewPageImportFlow:View {
     @State private var styleFromSubjects=false
     @State private var loadingStyles=false
     @State private var stylePreview:PersonalPage?
+    @State private var frozenReferences:JournalCreationReferenceSnapshot?
+    @State private var frozenTargetRatio:JournalPaperRatio?
     @State private var styleAllowed:Set<String>=[]
     @State private var layoutRatio="all"
     @State private var layoutScrollID:String?
@@ -688,6 +690,9 @@ struct JournalNewPageImportFlow:View {
         } message:{Text(errorMessage ?? "")}
         .onAppear {
             if inCreation && creationScreens.isEmpty {
+                freezeTargetRatio()
+                if request.creation == .reuse {stickerIDs=request.reuseIDs}
+                freezeReferencesIfNeeded()
                 switch request.creation {
                 case .journal:creationScreens=[.entry]
                 case .reuse:creationScreens=[.styles];stickerIDs=request.reuseIDs;syncTemplatePickOrder();refreshStylePreview()
@@ -707,7 +712,10 @@ struct JournalNewPageImportFlow:View {
                 dynamicSubjects=[:];motionResults=[:];trackingSubjects=false
             }
         }
-        .onChange(of:stickerIDs) {_,_ in syncTemplatePickOrder()}
+        .onChange(of:stickerIDs) {_,_ in
+            syncTemplatePickOrder()
+            freezeReferencesIfNeeded()
+        }
         .onChange(of:scenePhase) {_,phase in
             if phase == .background {
                 if task != nil {stopPreparing()}
@@ -1121,6 +1129,7 @@ struct JournalNewPageImportFlow:View {
               JournalCreationCapacity.canSelectStyle(photos:count,stickers:stickerIDs.count) else{return}
         styleFromSubjects=false
         syncTemplatePickOrder()
+        freezeReferencesIfNeeded()
         if count>0 {
             loadingStyles=true;loadCreation(.free,previewOnly:true)
         } else {presentStyles()}
@@ -1146,6 +1155,7 @@ struct JournalNewPageImportFlow:View {
     private func refreshStylePreview(reuseLayers:Bool=false) {
         guard !committing,!finished,creationScreen == .styles else{return}
         let previous=reuseLayers ? stylePreview:nil
+        freezeReferencesIfNeeded()
         let plan=styleSubmission(.free),epoch=UUID()
         task?.cancel();token=epoch;stylePreview=nil;styleAllowed=[]
         task=Task { @MainActor in
@@ -1329,7 +1339,7 @@ struct JournalNewPageImportFlow:View {
     private var creationTemplateSource:PersonalPage {
         if let existingBaseline {return existingBaseline}
         var page=PersonalPage()
-        page.paperRatio=newBook?.fixedPaperRatio ?? store.bookPaperRatio(creationRef)
+        page.paperRatio=frozenTargetRatio ?? newBook?.fixedPaperRatio ?? store.bookPaperRatio(creationRef)
         return page
     }
 
@@ -1342,8 +1352,11 @@ struct JournalNewPageImportFlow:View {
         let canApply=slotPlan != nil
         return Button {
             recipe=actual;purpose = .template
-            if direct {submitCreation(styleSubmission(.template,template:actual))}
-            else {
+            if direct {
+                var submission=styleSubmission(.template,template:actual)
+                submission.expectedSlots=slotPlan
+                submitCreation(submission)
+            } else {
                 pushCreation(.templatePreview)
                 if count>0 {loadCreation(.template,previewOnly:true)}
             }
@@ -1422,13 +1435,22 @@ struct JournalNewPageImportFlow:View {
         return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample) { index in
             if let offset=incoming[index] {
                 if request.dailyRecords.indices.contains(offset) {
-                    CollectionStickerArtwork(store:store,id:request.dailyRecords[offset].asset,tier:.small)
+                    if let layer=frozenReferences?.layers.dropFirst(stickerIDs.count).dropFirst(offset).first {
+                        JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) {image in
+                            Image(uiImage:image).resizable().scaledToFill()
+                        }
+                    }
                 } else if order.indices.contains(offset) {
                     let mediaIndex=order[offset]
                     if previews.indices.contains(mediaIndex),let preview=previews[mediaIndex] {
                         Image(decorative:preview,scale:1).resizable().scaledToFill()
                     } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
-                        CollectionStickerArtwork(store:store,id:stickerIDs[mediaIndex-previews.count],tier:.small)
+                        let stickerIndex=mediaIndex-previews.count
+                        if let snapshot=frozenReferences,snapshot.layers.indices.contains(stickerIndex) {
+                            JournalThumbnail(store:store,key:snapshot.layers[stickerIndex].sticker,tier:.small,showProgress:false) {image in
+                                Image(uiImage:image).resizable().scaledToFill()
+                            }
+                        }
                     }
                 }
             } else if let layer=previous[index] {
@@ -1449,7 +1471,7 @@ struct JournalNewPageImportFlow:View {
                     let title=store.notebook.pageNames?[key] ?? store.pageLabel(key)
                     creationRow("page-"+key,title,"doc") {
                         destination=book;newBook=nil;existingPage=key;existingBaseline=store.displayPage(key);destinationName=title
-                        draftRetry=nil;navigate(0)
+                        freezeTargetRatio();retargetFailedSubmission();navigate(0)
                         if creationScreen == .styles {refreshStylePreview(reuseLayers:true)}
                     }
                 }
@@ -1459,8 +1481,31 @@ struct JournalNewPageImportFlow:View {
 
     private func selectCreationTarget(_ ref:NotebookRef,new:JournalBook?=nil) {
         destination=ref;newBook=new;existingPage=nil;existingBaseline=nil;destinationName=nil
-        draftRetry=nil;navigate(0)
+        freezeTargetRatio();retargetFailedSubmission();navigate(0)
         if creationScreen == .styles {refreshStylePreview(reuseLayers:true)}
+    }
+
+    private func freezeTargetRatio() {
+        frozenTargetRatio=existingBaseline.map{$0.paperRatio ?? .portrait} ?? newBook?.fixedPaperRatio ?? store.bookPaperRatio(creationRef)
+    }
+
+    private func freezeReferencesIfNeeded() {
+        guard v4Work else{return}
+        if frozenReferences?.matches(stickers:stickerIDs,records:request.dailyRecords)==true {return}
+        do {frozenReferences=try store.creationReferenceSnapshot(stickers:stickerIDs,records:request.dailyRecords)}
+        catch {frozenReferences=nil;errorMessage=error.localizedDescription}
+    }
+
+    private func retargetFailedSubmission() {
+        guard var failed=draftRetry else{return}
+        // Keep the selected purpose/recipe and ordered inputs, not the old
+        // target's baseline or slot solution. No automatic commit on reselect.
+        failed=JournalCreationSubmission(purpose:failed.purpose,notebook:creationRef,newBook:newBook,page:existingPage,
+            baseline:existingBaseline,originals:failed.originals,stickers:failed.stickers,extracted:failed.extracted,
+            template:failed.template,layoutChoice:failed.layoutChoice,dailyRecords:failed.dailyRecords,month:failed.month,
+            referenceSnapshot:failed.referenceSnapshot,expectedPaperRatio:frozenTargetRatio,alsoCollect:failed.alsoCollect,
+            dailyMetadata:failed.dailyMetadata,mediaOrder:failed.mediaOrder)
+        draftRetry=failed
     }
 
     private func acceptProviders(_ items:[JournalImportSelection]) {
@@ -1602,19 +1647,40 @@ struct JournalNewPageImportFlow:View {
     private func creationSubmission(using choice:JournalCreationPurpose?=nil,originals:[PickedPaperBackground]=[],
                                     includeSelection:Bool=true)->JournalCreationSubmission {
         let action=choice ?? purpose
+        let work=action == .free || action == .collage || action == .template || action == .extract
         return JournalCreationSubmission(purpose:action,notebook:creationRef,newBook:newBook,page:existingPage,
             baseline:existingBaseline,originals:originals,stickers:includeSelection ? stickerIDs:[],
             extracted:action.extracts && includeSelection ? selectedSubjectMedia:[],
             template:action == .template ? recipe:nil,dailyRecords:includeSelection ? request.dailyRecords:[],
-            month:includeSelection && !request.dailyRecords.isEmpty ? request.month:nil,alsoCollect:action == .extract && alsoCollect,
+            month:includeSelection && !request.dailyRecords.isEmpty ? request.month:nil,
+            referenceSnapshot:v4Work && includeSelection && work ? frozenReferences:nil,
+            expectedPaperRatio:v4Work && work ? frozenTargetRatio:nil,alsoCollect:action == .extract && alsoCollect,
             dailyMetadata:action == .daily ? selectedSubjectIDs.map{originalSubjectSet[$0.source]?.importMetadata}:[],
             mediaOrder:includeSelection ? (action == .extract
                 ? subjectPermutation(stickers:stickerIDs)
                 : (!action.extracts ? templatePermutation(originalIndices:originals.isEmpty ? []:ordered.entries.keys.sorted(),stickers:stickerIDs):nil)):nil)
     }
 
-    private func submitCreation(_ submission:JournalCreationSubmission) {
+    private func submitCreation(_ input:JournalCreationSubmission) {
         guard let onCreation,inputSettled,!finished else{return}
+        var submission=input
+        let work=submission.purpose == .free || submission.purpose == .collage || submission.purpose == .template || submission.purpose == .extract
+        if v4Work && work {
+            do {
+                if !submission.stickers.isEmpty || !submission.dailyRecords.isEmpty {
+                    guard let snapshot=submission.referenceSnapshot,
+                          snapshot.matches(stickers:submission.stickers,records:submission.dailyRecords) else{throw PersonalStorageError.invalid}
+                }
+                if let recipe=submission.template,submission.expectedSlots==nil {
+                    let amount=submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count
+                    submission.expectedSlots=try store.creationTemplateSlotPlan(recipe,source:creationTemplateSource,incomingCount:amount,
+                        month:submission.month,dateKeys:submission.dailyRecords.map(\.day))
+                }
+                try store.validateCreationIntent(submission)
+            } catch {
+                draftRetry=submission;saveError=true;errorMessage=error.localizedDescription;return
+            }
+        }
         committing=true;errorMessage=nil;saveError=false
         let epoch=token
         Task { @MainActor in

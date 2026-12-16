@@ -424,6 +424,29 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    func testV4FrozenDailyReferenceAndTargetCannotSilentlyChange() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let day=PersonalDay.today,data=creationPhoto(CGSize(width:100,height:140))
+        XCTAssertEqual(try store.recordCreationStickers([.sticker(.still(original:data,cutout:data))],day:day,metadata:[nil]),1)
+        let record=try XCTUnwrap(store.dailyRecords(day).first)
+        let snapshot=try store.creationReferenceSnapshot(stickers:[],records:[record])
+        let plan=JournalCreationSubmission(purpose:.free,notebook:.diary,dailyRecords:[record],
+            referenceSnapshot:snapshot,expectedPaperRatio:.portrait)
+        try store.validateCreationIntent(plan)
+        try store.removeSticker(record.asset)
+        try store.validateCreationIntent(plan) // retained daily art remains valid
+        let changed=JournalCreationSubmission(purpose:.free,notebook:.diary,dailyRecords:[record],
+            referenceSnapshot:snapshot,expectedPaperRatio:.square)
+        XCTAssertThrowsError(try store.validateCreationIntent(changed))
+        try store.removeDailyRecords([record.id])
+        let before=store.notebook
+        XCTAssertThrowsError(try store.validateCreationIntent(plan))
+        XCTAssertEqual(store.notebook,before)
+    }
+
+    @MainActor
     func testV4BackgroundStylePreparationMatchesCommitAndNeverWrites() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:root)}

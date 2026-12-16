@@ -2856,8 +2856,8 @@ final class PersonalStore: ObservableObject {
         return JournalFreeStickerImport.baseEdge(subjectPixels: cutoutEdge, sourcePixels: sourceEdge)
     }
 
-    private func mediaAspect(_ key: String) -> Double? {
-        if let image = cachedPaperImage(key) {
+    private func mediaAspect(_ key: String,preferCache:Bool=true) -> Double? {
+        if preferCache,let image = cachedPaperImage(key) {
             return Double(image.size.width / max(1, image.size.height))
         }
         guard let url = thumbnailURL(key), let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -3256,7 +3256,7 @@ final class PersonalStore: ObservableObject {
             guard let item=notebook.stickers[id] ?? notebook.retainedDailyStickers?[id],
                   creationAssetAvailable(item.displayAsset,preview:preview) else{throw PersonalStorageError.invalid}
             var layer=item.snapshotLayer(source:item.sourcePhoto,at:.center)
-            layer.stickerAspect=mediaAspect(layer.sticker).map{min(100,max(0.01,$0))}
+            layer.stickerAspect=mediaAspect(layer.sticker,preferCache:false).map{min(100,max(0.01,$0))}
             return layer
         }
     }
@@ -3267,16 +3267,49 @@ final class PersonalStore: ObservableObject {
         guard Set(records.map(\.id)).count==records.count else{throw PersonalStorageError.invalid}
         let live=Dictionary(grouping:notebook.dailyStickers ?? [],by:\.id)
         return try records.map { snapshot in
-            guard let record=live[snapshot.id]?.first,record.day==snapshot.day,record.asset==snapshot.asset,
-                  record.source==snapshot.source,creationAssetAvailable(record.asset,preview:preview),
+            guard let record=live[snapshot.id]?.first,record==snapshot,creationAssetAvailable(record.asset,preview:preview),
                   creationAssetAvailable(record.source,preview:preview) else{throw PersonalStorageError.invalid}
             let sticker=notebook.stickers[record.asset] ?? notebook.retainedDailyStickers?[record.asset]
             var layer=sticker?.snapshotLayer(source:record.source,at:.center) ??
                 PersonalLayer(sticker:record.asset,at:.center,sourcePhoto:record.source)
             guard creationAssetAvailable(layer.sticker,preview:preview) else{throw PersonalStorageError.invalid}
-            layer.stickerAspect=mediaAspect(layer.sticker).map{min(100,max(0.01,$0))}
+            layer.stickerAspect=mediaAspect(layer.sticker,preferCache:false).map{min(100,max(0.01,$0))}
             layer.dailyPlacementEvent=DailyPlacementEvent(record)
             return layer
+        }
+    }
+
+    func creationReferenceSnapshot(stickers:[String],records:[DailyStickerRecord])throws->JournalCreationReferenceSnapshot {
+        let layers=try creationStickerLayers(stickers,preview:true)+creationDailyLayers(records,preview:true)
+        return JournalCreationReferenceSnapshot(stickerIDs:stickers,dailyIDs:records.map(\.id),layers:layers)
+    }
+
+    func creationTargetRatio(_ submission:JournalCreationSubmission)->JournalPaperRatio {
+        if let baseline=submission.baseline {return baseline.paperRatio ?? .portrait}
+        return submission.newBook?.fixedPaperRatio ?? bookPaperRatio(submission.notebook)
+    }
+
+    /// Called on MainActor immediately before the existing durable transaction.
+    /// A changed target or referenced appearance cannot silently substitute
+    /// different input or shift a calendar slot after the user chose a card.
+    func validateCreationIntent(_ submission:JournalCreationSubmission)throws {
+        if let ratio=submission.expectedPaperRatio,creationTargetRatio(submission) != ratio {throw PersonalStorageError.invalid}
+        if let key=submission.page {
+            guard canOpen(key),bookRef(key)==submission.notebook,displayPage(key)==submission.baseline else{throw PersonalStorageError.invalid}
+        } else if case .custom(let id)=submission.notebook,submission.newBook==nil {
+            guard books.contains(where:{$0.id==id}) else{throw PersonalStorageError.invalid}
+        }
+        if let expected=submission.referenceSnapshot {
+            guard expected.matches(stickers:submission.stickers,records:submission.dailyRecords),
+                  try creationReferenceSnapshot(stickers:submission.stickers,records:submission.dailyRecords)==expected else{throw PersonalStorageError.invalid}
+        }
+        if let expected=submission.expectedSlots {
+            guard let recipe=submission.template else{throw PersonalStorageError.invalid}
+            var source=submission.baseline ?? PersonalPage()
+            if submission.baseline==nil {source.paperRatio=creationTargetRatio(submission)}
+            let count=submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count
+            let actual=try creationTemplateSlotPlan(recipe,source:source,incomingCount:count,month:submission.month,dateKeys:submission.dailyRecords.map(\.day))
+            guard actual==expected else{throw PersonalStorageError.invalid}
         }
     }
 
@@ -3332,10 +3365,12 @@ final class PersonalStore: ObservableObject {
     func prepareCreationStylePreview(_ submission:JournalCreationSubmission,reusing:PersonalPage?=nil) async throws->(page:PersonalPage,allowed:Set<String>) {
         let count=submission.originals.count+submission.extracted.count+submission.stickers.count+submission.dailyRecords.count
         guard (1...100).contains(count),!stagingPlacement,pendingPlacement==nil else{throw PersonalStorageError.invalid}
-        let ratio=submission.baseline?.paperRatio ?? submission.newBook?.fixedPaperRatio ?? bookPaperRatio(submission.notebook)
+        try validateCreationIntent(submission)
+        let ratio=creationTargetRatio(submission)
         let referenceLayers:[PersonalLayer]
         if reusing == nil {
-            referenceLayers=try creationStickerLayers(submission.stickers,preview:true)+creationDailyLayers(submission.dailyRecords,preview:true)
+            if let snapshot=submission.referenceSnapshot {referenceLayers=snapshot.placementLayers()}
+            else {referenceLayers=try creationStickerLayers(submission.stickers,preview:true)+creationDailyLayers(submission.dailyRecords,preview:true)}
         } else {referenceLayers=[]}
         let originals=submission.originals,subjects=submission.extracted,order=submission.mediaOrder,baseline=submission.baseline
         let worker=Task.detached(priority:.userInitiated) { () throws -> (page:PersonalPage,allowed:Set<String>) in

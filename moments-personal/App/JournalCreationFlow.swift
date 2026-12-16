@@ -97,7 +97,7 @@ struct JournalCreationMonth:Equatable {
 
 /// Slot positions reference the immutable ordered input, not a thumbnail
 /// or an asset digest. Existing template members keep their own identity.
-struct JournalCreationTemplateSlotPlan {
+struct JournalCreationTemplateSlotPlan:Equatable {
     var incoming:[Int:Int]=[:]
     var previous:[UUID:Int]=[:]
     func assignments(for layers:[PersonalLayer])->[UUID:Int] {
@@ -121,6 +121,29 @@ enum JournalCreationCapacity {
     }
 }
 
+/// Ordered reference versions are frozen at selection time. The normalized
+/// layers are comparison values, not durable layer identities.
+struct JournalCreationReferenceSnapshot:Equatable {
+    let stickerIDs:[String]
+    let dailyIDs:[UUID]
+    let layers:[PersonalLayer]
+
+    init(stickerIDs:[String],dailyIDs:[UUID],layers:[PersonalLayer]) {
+        self.stickerIDs=stickerIDs;self.dailyIDs=dailyIDs
+        let identity=UUID(uuidString:"00000000-0000-0000-0000-000000000000")!
+        self.layers=layers.map { original in
+            var layer=original;layer.id=identity;return layer
+        }
+    }
+
+    func matches(stickers:[String],records:[DailyStickerRecord])->Bool {
+        stickerIDs==stickers && dailyIDs==records.map(\.id)
+    }
+    func placementLayers()->[PersonalLayer] {
+        layers.map { original in var layer=original;layer.id=UUID();return layer }
+    }
+}
+
 struct JournalCreationSubmission {
     let purpose: JournalCreationPurpose
     let notebook: NotebookRef
@@ -134,6 +157,9 @@ struct JournalCreationSubmission {
     var layoutChoice:JournalDirectLayout.Choice?=nil
     var dailyRecords:[DailyStickerRecord]=[]
     var month:JournalCreationMonth?=nil
+    var referenceSnapshot:JournalCreationReferenceSnapshot?=nil
+    var expectedPaperRatio:JournalPaperRatio?=nil
+    var expectedSlots:JournalCreationTemplateSlotPlan?=nil
     var alsoCollect = false
     var dailyMetadata:[DailyPhotoMetadata?]=[]
     // A permutation of originals, prepared subjects (source/ordinal), then collection stickers.

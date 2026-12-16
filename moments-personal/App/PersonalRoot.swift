@@ -12846,6 +12846,7 @@ struct PersonalRoot: View {
             let target=LibraryImportTarget(scope:request.collectionScope)
             return try store.collectCreationStickers(submission.extracted,scope:target.collection,day:request.day,assignDefault:target.assignDefault)
         case .free,.collage,.template,.extract:
+            try store.validateCreationIntent(submission)
             let automatic=submission.purpose == .collage
             let hasContent = !submission.originals.isEmpty || !submission.stickers.isEmpty || !submission.extracted.isEmpty || !submission.dailyRecords.isEmpty
             guard (submission.page == nil) == (submission.baseline == nil) else{throw PersonalStorageError.invalid}
