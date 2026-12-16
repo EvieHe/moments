@@ -618,12 +618,14 @@ enum MomentGlassChrome {
     static func foreground(selected:Bool,darkSurface:Bool)->Color {
         color(MomentGlassTone.foreground(selected:selected,darkSurface:darkSurface))
     }
-    static func selection(darkSurface:Bool)->Color {color(MomentGlassTone.background(selected:true,darkSurface:darkSurface))}
+    static func selection(darkSurface:Bool,reduced:Bool=false)->Color {
+        color(MomentGlassTone.background(selected:true,darkSurface:darkSurface)).opacity(reduced ? 1:MomentGlassTone.selectedOpacity)
+    }
     static func surface(darkSurface:Bool,reduced:Bool)->Color {
         color(MomentGlassTone.background(selected:false,darkSurface:darkSurface)).opacity(reduced ? 1:MomentGlassTone.inactiveOpacity)
     }
     static func edge(darkSurface:Bool)->Color {
-        darkSurface ? Color.white.opacity(0.16):Color.white.opacity(0.38)
+        Color.white.opacity(darkSurface ? 0.48:0.60)
     }
 }
 
@@ -635,7 +637,7 @@ struct MomentGlassCapsule:View {
     var darkSurface=false
     var body:some View {
         Capsule()
-            .fill(active ? MomentGlassChrome.selection(darkSurface:darkSurface):
+            .fill(active ? MomentGlassChrome.selection(darkSurface:darkSurface,reduced:reducedTransparency):
                 MomentGlassChrome.surface(darkSurface:darkSurface,reduced:reducedTransparency))
             // The list already shares the scene backdrop. Do not create
             // a separate live blur layer for every scrollable category.
@@ -670,17 +672,18 @@ struct MomentGlassSelectionIndicator:View {
     let namespace:Namespace.ID
     let nativeGlass:Bool
     var darkSurface=false
+    @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     var body:some View {
-        // The opaque contrast pair must appear locally at the same time as
-        // its selected glyph. Only the delicate outer highlight travels.
-        ZStack {
-            Capsule().fill(MomentGlassChrome.selection(darkSurface:darkSurface))
-                .transaction {$0.animation=nil}
-            Capsule().strokeBorder(Color.white.opacity(darkSurface ? 0.24:0.15),lineWidth:0.75)
-                .matchedGeometryEffect(id:"moment-selection",in:namespace)
-        }
-        .transition(.identity)
-        .allowsHitTesting(false)
+        // Move the whole luminous selection lens, not a detached outline.
+        // Both glyph states use dark ink so intermediate positions stay legible.
+        Capsule().fill(MomentGlassChrome.selection(darkSurface:darkSurface,reduced:reducedTransparency))
+            .overlay {Capsule().strokeBorder(Color.white.opacity(0.8),lineWidth:0.7)}
+            .shadow(color:.black.opacity(reducedTransparency ? 0:0.045),radius:3,y:1)
+            .matchedGeometryEffect(id:"moment-selection",in:namespace)
+            .transaction {if reducedMotion {$0.animation=nil}}
+            .transition(.identity)
+            .allowsHitTesting(false)
     }
 }
 
