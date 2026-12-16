@@ -1198,6 +1198,52 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testTideBrowseModeSwitchKeepsPageAndReaderPath() throws {
+        let fixture=try mixedJournalBackup()
+        var backup=try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])
+        var notebook=try XCTUnwrap(backup["notebook"] as? [String:Any])
+        var pages=try XCTUnwrap(notebook["pages"] as? [String:Any])
+        var page=try XCTUnwrap(pages[fixture.day] as? [String:Any])
+        page["paperRatio"]="3:4";pages[fixture.day]=page
+        notebook["pages"]=pages;backup["notebook"]=notebook
+        let app=app(run:UUID().uuidString,backup:try JSONSerialization.data(withJSONObject:backup))
+        openLibrary(app,section:"Journals")
+        let cover=app.buttons["cover-"+fixture.day]
+        func select(_ identifier:String) {
+            app.buttons["Page layout"].tap()
+            let option=app.buttons[identifier]
+            XCTAssertTrue(option.waitForExistence(timeout:5))
+            option.tap()
+        }
+        func waitCentered(minWidth:CGFloat=0) {
+            let centered=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
+                cover.exists && cover.isHittable && cover.frame.width>=minWidth &&
+                abs(cover.frame.midX-app.frame.midX)<3
+            },object:cover)
+            XCTAssertEqual(XCTWaiter.wait(for:[centered],timeout:8),.completed)
+        }
+        select("notebook-presentation-cards")
+        waitCentered()
+        let cardWidth=cover.frame.width
+        select("notebook-presentation-fullscreen")
+        waitCentered(minWidth:cardWidth+2)
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        captureScreenshot(app,name:"Tide-full-screen-notebook")
+        cover.tap()
+        XCTAssertTrue(app.buttons["journal-reader-edit"].waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["journal-done"].exists)
+        returnFromNotebookReader(app)
+        waitCentered(minWidth:cardWidth+2)
+        select("notebook-presentation-cards")
+        let restored=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
+            cover.exists && cover.isHittable && abs(cover.frame.width-cardWidth)<3 &&
+            abs(cover.frame.midX-app.frame.midX)<3
+        },object:cover)
+        XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:8),.completed)
+        captureScreenshot(app,name:"Tide-card-notebook")
+    }
+
+    @MainActor
     func testNotebookStripScrubsWithoutEditingAndRestoresPage() throws {
         let fixture = try mixedJournalBackup()
         var backup = try XCTUnwrap(JSONSerialization.jsonObject(with:fixture.data) as? [String:Any])

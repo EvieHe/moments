@@ -2,6 +2,20 @@ import XCTest
 @testable import MomentsPersonal
 
 final class HomeVisualGeometryTests: XCTestCase {
+    func testSharedTonalControlContrastOverWorstCaseScenes() {
+        for dark in [false,true] {
+            for selected in [false,true] {
+                let ink=MomentGlassTone.foreground(selected:selected,darkSurface:dark)
+                let backing=MomentGlassTone.background(selected:selected,darkSurface:dark)
+                for scene in [MomentGlassTone.black,MomentGlassTone.white] {
+                    let composed=backing.over(scene,opacity:selected ? 1:MomentGlassTone.inactiveOpacity)
+                    XCTAssertGreaterThanOrEqual(ink.contrast(composed),4.5)
+                }
+                XCTAssertGreaterThanOrEqual(ink.contrast(backing),4.5)
+            }
+        }
+    }
+
     func testTideInspiredFirstFoldAndFullScreenRail() {
         XCTAssertEqual(HomeVisualGeometry.firstScreenMinimumHeight(590),0)
         XCTAssertEqual(HomeVisualGeometry.firstScreenMinimumHeight(780),694)

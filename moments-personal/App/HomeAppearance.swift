@@ -604,21 +604,23 @@ enum MomentSpaceTypography {
 /// or sticker artwork. A light local backing makes the dark ink independent
 /// of pastel themes and arbitrary photographic backgrounds.
 enum MomentGlassChrome {
-    static let ink=Color(red:24/255,green:46/255,blue:45/255)
+    private static func color(_ value:MomentGlassTone.RGB)->Color {
+        Color(red:value.r,green:value.g,blue:value.b)
+    }
+    static let ink=color(MomentGlassTone.ink)
     static let backing=Color.white
-    // Contrast is a foreground/background pair, not a tint laid over a
-    // previously selected glyph. Keep active surfaces opaque and predictable.
-    static let deep=Color(red:43/255,green:65/255,blue:65/255)
-    static let light=Color(red:238/255,green:245/255,blue:242/255)
+    // Keep one explicit foreground/background contrast contract.
+    static let deep=color(MomentGlassTone.deep)
+    static let light=color(MomentGlassTone.light)
     static func darkSurface(_ appearance:HomeAppearance)->Bool {
         appearance.source == .solid && HomeAppearancePalette.dark(appearance.color)
     }
     static func foreground(selected:Bool,darkSurface:Bool)->Color {
-        (selected != darkSurface) ? .white:ink
+        color(MomentGlassTone.foreground(selected:selected,darkSurface:darkSurface))
     }
-    static func selection(darkSurface:Bool)->Color {darkSurface ? light:deep}
+    static func selection(darkSurface:Bool)->Color {color(MomentGlassTone.background(selected:true,darkSurface:darkSurface))}
     static func surface(darkSurface:Bool,reduced:Bool)->Color {
-        (darkSurface ? deep:light).opacity(reduced ? 1:0.86)
+        color(MomentGlassTone.background(selected:false,darkSurface:darkSurface)).opacity(reduced ? 1:MomentGlassTone.inactiveOpacity)
     }
     static func edge(darkSurface:Bool)->Color {
         darkSurface ? Color.white.opacity(0.16):Color.white.opacity(0.38)
@@ -635,9 +637,8 @@ struct MomentGlassCapsule:View {
         Capsule()
             .fill(active ? MomentGlassChrome.selection(darkSurface:darkSurface):
                 MomentGlassChrome.surface(darkSurface:darkSurface,reduced:reducedTransparency))
-            .background {
-                if !reducedTransparency {Capsule().fill(.ultraThinMaterial)}
-            }
+            // The list already shares the scene backdrop. Do not create
+            // a separate live blur layer for every scrollable category.
             .overlay {Capsule().strokeBorder(MomentGlassChrome.edge(darkSurface:darkSurface),lineWidth:0.65)}
             .allowsHitTesting(false)
     }
@@ -670,11 +671,16 @@ struct MomentGlassSelectionIndicator:View {
     let nativeGlass:Bool
     var darkSurface=false
     var body:some View {
-        // A single tonal selection surface travels between existing targets.
-        // Native glass is used for the surrounding chrome, not to wash out ink.
-        Capsule().fill(MomentGlassChrome.selection(darkSurface:darkSurface))
-            .matchedGeometryEffect(id:"moment-selection",in:namespace)
-            .allowsHitTesting(false)
+        // The opaque contrast pair must appear locally at the same time as
+        // its selected glyph. Only the delicate outer highlight travels.
+        ZStack {
+            Capsule().fill(MomentGlassChrome.selection(darkSurface:darkSurface))
+                .transaction {$0.animation=nil}
+            Capsule().strokeBorder(Color.white.opacity(darkSurface ? 0.24:0.15),lineWidth:0.75)
+                .matchedGeometryEffect(id:"moment-selection",in:namespace)
+        }
+        .transition(.identity)
+        .allowsHitTesting(false)
     }
 }
 

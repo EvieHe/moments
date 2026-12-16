@@ -417,6 +417,7 @@ struct JournalCoverFlight: View, Animatable {
     // Only the value-semantic animation scalar is nonisolated.
     // Reading the store and constructing the view remain on the main actor.
     nonisolated var progress: CGFloat
+    var sourcePresentation:NotebookBrowsePresentation = .cards
     nonisolated var animatableData: CGFloat {
         get { progress }
         set { progress = newValue }
@@ -428,7 +429,7 @@ struct JournalCoverFlight: View, Animatable {
         // Keep the paper layout/asset tier stable during the shared-element flight.
         let base=CGSize(width:max(1,destination.width),height:max(1,destination.height))
         let sx=rect.width/base.width,sy=rect.height/base.height
-        let sourceRadius=HomeVisualGeometry.paperRadius(width:source.width)
+        let sourceRadius=sourcePresentation == .fullScreen ? 0:HomeVisualGeometry.paperRadius(width:source.width)
         let destinationRadius:CGFloat=page.paperRatio == nil ? 0:HomeVisualGeometry.paperRadius(width:destination.width,reading:1)
         let radius: CGFloat = (sourceRadius*(1-q)+destinationRadius*q)/max(0.01,min(sx,sy))
         JournalCoverPreview(day: day, page: page, theme: theme, store: store, fullPage:true,playBackground:true,playbackSurface:.notebookPager)

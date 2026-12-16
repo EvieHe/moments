@@ -1,5 +1,36 @@
 import Foundation
 
+/// Shared sRGB control tones. Contrast uses the actual composited colour
+/// even when a translucent capsule lies over a very light/dark image.
+enum MomentGlassTone {
+    struct RGB {
+        let r:Double,g:Double,b:Double
+        init(_ r:Double,_ g:Double,_ b:Double){self.r=r;self.g=g;self.b=b}
+        var luminance:Double {
+            func linear(_ value:Double)->Double {value<=0.04045 ? value/12.92:pow((value+0.055)/1.055,2.4)}
+            return 0.2126*linear(r)+0.7152*linear(g)+0.0722*linear(b)
+        }
+        func over(_ backdrop:RGB,opacity:Double)->RGB {
+            .init(r*opacity+backdrop.r*(1-opacity),g*opacity+backdrop.g*(1-opacity),b*opacity+backdrop.b*(1-opacity))
+        }
+        func contrast(_ other:RGB)->Double {
+            (max(luminance,other.luminance)+0.05)/(min(luminance,other.luminance)+0.05)
+        }
+    }
+    static let ink=RGB(24.0/255,46.0/255,45.0/255)
+    static let deep=RGB(43.0/255,65.0/255,65.0/255)
+    static let light=RGB(238.0/255,245.0/255,242.0/255)
+    static let white=RGB(1,1,1)
+    static let black=RGB(0,0,0)
+    static let inactiveOpacity=0.86
+    static func foreground(selected:Bool,darkSurface:Bool)->RGB {
+        selected != darkSurface ? white:ink
+    }
+    static func background(selected:Bool,darkSurface:Bool)->RGB {
+        selected != darkSurface ? deep:light
+    }
+}
+
 /// Shared home and notebook presentation metrics.
 /// Presentation only: does not change date or notebook identity.
 enum HomeVisualGeometry {

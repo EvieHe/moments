@@ -1154,7 +1154,8 @@ struct PersonalRoot: View {
                             notebookFlightNeighbors(flight,progress:progress)
                             JournalCoverFlight(day: flight.origin.day, page: flight.page, theme: flight.theme, store: store,
                                                source: flight.origin.rect,
-                                               destination: flight.readerRect, progress: progress)
+                                               destination: flight.readerRect, progress: progress,
+                                               sourcePresentation:notebookBrowsePresentation)
                                 .environment(\.notebookPlaybackScope,notebookPlaybackScope(flight.origin.day))
                         }
                         .modifier(NotebookReaderReturnLift(progress:progress,enabled:flight.upwardReturn))
@@ -2388,6 +2389,7 @@ struct PersonalRoot: View {
         } label: {
             MomentIcon(item.icon, selected: tab == item, size: 26)
                 .foregroundStyle(MomentGlassChrome.foreground(selected:tab==item,darkSurface:dockDarkSurface))
+                .animation(nil,value:tab==item)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background {
                     if tab == item {
@@ -3628,14 +3630,22 @@ struct PersonalRoot: View {
 
     private func selectNotebookPresentation(_ value:NotebookBrowsePresentation) {
         guard canDismissNotebookBrowser,!notebookPagerMotion.isScrolling else{return}
+        updateNotebookPresentation(value,showSinglePage:true)
+    }
+
+    private func updateNotebookPresentation(_ value:NotebookBrowsePresentation,showSinglePage:Bool) {
+        guard value != notebookBrowsePresentation || (showSinglePage && bookDensity != 1) else{return}
         let key=currentCover ?? bookKeys.first
+        let anchor=activeBook != nil && (showSinglePage || bookDensity==1)
         var tx=Transaction(animation:nil);tx.disablesAnimations=true
         withTransaction(tx) {
             notebookBrowsePresentation=value
-            notebookFrameCache.values=[:]
-            currentCover=key
-            bookDensity=1
-            bookFocusRequest=key.map{NotebookFocusRequest(key:$0,density:1)}
+            if anchor {
+                notebookFrameCache.values=[:]
+                currentCover=key
+                bookDensity=1
+                bookFocusRequest=key.map{NotebookFocusRequest(key:$0,density:1)}
+            }
         }
     }
 
@@ -4099,9 +4109,14 @@ struct PersonalRoot: View {
                     Button {
                         collectionEditID = nil; collectionName = ""; collectionNameOpen = true
                     } label: {
+                        let dark=MomentGlassChrome.darkSurface(libraryAppearance)
                         MomentIcon("plus", size: 18)
+                            .foregroundStyle(MomentGlassChrome.foreground(selected:false,darkSurface:dark))
                             .frame(width: 44, height: 46)
-                            .background(browseTile, in: Capsule())
+                            .background {
+                                MomentGlassCapsule(active:false,tint:theme.tint,control:ivory,
+                                    reducedTransparency:reduceTransparency,darkSurface:dark)
+                            }
                     }.buttonStyle(.plain).accessibilityLabel("New collection").accessibilityIdentifier("library-new-collection")
                 }
             }
@@ -4155,16 +4170,17 @@ struct PersonalRoot: View {
                 if !samples.isEmpty {
                     HStack(spacing: -9) {
                         ForEach(samples) { item in
-                            CollectionStickerArtwork(store:store,id:item.id,tier:.small,widthScale:0.15).frame(width:28,height:31)
+                            CollectionStickerArtwork(store:store,id:item.id,tier:.small,widthScale:0.15,surfaceBackdrop:false).frame(width:28,height:31)
                         }
                     }.accessibilityHidden(true)
                 }
             }
             .foregroundStyle(MomentGlassChrome.foreground(selected:active==id && (!target || capture.hoveredAction != .collection(id)),darkSurface:darkSurface))
+            .animation(nil,value:active==id)
             .padding(.horizontal, 14)
             .frame(height: 46)
             .background {
-                MomentGlassCapsule(active:target && active==id,tint:palette?.tint.color ?? theme.tint,
+                MomentGlassCapsule(active:target && active==id && capture.hoveredAction != .collection(id),tint:palette?.tint.color ?? theme.tint,
                     control:palette?.control.color ?? ivory,reducedTransparency:reduceTransparency || target || inTray,darkSurface:darkSurface)
                 if !target && active==id {
                     MomentGlassSelectionIndicator(tint:palette?.tint.color ?? theme.tint,
@@ -12137,7 +12153,8 @@ struct PersonalRoot: View {
                         DefaultPaperSettings(store:store,sampleDay:orderedDays.first)
                     } label:{Label(studioText("默认纸张","Default paper"),systemImage:"book")}
                     .accessibilityIdentifier("settings-default-paper")
-                    Picker(studioText("手帐浏览","Notebook browsing"),selection:$notebookBrowsePresentation) {
+                    Picker(studioText("手帐浏览","Notebook browsing"),selection:Binding(
+                        get:{notebookBrowsePresentation},set:{updateNotebookPresentation($0,showSinglePage:false)})) {
                         Text(studioText("卡片翻页","Card paging")).tag(NotebookBrowsePresentation.cards)
                         Text(studioText("全屏翻页","Full-screen paging")).tag(NotebookBrowsePresentation.fullScreen)
                     }.accessibilityIdentifier("settings-notebook-presentation")
