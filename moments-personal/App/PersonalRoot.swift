@@ -1168,7 +1168,7 @@ struct PersonalRoot: View {
                             if let key=flight.page,let artwork=flight.artwork {
                                 JournalCoverPreview(day:key,page:artwork,theme:theme,store:store,fullPage:true,playBackground:true,playbackSurface:.notebookPager)
                                     .environment(\.notebookPlaybackScope,notebookPlaybackScope(key))
-                                    .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.cardCornerRadius(width:inner.width)))
+                                    .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.paperRadius(width:inner.width)))
                             } else {Color.clear}
                         }
                     }
@@ -3306,11 +3306,9 @@ struct PersonalRoot: View {
     }
 
     private func notebookFlightInnerRect(_ key:String?, viewport:CGRect)->CGRect {
-        // Match the browser's 44pt header, 52pt footer and two 10pt gaps.
-        let area=viewport.insetBy(dx:0,dy:58).offsetBy(dx:0,dy:-4)
+        let area=NotebookBrowseGeometry.viewport(in:viewport,stripHeight:0)
         let extent=key.map { store.displayPage($0).compositionExtent() }
-        let size=NotebookBrowseGeometry.paperSize(in:area.size,extent:CGSize(width:extent?.width ?? 340,height:extent?.height ?? 453))
-        return CGRect(x:area.midX-size.width/2,y:area.midY-size.height/2,width:size.width,height:size.height)
+        return NotebookBrowseGeometry.paperRect(in:area,extent:CGSize(width:extent?.width ?? 340,height:extent?.height ?? 453))
     }
 
     private func runHomeNotebookFlight(_ origin:HomeNotebookOrigin,page:String?,opening:Bool,inner:CGRect?,interactive:Bool=false) {
@@ -3552,7 +3550,7 @@ struct PersonalRoot: View {
             ScrollViewReader { proxy in
                 Group {
                     if density == 1 {
-                        let stride = NotebookBrowseGeometry.stride(geometry.size.width)
+                        let stride = NotebookBrowseGeometry.stride(geometry.size.width,reduced:!homeMotionEnabled)
                         ScrollView(.horizontal) {
                             LazyHStack(spacing: 0) {
                                 ForEach(keys,id:\.self) { key in
@@ -3579,7 +3577,7 @@ struct PersonalRoot: View {
                                                 guard !bookTouches.blocked, !bookMorphing, !notebookPagerMotion.sample.moving,
                                                       coverFlight == nil, homeNotebookFlight == nil else { return }
                                                 if currentCover != key || abs(notebookPagerMotion.sample.position-CGFloat(index))>0.12 {
-                                                    withAnimation(homeMotionEnabled ? .timingCurve(0.2, 0.76, 0.22, 1, duration:0.44) : nil) {
+                                                    withAnimation(homeMotionEnabled ? .timingCurve(0.2, 0.76, 0.22, 1, duration:0.34) : nil) {
                                                         currentCover=key
                                                         proxy.scrollTo(key,anchor:.center)
                                                     }
@@ -3837,7 +3835,7 @@ struct PersonalRoot: View {
                 }
             }
             .frame(width:plan.size.width,height:plan.size.height)
-            .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.cardCornerRadius(width:plan.size.width)))
+            .modifier(NotebookPaperEdge(radius:HomeVisualGeometry.paperRadius(width:plan.size.width)))
         }
         .buttonStyle(CalendarTapOnlyStyle())
         .accessibilityLabel(plan.accessibilityTitle)
@@ -12342,8 +12340,8 @@ struct PersonalRoot: View {
     private func notebookReaderOrigin(_ day:String)->CoverOrigin? {
         guard let frame=notebookReaderViewport, bookKeys.contains(day) else{return nil}
         let extent=store.displayPage(day).compositionExtent()
-        let size=NotebookBrowseGeometry.paperSize(in:frame.size,extent:CGSize(width:extent.width,height:extent.height))
-        return CoverOrigin(day:day,rect:CGRect(x:frame.midX-size.width/2,y:frame.midY-size.height/2,width:size.width,height:size.height),viewport:frame)
+        let rect=NotebookBrowseGeometry.paperRect(in:frame,extent:CGSize(width:extent.width,height:extent.height))
+        return CoverOrigin(day:day,rect:rect,viewport:frame)
     }
 
     private func updateNotebookReaderCollapse(_ day:String,value:DragGesture.Value)->Bool {

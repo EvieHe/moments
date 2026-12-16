@@ -1,6 +1,6 @@
 import Foundation
 
-/// Reference-space geometry from Moments-Materials(1).html.
+/// Shared home and notebook presentation metrics.
 /// Presentation only: does not change date or notebook identity.
 enum HomeVisualGeometry {
     /// One shared duration for both directions; geometry remains reversible.
@@ -65,11 +65,19 @@ enum HomeVisualGeometry {
         return CGFloat(cubic((lo+hi)/2,0.76,1))
     }
 
-    /// One continuous card silhouette for shelf, pager and fixed reader.
+    /// A soft binding on the shelf. Paper uses a smaller radius than its cover.
     /// The width is in screen points, not logical artwork coordinates.
     static func cardCornerRadius(width:CGFloat)->CGFloat {
         guard width.isFinite,width>0 else{return 0}
         return min(width/2,min(30,max(12,width*0.125)))
+    }
+
+    static func paperRadius(width: CGFloat, reading: CGFloat = 0) -> CGFloat {
+        guard width.isFinite, width > 0 else { return 0 }
+        let q = min(1, max(0, reading))
+        let rail = min(20, width * 0.061)
+        let reader = min(11, width * 0.027)
+        return rail + (reader - rail) * q
     }
 
     struct CoverFlight {
@@ -79,20 +87,33 @@ enum HomeVisualGeometry {
         let coverOpacity: Double
         let lift: CGFloat
         let tilt: Double
+        let hinge: Double
+        let progress: CGFloat
+
+        // Reverse along the same path. A book low on the shelf must first
+        // follow an upward drag, even though its final destination is below.
+        func centerY(from shelf: CGFloat, to rail: CGFloat) -> CGFloat {
+            let delta = shelf - rail
+            let arc = sin(progress * CGFloat.pi)
+            let weight = HomeVisualGeometry.phase(delta, from: 0, to: 180)
+            let remainder = 1 - travel
+            let y = rail + delta * remainder * (1 - weight * travel)
+            return y + lift - (14 + 24 * weight) * arc
+        }
     }
 
     static func coverFlight(_ progress: CGFloat, referenceWidth: CGFloat) -> CoverFlight {
-        let travel = phase(progress, from: 0, to: 0.77)
-        // A shallow, reversible card lift rather than a physical book hinge.
-        // Inner artwork is already visible before the cover fades, so there
-        // is no edge-on flash or gap. One progress value still owns both.
-        let turn = phase(progress, from: 0.16, to: 0.89)
-        let arc = sin(travel * .pi)
+        let p = min(1, max(0, progress))
+        let travel = phase(p, from: 0, to: 1)
+        let turn = phase(p, from: 0.16, to: 0.89)
+        let arc = sin(phase(p, from: 0, to: 0.77) * CGFloat.pi)
         return CoverFlight(travel: travel,
                            angle: -12 * Double(turn),
-                           paperOpacity: Double(phase(progress, from: 0.14, to: 0.66)),
-                           coverOpacity: Double(1 - phase(progress, from: 0.30, to: 0.84)),
-                           lift: -CGFloat(10) * max(CGFloat(0), referenceWidth) / CGFloat(403) * arc,
-                           tilt: -1 * Double(arc))
+                           paperOpacity: Double(phase(p, from: 0.11, to: 0.33)),
+                           coverOpacity: Double(1 - phase(p, from: 0.59, to: 0.84)),
+                           lift: -10 * max(0, referenceWidth) / 403 * arc,
+                           tilt: -Double(arc),
+                           hinge: -66 * Double(phase(p, from: 0.24, to: 0.87)),
+                           progress: p)
     }
 }

@@ -16,3 +16,13 @@ Four targeted XCTest methods added to JournalMotionTests. Standalone Linux Swift
 NB04/NB05: browse, flight and reader now use a shared page-scoped playback epoch and bounded last-decoded-frame cache. The existing dynamic sticker and raster movie decoders resume at the shared phase; flight renders real dynamic content instead of a frozen preview. Offscreen decoders retain their existing cancellation. Authored arrival replay is suppressed for notebook reading. Reader chrome is faded independently of the shared sheet; a normal photo tap enters editing from notebook reading, while the original photo remains available through context menu/accessibility action. Exact cross-surface visual continuity, native compile, physical interaction and memory behavior still require native execution; no claim of passed device tests.
 
 Home transition correction: keep both real home and book surfaces mounted during the one progress-driven transition; defer route teardown until close animation completes. Inner paper scales continuously from the cover geometry, independent of cover aspect. On scene interruption/Reduce Motion, settle the intended route. Added two targeted tests for the shared playback epoch/eviction; these require native XCTest.
+
+## December 原生视觉迭代 · 2026-12-16
+
+基线为 feat/experience-system-rebuild 的 07f3da8 与用户确认的 Moments-December.html。实现以现有 SwiftUI 纸面、滚动容器、缩略图缓存和播放会话为准。原型示例照片与日期只用于构图参考，不写入用户手帐。
+
+- P0 / NB01–08、NB10–12。点封面绕书脊展开，纸面先出现，再淡出封面。反向拖动使用同一进度，书架在下方时先上提。翻阅按原比例适配，侧页先居中，点中心查看，再点进入现有编辑器。上滑或点空白逐级返回，保留页 ID 与首页滚动位置。查看返回的邻页、圆角、转场尺寸跟随真实纸面。减少动态效果时保留平面浏览。
+- P1 / NB09、NB10。单列增加可拖动的缩略图条，只有真实多页且可用高度足够时显示。保留页码跳转、双指概览、1–4 列、加页、长按和全部管理动作。缩略图只读，只保留附近页，复用原生滚动状态。
+- P1 / V01–03、D01–02、B05、X01。首页保留日历、每日贴纸、双列书架顺序，常规屏幕露出书架。标题、纸边与装订、玻璃控件和背景调色统一，保留自定义主题、纯色、背景图、单册封面、贴纸选材与跨日手势。小屏与辅助字号以内容完整和可滚动优先。
+
+真机核对单页、空册、长册、混合比例、重开上次页、换页后返回、半程取消、编辑保存与草稿恢复、降动态和降透明度。视觉与帧率以 iOS 实际运行结果为准。

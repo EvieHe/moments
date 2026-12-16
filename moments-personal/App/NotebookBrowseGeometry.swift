@@ -1,0 +1,112 @@
+import Foundation
+
+/// Geometry is shared by the native scroll and the paper preview. No change
+/// to stored artwork, page IDs, or the editor's gesture/transaction ownership.
+enum NotebookBrowseGeometry {
+    static let paperFraction: CGFloat = 0.706
+    static func stride(_ width: CGFloat, reduced: Bool = false) -> CGFloat {
+        max(1, width * (reduced ? 0.755 : 0.658))
+    }
+    static func paperRect(in viewport: CGRect, extent: CGSize) -> CGRect {
+        let size = paperSize(in: viewport.size, extent: extent)
+        return CGRect(x: viewport.midX - size.width / 2, y: viewport.midY - size.height / 2,
+                      width: size.width, height: size.height)
+    }
+    // Reserve a stable footer before mounting the pager. Measured frames take
+    // precedence. This fallback also handles opening a never-mounted page.
+    static func viewport(in bounds: CGRect, stripHeight: CGFloat) -> CGRect {
+        let top: CGFloat = 44 + 10
+        let bottom: CGFloat = 52 + 10 + stripHeight
+        return CGRect(x: bounds.minX, y: bounds.minY + top,
+                      width: bounds.width, height: max(1, bounds.height - top - bottom))
+    }
+    static func paperSize(in viewport: CGSize, extent: CGSize) -> CGSize {
+        let ratio = max(0.01, extent.width / max(1, extent.height))
+        let w = min(max(1, viewport.width * paperFraction), max(1, viewport.height - 16) * ratio)
+        return CGSize(width: w, height: w / ratio)
+    }
+    struct Projection {
+        let offset: CGFloat
+        let degrees: Double
+        let scale: CGFloat
+        let opacity: Double
+        let depth: Double
+        let light: CGFloat
+        var perspectiveScale: CGFloat { 1000 / (1000 + 48 * light) }
+    }
+    static func projection(distance d: CGFloat, width: CGFloat, reduced: Bool,
+                           focusWidth:CGFloat?=nil,pageWidth:CGFloat?=nil,
+                           reading:CGFloat=0,reveal:CGFloat=1) -> Projection {
+        let a = abs(d), sign: CGFloat = d < 0 ? -1 : 1
+        let u = min(a, 1)
+        let read = min(1,max(0,reading))
+        let appear = min(1,max(0,reveal))
+        let e = sin(u * .pi / 2)*(1-read)
+        let focus = max(1, focusWidth ?? width * paperFraction)
+        let paper = max(1, pageWidth ?? width * paperFraction)
+        // Equal-size sheets turn deeply. A much narrower adjacent portrait
+        // stays more face-on so its exposed edge remains a useful tap target.
+        let match = HomeVisualGeometry.phase(min(1,paper / focus), from: 0.75, to: 1)
+        let angle = 20 + 28 * match
+        let projected = paper * (0.83 - 0.21 * match)
+        let rail = max(width * 0.48, (focus + projected) * 0.5 + width * 0.044)
+        let pitch = rail + (width * 0.999 - rail) * read
+        let shoulder = 0.052 * sin(.pi * u) * (1-read)
+        let target = sign * (pitch * (u + shoulder) + max(0, a-1) * width * 0.24) * appear
+        let edge = min(1, max(0, 3.05 - a))
+        let fade = (1 - 0.22 * e) * edge * (a < 0.001 ? 1 : appear)
+        return Projection(offset: reduced ? 0 : target - d * stride(width),
+                          degrees: reduced ? 0 : Double(-sign * angle * e),
+                          scale: reduced ? 1 : 1 - 0.17 * e,
+                          opacity: reduced ? Double(edge) : Double(fade),
+                          depth: -Double(a), light: reduced ? 0 : e)
+    }
+
+    static func visibleIndices(position:CGFloat,count:Int)->Range<Int> {
+        guard count>0,position.isFinite else{return 0..<0}
+        let center=min(CGFloat(count-1),max(0,position))
+        let lo=max(0,Int(floor(center))-5),hi=min(count,Int(ceil(center))+6)
+        return lo..<hi
+    }
+    static func shouldMount(distance:CGFloat)->Bool { distance.isFinite && abs(distance)<3.05 }
+
+    // Re-grabbing must not jump by the recognition threshold. The base
+    // compensates for translation accumulated before gesture recognition.
+    static func regrabBase(presentation:CGFloat,translation:CGFloat,travel:CGFloat=1)->CGFloat {
+        presentation-translation/max(0.001,travel)
+    }
+    static func returnProgress(base:CGFloat,translation:CGFloat,travel:CGFloat=270)->CGFloat {
+        min(1,max(0,base+translation/max(1,travel)))
+    }
+    static func shouldFinishReturn(progress:CGFloat,translation:CGSize,projected:CGSize)->Bool {
+        let predicted=returnProgress(base:progress,translation:projected.height-translation.height)
+        if translation.height>12 && predicted>0.55 {return false}
+        return progress<=0.58 || (translation.height < -20 && predicted<0.56) || readerReturn(translation:translation,projected:projected)
+    }
+
+    static func readerReturn(translation: CGSize, projected: CGSize) -> Bool {
+        let up = -translation.height
+        return up > abs(translation.width) * 1.4 &&
+            (up >= 92 || (up >= 27 && -projected.height >= 190))
+    }
+}
+
+/// Continuous damped spring. One state per browser, never per sticker.
+/// Driving force is scroll velocity, not a new animation on page selection.
+struct NotebookStickerSpring {
+    var displacement: CGFloat = 0
+    var velocity: CGFloat = 0
+    mutating func step(scrollVelocity: CGFloat, dt: CGFloat) {
+        let duration = min(max(dt, 0), 0.05)
+        let count = max(1, Int(ceil(duration / (1.0 / 120.0))))
+        let h = duration / CGFloat(count)
+        let target = min(10, max(-10, -scrollVelocity * 0.022))
+        for _ in 0..<count {
+            velocity += (320 * (target - displacement) - 18 * velocity) * h
+            displacement = min(10, max(-10, displacement + velocity * h))
+        }
+        if abs(target) < 0.01 && abs(displacement) < 0.035 && abs(velocity) < 0.5 {
+            displacement = 0; velocity = 0
+        }
+    }
+}

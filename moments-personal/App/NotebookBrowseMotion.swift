@@ -1,95 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// Geometry is shared by the native scroll and the paper preview. No change
-/// to stored artwork, page IDs, or the editor's gesture/transaction ownership.
-enum NotebookBrowseGeometry {
-    static func stride(_ width: CGFloat) -> CGFloat { max(1, width * 0.53) }
-    static func paperSize(in viewport: CGSize, extent: CGSize) -> CGSize {
-        let ratio = max(0.01, extent.width / max(1, extent.height))
-        let w = min(max(1, viewport.width * 0.76), max(1, viewport.height - 16) * ratio)
-        return CGSize(width: w, height: w / ratio)
-    }
-    struct Projection {
-        let offset: CGFloat
-        let degrees: Double
-        let scale: CGFloat
-        let opacity: Double
-        let depth: Double
-        let light: CGFloat
-        var perspectiveScale: CGFloat { 1000 / (1000 + 48 * light) }
-    }
-    static func projection(distance d: CGFloat, width: CGFloat, reduced: Bool,
-                           focusWidth:CGFloat?=nil,pageWidth:CGFloat?=nil,
-                           reading:CGFloat=0,reveal:CGFloat=1) -> Projection {
-        let a = abs(d), sign: CGFloat = d < 0 ? -1 : 1
-        let u = min(a, 1)
-        let read = min(1,max(0,reading))
-        let appear = min(1,max(0,reveal))
-        let e = sin(u * .pi / 2)*(1-read)
-        // The HTML reference uses a 49.3%-width side spacing with a
-        // continuous sine shoulder. Preserve a separation floor for mixed
-        // legacy page widths so that the central page remains unobstructed.
-        let targetStride = max(width * (0.52 + (0.999-0.52)*read), ((focusWidth ?? width * 0.76) + (pageWidth ?? width * 0.76) * 0.80) / 2 + 6)
-        let target = sign * (targetStride * (u + 0.17 * sin(.pi * u)) + max(0, a - 1) * width * 0.185) * appear
-        let edge = min(1, max(0, 3.05 - a))
-        // Retain the established subtle separation from the focused page.
-        let fade = (1-0.10*e) * edge * (a < 0.001 ? 1 : appear)
-        return Projection(offset: reduced ? 0 : target - d * stride(width),
-                          degrees: reduced ? 0 : Double(-sign * 20 * e),
-                          scale: reduced ? 1 : 1 - 0.13 * e,
-                          opacity: reduced ? Double(edge) : Double(fade),
-                          depth: -Double(a), light: reduced ? 0 : e)
-    }
-    static func visibleIndices(position:CGFloat,count:Int)->Range<Int> {
-        guard count>0,position.isFinite else{return 0..<0}
-        let center=min(CGFloat(count-1),max(0,position))
-        let lo=max(0,Int(floor(center))-5),hi=min(count,Int(ceil(center))+6)
-        return lo..<hi
-    }
-    static func shouldMount(distance:CGFloat)->Bool { distance.isFinite && abs(distance)<3.05 }
-
-    // Re-grabbing must not jump by the recognition threshold. The base
-    // compensates for translation accumulated before gesture recognition.
-    static func regrabBase(presentation:CGFloat,translation:CGFloat,travel:CGFloat=1)->CGFloat {
-        presentation-translation/max(0.001,travel)
-    }
-    static func returnProgress(base:CGFloat,translation:CGFloat,travel:CGFloat=270)->CGFloat {
-        min(1,max(0,base+translation/max(1,travel)))
-    }
-    static func shouldFinishReturn(progress:CGFloat,translation:CGSize,projected:CGSize)->Bool {
-        let predicted=returnProgress(base:progress,translation:projected.height-translation.height)
-        if translation.height>12 && predicted>0.55 {return false}
-        return progress<=0.58 || (translation.height < -20 && predicted<0.56) || readerReturn(translation:translation,projected:projected)
-    }
-
-    static func readerReturn(translation: CGSize, projected: CGSize) -> Bool {
-        let up = -translation.height
-        return up > abs(translation.width) * 1.4 &&
-            (up >= 92 || (up >= 27 && -projected.height >= 190))
-    }
-}
-
-/// Continuous damped spring. One state per browser, never per sticker.
-/// Driving force is scroll velocity, not a new animation on page selection.
-struct NotebookStickerSpring {
-    var displacement: CGFloat = 0
-    var velocity: CGFloat = 0
-    mutating func step(scrollVelocity: CGFloat, dt: CGFloat) {
-        let duration = min(max(dt, 0), 0.05)
-        let count = max(1, Int(ceil(duration / (1.0 / 120.0))))
-        let h = duration / CGFloat(count)
-        let target = min(10, max(-10, -scrollVelocity * 0.022))
-        for _ in 0..<count {
-            velocity += (320 * (target - displacement) - 18 * velocity) * h
-            displacement = min(10, max(-10, displacement + velocity * h))
-        }
-        if abs(target) < 0.01 && abs(displacement) < 0.035 && abs(velocity) < 0.5 {
-            displacement = 0; velocity = 0
-        }
-    }
-}
-
 /// Resource eligibility follows the actual projected position, never the
 /// selected page ID or whether the finger is moving. Media work is bounded
 /// to the nearest two/three sheets; cheap authored effects also play on
@@ -401,7 +312,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         let moving = scroll.isDragging || scroll.isDecelerating || abs(offset - previousOffset) > 0.05
         let speed = (offset - previousOffset) / CGFloat(dt)
         previousTime = display.timestamp; previousOffset = offset
-        if reduced { spring = NotebookStickerSpring() }
+        if reduced || !moving { spring = NotebookStickerSpring() }
         else { spring.step(scrollVelocity: speed, dt: CGFloat(dt)) }
         let next = Sample(position: offset / stride, displacement: spring.displacement, moving: moving)
         if moving || spring.displacement != 0 || spring.velocity != 0 {
@@ -443,7 +354,7 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
         motion.preparedPage(key,revision:revision,viewport:viewport){prepare(key)}
     }
     var body:some View {
-        let stride=NotebookBrowseGeometry.stride(viewport.width)
+        let stride=NotebookBrowseGeometry.stride(viewport.width, reduced:reduced)
         let indices=NotebookBrowseGeometry.visibleIndices(position:window.position,count:keys.count).filter {
             abs(CGFloat($0)-window.position)<3.4
         }
@@ -494,12 +405,17 @@ struct NotebookProjectedCard:ViewModifier {
         let fraction=focusPosition-CGFloat(lo)
         let focus=(widths[lo] ?? pageWidth)*(1-fraction)+(widths[hi] ?? pageWidth)*fraction
         let distance=CGFloat(index)-position
+        let reveal = HomeVisualGeometry.readerChrome(shelfFlightActive ? shelfMotion.sample.offset:opening)
         let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:reduced,
-            focusWidth:focus,pageWidth:pageWidth,reveal:HomeVisualGeometry.readerChrome(shelfFlightActive ? shelfMotion.sample.offset:opening))
-        content.modifier(NotebookPageLighting(projection:p,radius:HomeVisualGeometry.cardCornerRadius(width:pageWidth)))
-            .opacity(p.opacity)
-            .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width),y:viewport.height/2)
-            .offset(x:p.offset)
+            focusWidth:focus,pageWidth:pageWidth)
+        // The solid cover owns the center during a shelf flight. Neighbors
+        // enter from outside the viewport, never from underneath that cover.
+        let weight = min(1,abs(distance))
+        let spread = (distance < 0 ? -1.0 : 1.0) * viewport.width * 0.25 * (1-reveal) * weight
+        content.modifier(NotebookPageLighting(projection:p,radius:HomeVisualGeometry.paperRadius(width:pageWidth)))
+            .opacity(p.opacity * Double(1 - (1-reveal)*weight))
+            .position(x:(CGFloat(index)+0.5)*NotebookBrowseGeometry.stride(viewport.width,reduced:reduced),y:viewport.height/2)
+            .offset(x:p.offset + spread)
             .zIndex(p.depth)
             .allowsHitTesting(p.opacity>0.03)
             .accessibilityHidden(p.opacity<=0.03)
@@ -541,7 +457,7 @@ struct NotebookPageLighting:ViewModifier {
                     .allowsHitTesting(false)
             }
             .scaleEffect(projection.scale*projection.perspectiveScale)
-            .rotation3DEffect(.degrees(projection.degrees),axis:(x:0,y:1,z:0),perspective:0.55)
+            .rotation3DEffect(.degrees(projection.degrees),axis:(x:0,y:1,z:0),perspective:0.36)
     }
 }
 
@@ -573,7 +489,7 @@ struct NotebookNeighborZoom<Content:View>:View,Animatable {
         let p=NotebookBrowseGeometry.projection(distance:distance,width:viewport.width,reduced:false,
                                                  focusWidth:centerWidth,pageWidth:width,reading:q)
         let centerY=viewport.midY+(readerRect.midY-viewport.midY)*q
-        let radius=HomeVisualGeometry.cardCornerRadius(width:width)/max(0.01,width/finalWidth)
+        let radius=HomeVisualGeometry.paperRadius(width:width,reading:q)/max(0.01,width/finalWidth)
         content.frame(width:finalWidth,height:finalWidth/ratio)
             .modifier(NotebookPaperEdge(radius:radius,depth:1-q))
             .modifier(NotebookPageLighting(projection:p,radius:radius))
@@ -615,14 +531,14 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
         let w=min(max(inner.width,source.width),max(inner.height,source.height)*ratio)
         let h=w/ratio
         let target=CGRect(x:inner.midX-w/2,y:inner.midY-h/2,width:w,height:h)
-        let pose = HomeVisualGeometry.coverFlight(progress, referenceWidth: max(inner.width / 0.76, source.width))
+        let pose = HomeVisualGeometry.coverFlight(progress, referenceWidth: max(inner.width / NotebookBrowseGeometry.paperFraction, source.width))
+        let y = pose.centerY(from:source.midY,to:inner.midY)
         let rect = JournalMotion.coverFrame(source: source, destination: target, progress: pose.travel)
-            .offsetBy(dx: 0, dy: pose.lift)
         let innerScale=min(1,min(source.width/max(1,inner.width),source.height/max(1,inner.height)))
         let startInner=CGRect(x:source.midX-inner.width*innerScale/2,y:source.midY-inner.height*innerScale/2,
                               width:inner.width*innerScale,height:inner.height*innerScale)
         let paperRect = JournalMotion.coverFrame(source: startInner, destination: inner, progress: pose.travel)
-            .offsetBy(dx: 0, dy: pose.lift)
+
         ZStack {
             paper.environment(\.notebookPagePlayback,NotebookPagePlayback(media:pose.paperOpacity>0.02,effects:pose.paperOpacity>0.02))
                 // A fixed layout and decode size throughout the flight.
@@ -631,16 +547,17 @@ struct NotebookCoverOpening<Cover:View,Paper:View>: View, Animatable {
                 .frame(width:max(1,inner.width),height:max(1,inner.height))
                 .scaleEffect(x:paperRect.width/max(1,inner.width),y:paperRect.height/max(1,inner.height))
                 .position(x:inner.midX,y:inner.midY)
-                .offset(x:paperRect.midX-inner.midX,y:paperRect.midY-inner.midY)
+                .offset(x:paperRect.midX-inner.midX,y:y-inner.midY)
                 .opacity(pose.paperOpacity)
             cover.frame(width:max(1,source.width),height:max(1,source.height))
-                .rotation3DEffect(.degrees(pose.angle),axis:(x:0,y:1,z:0),anchor:.center,perspective:0.5)
+                .rotation3DEffect(.degrees(pose.hinge + pose.angle),axis:(x:0,y:1,z:0),
+                                  anchor:.leading,perspective:0.32)
                 .scaleEffect(x:rect.width/max(1,source.width),y:rect.height/max(1,source.height))
                 .rotationEffect(.degrees(pose.tilt))
                 .colorMultiply(Color(white:1-0.035*abs(pose.angle)/12))
                 .opacity(pose.coverOpacity)
                 .position(x:source.midX,y:source.midY)
-                .offset(x:rect.midX-source.midX,y:rect.midY-source.midY)
+                .offset(x:rect.midX-source.midX,y:y-source.midY)
         }
     }
 }
