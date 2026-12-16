@@ -294,12 +294,22 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     }
     private var lastScrollActivity=ProcessInfo.processInfo.systemUptime
     private var preparationPaused=false
+    // Initial native layout can report offset zero before scrollTo reaches
+    // the remembered page. Do not mount/decode the wrong set of pages first.
+    private var initialFocus: (index: CGFloat, deadline: TimeInterval)?
+    func primeInitialPage(index: Int) {
+        let position = CGFloat(max(0,index))
+        initialFocus = (position, ProcessInfo.processInfo.systemUptime + 0.35)
+        sample = Sample(position:position)
+        window.update(position)
+        layerInertia.update(displacement:0)
+    }
     func pausePreparation(_ paused:Bool) {
         guard paused != preparationPaused else{return}
         preparationPaused=paused;lastScrollActivity=ProcessInfo.processInfo.systemUptime
     }
     func canPrepare(index:Int)->Bool {
-        guard !preparationPaused,scroll?.window != nil,!isScrolling,sample.displacement==0,
+        guard !preparationPaused,initialFocus == nil,scroll?.window != nil,!isScrolling,sample.displacement==0,
               ProcessInfo.processInfo.systemUptime-lastScrollActivity>=0.35 else{return false}
         return abs(CGFloat(index)-sample.position)<1.5
     }
@@ -335,11 +345,14 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
             }
             return
         }
+        let pendingFocus = initialFocus
         stop()
+        initialFocus = pendingFocus
         scroll = view
         lastScrollActivity=ProcessInfo.processInfo.systemUptime
         previousOffset = view.contentOffset.x + view.adjustedContentInset.left
-        sample = Sample(position: previousOffset / self.stride)
+        if let initialFocus { sample = Sample(position:initialFocus.index) }
+        else { sample = Sample(position:previousOffset / self.stride) }
         window.update(sample.position)
         let display = CADisplayLink(target: self, selector: #selector(tick(_:)))
         display.add(to: .main, forMode: .common)
@@ -359,11 +372,24 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         offsetObservation?.invalidate(); offsetObservation = nil
         link?.invalidate(); link = nil; scroll = nil
         previousTime = 0; spring = NotebookStickerSpring()
+        initialFocus=nil
         layerInertia.update(displacement:0)
     }
     @objc private func tick(_ display: CADisplayLink) {
         guard let scroll, scroll.window != nil else { stop(); return }
         let offset = scroll.contentOffset.x + scroll.adjustedContentInset.left
+        if let focus=initialFocus {
+            let reached=abs(offset/stride-focus.index)<0.05
+            if !reached && !scroll.isTracking && !scroll.isDragging &&
+                stripStart == nil && ProcessInfo.processInfo.systemUptime < focus.deadline {
+                previousOffset=offset;previousTime=display.timestamp
+                return
+            }
+            initialFocus=nil
+            // Initial positioning is not a user flick and must not inject
+            // velocity into the sticker spring.
+            previousOffset=offset;previousTime=display.timestamp
+        }
         let dt = previousTime == 0 ? 1.0 / 60.0 : min(0.05, max(0.001, display.timestamp - previousTime))
         let moving = scroll.isDragging || scroll.isDecelerating || abs(offset - previousOffset) > 0.05
         let speed = (offset - previousOffset) / CGFloat(dt)
