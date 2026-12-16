@@ -8189,21 +8189,6 @@ struct PersonalRoot: View {
         return AnyView(
         HStack(spacing: 2) {
             if let layer = selected {
-                let isSlot=layer.studioSlotIndex != nil && layer.locked != true
-                if isSlot && layer.isPhoto {
-                    editorDockButton("photo.badge.plus",layer.isEmptyPhotoFrame ? "Fill":"Replace","Replace photo") {
-                        beginPaperCapture(day,replacing:layer.id,fromLibrary:true)
-                    }
-                } else if isSlot && layer.isSticker {
-                    editorDockButton("photo.badge.plus","Replace",studioText("替换贴纸","Replace sticker")) {
-                        guard commitEditorProposal(day),
-                              let live=store.displayPage(day).items.first(where:{$0.id==layer.id}),
-                              live.isSticker,live.locked != true,live.studioSlotIndex != nil else{return}
-                        if store.notebook.stickers.isEmpty {
-                            beginLivePhotoImport(replacing:live.id,mixed:true,extract:true)
-                        } else {stickerTarget=StickerTarget(day:day,item:live)}
-                    }
-                }
                 if page.editableTemplateMemberIDs.contains(layer.id) && page.editableTemplateMemberIDs.count>=2 {
                     editorDockButton("rectangle.3.group",studioText("整体","Group"),studioText("选中模板整体","Select template group")) {selectTemplateGroup(day)}
                         .accessibilityIdentifier("editor-template-group")
@@ -8251,10 +8236,8 @@ struct PersonalRoot: View {
                 } else {
                     editorDockButton("crop", layer.preservesStudioPhotoFrame ? "Reframe":"Crop", "Crop photo") { beginEditorCrop(layer, day: day) }.disabled(layer.isEmptyPhotoFrame)
                     if layer.supportsEraser {editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)}
-                    if !isSlot {
-                        editorDockButton("photo.badge.plus",layer.isEmptyPhotoFrame ? "Fill":"Replace","Replace photo") {
-                            beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
-                        }
+                    editorDockButton("photo.badge.plus", layer.isEmptyPhotoFrame ? "Fill":"Replace", "Replace photo") {
+                        beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
                     }
                     editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
                     editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)

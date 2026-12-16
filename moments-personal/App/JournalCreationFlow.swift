@@ -256,28 +256,19 @@ struct JournalCreationStickerSelection: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            HStack(spacing:10) {
-                if !store.collections.isEmpty {
-                    let title=store.collections.first(where:{$0.id==collection})?.name ?? studioText("全部贴纸","All stickers")
-                    Menu {
-                        Button(studioText("全部贴纸","All stickers")) {collection=nil}
-                        ForEach(store.collections) { item in
-                            Button(item.name) {collection=item.id}
-                        }
-                    } label:{
-                        HStack(spacing:5) {
-                            Text(title).lineLimit(1).truncationMode(.middle)
-                            Image(systemName:"chevron.down").font(.caption2)
-                        }.font(.subheadline.weight(.medium)).frame(maxWidth:132,minHeight:44)
-                            .contentShape(Rectangle())
-                    }.accessibilityLabel(studioText("筛选收藏夹","Filter collections")).accessibilityValue(title)
+            HStack {
+                TextField(studioText("搜索贴纸", "Search stickers"), text: $query)
+                    .textFieldStyle(.roundedBorder)
+                Menu {
+                    Button(studioText("全部贴纸", "All stickers")) { collection = nil }
+                    ForEach(store.collections) { item in
+                        Button(item.name) { collection = item.id }
+                    }
+                } label: {
+                    Image(systemName: "line.3.horizontal.decrease").frame(width: 44, height: 44)
                 }
-                HStack(spacing:6) {
-                    Image(systemName:"magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                    TextField(studioText("搜索贴纸","Search stickers"),text:$query)
-                        .textFieldStyle(.plain).font(.subheadline)
-                }.padding(.horizontal,12).frame(minHeight:44).background(.thinMaterial,in:Capsule())
-            }.padding(.horizontal,16)
+                .accessibilityLabel(studioText("筛选收藏夹", "Filter collections"))
+            }.padding(.horizontal, 16)
             if records.isEmpty {
                 ContentUnavailableView(studioText("没有符合条件的贴纸", "No matching stickers"), systemImage: "square.stack")
                 Button(studioText("制作贴纸", "Make stickers"), action: makeSticker).frame(minHeight: 44)

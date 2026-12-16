@@ -1035,6 +1035,38 @@ final class JournalImportExperienceTests:XCTestCase {
     }
 
     @MainActor
+    @MainActor
+    func testV4ThreeSelectedPhotosKeepOrderWhenOneRepresentationFails() async throws {
+        let inputs=[41,52,63].map {creationPhoto(CGSize(width:CGFloat($0),height:60))}
+        var batch=PersonalStore.OrderedLayoutImport()
+        for (index,bytes) in inputs.enumerated() {
+            let provider=NSItemProvider()
+            if index==2 {
+                provider.registerDataRepresentation(forTypeIdentifier:"public.jpeg",visibility:.all) {done in
+                    done(nil,NSError(domain:"TestPhotoProvider",code:1))
+                    return nil
+                }
+            }
+            provider.registerDataRepresentation(forTypeIdentifier:"public.png",visibility:.all) {done in
+                done(bytes,nil)
+                return nil
+            }
+            if index==2 {XCTAssertEqual(provider.registeredTypeIdentifiers.first,"public.jpeg")}
+            let item=try await PaperBackgroundLoader.loadForeground(provider,mixed:true,creation:true)
+            XCTAssertTrue(batch.insert(item,at:index))
+        }
+        XCTAssertEqual(batch.ordered.map(\.still),inputs)
+        let unreadable=NSItemProvider()
+        unreadable.registerDataRepresentation(forTypeIdentifier:"public.png",visibility:.all) {done in
+            done(Data([0]),nil)
+            return nil
+        }
+        do {
+            _=try await PaperBackgroundLoader.loadForeground(unreadable,mixed:true,creation:true)
+            XCTFail("An unreadable source must remain eligible for explicit retry")
+        } catch PersonalStorageError.invalid {}
+    }
+
     private func creationPhoto(_ size:CGSize)->Data {
         UIGraphicsImageRenderer(size:size).image {context in
             UIColor.systemBlue.setFill()

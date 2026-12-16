@@ -420,10 +420,6 @@ struct JournalNewPageImportFlow:View {
     var subjectSelectionLimit=12
     var onOpenDailyJournal: (() -> Void)? = nil
     var templateFillRemaining:Int? = nil
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    private var sheetSurface:Color {
-        v4Work && !reduceTransparency ? .clear:Color(uiColor:.systemBackground)
-    }
     @State private var reviewingExistingSubjects=false
     @State private var providers:[JournalImportSelection]=[]
     @State private var shots:[JournalImportCapture]=[]
@@ -672,10 +668,9 @@ struct JournalNewPageImportFlow:View {
                 if busy && !reviewingSubjects {progressOverlay.transition(.opacity).zIndex(1)}
             }
         }
-        .background(sheetSurface)
+        .background(Color(uiColor:.systemBackground))
         .animation(JournalMotion.local(reduced:reduceMotion),value:busy)
         .presentationDetents(creationDetents)
-        .presentationBackground(.regularMaterial)
         .interactiveDismissDisabled(true)
         .fullScreenCover(isPresented:$camera) {
             JournalCaptureCamera(allowLive:!photosOnly,onGallery:{camera=false},onCancel:{camera=false},onPhoto:acceptShot)
@@ -1005,7 +1000,7 @@ struct JournalNewPageImportFlow:View {
                         purpose = .template;recipe=nil;pushCreation(.templates)
                     }
                 }.padding(16)
-            }.background(sheetSurface)
+            }.background(Color(uiColor:.systemBackground))
         case .stickers:
             if v4Work {VStack(spacing:0) {sourceTabs;v4StickerSelection}}
             else {JournalCreationStickerSelection(store:store,ids:$stickerIDs,
@@ -1017,7 +1012,7 @@ struct JournalNewPageImportFlow:View {
             },makeSticker:{openAlbum(for:.collect)},useTemplate:creationScreens.dropLast().last == .templatePreview ? nil:{
                 purpose = .template;recipe=nil;pushCreation(.templates)
             })
-                .background(sheetSurface)}
+                .background(Color(uiColor:.systemBackground))}
         case .templates:
             if isMonth {VStack(spacing:0){targetChip;templateList}} else {templateList}
         case .templatePreview:
@@ -1036,7 +1031,7 @@ struct JournalNewPageImportFlow:View {
                     purpose = .template;recipe=nil;pushCreation(.templates)
                 }.buttonStyle(.bordered).frame(minHeight:44)
                     .disabled(stickerIDs.isEmpty).accessibilityIdentifier("creation-reuse-template")
-            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(sheetSurface)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(uiColor:.systemBackground))
         case .collected:
             VStack(spacing:14) {
                 Image(systemName:"checkmark.circle").font(.system(size:32)).accessibilityHidden(true)
@@ -1070,7 +1065,7 @@ struct JournalNewPageImportFlow:View {
                         while creationScreens.last != .stickers {_=creationScreens.popLast()}
                     } else {finished=true;close()}
                 }.frame(minHeight:44)
-            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(sheetSurface)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(uiColor:.systemBackground))
         }
     }
 
@@ -1089,7 +1084,7 @@ struct JournalNewPageImportFlow:View {
             }.pickerStyle(.segmented).padding(.horizontal,16).accessibilityIdentifier("creation-center-tabs")
             if centerTab == .templates {templateList}
             else {v4StickerSelection}
-        }.background(sheetSurface)
+        }.background(Color(uiColor:.systemBackground))
     }
 
     private func centerShortcut(_ id:String,_ title:String,_ symbol:String,action:@escaping()->Void)->some View {
@@ -1098,8 +1093,7 @@ struct JournalNewPageImportFlow:View {
                 Image(systemName:symbol).font(.title3).accessibilityHidden(true)
                 Text(title).font(.caption).multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
             }.frame(maxWidth:.infinity,minHeight:58)
-                .background(.thinMaterial,in:RoundedRectangle(cornerRadius:15,style:.continuous))
-                .contentShape(Rectangle())
+                .background(.quaternary,in:RoundedRectangle(cornerRadius:12))
         }.buttonStyle(.plain).accessibilityIdentifier("creation-"+id)
     }
 
@@ -1294,7 +1288,7 @@ struct JournalNewPageImportFlow:View {
                     creationRow("make-sticker",studioText("制作贴纸","Make stickers"),"scissors") {openAlbum(for:.collect)}
                 }
             }.padding(16)
-        }.background(sheetSurface)
+        }.background(Color(uiColor:.systemBackground))
     }
 
     private func creationRow(_ id:String,_ title:String,_ icon:String,action:@escaping()->Void)->some View {
@@ -1404,7 +1398,7 @@ struct JournalNewPageImportFlow:View {
                     }
                 }.padding(16)
             }
-        }.background(sheetSurface)
+        }.background(Color(uiColor:.systemBackground))
     }
 
     private var creationTemplateSource:PersonalPage {
@@ -1505,7 +1499,7 @@ struct JournalNewPageImportFlow:View {
                     creationRow("fill-stickers",studioText("从贴纸列表填充","Fill from stickers"),"square.stack") {pushCreation(.stickers)}
                 }.padding(16)
             }
-        }.frame(maxWidth:.infinity).background(sheetSurface)
+        }.frame(maxWidth:.infinity).background(Color(uiColor:.systemBackground))
     }
 
     private func creationTemplateArt(_ recipe:MomentTemplate,withSelection:Bool=false,catalogSample:Bool=false,
@@ -1586,7 +1580,7 @@ struct JournalNewPageImportFlow:View {
                     }
                 }
             }.padding(16)
-        }.background(sheetSurface)
+        }.background(Color(uiColor:.systemBackground))
     }
 
     private func selectCreationTarget(_ ref:NotebookRef,new:JournalBook?=nil) {
@@ -2219,7 +2213,7 @@ struct JournalNewPageImportFlow:View {
                     }.padding(.vertical,12).frame(minHeight:58).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("import-new-book")
             }.padding(.horizontal,20).padding(.vertical,16)
-        }.background(sheetSurface)
+        }.background(Color(uiColor:.systemBackground))
             .transition(.opacity)
     }
     private func notebookRow(_ row:JournalImportBookRow)->some View {
@@ -2258,7 +2252,7 @@ struct JournalNewPageImportFlow:View {
                 let book=JournalBook(name:String(title.prefix(80)),finish:finish,paperRatio:ratio)
                 if inCreation {selectCreationTarget(.custom(book.id),new:book)} else {select(.custom(book.id),new:book)}
             }.disabled(name.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
-        }.scrollContentBackground(.hidden).background(sheetSurface).transition(.opacity)
+        }.scrollContentBackground(.hidden).background(Color(uiColor:.systemBackground)).transition(.opacity)
     }
     private var progressOverlay:some View {
         ZStack {
@@ -2372,7 +2366,7 @@ struct JournalNewPageImportFlow:View {
                     case .provider(let source):
                         if photosOnly {
                             picked=try await PaperBackgroundLoader.load(source.provider,kind:.photo)
-                        } else {picked=try await PaperBackgroundLoader.loadForeground(source.provider,mixed:mixed)}
+                        } else {picked=try await PaperBackgroundLoader.loadForeground(source.provider,mixed:mixed,creation:inCreation)}
                         if request.recordsDaily || (inCreation && purpose == .daily),let id=source.assetID,
                            PHPhotoLibrary.authorizationStatus(for:.readWrite) == .authorized || PHPhotoLibrary.authorizationStatus(for:.readWrite) == .limited,
                            let asset=PHAsset.fetchAssets(withLocalIdentifiers:[id],options:nil).firstObject {

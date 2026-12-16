@@ -2489,10 +2489,16 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(photo.isHittable);photo.tap()
         XCTAssertTrue(app.buttons["Crop photo"].waitForExistence(timeout:5),"First tap must select only this photo")
         let replace=app.buttons["Replace photo"]
-        XCTAssertTrue(replace.isHittable)
-        XCTAssertTrue(app.buttons["editor-template-group"].exists)
-        XCTAssertLessThan(replace.frame.midX,app.buttons["editor-template-group"].frame.midX)
-        replace.tap()
+        XCTAssertTrue(replace.exists)
+        let group=app.buttons["editor-template-group"]
+        XCTAssertTrue(group.exists)
+        XCTAssertLessThan(group.frame.midX,replace.frame.midX)
+        // Exercise the original photo-library route. The dock's Replace
+        // action stays capture-first for an already filled frame.
+        let more=app.buttons["paper-object-more-actions"]
+        XCTAssertTrue(more.waitForExistence(timeout:5));more.tap()
+        let library=app.buttons["Photo"].firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout:5));library.tap()
         let cancel=app.buttons["import-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout:10))
         XCTAssertTrue(app.buttons["import-camera"].exists)
@@ -2509,7 +2515,15 @@ final class PersonalNavigationTests: XCTestCase {
         let sticker=app.descendants(matching:.any)[try XCTUnwrap(stickers.sorted().first)].firstMatch
         XCTAssertTrue(sticker.isHittable);sticker.tap()
         XCTAssertTrue(app.buttons["editor-sticker-art"].waitForExistence(timeout:5),"First tap must select only this sticker")
-        XCTAssertTrue(app.buttons["Replace sticker"].isHittable)
+        XCTAssertFalse(app.buttons["Replace sticker"].exists)
+        XCTAssertTrue(more.waitForExistence(timeout:5));more.tap()
+        let extracted=app.buttons["Replace with extracted sticker"]
+        XCTAssertTrue(extracted.waitForExistence(timeout:5))
+        XCTAssertTrue(app.buttons["Stickers"].firstMatch.exists)
+        if app.buttons["Cancel"].isHittable {app.buttons["Cancel"].tap()}
+        else {app.coordinate(withNormalizedOffset:CGVector(dx:0.95,dy:0.15)).tap()}
+        let closed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:extracted)
+        XCTAssertEqual(XCTWaiter.wait(for:[closed],timeout:5),.completed)
         XCTAssertFalse(app.buttons["Crop photo"].exists)
         XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
         XCTAssertEqual(r4MediaIDs(app),stickers)

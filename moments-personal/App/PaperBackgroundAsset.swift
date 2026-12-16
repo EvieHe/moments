@@ -232,8 +232,13 @@ enum PaperBackgroundLoader {
         guard kind != .live else {throw PersonalStorageError.invalid}
         // Ordinary images use the provider's original bytes, with a bounded
         // decode; never silently convert a recognized Live Photo to a still.
+        let type=provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.image)==true}) ?? UTType.image.identifier
+        return try await loadStill(provider,type:type)
+    }
+    private static func loadStill(_ provider:NSItemProvider,type:String) async throws -> PickedPaperBackground {
+        try Task.checkCancellation()
         let still:Data=try await withCheckedThrowingContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier:provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.image)==true}) ?? UTType.image.identifier) { data,error in
+            provider.loadDataRepresentation(forTypeIdentifier:type) { data,error in
                 if let data {continuation.resume(returning:data)}
                 else {continuation.resume(throwing:error ?? PersonalStorageError.invalid)}
             }
@@ -244,16 +249,34 @@ enum PaperBackgroundLoader {
         guard valid else{throw PersonalStorageError.invalid}
         return PickedPaperBackground(still:still,movie:nil)
     }
-    static func loadForeground(_ provider:NSItemProvider,mixed:Bool) async throws -> PickedPaperBackground {
-        try await JournalImportDeadline.run {try await loadForegroundUnbounded(provider,mixed:mixed)}
+    static func loadForeground(_ provider:NSItemProvider,mixed:Bool,creation:Bool=false) async throws -> PickedPaperBackground {
+        try await JournalImportDeadline.run {try await loadForegroundUnbounded(provider,mixed:mixed,creation:creation)}
     }
-    private static func loadForegroundUnbounded(_ provider:NSItemProvider,mixed:Bool) async throws -> PickedPaperBackground {
+    private static func loadForegroundUnbounded(_ provider:NSItemProvider,mixed:Bool,creation:Bool) async throws -> PickedPaperBackground {
         try Task.checkCancellation()
         if !mixed {return try await loadUnbounded(provider,kind:.live)}
         if provider.canLoadObject(ofClass:PHLivePhoto.self) {return try await loadUnbounded(provider,kind:.live)}
         if provider.hasItemConformingToTypeIdentifier(UTType.livePhoto.identifier) {throw PersonalStorageError.invalid}
         if let type=provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.movie)==true}) {
             return try await loadVideo(provider,type:type)
+        }
+        // A picker can offer more than one representation of the same
+        // still. A failed first representation must not drop a selected
+        // source. Keep the same deadline, order, validation and provider.
+        // Motion sources have already returned above.
+        if creation {
+            let types=provider.registeredTypeIdentifiers.filter{UTType($0)?.conforms(to:.image)==true}
+            if let first=types.first {
+                do {return try await loadStill(provider,type:first)}
+                catch {
+                    try Task.checkCancellation()
+                    let stillTypes=[UTType.png.identifier,UTType.heic.identifier,UTType.jpeg.identifier]
+                    guard stillTypes.contains(first) || first==UTType.image.identifier,
+                          let alternate=types.dropFirst().first(where:{$0 != first && stillTypes.contains($0)})
+                    else {throw error}
+                    return try await loadStill(provider,type:alternate)
+                }
+            }
         }
         return try await loadUnbounded(provider,kind:.photo)
     }
