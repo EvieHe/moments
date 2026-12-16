@@ -129,6 +129,7 @@ struct JournalThumbnail<Content: View>: View {
     let tier: JournalPreviewTier
     var showProgress = true
     var useMediumFallback=false
+    var speculative=false
     @ViewBuilder let content: (UIImage) -> Content
     @State private var loaded: UIImage?
     @State private var loadedKey: String?
@@ -147,10 +148,10 @@ struct JournalThumbnail<Content: View>: View {
                     .accessibilityHidden(true)
             }
         }
-        .task(id: requestID) {
+        .task(id: requestID+(speculative ? "|warm":"|visible")) {
             let request = requestID
             if loadedKey != request {loaded=nil;loadedKey=nil}
-            let image = await store.thumbnail(key, tier: tier)
+            let image = await store.thumbnail(key, tier: tier,prefetch:speculative)
             guard !Task.isCancelled, request == requestID else { return }
             loaded = image
             loadedKey = request

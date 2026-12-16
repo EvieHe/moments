@@ -6,7 +6,7 @@ import UIKit
 /// No user journals, imports, account data, or persistent performance logs.
 @MainActor
 enum JournalPerformanceFixture {
-    static func seed(_ store:PersonalStore)throws {
+    static func seed(_ store:PersonalStore,arrivalFixture:Bool=false)throws {
         var notebook=PersonalNotebook()
         var media:[String:Data]=[:]
         let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
@@ -23,26 +23,37 @@ enum JournalPerformanceFixture {
         }
         let assets=try (0..<10).map{try makeAsset($0,side:720)}
         let today=PersonalDay.today
-        for index in 0..<50 {
+        let densities=[10,30,60,60,30,10]
+        let effects:[JournalPageRevealRecipe.Effect]=[.cascade,.drift,.pop,.cascade,.together,.none]
+        let pageCount=arrivalFixture ? densities.count:50
+        for index in 0..<pageCount {
             guard let date=PersonalDay.calendar.date(byAdding:.day,value:-index,to:Date()) else{throw PersonalStorageError.invalid}
             let day=PersonalDay.key(date)
             var page=PersonalPage();page.paperRatio = .portrait
-            for slot in 0..<20 {
-                let center=LayerPoint(x:Double(42+85*(slot%4))/340,y:Double(43+82*(slot/4))/340)
+            let count=arrivalFixture ? densities[index]:20
+            let columns=arrivalFixture ? (count<=10 ? 3:count<=30 ? 5:8):4
+            let rows=(count+columns-1)/columns
+            let cellW=340.0/Double(columns),cellH=min(82,410.0/Double(rows))
+            let sizing=min(1,min(cellW,cellH)/82)
+            if arrivalFixture {page.revealRecipe=JournalPageRevealRecipe(effect:effects[index],speed:.fast)}
+            for slot in 0..<count {
+                let center=arrivalFixture ?
+                    LayerPoint(x:(Double(slot%columns)+0.5)*cellW/340,y:(14+(Double(slot/columns)+0.5)*cellH)/340):
+                    LayerPoint(x:Double(42+85*(slot%4))/340,y:Double(43+82*(slot/4))/340)
                 var layer=PersonalLayer(sticker:assets[(index+slot)%assets.count],at:center)
-                if slot>=18 {
-                    let preset:JournalSystemMotionPreset=slot==18 ? .frostTree:.surfaceOrbit
+                if slot>=count-2 {
+                    let preset:JournalSystemMotionPreset=slot==count-2 ? .frostTree:.surfaceOrbit
                     layer.sticker="";layer.kind = .decoration
                     layer.decoration=preset.placement(day:day)
                     layer.decorationMotion=JournalDecorationMotion(systemPreset:preset)
-                    layer.scale=0.45
+                    layer.scale=0.45*(arrivalFixture ? sizing:1)
                 } else if slot%3==0 {
                     layer.kind = .photo;layer.photoAspect=1
-                    layer.photoFrameWidth=62;layer.photoFrameHeight=62
+                    layer.photoFrameWidth=62*(arrivalFixture ? sizing:1);layer.photoFrameHeight=62*(arrivalFixture ? sizing:1)
                     layer.shadow=true
                 } else {
                     layer.kind = .sticker;layer.stickerAspect=1
-                    layer.scale=0.52;layer.shadow=true
+                    layer.scale=0.52*(arrivalFixture ? sizing:1);layer.shadow=true
                 }
                 if slot<6 {layer.locked=true}
                 page.items.append(layer)
@@ -66,7 +77,8 @@ enum JournalPerformanceFixture {
         let referenced=PersonalStore.referencedKeys(notebook)
         media=media.filter{referenced.contains($0.key)}
         try store.restore(JSONEncoder().encode(PersonalBackup(version:version,notebook:notebook,media:media)))
-        guard store.pageKeys(.diary).count==50,store.page(today).items.count==20,store.dailyRecords(today).count==30 else{
+        guard store.pageKeys(.diary).count==pageCount,store.page(today).items.count==(arrivalFixture ? densities[0]:20),
+              store.dailyRecords(today).count==30 else{
             throw PersonalStorageError.invalid
         }
     }

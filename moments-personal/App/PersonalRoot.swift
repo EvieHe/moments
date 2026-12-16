@@ -3722,7 +3722,7 @@ struct PersonalRoot: View {
                                 .overlay(alignment:.topLeading) {
                                     NotebookPagerArtwork(motion:notebookPagerMotion,keys:keys,viewport:geometry.size,reduced:!homeMotionEnabled,presentation:presentation,
                                         playbackEnabled:!reduceMotion && scenePhase == .active && !bookMorphing && capture.route == .home && capture.held == nil && !settings && coverAppearanceRef == nil && coverFlight == nil && homeNotebookFlight == nil,
-                                        openingProgress:notebookEnvironmentProgress,revision:store.contentRevision,shelfMotion:shelfMotion,shelfFlightActive:homeNotebookFlight != nil,
+                                        openingProgress:notebookEnvironmentProgress,arrivalKey:currentCover,revision:store.contentRevision,shelfMotion:shelfMotion,shelfFlightActive:homeNotebookFlight != nil,
                                         prepare:{ key in
                                             let page=store.displayPage(key)
                                             let extent=page.compositionExtent()

@@ -203,7 +203,8 @@ struct JournalStaticCanvas: View {
                     positioned(item,image:image,order:order,active:active)
                 }
             } else {
-                JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false,useMediumFallback:pagerContext != nil) {image in
+                JournalThumbnail(store:store,key:item.sticker,tier:previewTier(item),showProgress:false,useMediumFallback:pagerContext != nil,
+                    speculative:pagerContext?.visibleMediaPriority == false) {image in
                     positioned(item,image:image,order:order,active:active)
                 }
             }

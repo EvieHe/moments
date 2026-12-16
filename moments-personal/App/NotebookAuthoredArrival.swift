@@ -94,26 +94,31 @@ struct NotebookAuthoredArrival:ViewModifier {
         let session:UUID
         let recipe:JournalPageRevealRecipe
         let enabled:Bool
+        let animate:Bool
         let count:Int
     }
     @ViewBuilder func body(content:Content)->some View {
         let authored=recipe
         let recipe=NotebookArrivalPolicy.resolved(authored)
-        if let scope,recipe.effect != .none,itemCount>0,authored != nil || defaultEnabled {
-            let active=enabled && !reduced && scenePhase == .active
+        if let scope {
+            let active=enabled && scenePhase == .active
+            let animate=recipe.effect != .none && itemCount>0 && (authored != nil || defaultEnabled) && !reduced
             let duration=authored == nil ? NotebookArrivalPolicy.defaultDuration:recipe.delay(itemCount-1)+recipe.duration+(recipe.effect == .pop ? 0.25:0)
             // A remounted reader or cached page samples the existing epoch
             // immediately. Only the eligible primary surface may create one.
             let epoch=scope.continuity.arrivalEpoch(scope.page)
-            let phase:NotebookArrivalPresentation = reduced || scenePhase != .active ? .complete:
+            let phase:NotebookArrivalPresentation = !animate || scenePhase != .active || scope.continuity.arrivalSkipped(scope.page) ? .complete:
                 epoch.map { start in
                     ProcessInfo.processInfo.systemUptime-start >= duration ? .complete:.admitted(start)
                 } ?? .pending
             // Read the publication token: it changes only at admission/end.
             let _=publication
             content.environment(\.notebookArrivalPresentation,phase)
-                .task(id:Trigger(page:scope.page,session:scope.continuity.sessionID,recipe:recipe,enabled:active,count:itemCount)) {
-                    guard active else{return}
+                .task(id:Trigger(page:scope.page,session:scope.continuity.sessionID,recipe:recipe,enabled:active,animate:animate,count:itemCount)) {
+                    guard active,!scope.continuity.arrivalSkipped(scope.page) else{return}
+                    guard animate else {
+                        scope.continuity.skipArrival(scope.page);publication = .complete;return
+                    }
                     let start=scope.continuity.beginArrival(scope.page)
                     let remaining=max(0,duration-(scope.continuity.arrivalElapsed(scope.page) ?? 0))
                     guard remaining>0 else{publication = .complete;return}

@@ -206,11 +206,15 @@ final class NotebookPagerWindow:ObservableObject {
         let next=Snapshot(position:Self.bucket(value),arrivalIndex:Self.admittedIndex(value,settled:settled))
         if snapshot != next {snapshot=next}
     }
+    func clearAdmission() {
+        if snapshot.arrivalIndex != nil {snapshot=Snapshot(position:snapshot.position,arrivalIndex:nil)}
+    }
 }
 struct NotebookPagerLayerContext {
     let motion:NotebookPagerMotion
     let index:Int
     let reduced:Bool
+    var visibleMediaPriority=true
 }
 private struct NotebookPagerLayerContextKey:EnvironmentKey {
     static let defaultValue:NotebookPagerLayerContext?=nil
@@ -394,6 +398,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         self.stride = max(1, stride); self.reduced = reduced
         if scroll === view, let link {
             if changed {
+                window.clearAdmission()
                 previousOffset = view.contentOffset.x + view.adjustedContentInset.left
                 spring = NotebookStickerSpring()
                 link.isPaused = false
@@ -425,6 +430,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         link?.invalidate(); link = nil; scroll = nil
         previousTime = 0; spring = NotebookStickerSpring()
         layerDriver.update(position:0,displacement:0)
+        window.clearAdmission()
         preparationQuietUntil=0
     }
     @objc private func tick(_ display: CADisplayLink) {
@@ -460,6 +466,7 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
     let reduced:Bool
     let presentation:NotebookBrowsePresentation
     var playbackEnabled:Bool
+    let arrivalKey:String?
     let shelfMotion:NotebookReaderMotion
     let shelfFlightActive:Bool
     nonisolated var openingProgress:CGFloat
@@ -471,8 +478,8 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
     let prepare:(String)->NotebookPagerPagePlan
     let content:(String,Int,NotebookPagerPagePlan)->Content
     init(motion:NotebookPagerMotion,keys:[String],viewport:CGSize,reduced:Bool,presentation:NotebookBrowsePresentation = .cards,playbackEnabled:Bool=true,openingProgress:CGFloat=1,
-         revision:UInt64,shelfMotion:NotebookReaderMotion,shelfFlightActive:Bool,prepare:@escaping(String)->NotebookPagerPagePlan,@ViewBuilder content:@escaping(String,Int,NotebookPagerPagePlan)->Content) {
-        self.motion=motion;self._window=ObservedObject(wrappedValue:motion.window);self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.presentation=presentation;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress
+         arrivalKey:String?=nil,revision:UInt64,shelfMotion:NotebookReaderMotion,shelfFlightActive:Bool,prepare:@escaping(String)->NotebookPagerPagePlan,@ViewBuilder content:@escaping(String,Int,NotebookPagerPagePlan)->Content) {
+        self.motion=motion;self._window=ObservedObject(wrappedValue:motion.window);self.keys=keys;self.viewport=viewport;self.reduced=reduced;self.presentation=presentation;self.playbackEnabled=playbackEnabled;self.openingProgress=openingProgress;self.arrivalKey=arrivalKey
         self.revision=revision;self.shelfMotion=shelfMotion;self.shelfFlightActive=shelfFlightActive;self.prepare=prepare;self.content=content
     }
     private func plan(_ key:String)->NotebookPagerPagePlan {
@@ -496,10 +503,10 @@ struct NotebookPagerArtwork<Content:View>: View, Animatable {
                     let playback=NotebookPagePlayback.visible(distance:distance,opacity:1,enabled:playbackEnabled)
                     content(item.key,item.index,page)
                         .environment(\.notebookPagePlayback,playback)
-                        .environment(\.notebookArrivalEligible,window.arrivalIndex==item.index)
+                        .environment(\.notebookArrivalEligible,window.arrivalIndex==item.index && arrivalKey==item.key)
                         .environment(\.notebookDefaultArrivalEnabled,!reduced)
                         .environment(\.journalMotionLoad,max(1,load))
-                        .environment(\.notebookPagerLayerContext,NotebookPagerLayerContext(motion:motion,index:item.index,reduced:reduced))
+                        .environment(\.notebookPagerLayerContext,NotebookPagerLayerContext(motion:motion,index:item.index,reduced:reduced,visibleMediaPriority:abs(distance)<0.75))
                         .modifier(NotebookProjectedCard(motion:motion,index:item.index,count:keys.count,viewport:viewport,
                             pageWidth:page.size.width,widths:widths,reduced:reduced,presentation:presentation,opening:openingProgress,shelfMotion:shelfMotion,shelfFlightActive:shelfFlightActive))
                 }
@@ -715,9 +722,13 @@ final class NotebookPlaybackContinuity {
     // Unlike a decoder cache, an authored arrival must not replay just
     // because many images were decoded. One timestamp per page/session.
     private var arrivalEpochs:[String:TimeInterval]=[:]
+    private var skippedArrivals:Set<String>=[]
     private(set) var sessionID=UUID()
+    func arrivalSkipped(_ page:String)->Bool {skippedArrivals.contains(page)}
+    func skipArrival(_ page:String) {skippedArrivals.insert(page)}
     func arrivalEpoch(_ page:String)->TimeInterval? {arrivalEpochs[page]}
     func arrivalFinished(_ page:String,duration:Double,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->Bool {
+        if skippedArrivals.contains(page) {return true}
         guard let epoch=arrivalEpochs[page] else{return false}
         return now-epoch>=duration
     }
@@ -735,6 +746,9 @@ final class NotebookPlaybackContinuity {
     func beginArrival(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval {
         if let start=arrivalEpochs[page] {return start}
         arrivalEpochs[page]=now
+        if ProcessInfo.processInfo.environment["MOMENTS_PERF_TRACE"]=="1" {
+            JournalTrace.event("NotebookArrivalAdmitted")
+        }
         return now
     }
     func arrivalElapsed(_ page:String,now:TimeInterval=ProcessInfo.processInfo.systemUptime)->TimeInterval? {
@@ -770,7 +784,7 @@ final class NotebookPlaybackContinuity {
     }
     func reset() {
         sessionID=UUID()
-        phases.reset();arrivalEpochs.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
+        phases.reset();arrivalEpochs.removeAll();skippedArrivals.removeAll();recent.removeAll();frameKeys.removeAll();images.removeAllObjects()
     }
 }
 
