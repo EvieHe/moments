@@ -242,7 +242,35 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     @Published private(set) var sample = Sample()
     let window=NotebookPagerWindow()
     private weak var scroll: UIScrollView?
+    private(set) var stripStart: CGFloat?
+
+    // Drive the same native rail, with no parallel selection or persistence.
+    // Calling scrollTo on the document root for each touch sample would
+    // discard the fractional page position and invalidate the whole browser.
+    func beginStrip() {
+        guard let scroll, !scroll.isTracking else { return }
+        scroll.setContentOffset(scroll.contentOffset, animated:false)
+        stripStart = (scroll.contentOffset.x + scroll.adjustedContentInset.left)/stride
+        spring = NotebookStickerSpring()
+    }
+    func moveStrip(_ translation: CGFloat, count: Int) {
+        guard let start=stripStart, let scroll else { return }
+        let p = NotebookStripGeometry.position(from:start,translation:translation,count:count)
+        let x = p*stride - scroll.adjustedContentInset.left
+        scroll.setContentOffset(CGPoint(x:x,y:scroll.contentOffset.y),animated:false)
+    }
+    func endStrip() { stripStart = nil }
+    func cancelStrip() {
+        guard let start=stripStart else { return }
+        stripStart=nil
+        if let scroll {
+            let x=start.rounded()*stride-scroll.adjustedContentInset.left
+            scroll.setContentOffset(CGPoint(x:x,y:scroll.contentOffset.y),animated:false)
+        }
+    }
+
     var isScrolling:Bool {
+        if stripStart != nil { return true }
         guard let scroll else{return false}
         return scroll.isTracking || scroll.isDragging || scroll.isDecelerating || sample.moving
     }
@@ -279,8 +307,16 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         return value
     }
     func connect(_ view: UIScrollView, stride: CGFloat, reduced: Bool) {
+        let changed = self.stride != max(1,stride) || self.reduced != reduced
         self.stride = max(1, stride); self.reduced = reduced
-        guard scroll !== view || link == nil else { return }
+        if scroll === view, let link {
+            if changed {
+                previousOffset = view.contentOffset.x + view.adjustedContentInset.left
+                spring = NotebookStickerSpring()
+                link.isPaused = false
+            }
+            return
+        }
         stop()
         scroll = view
         lastScrollActivity=ProcessInfo.processInfo.systemUptime
@@ -301,6 +337,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         }
     }
     func stop() {
+        endStrip()
         offsetObservation?.invalidate(); offsetObservation = nil
         link?.invalidate(); link = nil; scroll = nil
         previousTime = 0; spring = NotebookStickerSpring()

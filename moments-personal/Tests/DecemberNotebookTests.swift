@@ -57,4 +57,26 @@ final class DecemberNotebookTests: XCTestCase {
             }
         }
     }
+
+    func testStripMountsBoundedPagesAndHandlesReverseDrag() {
+        let normal=CGSize(width:390,height:720)
+        XCTAssertEqual(NotebookStripGeometry.height(viewport:normal,count:1,density:1),0)
+        XCTAssertEqual(NotebookStripGeometry.height(viewport:normal,count:50,density:3),0)
+        XCTAssertEqual(NotebookStripGeometry.height(viewport:CGSize(width:600,height:350),count:8,density:1),0)
+        XCTAssertEqual(NotebookStripGeometry.height(viewport:normal,count:50,density:1),46)
+        for count in [0,1,2,8,50,10_000] {
+            for position: CGFloat in [-5,0,0.5,1,6.5,49,80,9999] {
+                let range=NotebookStripGeometry.range(around:position,count:count)
+                XCTAssertLessThanOrEqual(range.count,13)
+                XCTAssertGreaterThanOrEqual(range.lowerBound,0)
+                XCTAssertLessThanOrEqual(range.upperBound,count)
+                let bounded=NotebookStripGeometry.position(from:position,translation:0,count:count)
+                if count > 0 { XCTAssertTrue(range.contains(Int(bounded.rounded()))) }
+            }
+        }
+        XCTAssertEqual(NotebookStripGeometry.position(from:5,translation:40.5,count:50),3.5)
+        XCTAssertEqual(NotebookStripGeometry.position(from:5,translation:-27,count:50),6)
+        XCTAssertEqual(NotebookStripGeometry.position(from:5,translation:-500,count:6),5)
+        XCTAssertEqual(NotebookStripGeometry.position(from:0,translation:80,count:6),0)
+    }
 }

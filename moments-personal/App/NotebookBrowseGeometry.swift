@@ -110,3 +110,23 @@ struct NotebookStickerSpring {
         }
     }
 }
+
+/// Page indices, never file paths or dates. Keep the working set independent
+/// of notebook length and round only when committing a scrub.
+enum NotebookStripGeometry {
+    static let pitch: CGFloat = 27
+    static func height(viewport: CGSize, count: Int, density: Int) -> CGFloat {
+        count > 1 && density == 1 && viewport.height >= 510 && viewport.width >= 280 ? 46 : 0
+    }
+
+    static func position(from start: CGFloat, translation: CGFloat, count: Int) -> CGFloat {
+        guard count > 0, start.isFinite, translation.isFinite else { return 0 }
+        return min(CGFloat(count-1),max(0,start - translation / pitch))
+    }
+
+    static func range(around position: CGFloat, count: Int) -> Range<Int> {
+        guard count > 0, position.isFinite else { return 0..<0 }
+        let middle = Int(min(CGFloat(count-1),max(0,position)).rounded())
+        return max(0,middle-6)..<min(count,middle+7)
+    }
+}

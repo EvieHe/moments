@@ -3306,7 +3306,7 @@ struct PersonalRoot: View {
     }
 
     private func notebookFlightInnerRect(_ key:String?, viewport:CGRect)->CGRect {
-        let area=NotebookBrowseGeometry.viewport(in:viewport,stripHeight:0)
+        let area=NotebookBrowseGeometry.viewport(in:viewport,stripHeight:bookStripHeight(in:viewport.size))
         let extent=key.map { store.displayPage($0).compositionExtent() }
         return NotebookBrowseGeometry.paperRect(in:area,extent:CGSize(width:extent?.width ?? 340,height:extent?.height ?? 453))
     }
@@ -3353,7 +3353,7 @@ struct PersonalRoot: View {
     }
 
     private func updateShelfDrag(_ value:DragGesture.Value) {
-        guard capture.route == .home,activeBook != nil,bookDensity==1,capture.held==nil,coverFlight==nil,
+        guard notebookPagerMotion.stripStart == nil, capture.route == .home,activeBook != nil,bookDensity==1,capture.held==nil,coverFlight==nil,
               !bookTouches.blocked,!bookMorphing,homeMotionEnabled,coverAppearanceRef==nil,!settings else{return}
         if shelfDragIntent==nil {
             shelfDragIntent=abs(value.translation.height)>abs(value.translation.width)*1.4
@@ -3395,7 +3395,17 @@ struct PersonalRoot: View {
 
     private var bookKeys: [String] { activeBook.map { store.pageKeys($0) } ?? [] }
 
+    private func bookStripHeight(in size: CGSize) -> CGFloat {
+        NotebookStripGeometry.height(viewport:size,count:bookKeys.count,density:bookDensity)
+    }
+
     private var bookBrowser: AnyView {
+        AnyView(GeometryReader { geo in
+            bookBrowserContent(stripHeight:bookStripHeight(in:geo.size))
+        })
+    }
+
+    private func bookBrowserContent(stripHeight: CGFloat) -> AnyView {
         AnyView(VStack(spacing: 10) {
             HStack {
                 tool("chevron.left", "Back to journal") {
@@ -3448,27 +3458,20 @@ struct PersonalRoot: View {
                     })
  
             }
-            HStack {
-                Menu {
-                    ForEach(1...4, id: \.self) { count in
-                        Button(count == 1 ? MomentL10n.text("Single page") : MomentL10n.format("%lld columns", Int64(count))) {
-                            changeBookDensity(count)
-                        }
+            VStack(spacing:0) {
+                if stripHeight > 0 {
+                    NotebookPageStrip(motion:notebookPagerMotion,keys:bookKeys,store:store,
+                                      theme:theme,current:currentCover) { key in
+                        guard canDismissNotebookBrowser, bookKeys.contains(key) else { return }
+                        changeBookDensity(1,focus:key)
                     }
-                } label: { MomentIcon(bookDensity == 1 ? "square.grid.2x2" : "book.closed", size: 24).frame(width: 44, height: 44) }
-                    .accessibilityLabel("Page layout")
-                Spacer()
-                Button { bookJump = true } label: {
-                    Text(bookKeys.isEmpty ? MomentL10n.text("0 pages") : "\((currentCover.flatMap { bookKeys.firstIndex(of: $0) } ?? 0)+1) / \(bookKeys.count)")
-                        .font(.system(size: 14, weight: .medium)).monospacedDigit().frame(minHeight: 44)
-                }.buttonStyle(.plain).disabled(bookKeys.isEmpty).accessibilityIdentifier("notebook-page-jump")
-                Spacer()
-                Button {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)} label: {
-                    MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(Color.white.opacity(0.18), in: Circle())
-                }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
-            }.foregroundStyle(Color.white).padding(.horizontal, 20).padding(.bottom, 8)
-                .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
-                .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
+                    .frame(height:stripHeight)
+                    .allowsHitTesting(canDismissNotebookBrowser)
+                }
+                notebookNavigation
+            }
+            .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.chrome))
+            .modifier(NotebookCoverChrome(motion:coverMotion,active:coverFlight != nil,reader:false))
         }.foregroundStyle(.white)
         .allowsHitTesting(homeNotebookFlight==nil)
         .overlay {
@@ -3499,8 +3502,6 @@ struct PersonalRoot: View {
         .task(id:(currentCover ?? "")+":"+(homeNotebookFlight == nil && coverFlight == nil ? "settled":"flight")) {
             guard homeNotebookFlight==nil,coverFlight==nil,let key=currentCover,bookKeys.contains(key) else{return}
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-            // A slow drag/deceleration can retain the same center ID for
-            // >250ms. Do not encode the manifest on that animation frame.
             while bookDensity==1 && notebookPagerMotion.isScrolling {
                 do {try await Task.sleep(for:.milliseconds(100))} catch {return}
                 guard !Task.isCancelled,currentCover==key,homeNotebookFlight==nil,coverFlight==nil else{return}
@@ -3514,6 +3515,28 @@ struct PersonalRoot: View {
             currentCover = keys.isEmpty ? nil : keys[min(index, keys.count - 1)]
             bookFocusRequest = currentCover.map { NotebookFocusRequest(key: $0, density: bookDensity) }
         })
+    }
+
+    private var notebookNavigation: some View {
+        HStack {
+            Menu {
+                ForEach(1...4, id: \.self) { count in
+                    Button(count == 1 ? MomentL10n.text("Single page") : MomentL10n.format("%lld columns", Int64(count))) {
+                        changeBookDensity(count)
+                    }
+                }
+            } label: { MomentIcon(bookDensity == 1 ? "square.grid.2x2" : "book.closed", size: 24).frame(width: 44, height: 44) }
+                .accessibilityLabel("Page layout")
+            Spacer()
+            Button { bookJump = true } label: {
+                Text(bookKeys.isEmpty ? MomentL10n.text("0 pages") : "\((currentCover.flatMap { bookKeys.firstIndex(of: $0) } ?? 0)+1) / \(bookKeys.count)")
+                    .font(.system(size: 13, weight: .medium,design:.monospaced)).monospacedDigit().frame(minWidth:64,minHeight:44)
+            }.buttonStyle(.plain).disabled(bookKeys.isEmpty).accessibilityIdentifier("notebook-page-jump")
+            Spacer()
+            Button {beginCreation(.journal,day:PersonalDay.today,preferred:activeBook)} label: {
+                MomentIcon("plus", size: 22).frame(width: 44, height: 44).background(Color.white.opacity(0.18), in: Circle())
+            }.buttonStyle(.plain).accessibilityLabel("New page").accessibilityIdentifier("notebook-new-page")
+        }.foregroundStyle(Color.white).padding(.horizontal, 20).padding(.bottom, 8)
     }
 
     private var canDismissNotebookBrowser:Bool {
@@ -3536,7 +3559,7 @@ struct PersonalRoot: View {
         Binding(get: { currentCover }, set: { key in
             // A disappearing ScrollView can report nil or a stale first row.
             // Do not let that overwrite the explicit destination.
-            guard bookDensity == density, bookFocusRequest == nil,
+            guard bookDensity == density, bookFocusRequest == nil, notebookPagerMotion.stripStart == nil,
                   let key, bookKeys.contains(key) else { return }
             if currentCover != key {currentCover = key}
         })

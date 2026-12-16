@@ -97,6 +97,7 @@ struct JournalStaticCanvas: View {
     var readActions:NotebookReadActions?=nil
     var readerResolution:JournalPreviewTier?=nil
     var preparationID:String?=nil
+    var miniature = false
     @Environment(\.notebookPagerLayerContext) private var pagerContext
     @Environment(\.journalMotionLoad) private var inheritedMotionLoad
     @Environment(\.notebookPlaybackScope) private var notebookPlaybackScope
@@ -174,7 +175,12 @@ struct JournalStaticCanvas: View {
     }
 
     @ViewBuilder private func staticSurface(loaded:[String:UIImage],preview:Bool)->some View {
-        if let asset=page.paperBackground {
+        if miniature, let store, let asset=page.paperBackground {
+            JournalThumbnail(store:store,key:asset.still,tier:.small,showProgress:false) { image in
+                PaperBackgroundSurface(asset:asset,store:nil,image:image,play:false,framing:page.backgroundFraming ?? .initial)
+                    .journalMaterial(page.paperMaterial,unit:board.unit)
+            }
+        } else if let asset=page.paperBackground {
             PaperBackgroundSurface(asset:asset,store:preview ? nil:store,image:loaded[asset.still],play:preview ? false:playBackground,framing:page.backgroundFraming ?? .initial)
                 .journalMaterial(page.paperMaterial,unit:board.unit)
         } else if let recipe=page.studio,page.paperColor==nil {
@@ -203,6 +209,7 @@ struct JournalStaticCanvas: View {
     }
 
     private func previewTier(_ item: PersonalLayer) -> JournalPreviewTier {
+        if miniature { return .small }
         guard let previewPixelScale else { return .medium }
         return NotebookDensity.usesSmallPreview(logicalSize: item.logicalSize(), boardUnit: board.unit,
                                                displayScale: previewPixelScale) ? .small : .medium
@@ -311,6 +318,7 @@ struct JournalCoverPreview: View {
     @Environment(\.notebookPagerLayerContext) private var pagerContext
     var playForeground:Bool?=nil
     var playAuthoredEffects:Bool?=nil
+    var miniature = false
 
     private var foreground:Bool {notebookPagePlayback?.media ?? playForeground ?? playBackground}
     private var effects:Bool {notebookPagePlayback?.effects ?? playAuthoredEffects ?? foreground}
@@ -326,7 +334,7 @@ struct JournalCoverPreview: View {
                 let extent=page.boardExtent()
                 let unit=max(0.0001,min(geometry.size.width/max(1,extent.width),geometry.size.height/max(1,extent.height)))
                 let board=PaperBoardGeometry(extent:extent,unit:unit)
-                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface,preparationID:page.paperRatio != nil && pagerContext != nil ? day:nil)
+                JournalStaticCanvas(page:page,board:board,visibleHeight:board.size.height,store:store,previewPixelScale:displayScale,revealPhase:revealPhase,playBackground:backgroundMotion,playForeground:foreground,playAuthoredEffects:effects,playbackSurface:playbackSurface,preparationID:page.paperRatio != nil && pagerContext != nil ? day:nil,miniature:miniature)
                     .background {
                         if let pagerContext,page.basePaperMaterial?.active == true {
                             JournalPreparedRaster(store:store,identity:day+"|base|"+theme.rawValue,signature:.surface(page),size:board.size,inputs:[],canPrepare:{pagerContext.motion.canPrepare(index:pagerContext.index)},priority:{abs(CGFloat(pagerContext.index)-pagerContext.motion.sample.position)}) { _ in
