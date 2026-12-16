@@ -203,7 +203,7 @@ struct JournalCreationStickerSelection: View {
         // UIKit's binding setter runs before finish() clears visitOrder;
         // onChange of a Set can be coalesced after the gesture ends.
         if fromSweep && sweep.active {
-            if sweepBaseline==nil {sweepBaseline=ids}
+            if sweep.visitOrder.count==1 || sweepBaseline==nil {sweepBaseline=ids}
         } else {
             if fromSweep,let baseline=sweepBaseline,Set(baseline)==proposed {
                 ids=baseline;sweepBaseline=nil;return
@@ -211,7 +211,7 @@ struct JournalCreationStickerSelection: View {
             sweepBaseline=nil
         }
         ids=JournalCreationSelectionOrder.applying(proposed,to:ids,
-            visits:fromSweep ? sweep.visitOrder:[],fallback:records.map(\.id),limit:limit)
+            visits:fromSweep ? sweep.visitOrder:[],fallback:proposed.subtracting(Set(ids)).sorted(),limit:limit)
     }
 
     private var records: [PersonalSticker] {

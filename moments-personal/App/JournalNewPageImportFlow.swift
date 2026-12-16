@@ -1100,6 +1100,7 @@ struct JournalNewPageImportFlow:View {
 
     private func switchSource(_ screen:CreationScreen) {
         guard inputSettled,creationScreen != screen else{return}
+        syncTemplatePickOrder()
         token=UUID();pickerEpoch=UUID()
         if screen == .album {pickerMounted=true}
         if creationScreen == .album || creationScreen == .stickers {
@@ -1111,7 +1112,11 @@ struct JournalNewPageImportFlow:View {
     private var v4StickerSelection:some View {
         let maximum=JournalCreationCapacity.stickerLimit(photos:count,templateCapacity:fillSelection ? (recipe?.capacity ?? limit):nil)
         let retainedLimit=fillSelection ? max(stickerIDs.count,maximum):maximum
-        return JournalCreationStickerSelection(store:store,ids:$stickerIDs,
+        return JournalCreationStickerSelection(store:store,ids:Binding(get:{stickerIDs},set:{next in
+                stickerIDs=next
+                syncTemplatePickOrder()
+                freezeReferencesIfNeeded()
+            }),
             limit:retainedLimit,
             allowedIDs:nil,confirm:{
                 syncTemplatePickOrder();freezeReferencesIfNeeded()
