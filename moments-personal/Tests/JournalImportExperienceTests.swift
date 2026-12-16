@@ -383,6 +383,9 @@ final class JournalImportExperienceTests:XCTestCase {
         let recipe=try XCTUnwrap(period.recipe(MomentTemplate(calendar:JournalCalendarRecipe(kind:.quiet,date:date))))
         XCTAssertNil(period.recipe(MomentTemplate(calendar:JournalCalendarRecipe(kind:.year,date:date))))
         let before=store.notebook.dailyStickers
+        var source=PersonalPage();source.paperRatio = .portrait
+        let plan=try store.creationTemplateSlotPlan(recipe,source:source,incomingCount:records.count,month:period,dateKeys:days)
+        XCTAssertEqual(plan.incoming,[0:0,1:28])
         let result=try store.createImportedPage([],in:.diary,automatic:false,template:recipe,dailyRecords:records,month:period)
         let reopened=PersonalStore(root:root)
         let page=reopened.displayPage(result.key)

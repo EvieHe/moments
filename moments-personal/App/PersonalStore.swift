@@ -3015,11 +3015,11 @@ final class PersonalStore: ObservableObject {
                 if template==nil {Self.applyCreationColor(&page,in:value)}
                 page.paperRatio=ref == .diary ? .portrait:book.fixedPaperRatio
                 if let template {
+                    let slots=try creationTemplateSlotPlan(template,source:page,incomingCount:incoming.count,
+                        month:month,dateKeys:incoming.compactMap{$0.dailyPlacementEvent?.day})
+                    let assigned=slots.assignments(for:incoming)
                     page.items=incoming
-                    if let month {
-                        let assigned=try creationMonthAssignments(month,recipe:template,source:page,incoming:incoming)
-                        page=try studioProposal(template,source:page,keeping:Set(assigned.keys),slotAssignments:assigned)
-                    } else {page=try studioProposal(template,source:page)}
+                    page=try studioProposal(template,source:page,keeping:Set(assigned.keys),slotAssignments:assigned)
                     let ids=Set(incoming.map(\.id))
                     added=page.retainedItems.filter{ids.contains($0.id)}
                 } else {
@@ -3247,24 +3247,39 @@ final class PersonalStore: ObservableObject {
             let sticker=notebook.stickers[record.asset] ?? notebook.retainedDailyStickers?[record.asset]
             var layer=sticker?.snapshotLayer(source:record.source,at:.center) ??
                 PersonalLayer(sticker:record.asset,at:.center,sourcePhoto:record.source)
+            guard bytes(layer.sticker) != nil else{throw PersonalStorageError.invalid}
             layer.stickerAspect=mediaAspect(layer.sticker).map{min(100,max(0.01,$0))}
             layer.dailyPlacementEvent=DailyPlacementEvent(record)
             return layer
         }
     }
 
-    private func creationMonthAssignments(_ month:JournalCreationMonth,recipe:MomentTemplate,
-                                          source:PersonalPage,incoming:[PersonalLayer])throws->[UUID:Int] {
-        guard let paper=source.fixedBounds,month.recipe(recipe)==recipe else{throw PersonalStorageError.invalid}
-        let slots=Set(studioAvailableSlots(recipe,source:source))
-        var assigned:[UUID:Int]=[:],used=Set<Int>()
-        for layer in incoming {
-            guard let day=layer.dailyPlacementEvent?.day,
-                  let index=month.slotIndex(day:day,recipe:recipe,paper:paper),
-                  slots.contains(index),used.insert(index).inserted else{throw PersonalStorageError.invalid}
-            assigned[layer.id]=index
+    func creationTemplateSlotPlan(_ recipe:MomentTemplate,source:PersonalPage,incomingCount:Int,
+                                  month:JournalCreationMonth?=nil,dateKeys:[String]=[])throws->JournalCreationTemplateSlotPlan {
+        guard recipe.valid,(0...100).contains(incomingCount) else{throw PersonalStorageError.invalid}
+        let paper=source.fixedBounds ?? JournalPaperRatio.portrait.extent
+        if let definition=recipe.calendarDefinition {
+            guard definition.slots(in:paper)?.count==recipe.capacity else{throw PersonalStorageError.paperOverflow}
         }
-        return assigned
+        var slots=studioAvailableSlots(recipe,source:source)
+        let previous=source.studio == nil ? []:source.studioMediaCandidates.filter{
+            $0.studioSlotIndex != nil || $0.studioInstanceMember == true
+        }
+        var result=JournalCreationTemplateSlotPlan()
+        if let month {
+            guard month.recipe(recipe)==recipe,dateKeys.count==incomingCount else{throw PersonalStorageError.invalid}
+            for (offset,day) in dateKeys.enumerated() {
+                guard let index=month.slotIndex(day:day,recipe:recipe,paper:paper),
+                      let position=slots.firstIndex(of:index) else{throw PersonalStorageError.invalid}
+                result.incoming[offset]=index
+                slots.remove(at:position)
+            }
+        }
+        for prior in previous where !slots.isEmpty {result.previous[prior.id]=slots.removeFirst()}
+        if month==nil {
+            for offset in 0..<incomingCount where !slots.isEmpty {result.incoming[offset]=slots.removeFirst()}
+        }
+        return result
     }
 
     /// Snapshot geometry for the existing native layout gallery. No files or
@@ -3405,25 +3420,18 @@ final class PersonalStore: ObservableObject {
                 var page=Self.openPage(day,in:value)
                 guard page==expected else{throw PersonalStorageError.invalid}
                 if let template {
-                    page.offPaperMedia.append(contentsOf:incoming)
+                    let slots=try creationTemplateSlotPlan(template,source:page,incomingCount:incoming.count,
+                        month:month,dateKeys:incoming.compactMap{$0.dailyPlacementEvent?.day})
+                    let assigned=slots.assignments(for:incoming)
                     let ids=Set(incoming.map(\.id))
                     let previous=page.studio == nil ? []:page.studioMediaCandidates.filter{
                         $0.studioSlotIndex != nil || $0.studioInstanceMember == true
                     }.map(\.id)
                     let participating=ids.union(previous)
-                    let candidates=page.studioMediaCandidates.filter{participating.contains($0.id)}
-                    if let month {
-                        var assigned=try creationMonthAssignments(month,recipe:template,source:page,incoming:incoming)
-                        var available=studioAvailableSlots(template,source:page).filter{!Set(assigned.values).contains($0)}
-                        for prior in candidates where !ids.contains(prior.id) && !available.isEmpty {
-                            assigned[prior.id]=available.removeFirst()
-                        }
-                        page=try studioProposal(template,source:page,keeping:Set(assigned.keys),participating:participating,slotAssignments:assigned)
-                    } else {
-                        let selected=Set(candidates.prefix(studioAvailableSlots(template,source:page).count).map(\.id))
-                        page=try studioProposal(template,source:page,keeping:selected,participating:participating)
-                    }
+                    page.offPaperMedia.append(contentsOf:incoming)
+                    page=try studioProposal(template,source:page,keeping:Set(assigned.keys),participating:participating,slotAssignments:assigned)
                     added=page.retainedItems.filter{ids.contains($0.id)}
+                    guard added.count==incoming.count else{throw PersonalStorageError.invalid}
                 } else {
                     added=try insertOrdinaryBatch(incoming,page:&page,automatic:automatic,natural:!automatic,layoutChoice:layoutChoice)
                 }

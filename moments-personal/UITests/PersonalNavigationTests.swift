@@ -1397,6 +1397,12 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for:[settled],timeout:8),.completed)
             XCTAssertFalse(app.buttons["journal-done"].exists)
             XCTAssertTrue(app.buttons["write-today"].exists)
+            XCTAssertEqual(app.buttons["creation-month-export"].exists,!week)
+            if !week {
+                XCTAssertGreaterThanOrEqual(app.buttons["creation-month-export"].frame.width,44)
+                XCTAssertGreaterThanOrEqual(app.buttons["creation-month-export"].frame.height,44)
+                captureScreenshot(app,name:"V4-home-month-header")
+            }
         }
         openPicker()
         mode.buttons.element(boundBy:0).tap()
@@ -1410,6 +1416,31 @@ final class PersonalNavigationTests: XCTestCase {
         mode.buttons.element(boundBy:1).tap()
         app.buttons["Go"].tap()
         expectWeek(false)
+    }
+
+    @MainActor
+    func testV4EmptyMonthExportCancelAndDraftDoNotCreatePage() throws {
+        let run=UUID().uuidString
+        let app=app(run:run)
+        let export=app.buttons["creation-month-export"]
+        XCTAssertTrue(export.waitForExistence(timeout:8))
+        captureScreenshot(app,name:"V4-month-home-empty")
+        export.tap()
+        let month=app.buttons["creation-template-lamp"]
+        XCTAssertTrue(month.waitForExistence(timeout:8))
+        XCTAssertFalse(app.buttons["creation-template-calendar-Seven quiet days"].exists)
+        XCTAssertFalse(app.buttons["creation-template-calendar-A year in pieces"].exists)
+        captureScreenshot(app,name:"V4-empty-month-choices")
+        month.tap()
+        let blank=app.buttons["creation-empty-template"]
+        XCTAssertTrue(blank.waitForExistence(timeout:8))
+        blank.tap()
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:12))
+        app.buttons["journal-back"].tap()
+        app.terminate()
+        let reopened=self.app(run:run)
+        openLibrary(reopened,section:"Journals")
+        XCTAssertTrue(reopened.staticTexts["No pages yet"].waitForExistence(timeout:8))
     }
 
     /// Owner reproduction: opening a dense notebook, idling on its cover

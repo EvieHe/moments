@@ -89,6 +89,18 @@ struct JournalCreationMonth:Equatable {
     }
 }
 
+/// Slot positions reference the immutable ordered input, not a thumbnail
+/// or an asset digest. Existing template members keep their own identity.
+struct JournalCreationTemplateSlotPlan {
+    var incoming:[Int:Int]=[:]
+    var previous:[UUID:Int]=[:]
+    func assignments(for layers:[PersonalLayer])->[UUID:Int] {
+        var result=previous
+        for (offset,slot) in incoming where layers.indices.contains(offset) {result[layers[offset].id]=slot}
+        return result
+    }
+}
+
 struct JournalCreationSubmission {
     let purpose: JournalCreationPurpose
     let notebook: NotebookRef

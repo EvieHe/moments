@@ -461,7 +461,7 @@ struct JournalNewPageImportFlow:View {
     private var count:Int {providers.count+shots.count}
     private var itemLimit:Int {
         if inCreation && purpose.extracts {return JournalFreeStickerImport.limit}
-        if v4Work && fillSelection {return max(count,100-stickerIDs.count)}
+        if v4Work && fillSelection {return max(count,min(100,max(0,(recipe?.capacity ?? limit)-stickerIDs.count)))}
         if v4Work {return max(count,limit-stickerIDs.count)}
         guard inCreation,purpose == .template,let recipe,creationScreens.contains(.templatePreview) else{return limit}
         return max(count,min(100,max(0,recipe.capacity-stickerIDs.count)))
@@ -681,7 +681,7 @@ struct JournalNewPageImportFlow:View {
             if inCreation && creationScreens.isEmpty {
                 switch request.creation {
                 case .journal:creationScreens=[.entry]
-                case .reuse:creationScreens=[.reuse];stickerIDs=request.reuseIDs;presentStyles()
+                case .reuse:creationScreens=[.styles];stickerIDs=request.reuseIDs;syncTemplatePickOrder();refreshStylePreview()
                 case .dailyWork:creationScreens=[.styles];refreshStylePreview()
                 case .monthExport:creationScreens=[.templates]
                 case .dailyRecord:creationScreens=[.album];purpose = .daily
@@ -700,7 +700,10 @@ struct JournalNewPageImportFlow:View {
         }
         .onChange(of:stickerIDs) {_,_ in syncTemplatePickOrder()}
         .onChange(of:scenePhase) {_,phase in
-            if phase == .background && task != nil {stopPreparing();loadingStyles=false;loadingTemplatePreview=false}
+            if phase == .background {
+                if task != nil {stopPreparing()}
+                if permission || preparingShot {token=UUID();permission=false;preparingShot=false}
+            }
         }
     }
     private var header:some View {
@@ -715,6 +718,9 @@ struct JournalNewPageImportFlow:View {
                     return
                 }
                 if busy {stopPreparing();return}
+                if permission || preparingShot {
+                    token=UUID();permission=false;preparingShot=false
+                }
                 if step>0 {
                     if !inCreation {cancelLoad()}
                     navigate(step==3 ? 1:step-1)
@@ -1042,7 +1048,7 @@ struct JournalNewPageImportFlow:View {
     }
 
     private var v4StickerSelection:some View {
-        let maxCount=fillSelection ? 100:(count>0 ? 12:JournalFreeStickerImport.limit)
+        let maxCount=fillSelection ? min(100,recipe?.capacity ?? limit):(count>0 ? 12:JournalFreeStickerImport.limit)
         return JournalCreationStickerSelection(store:store,ids:$stickerIDs,
             limit:max(stickerIDs.count,max(0,maxCount-count)),
             allowedIDs:nil,confirm:{
@@ -1108,10 +1114,14 @@ struct JournalNewPageImportFlow:View {
         return result
     }
 
-    private func refreshStylePreview() {
+    private func refreshStylePreview(reuseLayers:Bool=false) {
         do {
             let plan=styleSubmission(.free)
-            let page=try store.creationLayoutPreview(plan)
+            var page:PersonalPage
+            if reuseLayers,let existing=stylePreview {
+                page=existing
+                page.paperRatio=plan.baseline?.paperRatio ?? plan.newBook?.fixedPaperRatio ?? store.bookPaperRatio(plan.notebook)
+            } else {page=try store.creationLayoutPreview(plan)}
             stylePreview=page
             let members=page.items,paper=page.fixedBounds ?? JournalPaperRatio.portrait.extent
             var target=plan.baseline ?? page
@@ -1284,9 +1294,19 @@ struct JournalNewPageImportFlow:View {
         }.background(Color(uiColor:.systemBackground))
     }
 
+    private var creationTemplateSource:PersonalPage {
+        if let existingBaseline {return existingBaseline}
+        var page=PersonalPage()
+        page.paperRatio=newBook?.fixedPaperRatio ?? store.bookPaperRatio(creationRef)
+        return page
+    }
+
     private func creationTemplateCard(_ candidate:MomentTemplate,title:String,id:String)->some View {
         let actual=request.month?.recipe(candidate) ?? candidate
         let direct=creationScreen == .styles || (isMonth && !request.dailyRecords.isEmpty)
+        let mediaCount=request.dailyRecords.isEmpty ? (styleFromSubjects ? selectedSubjectMedia.count:ordered.entries.count)+stickerIDs.count:request.dailyRecords.count
+        let canApply=(try? store.creationTemplateSlotPlan(actual,source:creationTemplateSource,incomingCount:mediaCount,
+            month:request.dailyRecords.isEmpty ? nil:request.month,dateKeys:request.dailyRecords.map(\.day))) != nil
         return Button {
             recipe=actual;purpose = .template
             if direct {submitCreation(styleSubmission(.template,template:actual))}
@@ -1299,7 +1319,7 @@ struct JournalNewPageImportFlow:View {
                 creationTemplateArt(actual,withSelection:direct,catalogSample:!direct && !isMonth && id==candidate.catalogID)
                 Text(title).font(.subheadline.weight(.medium))
             }.frame(minHeight:44)
-        }.buttonStyle(.plain).accessibilityIdentifier("creation-template-"+id)
+        }.buttonStyle(.plain).disabled(!canApply || busy || finished).accessibilityIdentifier("creation-template-"+id)
     }
 
     private var templateCandidates:[MomentTemplate] {
@@ -1344,31 +1364,39 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func creationTemplateArt(_ recipe:MomentTemplate,withSelection:Bool=false,catalogSample:Bool=false)->some View {
-        let paper=(existingBaseline?.paperRatio ?? newBook?.fixedPaperRatio ?? store.bookPaperRatio(creationRef)).extent
-        let sorted=templateThumbnails.sorted{$0.key<$1.key}
-        let previews=styleFromSubjects ? selectedSubjectIDs.map{subjectPreviews[$0]}:sorted.map{Optional($0.value)}
-        let order=styleFromSubjects ? subjectPermutation(stickers:stickerIDs):templatePermutation(originalIndices:sorted.map(\.key),stickers:stickerIDs)
-        let recordSlots:[Int:DailyStickerRecord]
-        if let month=request.month {
-            recordSlots=Dictionary(uniqueKeysWithValues:request.dailyRecords.compactMap{record in
-                month.slotIndex(day:record.day,recipe:recipe,paper:paper).map{($0,record)}
-            })
-        } else {recordSlots=Dictionary(uniqueKeysWithValues:request.dailyRecords.prefix(recipe.capacity).enumerated().map{($0.offset,$0.element)})}
-        let filled=withSelection || isMonth ? (!request.dailyRecords.isEmpty ? recordSlots.keys.sorted():Array(0..<min(recipe.capacity,order.count))):
+        let source=creationTemplateSource
+        let paper=source.fixedBounds ?? JournalPaperRatio.portrait.extent
+        let indices=ordered.entries.keys.sorted()
+        let previews=styleFromSubjects ? selectedSubjectIDs.map{subjectPreviews[$0]}:indices.map{templateThumbnails[$0]}
+        let order=styleFromSubjects ? subjectPermutation(stickers:stickerIDs):templatePermutation(originalIndices:indices,stickers:stickerIDs)
+        let planned=withSelection || isMonth
+        let count=request.dailyRecords.isEmpty ? order.count:request.dailyRecords.count
+        let plan=planned ? try? store.creationTemplateSlotPlan(recipe,source:source,incomingCount:count,
+            month:request.dailyRecords.isEmpty ? nil:request.month,dateKeys:request.dailyRecords.map(\.day)):nil
+        let incoming=Dictionary(uniqueKeysWithValues:(plan?.incoming ?? [:]).map{($0.value,$0.key)})
+        let previousByID=Dictionary(uniqueKeysWithValues:source.studioMediaCandidates.map{($0.id,$0)})
+        let previous=Dictionary(uniqueKeysWithValues:(plan?.previous ?? [:]).compactMap{entry in
+            previousByID[entry.key].map{(entry.value,$0)}
+        })
+        let filled=planned ? (Array(incoming.keys)+Array(previous.keys)).sorted():
             Array(0..<min(recipe.capacity,31)).filter{recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
         return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample) { index in
-            if let record=recordSlots[index] {
-                CollectionStickerArtwork(store:store,id:record.asset,tier:.small)
-            } else if withSelection || isMonth {
-                if order.indices.contains(index) {
-                    let mediaIndex=order[index]
+            if let offset=incoming[index] {
+                if request.dailyRecords.indices.contains(offset) {
+                    CollectionStickerArtwork(store:store,id:request.dailyRecords[offset].asset,tier:.small)
+                } else if order.indices.contains(offset) {
+                    let mediaIndex=order[offset]
                     if previews.indices.contains(mediaIndex),let preview=previews[mediaIndex] {
                         Image(decorative:preview,scale:1).resizable().scaledToFill()
                     } else if stickerIDs.indices.contains(mediaIndex-previews.count) {
                         CollectionStickerArtwork(store:store,id:stickerIDs[mediaIndex-previews.count],tier:.small)
                     }
                 }
-            } else {
+            } else if let layer=previous[index] {
+                JournalThumbnail(store:store,key:layer.sticker,tier:.small,showProgress:false) { image in
+                    Image(uiImage:image).resizable().scaledToFill()
+                }
+            } else if !planned {
                 Image(index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
             }
         }.clipShape(RoundedRectangle(cornerRadius:10))
@@ -1383,7 +1411,7 @@ struct JournalNewPageImportFlow:View {
                     creationRow("page-"+key,title,"doc") {
                         destination=book;newBook=nil;existingPage=key;existingBaseline=store.displayPage(key);destinationName=title
                         draftRetry=nil;navigate(0)
-                        if creationScreen == .styles {refreshStylePreview()}
+                        if creationScreen == .styles {refreshStylePreview(reuseLayers:true)}
                     }
                 }
             }.padding(16)
@@ -1393,7 +1421,7 @@ struct JournalNewPageImportFlow:View {
     private func selectCreationTarget(_ ref:NotebookRef,new:JournalBook?=nil) {
         destination=ref;newBook=new;existingPage=nil;existingBaseline=nil;destinationName=nil
         draftRetry=nil;navigate(0)
-        if creationScreen == .styles {refreshStylePreview()}
+        if creationScreen == .styles {refreshStylePreview(reuseLayers:true)}
     }
 
     private func acceptProviders(_ items:[JournalImportSelection]) {
@@ -1462,7 +1490,7 @@ struct JournalNewPageImportFlow:View {
     private func templatePermutation(originalIndices:[Int],stickers:[String])->[Int] {
         let keys=originalIndices.compactMap{sourceOrder.indices.contains($0) ? TemplatePick.original(sourceOrder[$0]):nil}+stickers.map{.sticker($0)}
         let count=originalIndices.count+stickers.count
-        guard keys.count==count,Set(keys).count==count else{return Array(0..<count)}
+        guard keys.count==count,Set(keys).count==count else{return []}
         return JournalCreationSelectionOrder.permutation(preferred:templatePickOrder,canonical:keys)
     }
 
@@ -1496,6 +1524,7 @@ struct JournalNewPageImportFlow:View {
     private func stopPreparing() {
         if inCreation || reviewingExistingSubjects {
             token=UUID();task?.cancel();task=nil
+            loadingStyles=false;loadingTemplatePreview=false
             if trackingSubjects {
                 for session in dynamicSubjects.values where session.working {session.stopTracking()}
                 trackingSubjects=false
