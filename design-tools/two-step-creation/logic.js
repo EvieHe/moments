@@ -128,24 +128,25 @@ function renderPaper(canvas,o,scale=2){
 
 // V4 interaction engine and route prototype.
 function v4Engine(seed=[]){
- const s={route:"home",stack:[],session:null,pages:[],library:[...seed],next:0,error:false};
+ const s={route:"home",stack:[],session:null,draft:null,pages:[],library:[...seed],next:0,error:false};
  const clone=x=>JSON.parse(JSON.stringify(x));
  function start(origin,route,opts={}){s.stack=[];s.route=route;s.session={origin,month:12,day:16,book:"日记本",target:null,media:[],marks:{},template:null,tab:"template",source:"photo",kind:"layout",category:"all",purpose:"style",...clone(opts)};return s.session}
  function push(route){s.stack.push(s.route);s.route=route}
  function back(){if(s.stack.length)s.route=s.stack.pop();else cancel()}
- function cancel(){s.route="home";s.stack=[];s.session=null}
+ function cancel(){if(s.draft){s.draft=null;s.active=null}s.route="home";s.stack=[];s.session=null}
  function toggle(id){let a=s.session.media,i=a.indexOf(id);if(i<0)a.push(id);else a.splice(i,1)}
  function commit(kind,capacity=Infinity){
   const q=s.session;if(!q||q.committed||s.error)return null;
-  const all=[...q.media],item={kind,book:q.book,month:q.month,day:q.day,marks:clone(q.marks),media:all.slice(0,capacity),overflow:all.slice(capacity)};
+  const all=[...q.media],item={kind,book:q.book,month:q.month,day:q.day,marks:clone(q.marks),manualSlots:clone(q.manualSlots||{}),media:all.slice(0,capacity),overflow:all.slice(capacity)};
   let page=q.target&&s.pages.find(p=>p.id===q.target&&p.book===q.book);
   if(q.target&&!page)return null;
   q.committed=true;
-  if(page){page.additions.push(item)}else{page={...item,id:++s.next,additions:[]};s.pages.push(page)}
-  s.active=page;s.route="result";s.stack=[];return page
+  if(page){if(all.length||Object.keys(q.marks).length)page.additions.push(item);s.route=kind!=="blank"&&!all.length&&!Object.keys(q.marks).length?"editor":"result"}else{page={...item,id:++s.next,additions:[]};if(!all.length&&!Object.keys(q.marks).length){s.draft=page;s.route="editor"}else{s.pages.push(page);s.route="result"}}
+  s.active=page;s.stack=[];return page
  }
  function collect(ids){for(const id of ids)if(!s.library.includes(id))s.library.push(id)}
- return {s,start,push,back,cancel,toggle,commit,collect}
+ function saveDraft(){if(!s.draft||s.error)return null;const page=s.draft;s.pages.push(page);s.draft=null;s.route="result";return page}
+ return {s,start,push,back,cancel,toggle,commit,collect,saveDraft}
 }
 (function v4UI(){
  const E=v4Engine(cuts.filter(k=>!["silver-star","ribbon"].includes(k))), S=E.s;
@@ -162,8 +163,8 @@ function v4Engine(seed=[]){
  const isSticker=k=>S.library.includes(k)||isCut(k), getPhotoIds=()=>[...photos,...Object.keys(G).filter(k=>k.startsWith("user-"))];
  const qMedia=()=>q()?.media||[];
  const clearNotice=()=>{clearTimeout(noticeTimer);$("#toast").hidden=true};
- const session=(origin,route,opts={})=>{clearNotice();returnHome=homeTab;E.start(origin,route,{month:dateMonth,day:dateDay,book:homeBook||lastBook,...opts});render()};
- const go=r=>{E.push(r);render()}, close=()=>{clearNotice();E.cancel();homeTab=returnHome;render()}, back=()=>{E.back();render()};
+ const session=(origin,route,opts={})=>{clearNotice();failure=[];S.error=false;reviewSelection=[];reviewCandidates=[];returnHome=homeTab;E.start(origin,route,{month:dateMonth,day:dateDay,book:homeBook||"日记本",...opts});render()};
+ const go=r=>{E.push(r);render()}, close=()=>{clearNotice();failure=[];S.error=false;E.cancel();homeTab=returnHome;render()}, back=()=>{E.back();render()};
  function actionRow(a,t,k){return B(a,`<span>${icon(k)} ${esc(t)}</span>${icon("arrow",16)}`)}
  function cards(kinds,action,opts={}){return `<div class="works">${kinds.map(k=>B(action+":"+k,`<canvas data-paper="${k}" data-preview="${opts.catalog?"catalog":"session"}"></canvas><span class="under">${esc(name(k))}${icon("arrow",13)}</span>`,"variant")).join("")}</div>`}
  function tabs(items,selected,action){return `<div class="pickswitch">${items.map(([v,t])=>txt(action+":"+v,t,v===selected?"picked":"")).join("")}</div>`}
@@ -188,7 +189,7 @@ function v4Engine(seed=[]){
   const a=qMedia(),m=q()?.marks||{};
   return {media:a,marks:calendarKinds.includes(k)?Object.keys(m).length?m:Object.fromEntries(a.slice(0,31).map((v,i)=>[i+1,v])):{}}
  }
- function paint(){for(const c of $$("canvas[data-paper]")){const k=c.dataset.paper;if(c.dataset.preview==="result"){let p=S.active;draw(c,p.kind,p.media,{...p,marks:p.marks});continue}let d=previewMedia(k,c.dataset.preview==="catalog");draw(c,k,d.media,{...q(),marks:d.marks})}}
+ function paint(){for(const c of $$("canvas[data-paper]")){const k=c.dataset.paper;if(c.dataset.preview==="result"){let p=S.active;draw(c,p.kind,p.media,{...p,marks:Object.keys(p.marks).length?p.marks:p.manualSlots||{}});continue}let d=previewMedia(k,c.dataset.preview==="catalog");draw(c,k,d.media,{...q(),marks:d.marks})}}
  function home(){
   const list=dayItems(),current=list[Math.min(focus,Math.max(0,list.length-1))], prev=list[focus-1]||Object.values(days()).flat().find(k=>k!==current),next=list[focus+1]||Object.values(days()).flat().reverse().find(k=>k!==current);
   const nd=new Date(2026,dateMonth,0).getDate(),off=new Date(2026,dateMonth-1,1).getDay();
@@ -208,13 +209,13 @@ function v4Engine(seed=[]){
   }else if(r==="picker"){
    let src=t.source,assets=src==="photo"?getPhotoIds():S.library;
    let content=tabs([["photo","照片"],["sticker","贴纸"]],src,"source")+`<div class="choiceFoot">${src==="photo"?B("import",icon("photo",16)+" 相册")+B("take",icon("camera",16)+" 相机"):""}${t.purpose==="style"&&src==="photo"?txt("extract-selected","提取主体"):""}</div>`+gridItems(assets,t.media,"select");
-   if(failure.length)content+=`<div class="list">${failure.map(k=>actionRow("retry:"+k,"重试 "+assetName(k),"undo")).join("")}</div>`;
+   if(failure.length)content+=`<div class="list">${failure.map(k=>actionRow("retry:"+k.id,"重试 "+assetName(k.id),"undo")).join("")}</div>`;
    sheet("选择素材",content,footer("pick-done",t.purpose==="fill"?"填充并使用":t.purpose==="review"?"下一步":"下一步",!t.media.length))
   }else if(r==="style"||r==="calstyle"){
    const n=t.media.length;
-   let kinds=r==="calstyle"?calendarOptions():t.kind==="layout"?["free",...(n<=12?["layout0","layout1","layout2"]:[])]:[...catalogs.filter(k=>!isCal(k))].sort((a,b)=>{let score=k=>caps[k]===n?0:caps[k]>n?1:2;return score(a)-score(b)||Math.abs(caps[a]-n)-Math.abs(caps[b]-n)});
+   let kinds=r==="calstyle"?calendarOptions():t.kind==="layout"?["free",...(n<=12?["layout0","layout1","layout2"]:[])]:[...catalogs].sort((a,b)=>{let score=k=>caps[k]===n?0:caps[k]>n?1:2;return score(a)-score(b)||Math.abs(caps[a]-n)-Math.abs(caps[b]-n)});
    let content=(r==="style"?tabs([["layout","布局"],["template","模板"]],t.kind,"style-tab"):"")+cards(kinds,r==="calstyle"&&!Object.keys(t.marks).length?"template":"apply");
-   if(r==="calstyle"&&!Object.keys(t.marks).length)content+=`<div class="list">${actionRow("calendar-manual","从相册或贴纸填充","photo")}</div>`;
+   // Empty month: choose the actual template card before filling.
    if(r==="style"&&!n)content+=`<div class="list">${actionRow("more-media","选择素材","photo")}</div>`;
    sheet(r==="calstyle"?"月历":"选择款式",content,`<div class="choiceFoot">${txt("target",t.book+" ▾")}${r==="style"?txt("more-media","选材"):""}</div>`)
   }else if(r==="detail"){
@@ -227,7 +228,7 @@ function v4Engine(seed=[]){
   }else if(r==="newbook"){
    sheet("新建手帐本",'<div class="list"><input id="v4-book-name" placeholder="名称" maxlength="30" style="padding:12px;border:1px solid #ccd3ca;border-radius:10px;font:inherit"></div>',footer("save-book","确定"))
   }else if(r==="result"||r==="editor"){
-   dock.hidden=true;let p=S.active;root.innerHTML=`<div class="result"><header class="resultHeader">${I(r==="editor"?"result-return":"result-close","back","返回")}<strong>${esc(p.book)}</strong>${I("share","share","分享")}</header><div class="fullpaper"><canvas id="result-paper" data-paper="${p.kind}" data-preview="result"></canvas></div>${r==="result"?`<div class="actions">${B("editor",icon("pen",17)+" 编辑")}</div>`:""}</div>`
+   dock.hidden=true;let p=S.active;root.innerHTML=`<div class="result"><header class="resultHeader">${I(r==="editor"&&!S.draft?"result-return":"result-close","back","返回")}<strong>${esc(p.book)}</strong>${S.draft?txt("draft-done","完成"):I("share","share","分享")}</header><div class="fullpaper"><canvas id="result-paper" data-paper="${p.kind}" data-preview="result"></canvas></div>${r==="result"?`<div class="actions">${B("editor",icon("pen",17)+" 编辑")}</div>`:""}</div>`
   }
   paint();
   $$("aside .switch button").forEach(b=>b.classList.toggle("active",b.dataset.do===(isNew?"new":"regular")));
@@ -238,9 +239,9 @@ function v4Engine(seed=[]){
  function create(kind){
   const t=q();if(!t||t.committed)return;
   if(kind==="blank")t.media=[];
-  if(isCal(kind)&&!Object.keys(t.marks).length&&kind!=="hero")t.marks=Object.fromEntries(t.media.slice(0,31).map((k,i)=>[i+1,k]));
+  if(isCal(kind)&&!Object.keys(t.marks).length&&kind!=="hero")t.manualSlots=Object.fromEntries(t.media.slice(0,31).map((k,i)=>[i+1,k]));
   const p=E.commit(kind,caps[kind]??Infinity);
-  if(p){clearNotice();lastBook=t.book;render()}else note("未生成，保留选材后重试")
+  if(p){clearNotice();if(t.newBook&&!S.draft&&!books.includes(t.newBook))books.push(t.newBook);lastBook=t.book;render()}else note("未生成，保留选材后重试")
  }
  function review(mode){reviewMode=mode;reviewCandidates=qMedia().map((k,i)=>isSticker(k)?k:stickerSeed[i%stickerSeed.length]).filter((v,i,a)=>a.indexOf(v)===i);reviewSelection=[...reviewCandidates];go("review")}
  function handle(raw){
@@ -276,13 +277,13 @@ function v4Engine(seed=[]){
    case "camera":pick("style","photo");$("#camera").click();return;
    case "make":reviewMode="collect";pick("review","photo");return;
    case "blank":create("blank");return;
-   case "template":t.template=v;if(S.route==="center"){t.media=[];t.marks={}}go("detail");return;
-   case "calendar-manual":t.template="quiet";t.marks={};pick("fill","photo");return;
+   case "template":t.template=v;if(S.route==="center"){t.marks={};t.manualSlots={}}go("detail");return;
+   
    case "fill-photo":pick("fill","photo");return;
    case "fill-sticker":pick("fill","sticker");return;
    case "more-media":pick("style",t.source);return;
    case "use-template":create(t.template);return;
-   case "pick-done":if(!t.media.length)return;if(t.purpose==="fill"){create(t.template);return}if(t.purpose==="review"){review(reviewMode);return}if(S.stack.at(-1)==="style"){back();return}t.kind=t.origin==="daily"?"template":"layout";go("style");return;
+   case "pick-done":if(!t.media.length)return;if(t.purpose==="fill"&&S.stack.at(-1)==="detail"){create(t.template);return}if(t.purpose==="review"){review(reviewMode);return}if(S.stack.at(-1)==="style"){back();return}t.kind=t.origin==="daily"?"template":"layout";go("style");return;
    case "to-style":if(t.media.length){t.kind="layout";go("style")}return;
    case "extract-selected":if(t.media.length){review("collect")}return;
    case "review-toggle":reviewSelection=reviewSelection.includes(v)?reviewSelection.filter(k=>k!==v):[...reviewSelection,v];break;
@@ -290,27 +291,28 @@ function v4Engine(seed=[]){
    case "review-create":if(!reviewSelection.length)return;t.media=[...reviewSelection];t.kind="template";go("style");return;
    case "apply":if(S.route==="style"&&!t.media.length)return;create(v);return;
    case "target":go("target");return;
-   case "choose-book":t.book=v;t.target=null;back();return;
+   case "choose-book":t.book=v;t.newBook=null;t.target=null;back();return;
    case "choose-page":t.target=Number(v);back();return;
    case "new-book":go("newbook");return;
-   case "save-book":{let k=$("#v4-book-name").value.trim();if(!k)return;if(!books.includes(k))books.push(k);t.book=k;t.target=null;E.back();E.back();break}
+   case "save-book":{let k=$("#v4-book-name").value.trim();if(!k)return;t.newBook=books.includes(k)?null:k;t.book=k;t.target=null;E.back();E.back();break}
+   case "draft-done":if(E.saveDraft()){if(t?.newBook&&!books.includes(t.newBook))books.push(t.newBook);render()}else note("未保存，保留草稿后重试");return;
    case "result-close":close();return;
    case "editor":S.route="editor";break;
    case "result-return":S.route="result";break;
    case "share":{let c=$("#result-paper");if(!c)return;const l=document.createElement("a");l.download="Moments.png";l.href=c.toDataURL("image/png");l.click();return}
    case "import":$("#input").click();return;
    case "take":$("#camera").click();return;
-   case "retry":failure=failure.filter(k=>k!==v);if(!t.media.includes(v))t.media.push(v);break;
+   case "retry":{const item=failure.find(k=>k.id===v);failure=failure.filter(k=>k.id!==v);if(item&&!t.media.includes(v))t.media.splice(Math.min(item.index,t.media.length),0,v);break}
   }
   render()
  }
- async function filesChanged(event){const target=event.target,items=[...target.files];target.value="";if(!q())return;let snapshot=q();for(const f of items){let k="user-"+(++externalCount);try{let url=URL.createObjectURL(f),img=new Image();img.src=url;await img.decode();G[k]=img;names[k]=f.name;if(q()===snapshot)snapshot.media.push(k)}catch{note("部分素材无法读取，可重新选择")}}if(q()===snapshot)render()}
+ async function filesChanged(event){const target=event.target,items=[...target.files];target.value="";if(!q())return;let snapshot=q();for(const f of items){let k="user-"+(++externalCount);try{let url=URL.createObjectURL(f),img=new Image();img.src=url;await img.decode();G[k]=img;names[k]=f.name;if(q()===snapshot)snapshot.media.push(k)}catch{if(q()===snapshot)note("部分素材无法读取，可重新选择")}}if(q()===snapshot)render()}
  document.addEventListener("click",e=>{let b=e.target.closest("[data-do]");if(b&&!b.disabled){e.preventDefault();handle(b.dataset.do)}else if(e.target===veil)close()});
  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!veil.hidden)back()});
  document.addEventListener("pointerdown",e=>{if(e.target.closest("#calendar-grid,#daily-ribbon"))gesture={x:e.clientX,y:e.clientY,calendar:!!e.target.closest("#calendar-grid")}});
  document.addEventListener("pointerup",e=>{if(!gesture)return;let g=gesture;gesture=null;if(Math.abs(e.clientX-g.x)>45&&Math.abs(e.clientY-g.y)<35)handle(g.calendar?(e.clientX<g.x?"month-next":"month-prev"):(e.clientX<g.x?"focus-next":"focus-prev"))});
  $("#input").multiple=true;$("#input").addEventListener("change",filesChanged);$("#camera").addEventListener("change",filesChanged);
  const style=document.createElement("style");style.textContent=".v4-quick{display:grid;grid-template-columns:repeat(4,1fr);padding:6px 14px 12px;gap:4px}.v4-quick button{flex-direction:column;gap:6px;min-height:60px;font-size:12px}.v4-check{position:absolute;top:5px;right:5px;border-radius:50%;background:#355747;color:white;min-width:23px;height:23px;display:grid;place-items:center;font-size:12px}.v4-chosen{outline:2px solid #355747;outline-offset:-2px}.v4-primary{color:#315948;font-weight:600;min-height:42px}.v4-template{padding:5px 38px 10px}.v4-template canvas{width:100%;border-radius:10px}.v4-books{margin-top:20px;background:#fff8;border-radius:16px}.v4-page{height:110px;background:#eee9dc;border-radius:12px;display:grid;place-items:center}.scroll .pickswitch{overflow-x:auto;white-space:nowrap}.sheet .scroll{max-height:63cqh}.list button>span{display:flex;align-items:center;gap:8px}";document.head.append(style);
- window.v4Test={state:S,handle,failImport(k){failure.push(k);render()},failCommit(on){S.error=on},engine:E,records:recordsV};
+ window.v4Test={state:S,handle,failImport(k,index=qMedia().length){failure.push({id:k,index});render()},failCommit(on){S.error=on},engine:E,records:recordsV};
  Promise.all(Object.entries(files).map(async ([k,src])=>{let im=new Image();im.src=src;try{await im.decode();G[k]=im}catch{console.warn("asset",k)}})).then(()=>{if(G.mist)$("#wall").style.backgroundImage=`url("${G.mist.src}")`;render();window.v4Ready=true})
 })();
