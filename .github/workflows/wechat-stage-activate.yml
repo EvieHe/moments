@@ -1,0 +1,53 @@
+name: Moments isolated stage activation and HTTPS
+on:
+  push:
+    branches: [feat/wechat-moments-v1]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ contains(github.event.head_commit.message, '[stage:activate]') && 'moments-stage-changes' || github.run_id }}
+  cancel-in-progress: false
+jobs:
+  activate:
+    if: github.repository == 'EvieHe/moments' && contains(github.event.head_commit.message, '[stage:activate]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Select verified runtime and start closed API
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+          SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+          WX_SECRET: ${{ secrets.MOMENTS_STAGE_WX_SECRET }}
+          STAGE_IMAGE_SHA: 36995e2b06149c663e4fa92beb5ffb45cf6dbcc4
+          NATIVE_SHA: c9eb5116e39fc27f5c7630b112040a26be339568
+        run: |
+          set -euo pipefail
+          prior=$(gh api repos/EvieHe/moments/actions/runs/50046555123 --jq '[.head_sha,.status,.conclusion] | join(" ")')
+          if [[ "$prior" == "$STAGE_IMAGE_SHA completed success" ]]; then
+            bash wechat/ops/start-isolated.sh
+          else
+            for _ in $(seq 1 60); do
+              state=$(gh api repos/EvieHe/moments/actions/runs/50050160669 --jq '[.head_sha,.status,.conclusion] | join(" ")')
+              if [[ "$state" == "$NATIVE_SHA completed success" ]]; then
+                bash wechat/ops/start-native-isolated.sh
+                exit 0
+              fi
+              if [[ "$state" == "$NATIVE_SHA completed "* ]]; then echo STAGE_NATIVE_PREP_FAILED; exit 1; fi
+              sleep 8
+            done
+            echo STAGE_NATIVE_PREP_TIMEOUT; exit 1
+          fi
+      - name: Verify DNS and expose only public HTTPS health check
+        env:
+          SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+          SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+        run: bash wechat/ops/enable-stage-https.sh
