@@ -25,3 +25,63 @@ test('unknown cold entry restores only valid moment parameters; never loops',()=
  app.onPageNotFound({path:'/pages/studio'})
  assert.deepEqual(seen,['/pages/studio','/pages/studio?t=0&r='+ref+'&v=1'])
 })
+function boot(t,selector){
+ const p=require('../client/pages/createStudio')()
+ global.wx={
+  getWindowInfo:()=>({windowWidth:390,windowHeight:844,screenHeight:844,safeArea:{bottom:810}}),
+  getMenuButtonBoundingClientRect:()=>({top:48,left:291}),
+  createSelectorQuery(){
+   const ids=[]
+   return {select(id){ids.push(id);return this},fields(){},exec(done){done(selector(ids))}}
+  }
+ }
+ p.setData=(v,cb)=>{Object.assign(p.data,v);cb?.()}
+ p.onLoad({})
+ t.after(()=>p.onUnload())
+ return p
+}
+const node={getContext:()=>({}),requestAnimationFrame:()=>1,cancelAnimationFrame(){}}
+test('cold start: delayed centre, missing sides, no output or GL, swipe and edit remain centred',async t=>{
+ let calls=0
+ const p=boot(t,ids=>{
+  assert.deepEqual(ids,['#cv1','#cv0','#cv2'])
+  return ++calls===1?[]:[{node},null,null]
+ })
+ p.store.prepare=async()=>({})
+ p.paint=()=>{}
+ await p.onReady()
+ assert.equal(calls,2);assert.equal(p.data.loading,false)
+ const centered=()=>assert.match(p.data.cards.find(c=>c.main).style,/translate3d\(0px,/)
+ centered();await p.turn(1);centered();assert.equal(p.center().w.id,1)
+ await p.category({currentTarget:{dataset:{i:2}}});centered();assert.equal(p.data.cat,2)
+ p.pick();centered();p.close();centered();p.expand();centered();p.expand();p.edit();centered()
+ await assert.rejects(p.mountExport(true),/暂不支持/)
+ assert.equal(p.data.broken,false)
+})
+test('missing canvas is bounded, retry rebinds, preview failures never gate the centre',async t=>{
+ let ready=false,attempts=0
+ const p=boot(t,()=>{attempts++;return ready?[{node},{node:{...node}},{node:{...node}}]:[]})
+ await p.onReady()
+ assert.equal(attempts,4);assert.equal(p.data.issue,'C1')
+ ready=true
+ p.store.prepare=async c=>{if(c!==node)throw Error('side');return {}}
+ p.paint=()=>{}
+ await p.retryLoad();await p.previews
+ assert.equal(p.data.loading,false);assert.equal(p.busy,false)
+ assert.equal(p.center().w.id,0)
+ p.paint=()=>{throw Error('draw')}
+ await p.build()
+ assert.equal(p.data.issue,'D1');assert.equal(p.data.loading,true)
+})
+test('packaged image recovery from relative path and byte fallback, no private path in errors',async()=>{
+ const M=require('../client/media/store'),s=require('../client/core/session').empty()
+ const seen=[]
+ const cv={createImage:()=>({set src(path){seen.push(path);if(path.startsWith('data:'))this.onload();else this.onerror()}})}
+ global.wx={getFileSystemManager:()=>({readFileSync:()=> 'AA=='})}
+ await M.load(cv,'/art/base0.jpg')
+ assert.deepEqual(seen,['/art/base0.jpg','art/base0.jpg','data:image/jpeg;base64,AA=='])
+ const paths=require('../client/core/paths')
+ for(const k of ['base0','glyphs','x35',...require('../client/core/styles')[0].nodes.map(n=>n.asset).filter(Boolean)])assert.match(paths[k],/\.(jpg|png)$/)
+ s.assets.u1={proxy:'wxfile://private'}
+ await assert.rejects(M.makeStore().prepare(cv,s,{id:0,p:[{k:'u1'}]}),e=>e.stage==='U1'&&!e.message.includes('private'))
+})

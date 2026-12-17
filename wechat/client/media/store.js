@@ -7,12 +7,27 @@ const {templates}=require('../core/geometry')
 const builtIn=new Set(templates.filter(t=>t.stick).flatMap(t=>t.keys).concat('cat','frost'))
 const call=(name,options)=>new Promise((resolve,reject)=>wx[name]({...options,success:resolve,fail:reject}))
 const canvas=(width,height)=>wx.createOffscreenCanvas({type:'2d',width,height})
-function load(c,path){
+function decode(c,path,timeout){
  return new Promise((ok,no)=>{
   const i=c.createImage()
-  i.onload=()=>ok(i);i.onerror=()=>no(Error('图片读取失败'))
-  i.src=path
+  const fail=()=>{clearTimeout(timer);no(Error('图片读取失败'))}
+  const timer=setTimeout(fail,timeout)
+  i.onload=()=>{clearTimeout(timer);ok(i)}
+  i.onerror=fail
+  try{i.src=path}catch{fail()}
  })
+}
+async function load(c,path){
+ if(!path.startsWith('/art/'))return decode(c,path,8000)
+ try{return await decode(c,path,1800)}catch{}
+ const local=path.slice(1)
+ try{return await decode(c,local,1800)}catch{}
+ // Some clients only accept a data URI for packaged files.
+ const fs=wx.getFileSystemManager()
+ let bytes
+ try{bytes=fs.readFileSync(local,'base64')}catch{bytes=fs.readFileSync(path,'base64')}
+ const mime=path.split('.').pop().replace('jpg','jpeg')
+ return decode(c,'data:image/'+mime+';base64,'+bytes,2400)
 }
 async function tmp(c,type='png'){
  try{return await call('canvasToTempFilePath',{canvas:c,fileType:type,quality:.97,destWidth:c.width,destHeight:c.height}).then(a=>a.tempFilePath)}catch(e){
@@ -65,13 +80,13 @@ function makeStore(){
   const ready={},line=motion.timeline(w,s),clips={}
   for(const k of needed(w)){
    const a=s.assets[k],src=high&&a&&!a.motion?a.path:source(s,k)
-   if(!src)throw Error('素材已过期，请重新选择')
+   if(!src)throw Object.assign(Error('素材已过期，请重新选择'),{stage:'A0'})
    let promise=cache.get(src)
    if(!promise){
     promise=high&&a&&!a.motion?highPhoto(c,w,k,a):load(c,src)
     if(!high||!a)cache.set(src,promise)
    }
-   try{ready[k]=await promise}catch(e){cache.delete(src);throw e}
+   try{ready[k]=await promise}catch(e){cache.delete(src);throw Object.assign(Error('图片读取失败'),{stage:a?'U1':'A'+(1+Object.keys(paths).indexOf(k))})}
    if(cache.has(src)){cache.delete(src);cache.set(src,promise)}
    while(cache.size>60)cache.delete(cache.keys().next().value)
   }
@@ -81,7 +96,7 @@ function makeStore(){
    for(const k of line.order){
     const id=k+'@'+line.order.length
     if(!tracks.has(id))tracks.set(id,k==='frost'?packs.frost(c,load):motion.prepare(k==='cat'?{path:'art/sampleGif.gif',motion:'gif'}:s.assets[k],line.order.length))
-    try{clips[k]=await tracks.get(id)}catch(e){tracks.delete(id);throw e}
+    try{clips[k]=await tracks.get(id)}catch(e){tracks.delete(id);throw Object.assign(Error(e?.message||'动态素材无法载入'),{stage:'M1'})}
    }
   }
   return {glyphs,image:k=>ready[k],sticker:k=>builtIn.has(k)||s.assets[k]?.sticker,sample(k,ms){

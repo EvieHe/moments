@@ -43,6 +43,12 @@ async function main(){
  }
  async function photo(k,b,w,q){
   const pipeline=sharp(b).resize({width:w,withoutEnlargement:true})
+  // The offline default scene must decode without Canvas WebP support.
+  if(k==='base0'||templates[0].keys.includes(k)||D.styles[0].nodes.some(n=>n.asset===k)){
+   if((await pipeline.metadata()).hasAlpha&&!(await pipeline.stats()).isOpaque)
+    return art(k,await pipeline.png({palette:true,effort:7}).toBuffer(),'png')
+   return art(k,await pipeline.jpeg({quality:90}).toBuffer(),'jpg')
+  }
   art(k,await pipeline.webp({quality:q,alphaQuality:86}).toBuffer())
  }
  const keys=new Set(templates.flatMap(t=>t.keys).concat('hand',D.styles.flatMap(t=>t.nodes.map(n=>n.asset).filter(Boolean)),Array.from({length:11},(_,i)=>'c'+(i+1))))
@@ -63,7 +69,7 @@ async function main(){
   c.fillText(t,u+w/2,v+h/2);line=Math.max(line,h);u+=w
  }
  emit('core/glyphs',metrics)
- art('glyphs',await sharp(page.toBuffer('image/png')).extract({left:0,top:0,width:2048,height:v+line}).webp({lossless:true}).toBuffer())
+ art('glyphs',await sharp(page.toBuffer('image/png')).extract({left:0,top:0,width:2048,height:v+line}).png({palette:true,effort:7}).toBuffer(),'png')
  const logo=createCanvas(415,150),l=logo.getContext('2d');l.fillStyle='#fffdf7';l.font='118px Italic';l.letterSpacing='-5px';l.fillText('Moments',8,112,399)
  art('brand',logo.toBuffer('image/png'),'png')
  for(const [k,path] of Object.entries(require('./icons.json'))){

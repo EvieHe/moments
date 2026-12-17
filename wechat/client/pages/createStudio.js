@@ -13,29 +13,11 @@ module.exports = function createStudio(){return {
   wx.onMemoryWarning?.(this.pressure)
   wx.hideShareMenu?.()
  },
- onReady(){
-  const q=wx.createSelectorQuery().in(this)
-  for(const id of ['cv0','cv1','cv2','output','encoder'])q.select('#'+id).fields({node:true})
-  q.exec(async a=>{
-   if(!a||![0,1,2,3].every(i=>a[i]?.node))return this.setData({broken:true})
-   this.rows=a.slice(0,3).map(({node:cv},key)=>{
-    cv.width=720;cv.height=1280
-    return {cv,key,d:key-1}
-   })
-   this.output=a[3].node;this.encoder=a[4]?.node
-   if(this.incoming){
-    this.original=this.s;this.setData({inbox:true,remoteMode:true,expired:true})
-    return this.refreshRemote()
-   }
-   await this.build(true)
-   if(this.query.t&&G.templates[+this.query.t]&&!this.data.broken)this.pick()
-  })
- },
+ ...require('./surfaces'),
  onHide(){this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
  onShow(){this.hidden=false;if(this.rows){if(this.incoming&&this.data.inbox)this.refreshRemote();else this.play();this.poll(0)}},
  onUnload(){this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
  onResize(){if(this.rows){this.measure();this.arrange()}},
- retryLoad(){if(this.rows)this.build();else this.onReady()},
  sync(){
   const s=this.s,t=S.current(s),idx=s.index[s.cat],wall=1-this.data.wall
   const changes={cat:s.cat,idx,dots:G.tabs[s.cat].map(i=>i.id),count:t.keys.length,stick:t.stick,paused:s.paused,note:s.note,readyShare:false}
@@ -50,7 +32,7 @@ module.exports = function createStudio(){return {
   if(this.exporting&&this.data.title==='提交审核')return
   this.ticket++;this.previewId++;this.processing=false
   this.setData({sheet:'',picker:false,mark:'',hint:'',tiles:[]})
-  this.arrange(310);this.play()
+  this.arrange(0,310);this.play()
  },
  menu(title,items,hint=''){
   this.setData({sheet:'menu',title,actions:items.filter(Boolean).map(([id,text,sub=''])=>({id,text,sub})),hint})
@@ -81,12 +63,12 @@ module.exports = function createStudio(){return {
   if(this.busy||this.exporting)return
   this.stop()
   this.center().w=S.copy(this.center().w)
-  this.setData({editing:true,active:0,notice:'',readyShare:false});this.arrange(320);this.paint()
+  this.setData({editing:true,active:0,notice:'',readyShare:false});this.arrange(0,320);this.paint()
  },
  resetOne(){const w=this.center().w,j=this.data.active;w.p[j]=S.fresh(w.p[j].k);this.paint()},
  swap(){this.target=-1;this.chosen=[];this.review=null;this.setData({sheet:'swap'});this.grid()},
  doneEdit(){S.apply(this.s,this.center().w);this.cancelEdit()},
- cancelEdit(){this.setData({editing:false});this.arrange(300);this.build()},
+ cancelEdit(){this.setData({editing:false});this.arrange(0,300);this.build()},
  receive(){if(this.data.guest)return this.back();this.original=this.s;this.guestState=null;this.setData({inbox:true,guest:false});this.build(true)},
  visit(direct){
   if(this.incoming)this.clearRemote()
@@ -124,6 +106,8 @@ module.exports = function createStudio(){return {
   this.setData({sheet:'progress',title:'生成中',percent:0})
   try{
    if(type==='mp4'||type==='png')await M.privacy()
+   await this.mountExport(type==='mp4'||type==='publish')
+   if(tk!==this.ticket)return
    const filePath=await require('../media/output').output(this,w,type==='publish'?'mp4':type,percent=>this.setData({percent}),()=>this.ticket===tk)
    if(tk!==this.ticket)return
    if(type==='publish'){this.setData({title:'提交审核'});return await this.upload(filePath,w)}
@@ -138,6 +122,12 @@ module.exports = function createStudio(){return {
     if(type==='gif'&&this.lastGif)wx.previewImage({urls:[this.lastGif]})
     else this.toast(e.message||'保存失败，请检查相册权限')
    }
-  }finally{this.output.width=this.output.height=1;this.exporting=false;if(tk===this.ticket)this.close();else this.play()}
+  }finally{
+   this.output=this.encoder=null;this.exporting=false
+   if(!this.dead){
+    this.setData({renderOutput:false,renderVideo:false})
+    if(tk===this.ticket)this.close();else this.play()
+   }
+  }
  }
 }}

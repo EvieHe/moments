@@ -9,7 +9,8 @@ function rounded(c,w,h,r){
 const white='#fff9eb';
 function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels){
  const img=media.image;let id=w.id,bs=boxes(id),q=el.width/600,c=el.getContext('2d'),s=still?0:ms/1000;
- c.setTransform(q,0,0,q,0,0);const actualH=el.height/q,ext=(actualH-H)/2;
+ c.save();try{
+ c.scale(q,q);const actualH=el.height/q,ext=(actualH-H)/2;
  c.clearRect(0,0,600,actualH);
  if(id!==6){
  let base=img('base'+id);
@@ -107,6 +108,7 @@ function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels){
  }
  
  if(focus>=0){let a=bs[focus],p=w.p[focus],st=templates[id].stick||media.sticker(p.k);c.save();c.translate(a.x+(st?p.x:0),a.y+(st?p.y:0));if(st)c.scale(p.z,p.z);c.rotate((a.angle||0)*Math.PI/180);c.lineWidth=2;c.shadowColor='black';c.shadowBlur=3;c.strokeStyle='#fff';if(c.setLineDash)c.setLineDash([7,5]);c.strokeRect(-a.w/2+1,-a.h/2+1,a.w-2,a.h-2);c.restore()}
+ }finally{c.restore()}
 }
 
 module.exports=draw

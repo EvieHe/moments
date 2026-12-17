@@ -28,7 +28,7 @@ module.exports={
   const gridH=Math.min(this.height*.266,Math.ceil(keys.length/4)*((this.width-38)/4+2))
   this.sheetH=gridH+this.bottom+64+(swap?0:42)+(one&&!review||swap?0:53)+(hint?31:0)
   this.setData({sheet:swap?'swap':'pick',picker:true,title,tiles,gridH,selected,limit,review,mark,hint})
-  this.arrange(320);this.preview()
+  this.arrange(0,320);this.preview()
  },
  async preview(){
   const v=++this.previewId,r=this.center(),w=S.assign(r.w,this.chosen,this.target)

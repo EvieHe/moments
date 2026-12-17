@@ -41,21 +41,35 @@ module.exports={
   this.busy=true
   const s=this.s
   this.sync()
+  const center=this.center()
+  async function prepare(page,r){
+   const w=S.work(s,S.current(s,r.d).id)
+   const media=await page.store.prepare(r.cv,s,w,false,!r.d)
+   if(epoch!==page.epoch)return false
+   page.paint({...r,w,media},0,!intro||!!r.d,!!intro&&!r.d)
+   r.w=w;r.media=media
+   return true
+  }
   try{
-   const order=[this.center(),...this.rows.filter(r=>r.d)]
-   for(const r of order){
-    if(r.d&&this.data.inbox)continue
-    const t=S.current(s,r.d),w=S.work(s,t.id)
-    const media=await this.store.prepare(r.cv,s,w,false,!r.d)
-    if(epoch!==this.epoch)return
-    r.w=w;r.media=media
-    this.paint(r,0,!intro||!!r.d,!!intro&&!r.d)
-    if(r.d)this.arrange(direction?435:260)
-    if(!r.d){this.setData({loading:false,broken:false});this.arrange(direction*.14);this.checkReady();this.play(intro)
-     if(direction)this.arrange(435)}
+   if(!await prepare(this,center))return
+   this.arrange(direction*.14)
+   this.checkReady()
+   this.play(intro)
+   this.setData({loading:false,broken:false,issue:''})
+   if(direction)this.arrange(0,435)
+  }catch(e){
+   if(epoch===this.epoch)this.failLoad(e?.stage||'D1')
+   return
+  }finally{if(epoch===this.epoch)this.busy=false}
+  if(this.data.inbox)return
+  // Never hold the interaction lock while decoding off-centre previews.
+  this.previews=Promise.all(this.rows.filter(r=>r.d&&r.cv).map(async r=>{
+   try{
+    if(await prepare(this,r)&&!this.drag&&!this.data.picker&&!this.data.editing)this.arrange(0,direction?435:260)
+   }catch{
+    if(epoch===this.epoch){r.media=r.w=null;if(!this.drag)this.arrange()}
    }
-  }catch(e){if(epoch===this.epoch){this.toast(e.message||'部分素材无法载入');this.setData({broken:true,loading:this.center().w?.id!==S.current(this.s).id})}}
-  finally{if(epoch===this.epoch)this.busy=false}
+  }))
  },
  paint(r=this.center(),ms=0,still=true,reveal=false){
   if(!r.media)return
@@ -64,7 +78,7 @@ module.exports={
   draw(r.cv,r.w,r.media,ms,still,this.data.editing&&!r.d?this.data.active:-1,reveal)
  },
  stop(){
-  if(this.raf!=null&&this.rafCanvas)this.rafCanvas.cancelAnimationFrame(this.raf)
+  if(this.raf!=null){if(this.rafCanvas?.cancelAnimationFrame)this.rafCanvas.cancelAnimationFrame(this.raf);else clearTimeout(this.raf)}
   this.raf=null
  },
  play(intro=false){
@@ -74,12 +88,12 @@ module.exports={
   if(this.s.paused||this.data.editing){this.paint();return}
   const begin=Date.now(),loop=r.w.id<6||r.w.id===7||r.w.p.some(p=>this.s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat')
   let previous=-100
-  this.rafCanvas=r.cv
+  this.rafCanvas=r.cv.requestAnimationFrame&&r.cv.cancelAnimationFrame?r.cv:null
   const tick=()=>{
-   if(this.hidden||this.dead||this.exporting)return
+   if(this.hidden||this.dead||this.exporting||this.data.broken)return
    const t=Date.now()-begin
    if(!this.drag&&t-previous>=38){this.paint(r,t,false,intro);previous=t}
-   if(t<1950||loop)this.raf=r.cv.requestAnimationFrame(tick)
+   if(t<1950||loop)this.raf=this.rafCanvas?r.cv.requestAnimationFrame(tick):setTimeout(tick,40)
   }
   tick()
  },
@@ -87,18 +101,24 @@ module.exports={
   if(this.data.editing||this.busy||this.data.expired)return
   this.setData({full:!this.data.full})
   if(!this.data.remoteMode)this.rows.forEach(r=>this.paint(r))
-  this.arrange(500);this.play()
+  this.arrange(0,500);this.play()
  },
  category(e){
   const next=+e.currentTarget.dataset.i
   if(this.busy||next===this.s.cat)return
   const dir=Math.sign(next-this.s.cat)
   this.s.cat=next
-  this.build(false,dir)
+  return this.build(false,dir)
  },
  turn(d){
   if(this.busy)return
-  if(!d)return this.arrange(260)
+  if(!d)return this.arrange(0,260)
+  const next=S.current(this.s,d)
+  if(!this.rows.some(r=>r.d===d&&r.cv&&r.w?.id===next.id)){
+   S.focus(this.s,next.id)
+   return this.build(false,d)
+  }
+  this.epoch++
   this.stop();this.busy=true;this.setData({readyShare:false})
   this.arrange(-d,420)
   this.turnTimer=setTimeout(()=>{
@@ -159,5 +179,5 @@ module.exports={
   }
   this.expand()
  },
- cancelTouch(){this.drag=null;this.arrange(220)}
+ cancelTouch(){this.drag=null;this.arrange(0,220)}
 }

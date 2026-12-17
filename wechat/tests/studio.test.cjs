@@ -27,7 +27,7 @@ global.wx={
  canvasToTempFilePath({canvas,success}){const p=dir+'/tmp'+(++serial)+'.png';fs.writeFileSync(p,canvas.toBuffer('image/png'));success({tempFilePath:p})},
  getImageInfo:({success})=>success({width:300,height:300,type:'webp'}),
  getAppBaseInfo:()=>({SDKVersion:'3.7.0'}),
- chooseMedia:({count,success})=>success({tempFiles:Array.from({length:count},()=>({tempFilePath:'client/art/x35.webp',fileType:'image'}))})
+ chooseMedia:({count,success})=>success({tempFiles:Array.from({length:count},()=>({tempFilePath:'client'+require('../client/core/paths').x35,fileType:'image'}))})
 }
 require('../client/pages/studio')
 const S=require('../client/core/session'),M=require('../client/media/store')
@@ -59,4 +59,24 @@ test('page controllers: 20+10 imports, independent draft, cut review, editing, g
  const meta=await sharp(file,{animated:true}).metadata()
  assert.equal(meta.pages,65);assert.equal(meta.width,450);assert.equal(meta.pageHeight,800)
  if(process.env.REVIEW)fs.copyFileSync(file,process.env.REVIEW+'/frost.gif')
+})
+test('cold Page.onReady paints real default assets and exports with no side or encoder nodes',async t=>{
+ const p=require('../client/pages/createStudio')()
+ const main=cv(1,1),out=cv(1,1)
+ const queries=[]
+ wx.createSelectorQuery=()=>{
+  const ids=[]
+  return {select(id){ids.push(id);return this},fields(){},exec(cb){
+   queries.push(ids);cb(ids.map(id=>id==='#cv1'?{node:main}:id==='#output'?{node:out}:null))
+  }}
+ }
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({})
+ t.after(()=>p.onUnload())
+ await p.onReady()
+ assert.equal(p.data.loading,false);assert.equal(p.data.broken,false)
+ assert.ok(main.toBuffer('image/png').length>20000)
+ assert.deepEqual(queries,[['#cv1','#cv0','#cv2']])
+ await p.mountExport(false)
+ assert.equal(p.output,out);assert.deepEqual(queries[1],['#output'])
 })

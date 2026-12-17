@@ -1,6 +1,6 @@
 <view class="studio {{full?'full':''}} {{picker?'picking':''}} {{inbox?'inbox':''}}" catchtouchmove="noop">
- <image class="wall" mode="aspectFill" style="opacity:{{wall===0?1:0}}" src="{{walls[0]}}"/>
- <image class="wall" mode="aspectFill" style="opacity:{{wall===1?1:0}}" src="{{walls[1]}}"/>
+ <image class="wall" webp="{{true}}" mode="aspectFill" style="opacity:{{wall===0?1:0}}" src="{{walls[0]}}"/>
+ <image class="wall" webp="{{true}}" mode="aspectFill" style="opacity:{{wall===1?1:0}}" src="{{walls[1]}}"/>
  <view class="shade"/>
  <view wx:if="{{cat===0&&!paused&&!full}}" class="snow">
   <view wx:for="{{flakes}}" wx:key="*this" style="{{item}}"/>
@@ -64,7 +64,7 @@
     <scroll-view scroll-y enhanced class="scroll" style="height:{{gridH}}px">
      <view class="grid">
       <view wx:for="{{tiles}}" wx:key="key" class="tile {{item.order?'picked':''}}" data-i="{{index}}" bindtap="choose">
-        <image src="{{item.src}}" mode="{{review?'aspectFit':'aspectFill'}}" lazy-load/>
+        <image webp="{{true}}" src="{{item.src}}" mode="{{review?'aspectFit':'aspectFill'}}" lazy-load/>
         <text wx:if="{{item.order}}">{{item.order}}</text><text wx:if="{{item.tag}}" class="tag">{{item.tag}}</text>
       </view>
      </view>
@@ -85,7 +85,7 @@
   </view>
  </view>
  <view class="notice" wx:if="{{notice}}">{{notice}}<text wx:if="{{canUndo}}" bindtap="undo">撤销</text></view>
- <view wx:if="{{loading}}" class="splash"><image src="/art/brand.png"/><text wx:if="{{broken}}" bindtap="retryLoad">重试载入</text></view>
- <canvas type="2d" id="output" class="hidden"/>
- <canvas type="webgl" id="encoder" class="hidden"/>
+ <view wx:if="{{loading}}" class="splash"><image src="/art/brand.png"/><text wx:if="{{broken}}" bindtap="retryLoad">重新载入 · {{issue}}</text><text wx:if="{{broken&&canReturn}}" bindtap="returnToCover">返回首款</text></view>
+ <canvas wx:if="{{renderOutput}}" type="2d" id="output" class="hidden"/>
+ <canvas wx:if="{{renderVideo}}" type="webgl" id="encoder" class="hidden"/>
 </view>
