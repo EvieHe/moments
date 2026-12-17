@@ -6,13 +6,13 @@
 ### 1.0 人机协作原则
 技术实现做足、体验做减法。普通设计与工程细节自主决定；仅重大取舍、新增范围、不可逆数据操作、外部发布/法律声明需要授权。关键竞品/交互证据不足、猜错会导致显著返工且用户能低成本补齐时，汇总最小截图/录屏/操作请求（P0/P1）；可自行从现有材料、代码、公开资料获得的证据不让用户整理。区分观察、推断和未验证；独立工作不停。
 
-### 1.1 快速迭代、快速真机反馈（P0）
-开发、旧缺陷/CI 修复、反馈评审、内测并行。只阻塞真正依赖项；不因队列、租约、CI/Apple 等待降低业务速度。个人 TestFlight 只等第5节必要安全门禁，不等全量 CI；同源码已有真实上传则首次全量通过只升级验证状态并通知，不重复打包；未上传或 Apple 确认失效才补发。正式合并/外部分发门禁不变。不得发布已知启动失败、数据风险或未经批准范围。
+### 1.1 默认本地验收，集中验证，按需发布（P0）
+用户可在本地用 Xcode 安装。日常业务修复完成后即交付可检出的代码，给出分支、精确提交链接、实际自测、已知风险及最短验收路径。未编译或未真机验证必须明说。无需等云端构建、CI 全绿、Apple 或另一批修复。先修阻止本地编译、安装、启动、核心体验或涉及数据安全的问题；其余失败按来源和用例留档，用户验收后集中处理。普通修复、验收通过和 CI 转绿均不自动发包。仅用户明确要求本批 TestFlight 时进入第5节，已请求的有效发布继续。正式合并、对外分发和安全门禁不变。
 
 ## 2. 协作与状态恢复
-- **唯一产品分支 integration/ios-v1**（PR #9 尚未合并）。main 仅存协调、需求、采集控制；不创建/同步其他产品、beta、发布分支，退休 beta/ios-v1-internal。PR #9 是唯一历史迁移：最新精确 HEAD 全量 native 门禁通过→ready→PR 全量门禁及最新 base/HEAD 无冲突→expected HEAD 合并→原地切换 CI/TestFlight workflow 分支为 feat/moments-personal、回读并确认主线全量门禁；之后仅使用该主线。迁移不是日常步骤，不等待无关审批/内测、不重复请求已授权合并；HEAD 变化重新核实，不以 draft skipped/旧 SHA 代替。
+- **唯一产品分支 integration/ios-v1**（PR #9 尚未合并）。main 仅存协调、需求、采集控制；可按用户要求开短期修复分支并直接交付该分支的 SHA 供本地验收，不维护平行产品或发布线，退休 beta/ios-v1-internal。PR #9 是唯一历史迁移：最新精确 HEAD 全量 native 门禁通过→ready→PR 全量门禁及最新 base/HEAD 无冲突→expected HEAD 合并→原地切换 CI/TestFlight workflow 分支为 feat/moments-personal、回读并确认主线全量门禁；之后仅使用该主线。迁移不是日常步骤，不等待无关审批/内测、不重复请求已授权合并；HEAD 变化重新核实，不以 draft skipped/旧 SHA 代替。
 - **Dot 直接负责交付**（2026-12-14）：原三班轮值、定时监督/发布轮询及 Dot 反馈监听已停用，未经用户重新授权不恢复。保留 GitHub 的 CI、TestFlight 和结果回执工作流；回执不代表唤醒 Dot。
-- Dot 直接处理已批准工作、CI 故障和发布，每轮核实时 HEAD、在途工作、现行约定、三份台账及 Actions/Apple 证据。尊重其他真实在途负责人，不再认领已停用的定时窗口。
+- Dot 直接处理已批准工作、CI 故障和发布，每轮核实 HEAD、重叠改动及相关约定。按当前任务读取相关台账；处理 CI 或发布时再核对对应 Actions 或 Apple 证据。尊重其他真实在途负责人，不再认领已停用的定时窗口。
 - 仅公开批次代号、时间、租约、任务别名、候选 SHA 等非私密协调数据；邮件、反馈原文、身份、审批码、凭据只存私有台账。修改前核最新 HEAD、他人提交及所有者，CAS 更新，冲突回读合并，禁止 force push/重复认领。发布请求另按第5节去重。
 
 ## 3. 反馈与审批
@@ -36,17 +36,18 @@
 ### 阶段 D：三维自检
 复用阶段 A 文档，按 AGENTS.md 对原始需求、实际界面、完整路径、相邻入口、异常及统一性逐项核验，修偏差后复验。记录各 ID 实现、实际执行结果、SHA/证据、失败/未执行/阻塞及需真机项；源码、可达、真实行为及真机视觉分开，未完成体验代码与未验证分别报告，用户验收失败重开。必要时用真实截图/录屏/性能证据，不用主观判断或绿灯证明动效。
 
-### 阶段 E：CI
-- 业务及可行自检完成后只由当前 `moments-loop-state.json:delivery_ownership` 指定的交付协调者（或明确授权的接替者）冻结候选、触发一次 CI 并回读 Run ID、同轮提交精确 TestFlight 请求；现有 direct owner 不变。并行研发只提交 [skip ci] 中间检查点、记录交付就绪项，不各自抢发全量 CI。协调者 CAS 记录 owner、candidate_source、ci_run、release_run；先查真实在途/成功证据，产品树或关键 workflow 变化则重新冻结，不能用旧证据。普通 push 保留 Linux 90 秒合并窗口；显式 full/repair/focus/build/paired-release 不等该窗口。Linux latest-source 统一核精确 source+ci_run 的在途发布归属，保留有效发布及必要 CI；未被在途 beta 认领且被更新候选替代的 run 取消，paired-release 请求创建有 120 秒宽限。较早有效 beta 占用准入时，后继候选留在 Linux 等待，不抢 Mac；本候选自己的 beta 不构成阻塞。归属查询失败时不盲目取消或占用 Mac。开发及独立可行自测不等待交付资源；不得因取消而遗漏原失败回归。
-- GitHub hosted runner；普通产品 push iteration（Linux、simulator/device builds、units/startup smoke）；[ci:focus] + 精确 CI-Tests: 选受影响 native UI/units；[ci:repair-only] 仅 integration、不可混其他模式，CI-Tests: 后1–8逗号分隔精确 UI 方法，只跑选定 UI 与必要构建，不覆盖 units/完整验收；涉及 units 用 checkpoint/全量。必要时 [ci:repair] 先定向再剩余完整回归。共享/未知影响、持久化/迁移/全局路由及最终交付走 [ci:full]，以实际 workflow 的覆盖证据为准；fast/build、局部及 draft skipped 均非完整门禁，严格 affected baseline 必须是真实通过的必要 native/full 门禁。
+### 阶段 E：按需启动原生 CI
+- 本地验收为默认出口。阶段 D 完成即执行 F。integration/ios-v1 普通业务 push 只跑 Linux 快检，不占用 Mac，不取消在途原生验证。临时分支无需为了本地验收改 workflow 或先跑一轮完整构建。不要仅为给出本地版本改 TestFlightRequest.txt 或生成打包请求。
+- 确需云端验证、用户完成本轮验收或进入正式集成时，由当前交付协调者核对 HEAD、在途任务和已完成的同源证据，合并待验项，冻结一次候选。多人可提交中间检查点，不各自发包。精确源码或验证范围不同不得复用通过结论。仅明确要求本批内测时由 docs/moments-loop-state.json 的 delivery_ownership 对应负责人按第5节同轮配对请求。原生候选保留在途发布归属检查及 120 秒配对宽限，避免取消有效发布。
+- GitHub hosted runner；需要原生迭代验证时用 [ci:build]（simulator/device builds、units/startup smoke）；[ci:focus] + 精确 CI-Tests: 选受影响 native UI/units；[ci:repair-only] 仅 integration、不可混其他模式，CI-Tests: 后1–8逗号分隔精确 UI 方法，只跑选定 UI 与必要构建，不覆盖 units/完整验收；涉及 units 用 checkpoint/全量。必要时 [ci:repair] 先定向再剩余完整回归。集中验收时，涉及共享/未知影响、持久化/迁移/全局路由及最终交付走 [ci:full]，以实际 workflow 的覆盖证据为准；fast/build、局部及 draft skipped 均非完整门禁，严格 affected baseline 必须是真实通过的必要 native/full 门禁。
 - 失败看原始 job/step 日志修首个根因，精确复验；只对真实 runner 故障重跑同源失败 job，不重跑被最新源码替代的旧 CI，不删用例/降断言。Native UI Debug；unsigned arm64 与 Archive 的 Xcode/SDK/Release 配置一致，工具链改动核对双 workflow。完整批次及正式合并须最新精确源码全量门禁通过。
-- 同一冻结候选的 Archive、Release smoke 与 Debug build 并行，scope 在 Linux 生成；UI 分片先经 Linux 准入，有在途内部发布时等 Archive 已获 Runner 或结束后再占 Mac，四个分片最多同时运行两个，不删测试。成对发布的设备审计优先复用实际签名归档，等待可用归档的上限 60 分钟，无匹配请求两分钟后或归档已失败/结束且无有效审计则回退独立 ARM64 编译；不得把 Linux 等待当作成功。已批准的批次用 [ci:full] [ci:paired-release]（修复模式按需替换 full）后同轮发精确同源请求：CI 优先复用实际签名 arm64 Archive 的成功栈帧/隐私审计，缺失或失败则独立设备编译；全量门禁及普通 CI 不降级。TestFlight 在 Linux preflight 与 Mac 真正 Archive 前均重查同源 Native 门禁；已知失败不得开始打包。Native 或 Release safety 真实失败时 Linux 对应 abort job 精确核 source+ci_run+attempt，且安全上传门禁未成功、Apple export/upload 未开始才终止同源无效诊断包；安全门禁已经放行、可能正在上传或已完成均不碰。只有存在同仓库同分支真实后继源码、祖先关系核实、显式 full/repair CI 在途，才提前停止失败旧 CI 其余工作；原失败 job 日志/回执保留，新候选执行完整应测范围。配对设备审计等待中若 Native/Release 已失败则不再开启无意义独立 ARM64 编译。Debug CAS 试点与 Release 独立命名，按真实 Xcode/SDK/架构/工程指纹隔离，768 MiB 上限，保存/恢复仅编译 CAS；MOMENTS_DISABLE_DEBUG_CAS=1 可关闭。Debug 编译默认记录慢函数≥500ms、慢表达式≥250ms、SwiftCompile累计任务耗时和真实缓存诊断；MOMENTS_DISABLE_SWIFT_PROFILE=1 可关闭诊断，不改 Debug 优化/断言或 Release WMO。每次基于实际前20热点等价重构并复验，不凭 SDK 命中或猜测宣称加速；真实 wall time 单独记录。Release CAS 按工具链与工程指纹隔离，命中仍执行真正编译/归档/签名/审计；缓存异常设 MOMENTS_DISABLE_RELEASE_CAS=1 恢复冷编译。 Archive DerivedData 使用稳定临时 Runner 路径（独占创建、退出清理），签名/归档仍用随机私有目录，不持久化 DerivedData。以 Swift 主编译任务的真实 cache key/hit 和耗时衡量收益，不用 SDK 小任务命中率代替；同源仅状态升级不重签名；真正需要重新上传仍须新签名、栈审计和版本核验。公开仓库签名归档和凭据只留临时 Mac，不上传 artifact；必要安全证据未过则不上 Apple。 Release smoke 单次 build-for-testing 生成优化 app 和 UI runner，同一份产物执行三次冷启动及 test-without-building 三条编辑回归；逐阶段输出耗时，不改 WMO、用例、启动等待和栈门禁。 Release 验证 73.1 因 2336s 冷编译耗尽40分钟 job 被取消；现在编译50分钟独立预算、每项模拟器启动/安装/启动命令各30–120秒、原三次启动断言不变、UI test-without-building 独立12分钟，总 job 上限75分钟；失败按真实 phase 记录，不以超时放行。TestFlight 等精确 safety 的上限60分钟、Mac job 105分钟（不放宽断言）。这仅修复时间预算，编译性能仍需按实际热点治理；先测真实耗时，不继续盲目扩张超时。
+- 仅在用户明确要求 TestFlight 时，同一冻结候选的 Archive、Release smoke 与 Debug build 并行，scope 在 Linux 生成；UI 分片先经 Linux 准入，有在途内部发布时等 Archive 已获 Runner 或结束后再占 Mac，四个分片最多同时运行两个，不删测试。成对发布的设备审计优先复用实际签名归档，等待可用归档的上限 60 分钟，无匹配请求两分钟后或归档已失败/结束且无有效审计则回退独立 ARM64 编译；不得把 Linux 等待当作成功。已指定内测的批次用 [ci:full] [ci:paired-release]（修复模式按需替换 full）后同轮发精确同源请求：CI 优先复用实际签名 arm64 Archive 的成功栈帧/隐私审计，缺失或失败则独立设备编译；全量门禁及普通 CI 不降级。TestFlight 在 Linux preflight 与 Mac 真正 Archive 前均重查同源 Native 门禁；已知失败不得开始打包。Native 或 Release safety 真实失败时 Linux 对应 abort job 精确核 source+ci_run+attempt，且安全上传门禁未成功、Apple export/upload 未开始才终止同源无效诊断包；安全门禁已经放行、可能正在上传或已完成均不碰。只有存在同仓库同分支真实后继源码、祖先关系核实、显式 full/repair CI 在途，才提前停止失败旧 CI 其余工作；原失败 job 日志/回执保留，新候选执行完整应测范围。配对设备审计等待中若 Native/Release 已失败则不再开启无意义独立 ARM64 编译。Debug CAS 试点与 Release 独立命名，按真实 Xcode/SDK/架构/工程指纹隔离，768 MiB 上限，保存/恢复仅编译 CAS；MOMENTS_DISABLE_DEBUG_CAS=1 可关闭。Debug 编译默认记录慢函数≥500ms、慢表达式≥250ms、SwiftCompile累计任务耗时和真实缓存诊断；MOMENTS_DISABLE_SWIFT_PROFILE=1 可关闭诊断，不改 Debug 优化/断言或 Release WMO。每次基于实际前20热点等价重构并复验，不凭 SDK 命中或猜测宣称加速；真实 wall time 单独记录。Release CAS 按工具链与工程指纹隔离，命中仍执行真正编译/归档/签名/审计；缓存异常设 MOMENTS_DISABLE_RELEASE_CAS=1 恢复冷编译。 Archive DerivedData 使用稳定临时 Runner 路径（独占创建、退出清理），签名/归档仍用随机私有目录，不持久化 DerivedData。以 Swift 主编译任务的真实 cache key/hit 和耗时衡量收益，不用 SDK 小任务命中率代替；同源仅状态升级不重签名；真正需要重新上传仍须新签名、栈审计和版本核验。公开仓库签名归档和凭据只留临时 Mac，不上传 artifact；必要安全证据未过则不上 Apple。 Release smoke 单次 build-for-testing 生成优化 app 和 UI runner，同一份产物执行三次冷启动及 test-without-building 三条编辑回归；逐阶段输出耗时，不改 WMO、用例、启动等待和栈门禁。 Release 验证 73.1 因 2336s 冷编译耗尽40分钟 job 被取消；现在编译50分钟独立预算、每项模拟器启动/安装/启动命令各30–120秒、原三次启动断言不变、UI test-without-building 独立12分钟，总 job 上限75分钟；失败按真实 phase 记录，不以超时放行。TestFlight 等精确 safety 的上限60分钟、Mac job 105分钟（不放宽断言）。这仅修复时间预算，编译性能仍需按实际热点治理；先测真实耗时，不继续盲目扩张超时。
 
 ### 阶段 F：交付报告
-实际触发验证后同轮简报（手动与定时 Agent 均适用）：按 AGENTS.md「每次改动的用户体验影响」对本轮每项改动逐项必报路径变化、步骤/选择增减与必要性、UI/文案/动效调性及验证依据；同类改动可合并但不得漏项，无变化明确说明，未验证单列。复用原报告，不新增审批。其余内容：修订/候选 SHA，代码实现/实际自测/产品符合分别分子分母及百分比，三维通过/总数与缺口，CI/TestFlight 真实状态、证据、必要风险与最小真机验收步骤。无需等全量/Apple，不夸大完成；实质变化再补差异，不重复刷屏。发布通知按第5节。
+提交并回读后立即简报（手动与定时 Agent 均适用）：按 AGENTS.md「每次改动的用户体验影响」对本轮每项改动逐项必报路径变化、步骤/选择增减与必要性、UI/文案/动效调性及验证依据；同类改动可合并但不得漏项，无变化明确说明，未验证单列。复用原报告，不新增审批。其余内容：修订/候选 SHA，代码实现/实际自测/产品符合分别分子分母及百分比，三维通过/总数与缺口，按需列出 CI/TestFlight 真实状态、证据、必要风险与最小真机验收步骤。无需等全量/Apple，不夸大完成；实质变化再补差异，不重复刷屏。发布通知按第5节。
 
-## 5. 内部发布约束（以当前 workflow 为准）
-**必要稳定性门禁（个人内测分级）**：用户批准普通低风险改动先发包、Release 冒烟及全量 CI 异步收尾。所有包必须通过实际签名 ARM64 Archive 的栈帧、隐私、签名/profile 审计及当前精确 source/workflow/run attempt 的 Native build (once)。普通诊断包可选 verification=async、baseline_ci_run=已通过全量 CI 的实际祖先 Run ID，并以 [ci:full] [ci:paired-release] 启动对应全量 CI；preflight 独立核实完整祖先证据、全部累计 diff 的保守视觉文件白名单。符合才用 diagnostic-async，Archive 与 Native 成功后上传，不等仍在途的 Release cold-start smoke；已知失败、取消、缺失或不合资格证据不得上传。涉及启动、PersonalRoot/公共编辑器、持久化/迁移、数据安全、路由、导入导出、工具链/workflow 或未知改动自动回退 strict diagnostic（上传前 Native 与原三次冷启动及三项关键编辑断言成功）；首轮策略变更须正常严格验证形成新全绿基线。白名单覆盖率有限，后续扩大必须基于独立安全评估和真实 CI。首次全绿的完整验证、正式合并及外部分发门禁不变；不得发布已知坏包、删测试、降断言、用旧 SHA 冒充当前验证。异步安全测试若失败，立即登记 P0，通知用户暂停使用风险版本，修复并精确回归；同源全量首次通过复用已经真实上传的构建并更新验证状态/通知，不因转绿再次打包。真实设备故障须设备复验才关闭。
+## 5. 内部发布约束（仅限用户明确指定的内测批次）
+**必要稳定性门禁（个人内测分级）**：在已明确请求内测的批次内，普通低风险改动可先发包、Release 冒烟及全量 CI 异步收尾。所有包必须通过实际签名 ARM64 Archive 的栈帧、隐私、签名/profile 审计及当前精确 source/workflow/run attempt 的 Native build (once)。普通诊断包可选 verification=async、baseline_ci_run=已通过全量 CI 的实际祖先 Run ID，并以 [ci:full] [ci:paired-release] 启动对应全量 CI；preflight 独立核实完整祖先证据、全部累计 diff 的保守视觉文件白名单。符合才用 diagnostic-async，Archive 与 Native 成功后上传，不等仍在途的 Release cold-start smoke；已知失败、取消、缺失或不合资格证据不得上传。涉及启动、PersonalRoot/公共编辑器、持久化/迁移、数据安全、路由、导入导出、工具链/workflow 或未知改动自动回退 strict diagnostic（上传前 Native 与原三次冷启动及三项关键编辑断言成功）；首轮策略变更须正常严格验证形成新全绿基线。白名单覆盖率有限，后续扩大必须基于独立安全评估和真实 CI。首次全绿的完整验证、正式合并及外部分发门禁不变；不得发布已知坏包、删测试、降断言、用旧 SHA 冒充当前验证。异步安全测试若失败，立即登记 P0，通知用户暂停使用风险版本，修复并精确回归；同源全量首次通过复用已经真实上传的构建并更新验证状态/通知，不因转绿再次打包。真实设备故障须设备复验才关闭。
 
 **发布请求**：由 `delivery_ownership` 当前协调者或明确授权接替者成为当次唯一提交者；不改变现有 direct 模式或定时任务设置。当前产品分支 `moments-personal/TestFlightRequest.txt` 按 expected HEAD 非 force 追加 MOMENTS_RELEASE_V1 JSON（batch,source,ci_state,ci_run,stage,modules），提交 [testflight:internal-diagnostic]；禁止 external。冻结 source 是请求祖先，产品树与关键 workflow 一致；并发变动则重新冻结核验。诊断 stage=repair-diagnostic，ci_state=pending/failed/not_run，ci_run 为实际同源有效 Run ID（允许在途）；Linux 预检和 Mac 归档前拒绝已知 Native 失败；其余符合条件者直接归档，上传前核必要安全门禁；普通低风险且已核实全绿祖先时可附 verification=async、baseline_ci_run=真实 Run ID，最终分级由 workflow 判定。邮件标注异步安全验证未确认；绝不把上传成功当 CI 或 Apple 可装通过。全量首次通过先核精确源码及 Native、Device、Release、Full regression gate 均成功，再核该源码实际上传步骤成功；已有上传由 main 完成回执记 `green_upgrades` 并以精确 build/CI Run 邮件通知，无需再发请求。若没有上传证据才请求 stage=first_green、ci_state=passed；历史 first_green 请求在 Linux 预检扫描精确上传证据并查询 ASC，已有有效/处理中或暂不可见的上传不占 Mac，Apple 精确确认 INVALID/FAILED/expired 才允许重新归档。缺合规、分组、Apple 处理慢不是重建理由；可安装与真机验收独立。按批次+源码+阶段去重，纯请求不触发 CI；同源在途/成功复用，Apple 处理中不重复上传。用户要求最新替换用 [replace-queued-beta] 并回读；普通请求不取消有效 archive/upload，不因中间提交反复发包。
 
@@ -58,7 +59,7 @@
 **一轮 = 收到指令/唤醒至最终答复前的实际执行。** 默认推进全部可做事项，不等用户说继续。
 
 ### 发现待办与选择工作
-每轮第一项实际交付动作优先读 main:docs/moments-delivery-repair.json 未关闭故障、moments-ci-results.json 回执，结合当前产品 HEAD、最近实质 CI 祖先及真实 job/attempt。回执是待消费结果，非已修；过期/缺失直接查 Actions。[skip ci]/纯发布提交不清除失败。按 source/run/job/test ID 去重；有有效 owner/精确回归在途不重复。安全/阻塞→批准未实现→验收失败→验证发布→待审，独立工作按产品租约并行。
+处理集中验证、CI 故障或内测时优先读 main:docs/moments-delivery-repair.json 未关闭故障、moments-ci-results.json 回执，结合当前产品 HEAD、最近实质 CI 祖先及真实 job/attempt。回执是待消费结果，非已修；过期/缺失直接查 Actions。[skip ci]/纯发布提交不清除失败。按 source/run/job/test ID 去重；有有效 owner/精确回归在途不重复。安全/阻塞→批准未实现→验收失败→验证发布→待审，独立工作按产品租约并行。
 - 故障以现有台账 CAS 记录 owner、lease_until、last_action、next、候选 SHA/Run ID，默认20分钟可续租；冲突回读合并。读源码、修复、提交、触发精准回归；只有对应精确用例实际通过才关闭，真机故障须实际设备复验。无真实成果/过期接手；工具失败记错误、已试替代方案、下一动作，不能仅查询或报告。
 - Dot 核 loop-state、ci-results、delivery-repair 及 Actions，直接推进明确故障，按精确 SHA/Run 写入既有台账；不再等待轮值或补建定时调度。
 - 记录候选冻结、CI/发布请求、Runner 排队、准备/缓存、simulator/build/smoke、Archive/签名、上传、Apple 可装与通知的真实耗时。目标：快速 CI 2–4分钟、精准回归3–5分钟、TestFlight 请求至上传5–10分钟（排队/Apple 单计，不保证）。超时、重复取消/构建、漏通知、漏采或认领异常列 P0 交付效率故障入现有台账，查首失效 step、修复并对比实测；不加轮询/超时掩盖。首次反馈批次记录采集/去重数量/达标或到期/认领/提交/CI/可装，验证闭环。
@@ -70,10 +71,10 @@ main 的 Moments CI delivery receipt 监听 CI 与 TestFlight workflow_run compl
 | 状态 | 最终答复前实做 |
 |---|---|
 | 新反馈/修改/拒绝 | 原文拆分去重→持久化→触发判定；需评审走 A/B 并实发邮件 |
-| 已批准/待实现 | C/D 全部可做业务、自测、提交→E 实触发 CI→满足第5节时实请求发布、回读→F |
-| CI 失败 | 原日志→根因→代码修复/自测/提交→精准 Run→台账 |
+| 已批准/待实现 | C/D 完成业务、自测、提交并回读 → F 立即交付本地验收 SHA。集中验证时执行 E，明确要求 TestFlight 才进入第5节 |
+| CI 失败 | 记录原日志和影响。阻塞本轮验收或存在安全风险时立即修复，其他项留待集中验证时修复并精确复跑 |
 | 发布/通知失败 | 核实候选与原日志→修对应环节→实际重试/回读，不重复有效包 |
-| 验证/发布成功 | 核证据→更新同源绿状态（无有效上传才发绿包）、合并（若满足门禁）、通知、下一事项 |
+| 验证/发布成功 | 核实同源证据，记录结果。仅在符合原门禁和授权时合并或通知，CI 通过不自动追加发布 |
 | 在途/待批/阻塞 | 真实依赖、已尝试替代、可接续证据；独立工作继续 |
 
 ### 结束一轮的门槛
