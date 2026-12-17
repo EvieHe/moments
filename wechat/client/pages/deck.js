@@ -45,10 +45,10 @@ module.exports={
    for(const r of order){
     if(r.d&&this.data.inbox)continue
     const t=S.current(s,r.d),w=S.work(s,t.id)
-    const media=await this.store.prepare(r.cv,s,w)
+    const media=await this.store.prepare(r.cv,s,w,false,!r.d)
     if(epoch!==this.epoch)return
     r.w=w;r.media=media
-    this.paint(r,0,!intro||!!r.d)
+    this.paint(r,0,!intro||!!r.d,!!intro&&!r.d)
     if(!r.d){this.setData({loading:false,broken:false});this.arrange();this.play(intro)}
    }
   }catch(e){if(epoch===this.epoch){this.toast(e.message||'部分素材无法载入');this.setData({broken:true})}}
@@ -69,7 +69,7 @@ module.exports={
   const r=this.center()
   if(!r.media||this.hidden||this.data.picker||this.data.remote||this.exporting)return
   if(this.s.paused||this.data.editing){this.paint();return}
-  const begin=Date.now(),loop=r.w.id<6||r.w.id===7||r.w.p.some(p=>this.s.assets[p.k]?.motion)
+  const begin=Date.now(),loop=r.w.id<6||r.w.id===7||r.w.p.some(p=>this.s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat')
   let previous=-100
   this.rafCanvas=r.cv
   const tick=()=>{

@@ -5,8 +5,7 @@
   "window": {
     "navigationStyle": "custom",
     "navigationBarTextStyle": "white",
-    "backgroundColor": "#28231d",
-    "disableScroll": true
+    "backgroundColor": "#28231d"
   },
   "subpackages": [
     {

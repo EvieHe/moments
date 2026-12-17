@@ -100,20 +100,28 @@ Page({
  },
  share(){this.menu('分享',[['sendTemplate','分享模板'],['receive','好友预览','仅本机'],['download','导出作品']],'模板分享不包含你的照片')},
  onShareAppMessage(){const t=S.current(this.s);return {title:'Moments · 做同款',path:'/pages/studio?t='+t.id,imageUrl:M.source(this.s,'wall'+t.id)}},
- downloads(){if(!this.busy)this.menu('导出',[['png','图片','PNG　1080 × 1920'],['receive','好友预览','仅本机']],this.warning())},
+ downloads(){if(!this.busy)this.menu('导出',[['png','图片','PNG　1080 × 1920'],['gif','动图','GIF　450 × 800'],['mp4','视频','720 × 1280'],['receive','好友预览','仅本机']],this.warning())},
  async save(type){
   if(this.exporting)return
-  const w=S.copy(this.center().w),c=this.output
+  this.lastGif=null
+  const w=S.copy(this.center().w),tk=++this.ticket
   this.stop();this.exporting=true
   this.setData({sheet:'progress',title:'生成中',percent:0})
   try{
-   c.width=1080;c.height=1920
-   const m=await this.store.prepare(c,this.s,w,true)
-   draw(c,w,m,0,true)
-   const filePath=await M.tmp(c)
-   await M.call('saveImageToPhotosAlbum',{filePath})
+   const filePath=await require('../media/output').output(this,w,type,percent=>this.setData({percent}),()=>this.ticket===tk)
+   if(tk!==this.ticket)return
+   if(type==='publish')return await this.upload(filePath,w)
+   if(type==='gif'){
+    this.lastGif=filePath
+    await M.call('showShareImageMenu',{path:filePath});return
+   }
+   await M.call(type==='mp4'?'saveVideoToPhotosAlbum':'saveImageToPhotosAlbum',{filePath})
    this.toast('已保存到相册')
-  }catch(e){this.toast(e.message||'保存失败，请检查相册权限')}
-  finally{c.width=c.height=1;this.exporting=false;this.close()}
+  }catch(e){
+   if(tk===this.ticket){
+    if(type==='gif'&&this.lastGif)wx.previewImage({urls:[this.lastGif]})
+    else this.toast(e.message||'保存失败，请检查相册权限')
+   }
+  }finally{this.output.width=this.output.height=1;this.exporting=false;if(tk===this.ticket)this.close();else this.play()}
  }
 })

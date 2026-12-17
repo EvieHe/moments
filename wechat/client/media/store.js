@@ -1,3 +1,5 @@
+const motion=require('./motion')
+const packs=require('./packs')
 const paths=require('../core/paths')
 const glyphs=require('../core/glyphs')
 const styles=require('../core/styles')
@@ -21,10 +23,9 @@ function alpha(c){
  for(let i=3;i<d.length;i+=100)if(d[i]<80)return true
  return false
 }
-function source(s,k){return s.assets[k]?.proxy||paths[k]}
-async function ingest(entry,key,live){
- const path=entry.tempFilePath
- if(entry.fileType==='video'||live||/\.gif$/i.test(path))throw Error('请使用可读取的照片')
+function source(s,k){if(k==='frost')return paths.frost;return s.assets[k]?.proxy||paths[k]}
+function ingest(entry,key,live){return motion.ingest(entry,key,live,module.exports)}
+async function still(path,key){
  const info=await call('getImageInfo',{src:path})
  const c=canvas(...scale(info.width,info.height,640)),i=await load(c,path)
  c.getContext('2d').drawImage(i,0,0,c.width,c.height)
@@ -38,24 +39,49 @@ function needed(w){
  if(w.id<5)keys.push(...styles[w.id].nodes.map(n=>n.asset))
  return [...new Set(keys.filter(Boolean))]
 }
+async function highPhoto(c,w,k,a){
+ const bs=require('../core/geometry').boxes(w.id)
+ let need=256
+ w.p.forEach((p,i)=>{if(p.k===k)need=Math.max(need,Math.max(bs[i].w,bs[i].h)*p.z*c.width/600)})
+ const im=await load(c,a.path)
+ const max=Math.max(im.width,im.height),min=Math.min(im.width,im.height)
+ const limit=Math.min(2400,Math.ceil(need*max/min))
+ if(max<=limit)return im
+ const out=canvas(...scale(im.width,im.height,limit))
+ out.getContext('2d').drawImage(im,0,0,out.width,out.height)
+ return out
+}
 function makeStore(){
- const cache=new Map()
- async function prepare(c,s,w,high=false){
-  const ready={}
+ const cache=new Map(),tracks=new Map()
+ async function prepare(c,s,w,high=false,animated=false){
+  const ready={},line=motion.timeline(w,s),clips={}
   for(const k of needed(w)){
-   const a=s.assets[k],src=high&&a?a.path:source(s,k)
+   const a=s.assets[k],src=high&&a&&!a.motion?a.path:source(s,k)
    if(!src)throw Error('素材已过期，请重新选择')
    let promise=cache.get(src)
    if(!promise){
-    promise=load(c,src)
+    promise=high&&a&&!a.motion?highPhoto(c,w,k,a):load(c,src)
     if(!high||!a)cache.set(src,promise)
    }
    try{ready[k]=await promise}catch(e){cache.delete(src);throw e}
    if(cache.has(src)){cache.delete(src);cache.set(src,promise)}
    while(cache.size>60)cache.delete(cache.keys().next().value)
   }
-  return {glyphs,image:k=>ready[k],sticker:k=>builtIn.has(k)||s.assets[k]?.sticker,sample:k=>({image:ready[k]})}
+  if(animated){
+   const keys=new Set(line.order.map(k=>k+'@'+line.order.length))
+   for(const key of tracks.keys())if(!keys.has(key))tracks.delete(key)
+   for(const k of line.order){
+    const id=k+'@'+line.order.length
+    if(!tracks.has(id))tracks.set(id,k==='frost'?packs.frost(c,load):motion.prepare(k==='cat'?{path:'art/sampleGif.gif',motion:'gif'}:s.assets[k],line.order.length))
+    try{clips[k]=await tracks.get(id)}catch(e){tracks.delete(id);throw e}
+   }
+  }
+  return {glyphs,image:k=>ready[k],sticker:k=>builtIn.has(k)||s.assets[k]?.sticker,sample(k,ms){
+   const t=line.at(k,ms)
+   if(clips[k]&&t!==null)return clips[k].sample(t)
+   return {image:ready[k]}
+  }}
  }
- return {prepare,clear:()=>cache.clear()}
+ return {prepare,clear:()=>{cache.clear();tracks.clear()}}
 }
-module.exports={makeStore,source,ingest,tmp,load,alpha,canvas,call,scale,builtIn}
+module.exports={makeStore,source,still,ingest,tmp,load,alpha,canvas,call,scale,builtIn}

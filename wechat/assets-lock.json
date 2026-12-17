@@ -516,8 +516,8 @@
       "bytes": 412
     },
     "client/core/paths.js": {
-      "sha256": "723d4528ba76559f3650fd65e9531b8810dc491fd62835261b8ecbc6b818762c",
-      "bytes": 3505
+      "sha256": "ecd631100db6080fbbb5f3cec43e46f005215aedc8801a49f316f729f519628a",
+      "bytes": 3564
     },
     "client/partmodel0/entry.js": {
       "sha256": "7c252012f2eb1cfc086696d9a6836dcebc1f520a5dcacb0d6be5929a3cae7643",
@@ -615,9 +615,17 @@
       "sha256": "6530fb3c20b9ce4e30ff2f85a55d140c493586288c4bc3711928409fec1b515b",
       "bytes": 666998
     },
+    "client/art/frost.webp": {
+      "sha256": "905445ce2d993ccee9ff5b083e1a5c6c8d3d352ba0bdad41663628ef89dcd31f",
+      "bytes": 45328
+    },
+    "client/art/sampleGif.gif": {
+      "sha256": "ceb17c930c8ff2cb1220b3773f46c904560caad12e4848949f35a6cb1cf15b74",
+      "bytes": 95557
+    },
     "client/app.json": {
-      "sha256": "5d0b53ef56ddc5894ff2becc3fc18a429cd81e3c4d23eeaa9c53df4034fe8e6e",
-      "bytes": 960
+      "sha256": "4f135160d9bf1e71cd16f39a0e4b40a6e701eb07e41bfa09d1c420cde2168c0e",
+      "bytes": 933
     },
     "licenses.txt": {
       "sha256": "0ea754a8dbfbd9d4eab1acad3e5e5a448a3da1d07d0a2f84d4d7745615e31032",

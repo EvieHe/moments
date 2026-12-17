@@ -1,0 +1,155 @@
+const gif=require('./gif')
+const sleep=ms=>new Promise(r=>setTimeout(r,ms))
+const io=()=>wx.getFileSystemManager()
+const off=(width,height)=>wx.createOffscreenCanvas({type:'2d',width,height})
+const fail=m=>{throw Error(m)}
+function file(path,position=0,length){
+ return new Promise((ok,no)=>io().readFile({filePath:path,position,...(length?{length}:{}),success:r=>ok(r.data),fail:no}))
+}
+function detect(buf){
+ const b=new Uint8Array(buf),s=String.fromCharCode(...b.subarray(0,16))
+ if(/^GIF8[79]a/.test(s))return 'gif'
+ if(s.slice(4,8)==='ftyp'&&!/heic|heix|mif1|avif/.test(s))return 'video'
+ return 'image'
+}
+function embedded(buffer){
+ const a=new Uint8Array(buffer),view=new DataView(buffer)
+ // Only accept a structurally bounded ISO media suffix containing both media and metadata.
+ for(let i=12;i<a.length-16;i++){
+  if(a[i]!==102||a[i+1]!==116||a[i+2]!==121||a[i+3]!==112)continue
+  const start=i-4
+  let p=start,moov=false,mdat=false
+  while(p+8<=a.length){
+   const size=view.getUint32(p),kind=view.getUint32(p+4)
+   if(size<8||size>a.length-p)break
+   if(kind===0x6d6f6f76)moov=true
+   if(kind===0x6d646174)mdat=true
+   p+=size
+  }
+  if(p===a.length&&moov&&mdat)return start
+ }
+ return -1
+}
+function rgba(c,data){
+ const x=c.getContext('2d'),p=x.createImageData(c.width,c.height)
+ if(data.byteLength!==p.data.length)fail('视频像素格式暂不支持')
+ p.data.set(new Uint8Array(data));x.putImageData(p,0,0)
+}
+async function ingest(entry,key,wantLive,M){
+ let path=entry.tempFilePath
+ const kind=detect(await file(path,0,16))
+ let still,live=false
+ if(kind==='image'&&wantLive){
+  const paired=entry.videoTempFilePath||entry.livePhotoVideoPath
+  if(paired){still=path;path=paired}
+  else{
+   if(entry.size>48*1024*1024)fail('实况文件过大')
+   const bytes=await file(path),pos=embedded(bytes)
+   if(pos<0)fail('未获取实况运动段，可从相册另选短视频')
+   still=path;path=wx.env.USER_DATA_PATH+'/moment-'+Date.now()+key+'.mp4'
+   io().writeFileSync(path,bytes.slice(pos))
+  }
+  live=true
+ }else if(wantLive)fail('未取得配对实况，视频可从相册导入')
+ if(kind==='gif'){
+  if(entry.size>16*1024*1024)fail('GIF 文件过大')
+  const d=gif.reader(await file(path)),a=d.next()
+  if(!a)fail('GIF 无画面')
+  const c=off(d.width,d.height);rgba(c,a.data)
+  return {key,path,proxy:await M.tmp(c),sticker:M.alpha(c),motion:'gif',tag:'GIF'}
+ }
+ if(kind==='video'||entry.fileType==='video'||live){
+  if(!wx.createVideoDecoder)fail('当前微信不支持视频解码')
+  const info=await M.call('getVideoInfo',{src:path})
+  if(!info.duration||!info.width||info.duration>120)fail('请选择两分钟内的短片')
+  const clip={key,path,video:true,motion:'video',duration:info.duration,tag:live?'实况':'视频',rotation:info.orientation}
+  const first=await videoFrames(clip,1,640)
+  clip.proxy=await M.tmp(first.surface,'jpg')
+  if(still)try{clip.proxy=(await M.still(still,key)).proxy}catch{}
+  return clip
+ }
+ return M.still(path,key)
+}
+function atlas(w,h,count,limit){
+ const f=Math.min(1,limit/Math.max(w,h)),width=Math.max(1,Math.round(w*f)),height=Math.max(1,Math.round(h*f))
+ const cols=Math.ceil(Math.sqrt(count)),surface=off(width*cols,height*Math.ceil(count/cols))
+ const x=surface.getContext('2d'),frames=[]
+ function add(c,end,rot=0){
+  const a=frames.length%cols*width,b=Math.floor(frames.length/cols)*height
+  x.save();x.translate(a+width/2,b+height/2);x.rotate(rot*Math.PI/180)
+  const [W,H]=Math.abs(rot)%180?[height,width]:[width,height]
+  x.drawImage(c,-W/2,-H/2,W,H);x.restore()
+  frames.push({end,rect:[a,b,width,height]})
+ }
+ return {surface,add,frames,sample(ms){
+  const t=ms%frames[frames.length-1].end
+  return {image:surface,width,height,rect:(frames.find(f=>t<f.end)||frames[0]).rect}
+ }}
+}
+async function gifFrames(a,budget,limit){
+ const buf=await file(a.path),d=gif.reader(buf),c=off(d.width,d.height)
+ const frames=atlas(d.width,d.height,budget,limit)
+ let next=0,time=0,n=0,f
+ // Uniformly bound stored samples even for long, variable-delay inputs.
+ const delays=[]
+ while((f=d.next())){delays.push(f.delay);time+=f.delay;if(delays.length%6===0)await sleep(0)}
+ if(!delays.length)fail('GIF 无画面')
+ const replay=gif.reader(buf),step=time/budget
+ let end=0
+ while((f=replay.next())){
+  end+=f.delay
+  if(next<end&&frames.frames.length<budget){
+   rgba(c,f.data);frames.add(c,end)
+   next=delays.length<=budget?end:Math.ceil(end/step)*step
+  }
+  if(++n%4===0)await sleep(0)
+ }
+ frames.frames[frames.frames.length-1].end=time
+ return frames
+}
+async function videoFrames(a,budget,limit){
+ const decoder=wx.createVideoDecoder()
+ try{
+  await decoder.start({source:a.path,mode:1,abortAudio:true})
+  const end=Math.min(a.duration*1000,5200),step=end/budget
+  let frames,c,next=0,origin=null,deadline=Date.now()+12000
+  const rot=({right:90,left:-90,down:180})[a.rotation]||Number(a.rotation)||0
+  while(Date.now()<deadline){
+   const f=decoder.getFrameData()
+   if(!f){
+    if(frames&&next>=end-step*.75)break
+    await sleep(12);continue
+   }
+   if(origin===null)origin=f.pkPts
+   const t=f.pkPts-origin
+   if(t>=end)break
+   if(t<next)continue
+   if(!frames){
+    if(f.width*f.height>9000000)fail('视频尺寸过大')
+    c=off(f.width,f.height)
+    frames=atlas(...(Math.abs(rot)%180?[f.height,f.width]:[f.width,f.height]),budget,limit)
+   }
+   rgba(c,f.data);next+=step;frames.add(c,next,rot)
+   if(frames.frames.length>=budget)break
+   await sleep(0)
+  }
+  if(!frames||budget>1&&frames.frames.length<2)fail('无法解码运动片段')
+  return frames
+ }finally{try{await decoder.stop()}catch{}try{decoder.remove()}catch{}}
+}
+function timeline(w,s){
+ const order=[...new Set(w.p.filter(p=>s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat').map(p=>p.k))]
+ const n=order.length,groups=n>6?Math.ceil(n/5):1
+ return {order,groups,at(k,ms){
+  const i=order.indexOf(k)
+  if(groups===1)return ms
+  const group=Math.floor(i/5),t=ms%(groups*1400)-group*1400
+  return t<0||t>=1400?null:t
+ }}
+}
+async function prepare(a,n){
+ const count=n>12?14:n>5?20:n>2?32:48
+ const side=n>12?112:n>5?144:n>2?192:256
+ return a.motion==='gif'?gifFrames(a,count,side):videoFrames(a,count,side)
+}
+module.exports={file,detect,embedded,ingest,prepare,timeline,videoFrames}

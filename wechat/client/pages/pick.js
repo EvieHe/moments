@@ -13,9 +13,9 @@ module.exports={
   const t=S.current(this.s),one=this.target>=0||t.keys.length===1,limit=one?1:t.keys.length
   const selected=this.chosen.length,review=!!this.review
   const swap=this.data.sheet==='swap'
-  const keys=swap?this.center().w.p.map(p=>p.k):this.review||[...new Set([...this.s.pool,...(t.stick?['c1','c2','c3']:[]),...t.keys,...samples])].filter(k=>!t.stick||!this.s.assets[k]?.video)
+  const keys=swap?this.center().w.p.map(p=>p.k):this.review||[...new Set([...this.s.pool,'frost',...(t.stick?['c1','c2','c3']:[]),...t.keys,...samples])].filter(k=>!t.stick||!this.s.assets[k]?.video)
   this.keys=keys
-  const tiles=keys.map((k,i)=>({key:k+'-'+i,src:M.source(this.s,k),tag:this.s.assets[k]?.tag||'',order:swap?i+1:this.chosen.indexOf(k)+1}))
+  const tiles=keys.map((k,i)=>({key:k+'-'+i,src:M.source(this.s,k),tag:k==='frost'?'光效':k==='cat'?'GIF':this.s.assets[k]?.tag||'',order:swap?i+1:this.chosen.indexOf(k)+1}))
   let title=swap?'换位':review?'选择贴纸':this.target>=0?'替换'+(t.stick?'贴纸':'照片'):t.stick?'制作贴纸':one?'选择照片':'批量填充'
   const tag=!swap&&this.target>=0?G.handleSlot(t,this.target):''
   if(tag)title+=' · '+tag
@@ -56,8 +56,8 @@ module.exports={
  retryPick(){this.chosen=[];this.review=null;this.rejected=0;this.grid()},
  clearPick(){this.chosen=this.chosen.length?[]:(this.review||[]).slice(0,this.data.limit);this.grid()},
  examples(){const t=S.current(this.s);this.chosen=S.orderFor(t).map(i=>t.keys[i]);this.grid()},
- album(){this.importFiles(false)},
- live(){this.importFiles(true)},
+ album(){return this.importFiles(false)},
+ live(){return this.importFiles(true)},
  async importFiles(live){
   if(this.processing)return
   const room=30-this.s.pool.length
@@ -85,9 +85,16 @@ module.exports={
   finally{if(tk===this.ticket)this.processing=false}
  },
  async extract(){
-  const keys=this.chosen.filter(k=>M.builtIn.has(k)||this.s.assets[k]?.sticker)
-  this.rejected=this.chosen.length-keys.length
-  if(!keys.length)return this.toast('请选择透明贴纸')
+  const batch=this.chosen.slice(),tk=++this.ticket,keys=[]
+  this.processing=true;this.rejected=0
+  for(const k of batch){
+   this.setData({title:'本机抠图 · '+(keys.length+this.rejected+1)+' / '+batch.length})
+   try{keys.push(await require('../media/cut').cut(this.s,k))}
+   catch(e){this.rejected++;this.lastCutError=e.message}
+   if(tk!==this.ticket)return
+  }
+  this.processing=false
+  if(!keys.length){this.grid();return this.toast(this.lastCutError||'请重选或使用透明 PNG')}
   this.chosen=keys;this.review=keys.slice();this.grid()
  },
  async accept(){
@@ -96,7 +103,7 @@ module.exports={
   const r=this.center(),w=S.assign(r.w,this.chosen,this.target),tk=++this.ticket
   this.processing=true
   try{
-   const media=await this.store.prepare(r.cv,this.s,w)
+   const media=await this.store.prepare(r.cv,this.s,w,false,true)
    if(tk!==this.ticket)return
    if(!this.data.editing)S.apply(this.s,w)
    r.w=w;r.media=media

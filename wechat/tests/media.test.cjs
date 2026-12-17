@@ -1,0 +1,60 @@
+const assert=require('node:assert/strict'),test=require('node:test'),fs=require('fs')
+const sharp=require('sharp')
+const {reader,encoder}=require('../client/media/gif')
+const {timeline,embedded,detect}=require('../client/media/motion')
+const {mask,tensor}=require('../client/media/cut')
+test('real sample GIF frame count, timing, composite, round-trip through libvips',async()=>{
+ const b=fs.readFileSync('client/art/sampleGif.gif')
+ const {data}=await sharp(b,{animated:true}).ensureAlpha().raw().toBuffer({resolveWithObject:true})
+ const r=reader(b),enc=encoder(r.width,r.height)
+ let f,t=0,i=0
+ while((f=r.next())){
+  const src=data.subarray(i*f.data.length,(i+1)*f.data.length)
+  for(let j=0;j<src.length;j+=4){
+   assert.equal(src[j+3],f.data[j+3])
+   if(src[j+3])assert.equal(src[j],f.data[j])
+  }
+  enc.add(f.data,f.delay);t+=f.delay;i++
+ }
+ assert.equal(i,9);assert.equal(t,1170)
+ const out=Buffer.from(enc.finish())
+ const d=await sharp(out,{animated:true}).raw().toBuffer({resolveWithObject:true})
+ assert.equal(d.info.pages,i)
+ const re=reader(out);while(re.next())i--
+ assert.equal(i,0)
+ assert.throws(()=>reader(b.subarray(0,100)).next())
+})
+test('all 30 distinct keys play, at most 5 in grouped mode',()=>{
+ const p=Array.from({length:30},(_,i)=>({k:'u'+i})),s={assets:Object.fromEntries(p.map(x=>[x.k,{motion:'video'}]))}
+ const l=timeline({p},s),seen=new Set()
+ for(let i=0;i<8400;i+=50){
+  const a=p.filter(x=>l.at(x.k,i)!==null)
+  assert.equal(a.length,5);a.forEach(x=>seen.add(x.k))
+ }
+ assert.equal(seen.size,30)
+})
+test('Motion Photo rejects plain still and trailing ftyp without embedded movie',()=>{
+ const buf=new ArrayBuffer(40),v=new DataView(buf)
+ assert.equal(embedded(buf),-1)
+ v.setUint32(16,8);v.setUint32(20,0x66747970)
+ assert.equal(embedded(buf),-1)
+ v.setUint32(24,8);v.setUint32(28,0x6d6f6f76);v.setUint32(32,8);v.setUint32(36,0x6d646174)
+ assert.equal(embedded(buf),16)
+ assert.equal(detect(new Uint8Array([71,73,70,56,57,97])),'gif')
+})
+test('soft mask keeps fractional edge and rejects empty output',()=>{
+ const a=new Float32Array(102400)
+ assert.throws(()=>mask(a));a[999]=.5;a[1000]=1;a[2000]=1
+ const b=mask(a);assert.ok(b.data[999*4+3]>0&&b.data[999*4+3]<255)
+ assert.equal(tensor(new Uint8Array(409600)).length,307200)
+})
+test('packs stay bounded and reconstruct original model and all 60 atlas cells',async()=>{
+ const crypto=require('node:crypto'),m=require('../assets-lock.json')
+ const bytes=Array.from({length:4},(_,i)=>require('../client/partmodel'+i+'/bytes')).join('')
+ assert.equal(crypto.createHash('sha256').update(Buffer.from(bytes,'base64')).digest('hex'),m.model.digest)
+ for(let i=0;i<4;i++){
+  const b=Buffer.from(require('../client/partfrost'+i+'/bytes'),'base64')
+  const meta=await sharp(b).metadata()
+  assert.equal(meta.width,1600);assert.equal(meta.height,960);assert.ok(meta.hasAlpha)
+ }
+})

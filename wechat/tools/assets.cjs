@@ -87,7 +87,11 @@ async function main(){
    pack('frost'+g,out.toString('base64'))
  }
  if(p!==m.length)throw Error('MSP length')
- const data={pages:['pages/studio'],window:{navigationStyle:'custom',navigationBarTextStyle:'white',backgroundColor:'#28231d',disableScroll:true},subpackages:packs,style:'v2',lazyCodeLoading:'requiredComponents',__usePrivacyCheck__:true}
+ const frost=await sharp(m.subarray(244+Array.from({length:36},(_,i)=>m.readUInt32BE(4+4*i)).reduce((a,b)=>a+b,0))).resize(256).webp({lossless:true}).toBuffer()
+ art('frost',frost)
+ art('sampleGif',raw(D.media.cat),'gif')
+ emit('core/paths',paths)
+ const data={pages:['pages/studio'],window:{navigationStyle:'custom',navigationBarTextStyle:'white',backgroundColor:'#28231d'},subpackages:packs,style:'v2',lazyCodeLoading:'requiredComponents',__usePrivacyCheck__:true}
  write('client/app.json',JSON.stringify(data,null,2))
  write('licenses.txt',D.licenses)
  fs.writeFileSync('assets-lock.json',JSON.stringify(ledger,null,2))
