@@ -31,7 +31,6 @@ if [[ -z "$DEVICE" || "$DEVICE" == null ]]; then
 fi
 [[ -n "$RUNTIME" && "$RUNTIME" != null && -n "$DEVICE" && "$DEVICE" != null ]]
 UDID="$(xcrun simctl create Moments-Release-Smoke "$DEVICE" "$RUNTIME")"
-budget 120 xcrun simctl boot "$UDID"
 # Compile the optimized app and UI-only runner once using the same destination
 # and settings for both smoke phases. No unit bundle or @testable import.
 phase_start=$SECONDS
@@ -46,6 +45,11 @@ echo "Release smoke timing: optimized app and UI runner build-for-testing $((SEC
 phase_start=$SECONDS
 APP="$BUILD/Build/Products/Release-iphonesimulator/MomentsPersonal.app"
 test -d "$APP"
+# build-for-testing only needs the destination ID. Keep the simulated
+# device shut down during whole-module optimization on the shared runner.
+if [[ "$(xcrun simctl list devices -j | jq -r --arg id "$UDID" '.devices[][] | select(.udid==$id) | .state')" == "Shutdown" ]]; then
+  budget 120 xcrun simctl boot "$UDID"
+fi
 budget 120 xcrun simctl bootstatus "$UDID" -b
 budget 90 xcrun simctl install "$UDID" "$APP"
 DATA="$(budget 30 xcrun simctl get_app_container "$UDID" "$BUNDLE" data)"
