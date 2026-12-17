@@ -6193,8 +6193,8 @@ struct PersonalRoot: View {
             let size = geometry.size
             let graded=page.pageGrade?.nonNeutral != nil
             let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
-            let rendered=editing || page.fixedBounds == nil ? page.items :
-                JournalStaticCanvas.visibleItems(page.items,board:board,height:size.height)
+            let rendered=editing || page.fixedBounds == nil ? page.visiblePrintItems :
+                JournalStaticCanvas.visibleItems(page.visiblePrintItems,board:board,height:size.height)
             let systemCandidates=rendered.filter{$0.decorationMotion?.systemPreset != nil && $0.decorationMotion?.paused == false}
             let activeSystemIDs=Set((editing ? systemCandidates.filter{$0.id==selection || $0.id==motionPreviewLayerID}:Array(systemCandidates.prefix(8))).map(\.id))
             let motionLoad=editing ? 1:rendered.filter { JournalPlaybackBudget.playsInReader($0) || activeSystemIDs.contains($0.id) }.count +

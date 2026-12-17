@@ -267,6 +267,11 @@ extension MomentTemplate {
             let used=Set(indices.compactMap{plan[$0]})
             for (i,s) in zip(indices,available.filter{used.contains($0)}) {plan[i]=s}
         }
+        if (petLife == .hours || petLife == .busyDay),retained.isEmpty,!plan.isEmpty {
+            // Preserve the existing dial distribution with typed inputs too.
+            let sparse=JournalTemplateSelection.slots(available,for:self,count:plan.count)
+            for (i,slot) in zip(plan.keys.sorted(),sparse) {plan[i]=slot}
+        }
         return plan
     }
     func targets(_ available:[Int],for layers:[PersonalLayer])throws->[Int] {

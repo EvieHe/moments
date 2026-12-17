@@ -1475,7 +1475,11 @@ struct JournalNewPageImportFlow:View {
         VStack(spacing:0) {
             if !isMonth {StudioCatalogTabs(category:$templateCategory).padding(.horizontal,16)}
             ScrollView {
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:135),spacing:14)],spacing:16) {
+                if templateCategory == .mine && StudioSavedPreset.library(templateLibrary,legacy:savedTemplate).isEmpty {
+                    Text(studioText("暂无已存模板","No saved templates")).font(.subheadline)
+                        .foregroundStyle(.secondary).padding(.top,40)
+                }
+                LazyVGrid(columns:[GridItem(.flexible(),spacing:14),GridItem(.flexible())],alignment:.center,spacing:16) {
                     if templateCategory == .all,let preferred=try? JSONDecoder().decode(MomentTemplate.self,from:preferredTemplate),preferred.valid,(!isMonth || request.month?.recipe(preferred) != nil) {
                         creationTemplateCard(preferred,title:studioText("默认模板","Default template"),id:"default")
                     }
@@ -1488,7 +1492,7 @@ struct JournalNewPageImportFlow:View {
                         }
                     }
                 }.padding(16)
-            }
+            }.id(templateCategory)
         }.background(sheetSurface)
     }
 
@@ -1539,7 +1543,8 @@ struct JournalNewPageImportFlow:View {
             VStack(spacing:8) {
                 creationTemplateArt(actual,withSelection:direct,catalogSample:!direct && !isMonth && id==candidate.catalogID,
                     sharedPlan:slotPlan,planWasComputed:true)
-                Text(title).font(.subheadline.weight(.medium))
+                    .frame(maxWidth:.infinity)
+                Text(title).font(.subheadline.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
                 if direct,let slotPlan,slotPlan.incoming.count<mediaCount {
                     let extra=mediaCount-slotPlan.incoming.count
                     Text(studioText("入页 \(slotPlan.incoming.count) · 素材区 \(extra)",
@@ -1552,7 +1557,7 @@ struct JournalNewPageImportFlow:View {
 
     private var templateCandidates:[MomentTemplate] {
         let amount=preparedTemplateCount
-        let raw=MomentTemplate.catalog()
+        let raw=MomentTemplate.gallery()
         let catalog=isMonth ? raw.compactMap{request.month?.recipe($0)}:raw
         guard amount>0,!isMonth else{return catalog}
         let originals=ordered.entries.keys.sorted()
@@ -1639,7 +1644,7 @@ struct JournalNewPageImportFlow:View {
             previousByID[entry.key].map{(entry.value,$0)}
         })
         let filled=planned ? (Array(incoming.keys)+Array(previous.keys)).sorted():
-            Array(0..<min(recipe.capacity,31)).filter{recipe.noelID == nil && recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
+            Array(0..<min(recipe.capacity,31)).filter{recipe.timePrint == nil && recipe.noelID == nil && recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
         // Resolve media type after applying the same permutation as commit.
         // "Use original" can appear next to true cutouts in the same batch.
         let subjects=styleFromSubjects ? selectedSubjectMedia:[]
@@ -1692,7 +1697,7 @@ struct JournalNewPageImportFlow:View {
             } else if !planned {
                 Image(index%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
             }
-        }.clipShape(RoundedRectangle(cornerRadius:10))
+        }.clipShape(RoundedRectangle(cornerRadius:catalogSample ? 14:10,style:.continuous))
     }
 
     private var existingPages:some View {

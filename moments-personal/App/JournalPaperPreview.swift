@@ -119,7 +119,7 @@ struct JournalStaticCanvas: View {
     }
 
     var body: some View {
-        let visible=Self.visibleItems(page.items,board:board,height:visibleHeight)
+        let visible=Self.visibleItems(page.visiblePrintItems,board:board,height:visibleHeight)
         let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
         let readerTiers=readerResolution.map{NotebookReaderImageBudget.tiers(visible,unit:board.unit,scale:readerDisplayScale,allowDetail:$0 == .detail)} ?? [:]
         let activeIDs:Set<UUID> = playForeground && !rasterGrade ? JournalPlaybackBudget.foregroundIDs(page,surface:playbackSurface,visibleIDs:Set(visible.map(\.id))) : []
