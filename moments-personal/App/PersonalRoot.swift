@@ -6748,6 +6748,7 @@ struct PersonalRoot: View {
                     resetTransform()
                     objectMoveSession=ObjectMoveSession(day:day,revision:store.manifestRevision,original:original,board:board,center:center,
                         bounds:bounds,paperSize:size,guides:PaperAlignment.Guides(paper:CGRect(origin:.zero,size:size),peers:peers),page:page)
+                    paperTouches.claimObjectDrag()
                     transformOwner=layer.id;selection=layer.id
                 }
                 guard let session=objectMoveSession,session.original.id == layer.id,session.day == day,session.revision==store.manifestRevision else { return }
@@ -6818,7 +6819,7 @@ struct PersonalRoot: View {
                 }
             }
         let handleDoubleTap = {
-            guard !paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true else { return }
+            guard !paperTouches.objectDragClaimed,!paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true else { return }
             if layer.isText {
                 if editing {beginInline(layer,day:day)}
             }
@@ -6828,7 +6829,7 @@ struct PersonalRoot: View {
         }
         let handleSingleTap = {
             if notebookReaderSession && !editing { beginNotebookReaderEdit(day); return }
-            guard editing,capture.route == .paper(day),store.displayPage(day).items.contains(where:{$0.id==layer.id}),!paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true,
+            guard !paperTouches.objectDragClaimed,editorSession.cropOriginal==nil,editing,capture.route == .paper(day),store.displayPage(day).items.contains(where:{$0.id==layer.id}),!paperTouches.blocked,!paperPinching,editorSession.editorInspector?.isErase != true,
                   transformOwner==nil,!objectGestureActive,!objectHandleActive else{return}
             selectDirectObject(layer.id,day:day)
             if layer.isEmptyPhotoFrame && selection==layer.id {emptyTarget=StickerTarget(day:day,item:layer)}
@@ -6848,7 +6849,7 @@ struct PersonalRoot: View {
         }
         let bodyGesture:AnyGesture<Void>
         if editing && layer.locked != true && editorSession.editorInspector?.isErase != true {
-            bodyGesture=AnyGesture(transform.exclusively(before:tap).map { _ in () })
+            bodyGesture=AnyGesture(transform.simultaneously(with:tap).map { _ in () })
         } else {bodyGesture=tap}
         var visibleLayer=layer
         if comparingPhotoID==layer.id && layer.isPhoto {
@@ -6857,24 +6858,26 @@ struct PersonalRoot: View {
         let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:editorSession.editorInspector?.isErase != true && (motionPreviewLayerID==layer.id || (layer.decorationMotion?.systemPreset != nil && chosen && !palette)) && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && selection==layer.id && editorSession.editorInspector?.isErase == true)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
-            // Movie/cutout renderers are intentionally non-interactive. A stable
-            // sibling hit surface keeps the object selectable across frame swaps.
-            .background {Color.clear.contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))}
-            .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
-            // Holding a dynamic object previews its own motion. This is
-            // simultaneous with the body drag: a moving finger still edits,
-            // while a stationary hold never changes the persisted layer.
-            .simultaneousGesture(
-                LongPressGesture(minimumDuration:0.35,maximumDistance:12)
-                    .updating($motionPreviewLayerID) { value,state,_ in
-                        state = value && !paperTouches.blocked && !paperPinching && !reduceMotion && capture.held==nil ? layer.id:nil
-                    },
-                including:editing && layer.locked != true &&
-                    (layer.photoMovie != nil || layer.dynamicSticker != nil || layer.decorationMotion != nil) ? .all:.none
-            )
-            // Artwork owns its body drag; corner handles are separate overlay
-            // siblings so their higher-priority gestures remain independent.
-            .highPriorityGesture(bodyGesture)
+            // Bind recognizers to an invariant front plane. Movie views and
+            // reveal effects may swap or disable their own rendered subtree.
+            .allowsHitTesting(false)
+            .overlay {
+                Color.clear.contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
+                    // Holding a dynamic object previews its own motion. This is
+                    // simultaneous with the body drag: a moving finger still edits,
+                    // while a stationary hold never changes the persisted layer.
+                    .simultaneousGesture(
+                        LongPressGesture(minimumDuration:0.35,maximumDistance:12)
+                            .updating($motionPreviewLayerID) { value,state,_ in
+                                state = value && !paperTouches.blocked && !paperPinching && !reduceMotion && capture.held==nil ? layer.id:nil
+                            },
+                        including:editing && layer.locked != true &&
+                            (layer.photoMovie != nil || layer.dynamicSticker != nil || layer.decorationMotion != nil) ? .all:.none
+                    )
+                    // Artwork owns its body drag; corner handles are separate overlay
+                    // siblings so their higher-priority gestures remain independent.
+                    .highPriorityGesture(bodyGesture)
+            }
             .overlay {
                 if chosen && !detachedChrome && editorSession.editorInspector?.isErase != true {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
@@ -6892,7 +6895,9 @@ struct PersonalRoot: View {
             .journalRotatedArtwork(size:stamp,angle:angle,scale:objectScale*landing)
             .contentShape(JournalRotatedObjectHitShape(layer:layer,chosen:chosen,size:stamp,angle:angle,scale:objectScale*landing))
             .modifier(EditorObjectDragPosition(presentation:objectDragPresentation,enabled:chosen,center:center)))
-        let tapped=AnyView(positioned
+        let tapped:AnyView
+        if layer.isPrimary {
+            tapped=AnyView(positioned
             .onLongPressGesture(minimumDuration:0.4) {
                 guard editing,layer.isPrimary,selection != layer.id,!(layer.content ?? "").isEmpty,
                       inlineText==nil,!typing,!paperTouches.blocked,!paperPinching,!objectGestureActive,
@@ -6900,6 +6905,7 @@ struct PersonalRoot: View {
                 selectDirectObject(layer.id,day:day)
             }
             )
+        } else {tapped=positioned}
         let observed = AnyView(tapped.onChange(of: objectGestureActive) { wasActive, active in
                 guard wasActive, !active, transformOwner == layer.id else { return }
                 // onEnded commits synchronously; interruption has no commit.
@@ -7002,13 +7008,14 @@ struct PersonalRoot: View {
                       let next=widthProposal,capture.route == .paper(day),
                       store.displayPage(day).items.contains(old) else{resetTransform();return}
                 var transaction=Transaction(animation:nil);transaction.disablesAnimations=true
-                withTransaction(transaction) {resetTransform();_=changeSticker(next,previous:old,day:day)}
+                withTransaction(transaction) {resetTransform();finishObjectGesture(next,previous:old,day:day)}
             }
         return Image(systemName:"crop").font(.system(size:10,weight:.semibold))
             .foregroundStyle(theme.ink).frame(width:21,height:21).background(theme.tint,in:Circle())
             .frame(width:44,height:44).contentShape(Rectangle()).position(point)
-            .highPriorityGesture(gesture)
-            .onTapGesture {beginEditorCrop(layer,day:day)}
+            .highPriorityGesture(gesture.exclusively(before:TapGesture().onEnded { _ in
+                beginEditorCrop(layer,day:day)
+            }))
             .onChange(of:objectHandleActive){was,active in
                 if was && !active && widthOriginal?.id==layer.id {
                     Task { @MainActor in
@@ -7365,7 +7372,7 @@ struct PersonalRoot: View {
                     guard !paperTouches.blocked,!paperPinching,let old=widthOriginal,let next=widthProposal,
                           old.id==layer.id,capture.route == .paper(day),
                           store.displayPage(day).items.first(where:{$0.id==old.id})==old else{resetTransform();return}
-                    resetTransform();_ = changeSticker(next,previous:old,day:day)
+                    resetTransform();finishObjectGesture(next,previous:old,day:day)
                 })
             .onChange(of:objectHandleActive){was,active in
                 if was && !active && widthOriginal?.id==layer.id {
@@ -8594,6 +8601,25 @@ struct PersonalRoot: View {
     }
 
     private func beginEditorCrop(_ layer: PersonalLayer, day: String,keepingFrame:Bool=false) {
+        guard editing,editorSession.cropOriginal==nil,!paperPinching,!paperTouches.blocked,
+              capture.route == .paper(day) else{return}
+        let id=layer.id, asset=layer.sticker
+        let previousSelection=selection
+        // Let SwiftUI finish dispatching the handle tap before removing the
+        // handle tree. Resolve the current layer after any pending drag save.
+        Task { @MainActor in
+            guard editing,capture.route == .paper(day),selection==previousSelection,
+                  editorSession.cropOriginal==nil,!paperPinching,!paperTouches.blocked,
+                  capture.held==nil,transformOwner==nil,!objectHandleActive else{return}
+            flushMediaGesture()
+            guard let current=store.displayPage(day).items.first(where:{$0.id==id}),
+                  current.sticker==asset else{return}
+            openEditorCrop(current,day:day,keepingFrame:keepingFrame)
+        }
+    }
+
+    @inline(never)
+    private func openEditorCrop(_ layer: PersonalLayer, day: String,keepingFrame:Bool) {
         guard layer.isPhoto,!layer.isEmptyPhotoFrame,layer.locked != true,
               commitEditorProposal(day),finishInline(day),
               capture.route == .paper(day),store.displayPage(day).items.contains(layer) else{return}
@@ -8732,7 +8758,9 @@ struct PersonalRoot: View {
 
     private func editorCropSurface(_ layer: PersonalLayer, image: UIImage, board: PaperBoardGeometry,grade:ArtStudioColorGrade?=nil) -> some View {
         EditorRealtimeCropSurface(presentation:realtimePreview,day:editorSession.cropDay,layer:layer) { candidate,window in
-            editorCropArtworkSurface(candidate,image:image,board:board,grade:grade,liveWindow:window)
+            StartupDeferredView {
+                AnyView(editorCropArtworkSurface(candidate,image:image,board:board,grade:grade,liveWindow:window))
+            }
         }
     }
 

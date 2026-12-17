@@ -269,6 +269,7 @@ struct JournalCreationSubmission {
 @MainActor
 struct JournalCreationStickerSelection: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceStickerTransparency
+    @Environment(\.colorScheme) private var stickerScheme
     @ObservedObject var store: PersonalStore
     @Binding var ids: [String]
     let limit: Int
@@ -318,10 +319,13 @@ struct JournalCreationStickerSelection: View {
             collection=id
         } label:{
             Text(name).font(.subheadline.weight(active ? .semibold:.regular))
-                .foregroundStyle(active ? Color.primary:Color.secondary)
+                .foregroundStyle(MomentGlassChrome.foreground(selected:active,darkSurface:stickerScheme == .dark))
                 .lineLimit(1).padding(.horizontal,14).frame(minHeight:34)
-                .background(.thinMaterial,in:Capsule())
-                .overlay {Capsule().strokeBorder(Color.primary.opacity(active ? 0.28:0.04),lineWidth:1)}
+                .background {
+                    MomentGlassCapsule(active:active,tint:store.notebook.spacePalette?.accent.color ?? store.notebook.theme.tint,
+                        control:store.notebook.spacePalette?.control.color ?? Color(uiColor:.systemBackground),
+                        reducedTransparency:reduceStickerTransparency,darkSurface:stickerScheme == .dark)
+                }
                 .frame(minHeight:44).contentShape(Capsule())
         }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected:[])
     }
