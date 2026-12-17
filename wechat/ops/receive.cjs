@@ -9,7 +9,7 @@ async function get(p){
  return r.json()
 }
 ;(async()=>{
- const until=Date.now()+14*60*1000
+ const until=Date.now()+6*60*1000
  while(Date.now()<until){
   const r=await get('contents/wechat/ops/receipt.json?ref=feat%2Fwechat-moments-v1')
   if(r){

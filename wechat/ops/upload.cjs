@@ -8,6 +8,12 @@ async function upload(){
  const pem=process.env.WECHAT_UPLOAD_PRIVATE_KEY
  delete process.env.WECHAT_UPLOAD_PRIVATE_KEY
  if(!pem)throw Error('Missing upload key')
+ const started=Date.now()
+ const elapsed=()=>Math.round((Date.now()-started)/1000)
+ let last='prepare',changed=Date.now(),events=0
+ const mark=stage=>{if(stage!==last){last=stage;changed=Date.now();console.log('wx-stage',stage,'at',elapsed(),'s')}}
+ const beat=setInterval(()=>console.log('wx-elapsed',elapsed(),'s; stage',last,'stageSeconds',Math.round((Date.now()-changed)/1000),'events',events),20000)
+ beat.unref()
  const ci=require('miniprogram-ci')
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'wx-dev-'))
  try{
@@ -15,11 +21,20 @@ async function upload(){
   fs.mkdirSync(projectPath);fs.writeFileSync(privateKeyPath,pem,{mode:0o600})
   fs.cpSync(path.join(root,'client'),path.join(projectPath,'client'),{recursive:true})
   fs.writeFileSync(path.join(projectPath,'project.config.json'),JSON.stringify({...config,appid}))
+  mark('initializing')
   const project=new ci.Project({appid,type:'miniProgram',projectPath,privateKeyPath,ignores:['node_modules/**/*']})
   const version='0.2.'+process.env.GITHUB_RUN_NUMBER
   const sha=process.env.GITHUB_SHA.slice(0,7)
   const desc='Moments V3.3 internal '+sha+' / '+process.env.GITHUB_RUN_ATTEMPT
-  await ci.upload({project,version,desc,robot:1,setting:{es6:true,minify:true},onProgressUpdate:()=>{}})
+  mark('compiling')
+  await ci.upload({project,version,desc,robot:1,useCOS:false,threads:2,setting:{es6:true,minify:true},onProgressUpdate:event=>{
+   events++
+   const name=String(event?.message||event?.name||event?.id||event||'')
+   if(/upload|上传/i.test(name))mark('uploading')
+   else if(/pack|打包/i.test(name))mark('packing')
+   else if(/compil|编译/i.test(name))mark('compiling')
+  }})
+  mark('accepted')
   console.log('WECHAT_DEV_UPLOAD_SUCCESS version='+version+' sha='+sha+' robot=1')
   fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Development version '+version+' · '+sha+' · robot 1. No review or release.\n')
  }finally{fs.rmSync(dir,{recursive:true,force:true})}

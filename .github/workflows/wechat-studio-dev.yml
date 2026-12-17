@@ -6,13 +6,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: moments-wechat-development-upload
-  cancel-in-progress: false
+  group: ${{ contains(github.event.head_commit.message, '[wx:upload]') && 'moments-wechat-development-upload' || github.run_id }}
+  cancel-in-progress: true
 jobs:
   upload:
     if: github.repository == 'EvieHe/moments' && contains(github.event.head_commit.message, '[wx:upload]')
     runs-on: ubuntu-latest
-    timeout-minutes: 24
+    timeout-minutes: 16
     defaults:
       run:
         working-directory: wechat
@@ -37,6 +37,7 @@ jobs:
       - name: Install isolated WeChat compiler
         run: npm install --prefix "$RUNNER_TEMP/wx-ci" --no-audit --no-fund --save-exact miniprogram-ci@2.1.31
       - name: Receive and authenticate private build inputs
+        timeout-minutes: 7
         env:
           GH_TOKEN: ${{ github.token }}
         run: node ops/receive.cjs
@@ -44,7 +45,8 @@ jobs:
         run: |
           node ops/check.cjs
           node --test tests/session.test.cjs
-      - name: Upload development build only
+      - name: Upload development build only (direct)
+        timeout-minutes: 6
         env:
           WECHAT_UPLOAD_PRIVATE_KEY: ${{ secrets.WECHAT_UPLOAD_PRIVATE_KEY }}
           NODE_PATH: ${{ runner.temp }}/wx-ci/node_modules
