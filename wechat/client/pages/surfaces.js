@@ -31,6 +31,11 @@ module.exports={
   this.stop()
   this.rows=[0,1,2].map(key=>({key,d:key-1}))
   this.arrange()
+  // The Timeline single-page surface is read-only; do not depend on Canvas APIs.
+  if(this.data.timelineEntry&&this.incoming){
+   this.original=this.s;this.setData({inbox:true,remoteMode:true,expired:true});this.binding=false
+   return this.refreshRemote()
+  }
   try{
    await layout(this,{loading:true,broken:false})
    const [main,left,right]=await bind(this,['cv1','cv0','cv2'])

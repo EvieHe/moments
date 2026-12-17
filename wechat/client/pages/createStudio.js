@@ -8,10 +8,12 @@ module.exports = function createStudio(){return {
   this.measure()
   if(q.t&&G.templates[+q.t])S.focus(this.s,+q.t)
   this.query=q;this.remoteEpoch=0;this.incoming=q.r||''
+  const scene=wx.getEnterOptionsSync?.()?.scene??wx.getLaunchOptionsSync?.()?.scene
+  this.setData({timelineEntry:!!this.incoming&&scene===1154})
   if(q.v&&q.v!=='1'){this.incoming='';this.query={};this.s=S.empty();this.toast('作品版本暂不支持')}
   this.pressure=()=>this.store.clear()
   wx.onMemoryWarning?.(this.pressure)
-  wx.hideShareMenu?.()
+  this.shareMenu(false)
  },
  ...require('./surfaces'),
  onHide(){this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
@@ -23,6 +25,7 @@ module.exports = function createStudio(){return {
   const changes={cat:s.cat,idx,dots:G.tabs[s.cat].map(i=>i.id),count:t.keys.length,stick:t.stick,paused:s.paused,note:s.note,readyShare:false}
   if(this.data.walls[this.data.wall]!==M.source(s,'wall'+t.id)){changes.wall=wall;changes['walls['+wall+']']=M.source(s,'wall'+t.id)}
   this.setData(changes)
+  this.shareMenu(false)
  },
  toast(notice,canUndo=false){
   clearTimeout(this.noticeTimer);this.setData({notice,canUndo})
@@ -62,6 +65,7 @@ module.exports = function createStudio(){return {
  undo(){S.undo(this.s,S.current(this.s).id);this.setData({notice:''});this.build()},
  edit(){
   if(this.busy||this.exporting)return
+  this.shareMenu(false)
   this.stop()
   this.center().w=S.copy(this.center().w)
   this.setData({editing:true,active:0,notice:'',readyShare:false});this.arrange(0,320);this.paint()

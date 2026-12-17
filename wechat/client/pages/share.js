@@ -1,5 +1,6 @@
 const S=require('../core/session'),M=require('../media/store'),api=require('../core/api')
 const signature=p=>JSON.stringify([p.center().w,p.s.note])
+const usable=w=>!!(w?.ref&&w.expires>Date.now()&&/^[A-Za-z0-9_-]{32}\.[A-Za-z0-9_-]{43}$/.test(w.ref))
 const titles={pending:'审核中',active:'已发布',expired:'已过期',revoked:'已撤回',rejected:'审核未通过'}
 module.exports={
  share(){
@@ -34,8 +35,17 @@ module.exports={
  },
  checkReady(){
   const p=this.publication
-  const ok=!!(p?.ref&&p.expires>Date.now()&&this.center()?.w&&p.key===signature(this)&&!this.data.inbox)
+  const ok=!!(usable(p)&&this.center()?.w&&p.key===signature(this)&&!this.data.inbox&&!this.data.editing)
   this.setData({readyShare:ok})
+  this.shareMenu(ok||!!(this.data.inbox&&usable(this.remoteShare)&&!this.data.expired))
+ },
+ shareMenu(active){
+  if(this.shareMenuActive===active)return
+  this.shareMenuActive=active
+  try{
+   if(active)wx.showShareMenu?.({menus:['shareAppMessage','shareTimeline']})
+   else wx.hideShareMenu?.({menus:['shareAppMessage','shareTimeline']})
+  }catch{}
  },
  async manage(){
   try{
@@ -58,12 +68,20 @@ module.exports={
    this.checkReady();this.toast('已撤回')
   }catch(e){this.toast(e.message||'撤回未完成')}
  },
+ sharePayload(target){
+  const current=this.publication
+  const candidate=target==='work'?this.record:target==='template'?null:this.data.inbox?this.remoteShare:this.data.readyShare&&current?.key===signature(this)?current:null
+  const w=usable(candidate)?candidate:null,id=w?.template??S.current(this.s).id
+  const query='v=1&t='+id+(w?'&r='+encodeURIComponent(w.ref):'')
+  return {title:w?'Moments · 给你的一份作品':'Moments · 做同款',query,imageUrl:M.source(this.s,'wall'+id)}
+ },
  onShareAppMessage(e){
-  const target=e?.target?.dataset?.kind
-  const w=target==='work'?this.record:target==='template'?null:this.data.readyShare?this.publication:null
-  const id=w?.template??S.current(this.s).id
-  const path='/pages/studio?v=1&t='+id+(w?.ref?'&r='+encodeURIComponent(w.ref):'')
-  return {title:w?.ref?'Moments · 给你的一份作品':'Moments · 做同款',path,imageUrl:M.source(this.s,'wall'+id)}
+  const {query,...payload}=this.sharePayload(e?.target?.dataset?.kind)
+  return {...payload,path:'/pages/studio?'+query}
+ },
+ onShareTimeline(){
+  // WeChat opens this exact page in single-page mode; no local draft or tokens.
+  return this.sharePayload()
  },
  async refreshRemote(){
   if(!this.incoming||!this.data.inbox||this.hidden)return
@@ -73,22 +91,27 @@ module.exports={
    const v=await api.resolve(this.incoming)
    if(tk!==this.remoteEpoch||this.hidden||!this.data.inbox)return
    this.s.note=v.note;S.focus(this.s,v.template)
-   if(!this.data.remote){
-    this.sync();this.stop()
+   this.remoteShare={ref:this.incoming,template:v.template,expires:v.until}
+   if(!this.data.remote||this.remoteUntil-Date.now()<25000){
+    const first=!this.data.remote
+    if(first){this.sync();this.stop()}
+    this.remoteUntil=v.until
     this.setData({remote:v.url,note:v.note,loading:false,expired:false,unavailable:''})
-    this.arrange()
+    if(first)this.arrange()
    }
+   this.checkReady()
    this.renewTimer=setTimeout(()=>this.refreshRemote(),20000)
   }catch(e){
    if(tk!==this.remoteEpoch)return
+   this.remoteShare=null;this.remoteUntil=0;this.shareMenu(false)
    this.setData({remote:'',loading:false,expired:true,note:'',unavailable:e.status===410?'作品已撤回或过期':'暂时无法查看 · 点击重试'})
    this.arrange()
   }
  },
  clearRemote(){
-  this.remoteEpoch++;clearTimeout(this.renewTimer)
+  this.remoteEpoch++;clearTimeout(this.renewTimer);this.remoteShare=null;this.remoteUntil=0;this.shareMenu(false)
   this.setData({remote:'',unavailable:'',expired:false})
  },
  retryRemote(){this.clearRemote();this.refreshRemote()},
- videoError(){this.setData({remote:'',expired:true,unavailable:'播放中断 · 点击重试'})}
+ videoError(){this.remoteShare=null;this.remoteUntil=0;this.shareMenu(false);this.setData({remote:'',expired:true,unavailable:'播放中断 · 点击重试'})}
 }

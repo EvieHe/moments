@@ -135,3 +135,28 @@ test('original GIF file chooser maps real file entry without treating it as vide
  const r=await A.chooseFiles(M,30,true)
  assert.deepEqual(r.tempFiles[0],{name:'motion.GIF',path:'wxfile://fixture',size:10,tempFilePath:'wxfile://fixture',fileType:'image'})
 })
+
+test('share payload carries only active work reference; template and expired work cannot expose it',async t=>{
+ const p=boot(t,()=>[{node},null,null])
+ p.store.prepare=async()=>({});p.paint=()=>{};await p.onReady()
+ const ref='a'.repeat(32)+'.'+'b'.repeat(43)
+ p.publication={ref,expires:Date.now()+100000,template:0,key:JSON.stringify([p.center().w,p.s.note])}
+ p.checkReady();assert(p.data.readyShare)
+ assert.equal(p.onShareTimeline().query,'v=1&t=0&r='+ref)
+ assert.equal(p.onShareAppMessage({target:{dataset:{kind:'template'}}}).path,'/pages/studio?v=1&t=0')
+ p.publication.expires=Date.now()-1
+ assert.equal(p.onShareTimeline().query,'v=1&t=0')
+ p.data.inbox=true;p.remoteShare={ref,template:3,expires:Date.now()+100000}
+ assert.equal(p.onShareAppMessage().path,'/pages/studio?v=1&t=3&r='+ref)
+ p.clearRemote();assert(!p.onShareTimeline().query.includes('&r='))
+})
+
+test('timeline single-page incoming can render state without creating a Canvas',async t=>{
+ const p=boot(t,()=>{throw Error('Canvas must not gate timeline receive')})
+ const ref='a'.repeat(32)+'.'+'b'.repeat(43)
+ p.incoming=ref;p.data.timelineEntry=true
+ let called=0;p.refreshRemote=async()=>{called++}
+ await p.onReady()
+ assert.equal(called,1);assert.equal(p.data.inbox,true);assert.equal(p.data.remoteMode,true)
+ assert.equal(p.binding,false)
+})

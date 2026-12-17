@@ -11,17 +11,18 @@ function gesture(t){
 }
 module.exports={
  measure(){
-  const a=wx.getWindowInfo?wx.getWindowInfo():wx.getSystemInfoSync(),cap=wx.getMenuButtonBoundingClientRect()
+  const a=wx.getWindowInfo?wx.getWindowInfo():wx.getSystemInfoSync();let cap={}
+  try{cap=wx.getMenuButtonBoundingClientRect?.()||{}}catch{}
   this.width=a.windowWidth;this.height=a.windowHeight
-  this.top=cap.top>0?cap.top-3:a.statusBarHeight+3
+  this.top=cap.top>0?cap.top-3:(a.statusBarHeight||0)+3
   this.bottom=Math.max(20,a.screenHeight-(a.safeArea?.bottom||a.screenHeight))
   this.size=Math.max(100,Math.min(this.width*.755,(this.height-this.top-this.bottom-198)*.537,490))
   this.setData({top:this.top,right:cap.left>0?this.width-cap.left+6:102,bottom:this.bottom})
  },
  arrange(v=0,ms=0){
-  const {full,picker,editing,inbox}=this.data
+  const {full,picker,editing,inbox,timelineEntry}=this.data
   const w=full?this.width:this.size,h=full?Math.max(this.height,w*16/9):w*16/9
-  this.cy=full?this.height/2:picker?(this.height-this.sheetH+this.top)/2:inbox?(this.height+this.top-this.bottom-66)/2:(this.height+this.top-this.bottom+11)/2
+  this.cy=timelineEntry?(this.height-48)/2:full?this.height/2:picker?(this.height-this.sheetH+this.top)/2:inbox?(this.height+this.top-this.bottom-66)/2:(this.height+this.top-this.bottom+11)/2
   const scale=picker?Math.max(.22,Math.min(.94,(this.height-this.sheetH-this.top-14)/h)):1
   this.gap=w*(full?1:1.03)
   const cards=this.rows.map(({key,d})=>{
@@ -29,7 +30,7 @@ module.exports={
    const valid=!d||this.rows[key].w?.id===S.current(this.s,d).id
    const alpha=!valid?0:editing||picker||inbox?Number(!d):full?1-far:Math.max(0,1-.4*u-.61*far)
    const x=r*this.gap,y=full?0:u*w*.044
-   const style='width:'+w+'px;height:'+h+'px;left:'+((this.width-w)/2)+'px;top:'+(this.cy-h/2-(full?0:this.top+45))+'px;opacity:'+alpha+';z-index:'+Math.round(20-10*Math.abs(r))+';border-radius:'+(full?0:w*.09)+'px;transition:'+(ms?'all '+ms+'ms cubic-bezier(.2,.79,.15,1)':'none')+';transform:translate3d('+x+'px,'+y+'px,'+(full?0:-u*88)+'px) rotateY('+(full?0:-Math.sign(r)*17*u)+'deg) rotateZ('+(full?0:r*1.5)+'deg) scale('+scale*(1-(full?0:.12*u))+')'
+   const style='width:'+w+'px;height:'+h+'px;left:'+((this.width-w)/2)+'px;top:'+(this.cy-h/2-(full||timelineEntry?0:this.top+45))+'px;opacity:'+alpha+';z-index:'+Math.round(20-10*Math.abs(r))+';border-radius:'+(full?0:w*.09)+'px;transition:'+(ms?'all '+ms+'ms cubic-bezier(.2,.79,.15,1)':'none')+';transform:translate3d('+x+'px,'+y+'px,'+(full?0:-u*88)+'px) rotateY('+(full?0:-Math.sign(r)*17*u)+'deg) rotateZ('+(full?0:r*1.5)+'deg) scale('+scale*(1-(full?0:.12*u))+')'
    return {key,main:!d,style}
   })
   this.setData({cards})
@@ -128,7 +129,7 @@ module.exports={
    return this.build(false,d)
   }
   this.epoch++
-  this.stop();this.busy=true;this.setData({readyShare:false})
+  this.stop();this.busy=true;this.setData({readyShare:false});this.shareMenu(false)
   this.arrange(-d,420)
   this.turnTimer=setTimeout(()=>{
    if(this.dead)return
@@ -143,7 +144,7 @@ module.exports={
  },
  local(a){return [(a.x-this.width/2)*600/this.size+300,(a.y-this.cy)*600/this.size+400]},
  start(e){
-  if(this.busy||this.data.sheet||this.exporting||!e.touches.length||this.data.expired)return
+  if(this.busy||this.data.timelineEntry||this.data.sheet||this.exporting||!e.touches.length||this.data.expired)return
   const a=gesture(e.touches)
   this.drag={...a,time:Date.now(),max:0}
   if(this.data.editing&&e.touches.length===1){
