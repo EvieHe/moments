@@ -17,7 +17,7 @@ Page({
   const q=wx.createSelectorQuery().in(this)
   for(const id of ['cv0','cv1','cv2','output','encoder'])q.select('#'+id).fields({node:true})
   q.exec(async a=>{
-   if(!a[0]?.node)return this.setData({broken:true})
+   if(!a||![0,1,2,3].every(i=>a[i]?.node))return this.setData({broken:true})
    this.rows=a.slice(0,3).map(({node:cv},key)=>{
     cv.width=720;cv.height=1280
     return {cv,key,d:key-1}
@@ -31,7 +31,7 @@ Page({
    if(this.query.t&&G.templates[+this.query.t])this.pick()
   })
  },
- onHide(){this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
+ onHide(){this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
  onShow(){this.hidden=false;if(this.rows){if(this.incoming&&this.data.inbox)this.refreshRemote();else this.play();this.poll(0)}},
  onUnload(){this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
  onResize(){if(this.rows){this.measure();this.arrange()}},
@@ -47,6 +47,7 @@ Page({
   this.noticeTimer=setTimeout(()=>this.setData({notice:''}),3100)
  },
  close(){
+  if(this.exporting&&this.data.title==='提交审核')return
   this.ticket++;this.previewId++;this.processing=false
   this.setData({sheet:'',picker:false,mark:'',hint:''})
   this.arrange(310);this.play()
@@ -86,7 +87,7 @@ Page({
  swap(){this.target=-1;this.chosen=[];this.review=null;this.setData({sheet:'swap'});this.grid()},
  doneEdit(){S.apply(this.s,this.center().w);this.cancelEdit()},
  cancelEdit(){this.setData({editing:false});this.arrange(300);this.build()},
- receive(){this.original=this.s;this.guestState=null;this.setData({inbox:true,guest:false});this.build(true)},
+ receive(){if(this.data.guest)return this.back();this.original=this.s;this.guestState=null;this.setData({inbox:true,guest:false});this.build(true)},
  visit(direct){
   if(this.incoming)this.clearRemote()
   const incoming=S.current(this.s)
@@ -116,6 +117,7 @@ Page({
  downloads(){if(!this.busy)this.menu('导出',[['png','图片','PNG　1080 × 1920'],['gif','动图','GIF　450 × 800'],['mp4','视频','720 × 1280'],['receive','好友预览','仅本机']],this.warning())},
  async save(type){
   if(this.exporting)return
+  if(this.lastGif)try{wx.getFileSystemManager().unlinkSync(this.lastGif)}catch{}
   this.lastGif=null
   const w=S.copy(this.center().w),tk=++this.ticket
   this.stop();this.exporting=true
@@ -123,7 +125,7 @@ Page({
   try{
    const filePath=await require('../media/output').output(this,w,type==='publish'?'mp4':type,percent=>this.setData({percent}),()=>this.ticket===tk)
    if(tk!==this.ticket)return
-   if(type==='publish')return await this.upload(filePath,w)
+   if(type==='publish'){this.setData({title:'提交审核'});return await this.upload(filePath,w)}
    if(type==='gif'){
     this.lastGif=filePath
     await M.call('showShareImageMenu',{path:filePath});return

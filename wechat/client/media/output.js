@@ -72,7 +72,7 @@ async function output(page,w,type,progress,active){
   }
   check()
   if(gif){
-   const path=wx.env.USER_DATA_PATH+'/moments-'+Date.now()+'.gif'
+   const path=wx.env.USER_DATA_PATH+'/m33-gif-'+Date.now()+'.gif'
    wx.getFileSystemManager().writeFileSync(path,g.finish());return path
   }
   const result=await event(rec,'stop',()=>rec.stop());started=false

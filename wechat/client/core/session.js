@@ -31,7 +31,7 @@ function assign(w,chosen,index){
  return assignment(w,templates[w.id],chosen,index)
 }
 function summary(s,w){
- const keys=w.p.map(p=>p.k),real=keys.filter(k=>s.assets[k]),used=new Set(real.map(k=>s.assets[k].parent||k))
+ const keys=w.p.map(p=>p.k),real=keys.filter(k=>s.assets[k]&&(!s.assets[k].parent||s.assets[s.assets[k].parent])),used=new Set(real.map(k=>s.assets[k].parent||k))
  return {sample:keys.length-real.length,repeat:real.length-used.size,unused:s.pool.filter(k=>!used.has(k)).length}
 }
 function ticket(){

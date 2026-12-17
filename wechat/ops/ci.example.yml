@@ -1,0 +1,25 @@
+# Example only. No repository-level workflow installed.
+name: Moments server candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/feat/wechat-moments-v1'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: bash ops/build-stage.sh "$GITHUB_SHA"
+        working-directory: wechat
+      - uses: actions/upload-artifact@v4
+        with:
+          name: staging-server
+          path: wechat/dist/
+          retention-days: 3

@@ -14,8 +14,15 @@ function load(c,path){
   i.src=path
  })
 }
-function tmp(c,type='png'){
- return call('canvasToTempFilePath',{canvas:c,fileType:type,quality:.97,destWidth:c.width,destHeight:c.height}).then(a=>a.tempFilePath)
+async function tmp(c,type='png'){
+ try{return await call('canvasToTempFilePath',{canvas:c,fileType:type,quality:.97,destWidth:c.width,destHeight:c.height}).then(a=>a.tempFilePath)}catch(e){
+  if(!c.toDataURL)throw e
+  const url=c.toDataURL(type==='jpg'?'image/jpeg':'image/png',.97)
+  if(!url.startsWith('data:image/'))throw e
+  const p=wx.env.USER_DATA_PATH+'/m33-proxy-'+Date.now()+'-'+Math.random().toString(36).slice(2)+'.'+type
+  wx.getFileSystemManager().writeFileSync(p,wx.base64ToArrayBuffer(url.split(',')[1]))
+  return p
+ }
 }
 const scale=(W,H,limit)=>{const f=Math.min(1,limit/Math.max(W,H));return [Math.max(1,Math.round(W*f)),Math.max(1,Math.round(H*f))]}
 function alpha(c){
@@ -84,4 +91,12 @@ function makeStore(){
  }
  return {prepare,clear:()=>{cache.clear();tracks.clear()}}
 }
-module.exports={makeStore,source,still,ingest,tmp,load,alpha,canvas,call,scale,builtIn}
+function cleanTemporary(){
+ try{
+  const fs=wx.getFileSystemManager(),root=wx.env.USER_DATA_PATH
+  for(const name of fs.readdirSync(root)){
+   if(/^m33-(?:proxy|pair|gif)-/.test(name))try{fs.unlinkSync(root+'/'+name)}catch{}
+  }
+ }catch{}
+}
+module.exports={cleanTemporary,makeStore,source,still,ingest,tmp,load,alpha,canvas,call,scale,builtIn}

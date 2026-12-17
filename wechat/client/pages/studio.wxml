@@ -28,7 +28,7 @@
  <view class="dots" style="bottom:{{bottom+64}}px">
   <text wx:if="{{inbox}}" class="note">{{note}}</text>
   <text wx:elif="{{editing}}">{{active+1}} / {{count}}</text>
-  <view wx:else wx:for="{{dots}}" wx:key="*this" class="{{index===idx?'on':''}}"/>
+  <block wx:else><view wx:for="{{dots}}" wx:key="*this" class="{{index===idx?'on':''}}"/></block>
  </view>
  <view class="footer" style="bottom:{{bottom}}px">
   <block wx:if="{{inbox}}">

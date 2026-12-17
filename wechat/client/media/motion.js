@@ -39,14 +39,14 @@ async function ingest(entry,key,wantLive,M){
  let path=entry.tempFilePath
  const kind=detect(await file(path,0,16))
  let still,live=false
- if(kind==='image'&&wantLive){
+ if((kind==='image'||entry.videoTempFilePath)&&wantLive){
   const paired=entry.videoTempFilePath||entry.livePhotoVideoPath
   if(paired){still=path;path=paired}
   else{
    if(entry.size>48*1024*1024)fail('实况文件过大')
    const bytes=await file(path),pos=embedded(bytes)
    if(pos<0)fail('未获取实况运动段，可从相册另选短视频')
-   still=path;path=wx.env.USER_DATA_PATH+'/moment-'+Date.now()+key+'.mp4'
+   still=path;path=wx.env.USER_DATA_PATH+'/m33-pair-'+Date.now()+key+'.mp4'
    io().writeFileSync(path,bytes.slice(pos))
   }
   live=true

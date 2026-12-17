@@ -58,6 +58,22 @@ module.exports={
  examples(){const t=S.current(this.s);this.chosen=S.orderFor(t).map(i=>t.keys[i]);this.grid()},
  album(){return this.importFiles(false)},
  live(){return this.importFiles(true)},
+ async pair(){
+  if(this.processing||this.s.pool.length>=30)return this.toast('本次最多选 30 份素材')
+  const tk=++this.ticket
+  this.processing=true
+  try{
+   const entry=await require('../media/pair').choose(M,require('../media/motion').file)
+   if(tk!==this.ticket)return
+   const a=await M.ingest(entry,'u'+(++this.serial),true)
+   if(tk!==this.ticket)return
+   S.append(this.s,[a]);this.chosen=[...this.chosen,a.key].slice(-this.data.limit)
+   this.processing=false
+   if(this.data.limit===1)return this.accept()
+   this.grid()
+  }catch(e){if(tk===this.ticket&&!/cancel/.test(e.errMsg||''))this.toast(e.message||'配对文件读取失败')}
+  finally{if(tk===this.ticket)this.processing=false}
+ },
  async importFiles(live){
   if(this.processing)return
   const room=30-this.s.pool.length
@@ -78,6 +94,12 @@ module.exports={
    if(tk!==this.ticket)return
    S.append(this.s,added)
    if(errors.length)this.toast(errors.length+' 项失败 · '+errors[0])
+   if(live&&!added.length&&errors.length){
+    this.grid()
+    const result=await M.call('showModal',{title:'没有取得可播放的实况',content:'也可从聊天文件选择同名照片与 MOV，或未压缩的 LIVP。普通短视频请从相册导入。',confirmText:'选文件'})
+    if(tk===this.ticket&&result.confirm){this.processing=false;return this.pair()}
+    return
+   }
    this.chosen=[...this.chosen,...added.map(x=>x.key)].slice(0,this.data.limit)
    if(added.length&&this.data.limit===1){this.chosen=[added[0].key];this.processing=false;return this.accept()}
    this.grid()

@@ -1,0 +1,22 @@
+[Unit]
+Description=Moments isolated staging
+After=network-online.target
+[Service]
+User=moments-stage
+Group=moments-stage
+EnvironmentFile=/etc/moments/stage.env
+WorkingDirectory=/srv/moments-stage/current
+ExecStart=/usr/bin/node server/main.cjs
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+StateDirectory=moments-stage
+ReadWritePaths=/var/lib/moments-stage
+MemoryMax=1200M
+TasksMax=96
+[Install]
+WantedBy=multi-user.target

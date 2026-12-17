@@ -1,1 +1,1 @@
-App({})
+App({onLaunch(){require('./media/store').cleanTemporary()}})
