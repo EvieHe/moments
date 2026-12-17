@@ -58,3 +58,16 @@ test('packs stay bounded and reconstruct original model and all 60 atlas cells',
   assert.equal(meta.width,1600);assert.equal(meta.height,960);assert.ok(meta.hasAlpha)
  }
 })
+
+test('raw GIF ingest validates full timeline and keeps original; static image is not Live Photo',async()=>{
+ const {createCanvas}=require('@napi-rs/canvas'),{ingest}=require('../client/media/motion')
+ const raw=fs.readFileSync('client/art/sampleGif.gif'),png=Buffer.alloc(20)
+ global.wx={createOffscreenCanvas:({width,height})=>createCanvas(width,height),getFileSystemManager:()=>({readFile(o){
+  const b=o.filePath==='sample.gif'?raw:png
+  o.success({data:Uint8Array.from(b.subarray(o.position,o.length?o.position+o.length:undefined)).buffer})
+ }})}
+ const result=await ingest({tempFilePath:'sample.gif',size:raw.length},'u1',false,{tmp:async()=> 'proxy.png',alpha:()=>true})
+ assert.equal(result.path,'sample.gif');assert.equal(result.motion,'gif');assert.equal(result.duration,1.17);assert.equal(result.sticker,true)
+ await assert.rejects(ingest({tempFilePath:'photo.png',size:20},'u2',true,{}),/未获取实况运动段/)
+ await assert.rejects(ingest({tempFilePath:'photo.png',livePhotoVideoPath:'photo.png'},'u2',true,{}),/有效的实况/)
+})

@@ -124,3 +124,14 @@ test('privacy failure diagnostics preserve the exact native code and read-only c
  assert.match(d,/112/);assert.match(d,/trial/);assert.match(d,/需要用户授权/)
  assert.match(A.message({errMsg:'chooseMedia:fail appid privacy api banned'}),/I6/)
 })
+
+test('original GIF file chooser maps real file entry without treating it as video',async()=>{
+ const A=require('../client/media/album')
+ global.wx={chooseMessageFile:()=>{}}
+ const M={call:async(name,opts)=>{
+  assert.equal(name,'chooseMessageFile');assert.equal(opts.count,9);assert(opts.extension.includes('gif'));assert(!opts.extension.includes('mov'))
+  return {tempFiles:[{name:'motion.GIF',path:'wxfile://fixture',size:10}]}
+ }}
+ const r=await A.chooseFiles(M,30,true)
+ assert.deepEqual(r.tempFiles[0],{name:'motion.GIF',path:'wxfile://fixture',size:10,tempFilePath:'wxfile://fixture',fileType:'image'})
+})

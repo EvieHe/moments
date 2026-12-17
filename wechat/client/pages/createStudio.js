@@ -93,13 +93,14 @@ module.exports = function createStudio(){return {
   this.build()
  },
  warning(){
-  const {sample,repeat,unused}=S.summary(this.s,this.center().w)
-  return [sample&&sample+' 格为示例',repeat&&repeat+' 格重复',unused&&unused+' 项未使用'].filter(Boolean).join(' · ')
+  const {sample,empty,repeat,unused}=S.summary(this.s,this.center().w)
+  return [sample&&sample+' 格为示例',empty&&empty+' 格留空',repeat&&repeat+' 格重复',unused&&unused+' 项未使用'].filter(Boolean).join(' · ')
  },
  ...require('./share'),
  downloads(){if(!this.busy)this.menu('导出',[['png','图片','PNG　1080 × 1920'],['gif','动图','GIF　450 × 800'],['mp4','视频','720 × 1280'],['receive','好友预览','仅本机']],this.warning())},
  async save(type){
   if(this.exporting||this.busy)return
+  if(type==='publish'){const counts=S.summary(this.s,this.center().w);if(!require('../core/api').online||counts.sample||!counts.real)return this.toast('请完成个人作品后再发布')}
   if(this.lastGif)try{wx.getFileSystemManager().unlinkSync(this.lastGif)}catch{}
   this.lastGif=null
   const w=S.copy(this.center().w),tk=++this.ticket

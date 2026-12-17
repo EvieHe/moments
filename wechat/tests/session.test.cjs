@@ -40,3 +40,14 @@ test('repeat is explicit; remove pool keeps drafts and undo references intact',(
  assert.deepEqual(S.work(s),filled);S.undo(s,5);assert.deepEqual(S.work(s),first)
  assert.equal(S.removeFromPool(s,'missing'),false)
 })
+
+test('batch personal fill clears only unused sample slots; no demo leak or lost personal edits',()=>{
+ const s=S.empty();S.focus(s,5)
+ S.append(s,[{key:'u1'},{key:'u2'}]);const sample=S.work(s)
+ const w=S.assign(sample,['u1'],-1,{clearSample:k=>!!k&&!s.assets[k]})
+ assert.equal(S.summary(s,w).empty,11);assert.equal(S.summary(s,w).sample,0)
+ assert.equal(S.summary(s,w).real,1)
+ const withSecond=S.assign(w,['u2'],3)
+ const edit=S.assign(withSecond,['u1'],-1,{clearSample:k=>!!k&&!s.assets[k]})
+ assert.equal(edit.p[3].k,'u2');assert.equal(S.summary(s,edit).sample,0)
+})

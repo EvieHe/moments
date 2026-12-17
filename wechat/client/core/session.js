@@ -36,9 +36,11 @@ function removeFromPool(s,key){
  s.pool=s.pool.filter(k=>k!==key)
  return true
 }
+function personal(s,k){return !!(k&&s.assets[k]&&(!s.assets[k].parent||s.assets[s.assets[k].parent]))}
 function summary(s,w){
- const keys=w.p.map(p=>p.k),real=keys.filter(k=>s.assets[k]&&(!s.assets[k].parent||s.assets[s.assets[k].parent])),used=new Set(real.map(k=>s.assets[k].parent||k))
- return {sample:keys.length-real.length,repeat:real.length-used.size,unused:s.pool.filter(k=>!used.has(k)).length}
+ const keys=w.p.map(p=>p.k),real=keys.filter(k=>personal(s,k)),used=new Set(real.map(k=>s.assets[k].parent||k))
+ const empty=keys.filter(k=>!k).length
+ return {sample:keys.length-real.length-empty,empty,real:real.length,repeat:real.length-used.size,unused:s.pool.filter(k=>!used.has(k)).length}
 }
 function ticket(){
  let id=0
@@ -52,4 +54,4 @@ function fit(p,b,st,asset,dx,dy,ratio,fx=0,fy=0){
  p.y=clamp(fy+(p.y-fy)*z/p.z+dy,st?b.h*.6:Math.max(0,(asset.height*scale-b.h)/2))
  p.z=z
 }
-module.exports={empty,current,focus,work,apply,reset,undo,append,removeFromPool,assign,summary,ticket,fit,copy,fresh,orderFor}
+module.exports={empty,current,focus,work,apply,reset,undo,append,removeFromPool,assign,personal,summary,ticket,fit,copy,fresh,orderFor}

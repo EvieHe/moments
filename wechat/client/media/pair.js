@@ -62,6 +62,6 @@ async function choose(M,read){
   path=pair.photo.path;videoPath=pair.video.path
   validate(await read(path),await read(videoPath))
  }
- return {tempFilePath:path,videoTempFilePath:videoPath,fileType:'image'}
+ return {tempFilePath:path,videoTempFilePath:videoPath,fileType:'image',pairSource:'manual-pair'}
 }
 module.exports={validate,match,livp,choose}

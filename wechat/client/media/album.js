@@ -41,4 +41,11 @@ async function details(M,e){
  const code=e?.errno??e?.errCode
  return [message(e),safe,code!=null?'微信错误码：'+code:'','隐私状态：'+privacy,version].filter(Boolean).join('\n')
 }
-module.exports={choose,cancelled,message,details}
+async function chooseFiles(M,room,sticker){
+ if(!wx.chooseMessageFile)throw Error('当前微信不支持聊天文件选择')
+ const extension=['gif','png','jpg','jpeg','webp','heic','heif','GIF','PNG','JPG','JPEG','WEBP','HEIC','HEIF']
+ if(!sticker)extension.push('mov','mp4','MOV','MP4')
+ const result=await M.call('chooseMessageFile',{count:Math.min(9,room),type:'file',extension})
+ return {tempFiles:(result.tempFiles||[]).map(f=>({...f,tempFilePath:f.path,fileType:/\.(mov|mp4)$/i.test(f.name)?'video':'image'}))}
+}
+module.exports={choose,chooseFiles,cancelled,message,details}

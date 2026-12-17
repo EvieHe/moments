@@ -24,7 +24,7 @@ module.exports={
    const a=G.boxes(t.id)[this.target],p=this.center().w.p[this.target],st=t.stick
    mark='left:'+((a.x+(st?p.x:0))/6)+'%;top:'+((a.y+G.Y+(st?p.y:0))*100/G.H)+'%;width:'+a.w*(st?p.z:1)/6+'%;height:'+a.h*(st?p.z:1)*100/G.H+'%;transform:translate(-50%,-50%) rotate('+(a.angle||0)+'deg)'
   }
-  if(selected&&selected<limit)hint+=' '+(t.stick&&this.repeatFill?'循环填满 '+limit+' 格':'按顺序填入 '+selected+' 格，其余保留')
+  if(selected&&selected<limit)hint+=' '+(t.stick&&this.repeatFill?'循环填满 '+limit+' 格':'按顺序填入 '+selected+' 格'+(this.sampleMode?'，其余保留':'，未填示例留空'))
   if(!review&&!swap)hint+=(hint?' · ':'')+(this.sampleMode?'示例素材，不计入素材池':this.s.pool.length+'/30 · 长按移出')
   const gridH=Math.max(85,Math.min(this.height*.266,Math.ceil(keys.length/4)*((Math.min(this.width,490)-38)/4+5)))
   const canRepeat=!swap&&t.stick&&limit>1
@@ -36,8 +36,9 @@ module.exports={
   clearTimeout(this.previewTimer);this.previewId++
   if(!swap)this.previewTimer=setTimeout(()=>this.preview(),70)
  },
+ fillOptions(){return {repeat:this.repeatFill,clearSample:!this.sampleMode&&this.chosen.length?k=>!!k&&!S.personal(this.s,k):undefined}},
  async preview(){
-  const v=++this.previewId,r=this.center(),w=S.assign(r.w,this.chosen,this.target,{repeat:this.repeatFill})
+  const v=++this.previewId,r=this.center(),w=S.assign(r.w,this.chosen,this.target,this.fillOptions())
   if(this.data.stick&&!this.review&&this.chosen.length)return
   try{
    const m=await this.store.prepare(r.cv,this.s,w)
@@ -47,12 +48,12 @@ module.exports={
  choose(e){
   if(this.processing||!this.data.picker)return
   const i=+e.currentTarget.dataset.i,k=this.keys[i]
-  if(!k)return
   if(this.data.sheet==='swap'){
    const a=this.center().w.p,j=this.data.active
    ;[a[i],a[j]]=[a[j],a[i]]
    this.setData({active:i});this.close();return
   }
+  if(!k)return
   if(this.data.limit===1&&!this.review){this.chosen=[k];return this.accept()}
   const at=this.chosen.indexOf(k)
   if(at>=0)this.chosen.splice(at,1)
@@ -80,6 +81,7 @@ module.exports={
  examples(){const t=S.current(this.s);this.sampleMode=true;this.chosen=S.orderFor(t).map(i=>t.keys[i]);this.grid()},
  album(){return this.importFiles(false)},
  live(){return this.importFiles(true)},
+ files(){return this.importFiles(false,true)},
  async pair(){
   if(this.processing||this.s.pool.length>=30)return this.toast('本次最多选 30 份素材')
   const tk=++this.ticket
@@ -96,7 +98,7 @@ module.exports={
   }catch(e){if(tk===this.ticket&&!/cancel/.test(e.errMsg||''))this.toast(e.message||'配对文件读取失败')}
   finally{if(tk===this.ticket)this.processing=false}
  },
- async importFiles(live){
+ async importFiles(live,fromFiles=false){
   if(this.processing||this.review)return
   const room=30-this.s.pool.length
   if(!room)return this.toast('本次已选 30 份，请直接复用')
@@ -106,7 +108,8 @@ module.exports={
    // Access must begin inside this tap. The actual privacy-protected native
    // chooser handles authorization; a separate simulated privacy call can
    // fail before the picker is even invoked and obscures the real API error.
-   const result=await require('../media/album').choose(M,room,this.data.stick)
+   const A=require('../media/album')
+   const result=await (fromFiles?A.chooseFiles:A.choose)(M,room,this.data.stick)
    if(tk!==this.ticket)return
    const files=result.tempFiles,added=[],errors=[]
    this.setData({title:'导入中'})
@@ -135,7 +138,7 @@ module.exports={
     if(tk!==this.ticket)return
     this.toast(A.message(e))
     // A modal preserves the actual platform error for the user to report.
-    try{await M.call('showModal',{title:'无法打开相册',content:diagnostic,showCancel:false,confirmText:'知道了'})}catch{}
+    try{await M.call('showModal',{title:fromFiles?'无法打开文件':'无法打开相册',content:diagnostic,showCancel:false,confirmText:'知道了'})}catch{}
    }
   }
   finally{if(tk===this.ticket)this.processing=false}
@@ -157,7 +160,7 @@ module.exports={
  async accept(){
   if(!this.chosen.length||this.processing)return
   if(this.data.stick&&!this.review)return this.extract()
-  const r=this.center(),w=S.assign(r.w,this.chosen,this.target,{repeat:this.repeatFill}),tk=++this.ticket
+  const r=this.center(),w=S.assign(r.w,this.chosen,this.target,this.fillOptions()),tk=++this.ticket
   this.processing=true;this.previewId++;clearTimeout(this.previewTimer)
   try{
    const media=await this.store.prepare(r.cv,this.s,w,false,true)

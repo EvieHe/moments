@@ -56,6 +56,7 @@
       <block wx:if="{{!review}}">
        <button bindtap="album"><image src="/art/iphoto.png"/> 相册</button>
        <button wx:if="{{!stick}}" bindtap="live">实况</button>
+       <button bindtap="files">文件</button>
        <button bindtap="toggleSamples">{{sampleMode?'我的素材':'样片'}}</button>
       </block>
       <button wx:else bindtap="retryPick">重选</button>

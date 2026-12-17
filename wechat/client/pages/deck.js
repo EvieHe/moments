@@ -157,6 +157,7 @@ module.exports={
   const a=gesture(e.touches),dx=a.x-start.x,dy=a.y-start.y
   if(this.data.editing){
    const j=this.data.active,r=this.center(),p=r.w.p[j],b=G.boxes(r.w.id)[j]
+   if(!p?.k||!r.media.image(p.k)){this.drag=a;return}
    const f=600/this.size,angle=-(b.angle||0)*Math.PI/180
    const rotate=(x,y)=>[x*Math.cos(angle)-y*Math.sin(angle),x*Math.sin(angle)+y*Math.cos(angle)]
    if(!!a.d===!!start.d){

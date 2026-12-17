@@ -9,7 +9,7 @@ function file(path,position=0,length){
 function detect(buf){
  const b=new Uint8Array(buf),s=String.fromCharCode(...b.subarray(0,16))
  if(/^GIF8[79]a/.test(s))return 'gif'
- if(s.slice(4,8)==='ftyp'&&!/heic|heix|mif1|avif/.test(s))return 'video'
+ if(s.slice(4,8)==='ftyp'&&!/heic|heix|hevc|hevx|heim|heis|hevm|hevs|mif1|msf1|avif|avis/.test(s))return 'video'
  return 'image'
 }
 function embedded(buffer){
@@ -38,16 +38,19 @@ function rgba(c,data){
 async function ingest(entry,key,wantLive,M){
  let path=entry.tempFilePath
  const kind=detect(await file(path,0,16))
- let still,live=false
- if((kind==='image'||entry.videoTempFilePath)&&wantLive){
-  const paired=entry.videoTempFilePath||entry.livePhotoVideoPath
-  if(paired){still=path;path=paired}
+ let still,live=false,liveSource=''
+ const paired=entry.videoTempFilePath||entry.livePhotoVideoPath
+ if(kind==='image'&&(wantLive||paired)){
+  if(paired){
+   if(paired===path||detect(await file(paired,0,16))!=='video')fail('未取得有效的实况运动文件')
+   still=path;path=paired;liveSource=entry.pairSource||'picker-pair'
+  }
   else{
    if(entry.size>48*1024*1024)fail('实况文件过大')
    const bytes=await file(path),pos=embedded(bytes)
    if(pos<0)fail('未获取实况运动段，可从相册另选短视频')
    still=path;path=wx.env.USER_DATA_PATH+'/m33-pair-'+Date.now()+key+'.mp4'
-   io().writeFileSync(path,bytes.slice(pos))
+   io().writeFileSync(path,bytes.slice(pos));liveSource='embedded-motion'
   }
   live=true
  }else if(wantLive)fail('未取得配对实况，视频可从相册导入')
@@ -56,13 +59,16 @@ async function ingest(entry,key,wantLive,M){
   const d=gif.reader(await file(path)),a=d.next()
   if(!a)fail('GIF 无画面')
   const c=off(d.width,d.height);rgba(c,a.data)
-  return {key,path,proxy:await M.tmp(c),sticker:M.alpha(c),motion:'gif',tag:'GIF'}
+  const proxy=await M.tmp(c),sticker=M.alpha(c)
+  let duration=a.delay,f,n=0
+  while((f=d.next())){duration+=f.delay;if(++n%6===0)await sleep(0)}
+  return {key,path,proxy,sticker,motion:'gif',tag:'GIF',duration:duration/1000}
  }
  if(kind==='video'||entry.fileType==='video'||live){
   if(!wx.createVideoDecoder)fail('当前微信不支持视频解码')
   const info=await M.call('getVideoInfo',{src:path})
   if(!info.duration||!info.width||info.duration>120)fail('请选择两分钟内的短片')
-  const clip={key,path,video:true,motion:'video',duration:info.duration,tag:live?'实况':'视频',rotation:info.orientation}
+  const clip={key,path,video:true,motion:'video',duration:info.duration,tag:live?'实况':'视频',rotation:info.orientation,liveSource}
   const first=await videoFrames(clip,1,640)
   clip.proxy=await M.tmp(first.surface,'jpg')
   if(still)try{clip.proxy=(await M.still(still,key)).proxy}catch{}
@@ -110,6 +116,8 @@ async function gifFrames(a,budget,limit){
 async function videoFrames(a,budget,limit){
  const decoder=wx.createVideoDecoder()
  try{
+  let ended=false
+  decoder.on?.('ended',()=>{ended=true})
   await decoder.start({source:a.path,mode:1,abortAudio:true})
   const end=Math.min(a.duration*1000,5200),step=end/budget
   let frames,c,next=0,origin=null,deadline=Date.now()+12000
@@ -117,11 +125,13 @@ async function videoFrames(a,budget,limit){
   while(Date.now()<deadline){
    const f=decoder.getFrameData()
    if(!f){
-    if(frames&&next>=end-step*.75)break
+    if(ended||frames&&next>=end-step*.75)break
     await sleep(12);continue
    }
+   if(!Number.isFinite(f.pkPts))fail('视频时间戳不可用')
    if(origin===null)origin=f.pkPts
    const t=f.pkPts-origin
+   if(t<0)continue
    if(t>=end)break
    if(t<next)continue
    if(!frames){
@@ -129,11 +139,12 @@ async function videoFrames(a,budget,limit){
     c=off(f.width,f.height)
     frames=atlas(...(Math.abs(rot)%180?[f.height,f.width]:[f.width,f.height]),budget,limit)
    }
-   rgba(c,f.data);next+=step;frames.add(c,next,rot)
+   rgba(c,f.data);next=Math.min(end,(Math.floor(t/step)+1)*step);frames.add(c,next,rot)
    if(frames.frames.length>=budget)break
    await sleep(0)
   }
   if(!frames||budget>1&&frames.frames.length<2)fail('无法解码运动片段')
+  if(budget>1)frames.frames[frames.frames.length-1].end=Math.min(end,Math.max(next,frames.frames[frames.frames.length-1].end))
   return frames
  }finally{try{await decoder.stop()}catch{}try{decoder.remove()}catch{}}
 }
