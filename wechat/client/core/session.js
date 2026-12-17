@@ -1,0 +1,49 @@
+const {tabs,templates,orderFor,copy,fresh,assignment}=require('./geometry')
+function empty(){
+ return {v:1,cat:0,index:[0,0,0,0],pool:[],assets:{},drafts:{},undo:{},note:'',paused:false}
+}
+function current(s,d=0){
+ const a=tabs[s.cat]
+ return a[(s.index[s.cat]+d+a.length)%a.length]
+}
+function focus(s,id){
+ const t=templates[id]
+ if(!t)throw Error('模板已下架')
+ s.cat=t.group;s.index[s.cat]=tabs[s.cat].indexOf(t)
+}
+function work(s,id=current(s).id){
+ return s.drafts[id]||{id,p:templates[id].keys.map(fresh)}
+}
+function apply(s,w){
+ s.undo[w.id]=copy(work(s,w.id));s.drafts[w.id]=copy(w)
+}
+function reset(s,id){
+ s.undo[id]=copy(work(s,id));delete s.drafts[id]
+}
+function undo(s,id){
+ if(s.undo[id]){s.drafts[id]=s.undo[id];delete s.undo[id]}
+}
+function append(s,assets){
+ if(s.pool.length+assets.length>30)throw Error('本次最多选 30 份素材')
+ for(const a of assets){s.pool.push(a.key);s.assets[a.key]=a}
+}
+function assign(w,chosen,index){
+ return assignment(w,templates[w.id],chosen,index)
+}
+function summary(s,w){
+ const keys=w.p.map(p=>p.k),real=keys.filter(k=>s.assets[k]),used=new Set(real.map(k=>s.assets[k].parent||k))
+ return {sample:keys.length-real.length,repeat:real.length-used.size,unused:s.pool.filter(k=>!used.has(k)).length}
+}
+function ticket(){
+ let id=0
+ return {next:()=>++id,active:x=>x===id}
+}
+function fit(p,b,st,asset,dx,dy,ratio,fx=0,fy=0){
+ const z=Math.max(st?.36:1,Math.min(5,p.z*ratio))
+ const scale=(st?Math.min:Math.max)(b.w/asset.width,b.h/asset.height)*z
+ const clamp=(v,m)=>Math.max(-m,Math.min(m,v))
+ p.x=clamp(fx+(p.x-fx)*z/p.z+dx,st?b.w*.6:Math.max(0,(asset.width*scale-b.w)/2))
+ p.y=clamp(fy+(p.y-fy)*z/p.z+dy,st?b.h*.6:Math.max(0,(asset.height*scale-b.h)/2))
+ p.z=z
+}
+module.exports={empty,current,focus,work,apply,reset,undo,append,assign,summary,ticket,fit,copy,fresh,orderFor}

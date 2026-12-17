@@ -1,0 +1,1 @@
+{"name":"moments-wechat","version":"0.1.0","private":true,"scripts":{"test":"node --test tests/*.test.cjs","start":"node server/main.cjs"},"engines":{"node":">=24"},"devDependencies":{"@napi-rs/canvas":"0.1.100","sharp":"0.35.6"}}

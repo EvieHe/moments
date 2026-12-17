@@ -1,0 +1,64 @@
+{
+  "pages": [
+    "pages/studio"
+  ],
+  "window": {
+    "navigationStyle": "custom",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#28231d",
+    "disableScroll": true
+  },
+  "subpackages": [
+    {
+      "root": "partmodel0",
+      "pages": [
+        "entry"
+      ]
+    },
+    {
+      "root": "partmodel1",
+      "pages": [
+        "entry"
+      ]
+    },
+    {
+      "root": "partmodel2",
+      "pages": [
+        "entry"
+      ]
+    },
+    {
+      "root": "partmodel3",
+      "pages": [
+        "entry"
+      ]
+    },
+    {
+      "root": "partfrost0",
+      "pages": [
+        "entry"
+      ]
+    },
+    {
+      "root": "partfrost1",
+      "pages": [
+        "entry"
+      ]
+    },
+    {
+      "root": "partfrost2",
+      "pages": [
+        "entry"
+      ]
+    },
+    {
+      "root": "partfrost3",
+      "pages": [
+        "entry"
+      ]
+    }
+  ],
+  "style": "v2",
+  "lazyCodeLoading": "requiredComponents",
+  "__usePrivacyCheck__": true
+}

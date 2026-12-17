@@ -1,0 +1,8 @@
+{
+  "description": "Moments · internal review",
+  "projectname":"moments-native",
+  "compileType":"miniprogram",
+  "miniprogramRoot":"client/",
+  "setting":{"es6":true,"minified":true,"postcss":true,"ignoreUploadUnusedFiles":false,"ignoreDevUnusedFiles":false,"urlCheck":true},
+  "packOptions":{"ignore":[]}
+}

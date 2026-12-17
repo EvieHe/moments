@@ -1,0 +1,8 @@
+client/art/
+client/part*/
+licenses.txt
+node_modules/
+project.private.config.json
+.env*
+*.sqlite*
+private/
