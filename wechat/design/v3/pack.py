@@ -47,4 +47,4 @@ D['worker']=bundle("import {GIFEncoder,quantize,applyPalette} from 'gifenc';"+(d
 lib=bundle("import {parseGIF,decompressFrames} from 'gifuct-js';window.gifTools={parseGIF,decompressFrames}")
 D['sources']['calendar']=hashlib.sha256(r.encode()).hexdigest()
 out=(d/'index.html').read_text().replace('/*LIB*/',lib).replace('/*ASSETS*/null',json.dumps(D,ensure_ascii=False,separators=(',',':')).replace('</','<\\/'))
-P('Moments-V3.html').write_text(out)
+P('Moments-V3.2.html').write_text(out)
