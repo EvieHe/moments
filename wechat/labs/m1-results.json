@@ -1,0 +1,353 @@
+{
+  "sync": [
+    {
+      "cases": 480,
+      "races": 60,
+      "moderation": "pass",
+      "node": "v24.24.0",
+      "canvas": "0.1.100",
+      "cpus": 9
+    },
+    {
+      "n": 1,
+      "active": 1,
+      "results": [
+        {
+          "cached": false,
+          "p50": 5.15,
+          "p95": 6.476,
+          "hash": "652d8c1a59ee74b5ff7a467fb9a70786065212efad63a90188a53e7097190dcb"
+        },
+        {
+          "cached": true,
+          "p50": 4.904,
+          "p95": 10.701,
+          "hash": "652d8c1a59ee74b5ff7a467fb9a70786065212efad63a90188a53e7097190dcb"
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "active": 3,
+      "results": [
+        {
+          "cached": false,
+          "p50": 2.449,
+          "p95": 3.972,
+          "hash": "07a07f673358ef53461fdda2591137377fd436265171fee6e3f42d7dc68bf98e"
+        },
+        {
+          "cached": true,
+          "p50": 2.761,
+          "p95": 3.748,
+          "hash": "07a07f673358ef53461fdda2591137377fd436265171fee6e3f42d7dc68bf98e"
+        }
+      ]
+    },
+    {
+      "n": 12,
+      "active": 3,
+      "results": [
+        {
+          "cached": false,
+          "p50": 4.633,
+          "p95": 6.122,
+          "hash": "5ce328520745212d1dd9a7b7d43443b819c55e179f7847de0add56d3b9f97c52"
+        },
+        {
+          "cached": true,
+          "p50": 3.798,
+          "p95": 5.434,
+          "hash": "5ce328520745212d1dd9a7b7d43443b819c55e179f7847de0add56d3b9f97c52"
+        }
+      ]
+    },
+    {
+      "n": 12,
+      "active": 12,
+      "results": [
+        {
+          "cached": false,
+          "p50": 7.226,
+          "p95": 8.325,
+          "hash": "9bb41ce7e77f0443cd5aaf8043fb1554a5ead1d4c57b35875b59de52ef1ec7b4"
+        },
+        {
+          "cached": true,
+          "p50": 5.155,
+          "p95": 6.342,
+          "hash": "9bb41ce7e77f0443cd5aaf8043fb1554a5ead1d4c57b35875b59de52ef1ec7b4"
+        }
+      ]
+    },
+    {
+      "n": 30,
+      "active": 3,
+      "results": [
+        {
+          "cached": false,
+          "p50": 4.834,
+          "p95": 6.626,
+          "hash": "f833aea1a69c5ecf76110139c19243f412c26ebb462cff7e48b2a8fff3cb02b5"
+        },
+        {
+          "cached": true,
+          "p50": 3.308,
+          "p95": 9.029,
+          "hash": "f833aea1a69c5ecf76110139c19243f412c26ebb462cff7e48b2a8fff3cb02b5"
+        }
+      ]
+    },
+    {
+      "n": 30,
+      "active": 30,
+      "results": [
+        {
+          "cached": false,
+          "p50": 12.212,
+          "p95": 14.432,
+          "hash": "a50c66ef8f6d23331cc99d863cfac5151dad51cc074a097a8e4a87b134717474"
+        },
+        {
+          "cached": true,
+          "p50": 10.326,
+          "p95": 12.483,
+          "hash": "a50c66ef8f6d23331cc99d863cfac5151dad51cc074a097a8e4a87b134717474"
+        }
+      ]
+    },
+    {
+      "gif": "29249f9b5cb564e5c7f85ef3aa8b31e426cf00d974ec1d1a33a5b7858c9e7167",
+      "sharp": "0.35.6",
+      "peakKiBLinux": 4096424
+    }
+  ],
+  "yield": [
+    {
+      "cases": 480,
+      "races": 60,
+      "moderation": "pass",
+      "node": "v24.24.0",
+      "canvas": "0.1.100",
+      "cpus": 9
+    },
+    {
+      "n": 1,
+      "active": 1,
+      "results": [
+        {
+          "cached": false,
+          "p50": 4.831,
+          "p95": 6.382,
+          "hash": "652d8c1a59ee74b5ff7a467fb9a70786065212efad63a90188a53e7097190dcb"
+        },
+        {
+          "cached": true,
+          "p50": 3.766,
+          "p95": 7.809,
+          "hash": "652d8c1a59ee74b5ff7a467fb9a70786065212efad63a90188a53e7097190dcb"
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "active": 3,
+      "results": [
+        {
+          "cached": false,
+          "p50": 2.083,
+          "p95": 2.725,
+          "hash": "07a07f673358ef53461fdda2591137377fd436265171fee6e3f42d7dc68bf98e"
+        },
+        {
+          "cached": true,
+          "p50": 2.516,
+          "p95": 3.417,
+          "hash": "07a07f673358ef53461fdda2591137377fd436265171fee6e3f42d7dc68bf98e"
+        }
+      ]
+    },
+    {
+      "n": 12,
+      "active": 3,
+      "results": [
+        {
+          "cached": false,
+          "p50": 4.129,
+          "p95": 4.763,
+          "hash": "5ce328520745212d1dd9a7b7d43443b819c55e179f7847de0add56d3b9f97c52"
+        },
+        {
+          "cached": true,
+          "p50": 1.809,
+          "p95": 2.745,
+          "hash": "5ce328520745212d1dd9a7b7d43443b819c55e179f7847de0add56d3b9f97c52"
+        }
+      ]
+    },
+    {
+      "n": 12,
+      "active": 12,
+      "results": [
+        {
+          "cached": false,
+          "p50": 6.37,
+          "p95": 7.081,
+          "hash": "9bb41ce7e77f0443cd5aaf8043fb1554a5ead1d4c57b35875b59de52ef1ec7b4"
+        },
+        {
+          "cached": true,
+          "p50": 5,
+          "p95": 7.873,
+          "hash": "9bb41ce7e77f0443cd5aaf8043fb1554a5ead1d4c57b35875b59de52ef1ec7b4"
+        }
+      ]
+    },
+    {
+      "n": 30,
+      "active": 3,
+      "results": [
+        {
+          "cached": false,
+          "p50": 3.751,
+          "p95": 4.706,
+          "hash": "f833aea1a69c5ecf76110139c19243f412c26ebb462cff7e48b2a8fff3cb02b5"
+        },
+        {
+          "cached": true,
+          "p50": 1.358,
+          "p95": 1.868,
+          "hash": "f833aea1a69c5ecf76110139c19243f412c26ebb462cff7e48b2a8fff3cb02b5"
+        }
+      ]
+    },
+    {
+      "n": 30,
+      "active": 30,
+      "results": [
+        {
+          "cached": false,
+          "p50": 6.07,
+          "p95": 7.088,
+          "hash": "a50c66ef8f6d23331cc99d863cfac5151dad51cc074a097a8e4a87b134717474"
+        },
+        {
+          "cached": true,
+          "p50": 4.413,
+          "p95": 6.167,
+          "hash": "a50c66ef8f6d23331cc99d863cfac5151dad51cc074a097a8e4a87b134717474"
+        }
+      ]
+    },
+    {
+      "gif": "29249f9b5cb564e5c7f85ef3aa8b31e426cf00d974ec1d1a33a5b7858c9e7167",
+      "sharp": "0.35.6",
+      "peakKiBLinux": 877640
+    }
+  ],
+  "decode": [
+    {
+      "mode": "proxy",
+      "k": 1,
+      "ms": 485,
+      "peakKiBLinux": 62036,
+      "bytes": 5898240,
+      "sha": "873b91fce7a1e127c06512e9d2b869433445c8a1baa1eb4606d396be27c53354"
+    },
+    {
+      "mode": "proxy",
+      "k": 3,
+      "ms": 166,
+      "peakKiBLinux": 66664,
+      "bytes": 5898240,
+      "sha": "873b91fce7a1e127c06512e9d2b869433445c8a1baa1eb4606d396be27c53354"
+    },
+    {
+      "mode": "full",
+      "k": 1,
+      "ms": 3934,
+      "peakKiBLinux": 211164,
+      "bytes": 5898240,
+      "sha": "b034dcd68ec50978040995e85320cc9288b44fc3d40f32acbe0c19e4aed64be7"
+    },
+    {
+      "mode": "full",
+      "k": 3,
+      "ms": 1517,
+      "peakKiBLinux": 370312,
+      "bytes": 5898240,
+      "sha": "b034dcd68ec50978040995e85320cc9288b44fc3d40f32acbe0c19e4aed64be7"
+    },
+    {
+      "mode": "proxy",
+      "k": 1,
+      "ms": 471,
+      "peakKiBLinux": 62708,
+      "bytes": 5898240,
+      "sha": "873b91fce7a1e127c06512e9d2b869433445c8a1baa1eb4606d396be27c53354"
+    },
+    {
+      "mode": "proxy",
+      "k": 3,
+      "ms": 180,
+      "peakKiBLinux": 66716,
+      "bytes": 5898240,
+      "sha": "873b91fce7a1e127c06512e9d2b869433445c8a1baa1eb4606d396be27c53354"
+    },
+    {
+      "mode": "full",
+      "k": 1,
+      "ms": 4148,
+      "peakKiBLinux": 211396,
+      "bytes": 5898240,
+      "sha": "b034dcd68ec50978040995e85320cc9288b44fc3d40f32acbe0c19e4aed64be7"
+    },
+    {
+      "mode": "full",
+      "k": 3,
+      "ms": 1558,
+      "peakKiBLinux": 364716,
+      "bytes": 5898240,
+      "sha": "b034dcd68ec50978040995e85320cc9288b44fc3d40f32acbe0c19e4aed64be7"
+    },
+    {
+      "mode": "proxy",
+      "k": 1,
+      "ms": 481,
+      "peakKiBLinux": 62356,
+      "bytes": 5898240,
+      "sha": "873b91fce7a1e127c06512e9d2b869433445c8a1baa1eb4606d396be27c53354"
+    },
+    {
+      "mode": "proxy",
+      "k": 3,
+      "ms": 166,
+      "peakKiBLinux": 66804,
+      "bytes": 5898240,
+      "sha": "873b91fce7a1e127c06512e9d2b869433445c8a1baa1eb4606d396be27c53354"
+    },
+    {
+      "mode": "full",
+      "k": 1,
+      "ms": 4010,
+      "peakKiBLinux": 211728,
+      "bytes": 5898240,
+      "sha": "b034dcd68ec50978040995e85320cc9288b44fc3d40f32acbe0c19e4aed64be7"
+    },
+    {
+      "mode": "full",
+      "k": 3,
+      "ms": 1487,
+      "peakKiBLinux": 363124,
+      "bytes": 5898240,
+      "sha": "b034dcd68ec50978040995e85320cc9288b44fc3d40f32acbe0c19e4aed64be7"
+    }
+  ],
+  "alpha": [
+    "original {\"iou\": 1.0, \"boundaryMae\": 0.0}",
+    "threshold {\"iou\": 1.0, \"boundaryMae\": 14.28}",
+    "128short {\"iou\": 0.97216, \"boundaryMae\": 4.356}",
+    "256short {\"iou\": 0.9845, \"boundaryMae\": 2.331}",
+    "hidden nonzero RGB pixels before/after 93350 0"
+  ]
+}
