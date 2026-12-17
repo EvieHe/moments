@@ -57,9 +57,10 @@
        <button bindtap="album"><image src="/art/iphoto.png"/> 相册</button>
        <button wx:if="{{!stick}}" bindtap="live">实况</button>
        <button bindtap="files">文件</button>
+       <button wx:if="{{stick}}" bindtap="toggleStickerBrowse">{{stickerBrowse?'照片':'贴纸'}}</button>
        <button bindtap="toggleSamples">{{sampleMode?'我的素材':'样片'}}</button>
       </block>
-      <button wx:else bindtap="retryPick">重选</button>
+      <block wx:else><button bindtap="album">继续导入</button><button bindtap="retryPick">重选</button></block>
       <button wx:if="{{selected||review||(limit>1&&tiles.length)}}" class="last" bindtap="clearPick">{{selected?'清空':'全选'}}</button>
     </view>
     <scroll-view scroll-y enhanced class="scroll" style="height:{{gridH}}px">
@@ -73,7 +74,7 @@
     </scroll-view>
     <view class="hint" wx:if="{{hint}}">{{hint}}</view>
     <view wx:if="{{canRepeat}}" class="repeat-row" bindtap="toggleRepeat"><text>循环填满剩余槽位</text><text class="repeat-check {{repeatFill?'on':''}}">{{repeatFill?'✓':''}}</text></view>
-    <button class="primary" wx:if="{{sheet==='pick'&&(limit>1||review)}}" disabled="{{!selected}}" bindtap="accept">{{review?'使用贴纸':stick?'抠图':'填充'}}　{{selected}} / {{limit}}</button>
+    <button class="primary" wx:if="{{sheet==='pick'&&(limit>1||review)}}" disabled="{{!selected}}" bindtap="accept">{{review||stick&&stickerBrowse?'使用贴纸':stick?'抠图':'填充'}}　{{selected}} / {{limit}}</button>
    </block>
    <block wx:elif="{{sheet==='note'}}"><input maxlength="16" value="{{note}}" focus bindinput="noteInput"/><button class="primary" bindtap="saveNote">完成</button></block>
    <block wx:elif="{{sheet==='progress'}}"><progress percent="{{percent}}" activeColor="#3c5041"/><view class="hint">{{phase}} · {{percent}}%</view></block>

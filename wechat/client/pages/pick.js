@@ -1,22 +1,25 @@
-const S=require('../core/session'),G=require('../core/geometry'),M=require('../media/store')
+const S=require('../core/session'),G=require('../core/geometry'),M=require('../media/store'),L=require('../core/library')
 const samples=[...new Set(G.templates.flatMap(t=>t.keys).concat(Array.from({length:11},(_,i)=>'c'+(i+1))))]
 module.exports={
  pick(){this.openPicker(-1)},
  replace(){this.openPicker(this.data.active)},
  openPicker(j){
-  if(this.busy||this.exporting)return
+  if(this.busy||this.exporting||this.data.picker)return
   this.stop();this.ticket++
-  this.target=j;this.chosen=[];this.review=null;this.beforeCut=[];this.rejected=0;this.omitted=0;this.sampleMode=false;this.repeatFill=false
+  this.target=j;this.chosen=[];this.review=null;this.beforeCut=[];this.rejected=0;this.omitted=0;this.sampleMode=false;this.repeatFill=false;this.stickerBrowse=S.current(this.s).stick&&S.stickers(this.s).length>0
+  if(j<0&&S.current(this.s).keys.length>1){const t=S.current(this.s),w=this.center().w
+   this.chosen=[...new Set(S.orderFor(t).map(i=>w.p[i].k).filter(k=>this.s.pool.includes(k)&&S.personal(this.s,k)&&(t.stick?this.stickerBrowse&&this.s.assets[k].sticker:!this.s.assets[k].parent)))].slice(0,t.keys.length)
+  }
   this.grid()
  },
  grid(){
   const t=S.current(this.s),one=this.target>=0||t.keys.length===1,limit=one?1:t.keys.length
   const selected=this.chosen.length,review=!!this.review
   const swap=this.data.sheet==='swap'
-  const keys=swap?this.center().w.p.map(p=>p.k):this.review||(this.sampleMode?[...new Set([...t.keys,...(t.stick?['c1','c2','c3','cat','frost']:['frost',...samples])])]:this.s.pool).filter(k=>!t.stick||!this.s.assets[k]?.video)
+  const keys=swap?this.center().w.p.map(p=>p.k):this.review||(this.sampleMode?[...new Set([...t.keys,...(t.stick?['c1','c2','c3','cat','frost']:['frost',...samples])])]:t.stick&&this.stickerBrowse?S.stickers(this.s):this.s.pool.filter(k=>!this.s.assets[k]?.parent)).filter(k=>!t.stick||!this.s.assets[k]?.video)
   this.keys=keys
   const tiles=keys.map((k,i)=>({key:k+'-'+i,src:M.source(this.s,k),tag:k==='frost'?'光效':k==='cat'?'GIF':this.s.assets[k]?.tag||'',order:swap?i+1:this.chosen.indexOf(k)+1}))
-  let title=swap?'换位':review?'选择贴纸':this.target>=0?'替换'+(t.stick?'贴纸':'照片'):t.stick?'制作贴纸':one?'选择照片':'批量填充'
+  let title=swap?'换位':review?'选择贴纸':this.target>=0?'替换'+(t.stick?'贴纸':'照片'):t.stick?(this.stickerBrowse?'选择贴纸':'制作贴纸'):one?'选择照片':'批量填充'
   const tag=!swap&&this.target>=0?G.handleSlot(t,this.target):''
   if(tag)title+=' · '+tag
   let mark='',hint=[this.rejected?this.rejected+' 项未识别':'',this.omitted?this.omitted+' 项超出本次 30 张贴纸上限':''].filter(Boolean).join(' · ')
@@ -25,13 +28,13 @@ module.exports={
    mark='left:'+((a.x+(st?p.x:0))/6)+'%;top:'+((a.y+G.Y+(st?p.y:0))*100/G.H)+'%;width:'+a.w*(st?p.z:1)/6+'%;height:'+a.h*(st?p.z:1)*100/G.H+'%;transform:translate(-50%,-50%) rotate('+(a.angle||0)+'deg)'
   }
   if(selected&&selected<limit)hint+=' '+(t.stick&&this.repeatFill?'循环填满 '+limit+' 格':'按顺序填入 '+selected+' 格'+(this.sampleMode?'，其余保留':'，未填示例留空'))
-  if(!review&&!swap)hint+=(hint?' · ':'')+(this.sampleMode?'示例素材，不计入素材池':this.s.pool.length+'/30 · 长按移出')
+  if(!review&&!swap)hint+=(hint?' · ':'')+(this.sampleMode?'示例素材，不计入素材池':keys.length+' 项 · 长按移出')
   const gridH=Math.max(85,Math.min(this.height*.266,Math.ceil(keys.length/4)*((Math.min(this.width,490)-38)/4+5)))
   const canRepeat=!swap&&t.stick&&limit>1
   const sheetH=gridH+this.bottom+64+(swap?0:42)+(one&&!review||swap?0:53)+(hint?31:0)+(canRepeat?30:0)
   const resize=!this.data.picker||this.sheetH!==sheetH
   this.sheetH=sheetH
-  this.setData({sheet:swap?'swap':'pick',picker:true,title,tiles,gridH,selected,limit,review,mark,hint,sampleMode:!!this.sampleMode,canRepeat,repeatFill:!!this.repeatFill,poolCount:this.s.pool.length})
+  this.setData({sheet:swap?'swap':'pick',picker:true,title,tiles,gridH,selected,limit,review,mark,hint,sampleMode:!!this.sampleMode,canRepeat,repeatFill:!!this.repeatFill,poolCount:this.s.pool.length,stickerBrowse:!!this.stickerBrowse})
   if(resize)this.arrange(0,320)
   clearTimeout(this.previewTimer);this.previewId++
   if(!swap)this.previewTimer=setTimeout(()=>this.preview(),70)
@@ -39,7 +42,7 @@ module.exports={
  fillOptions(){return {repeat:this.repeatFill,clearSample:!this.sampleMode&&this.chosen.length?k=>!!k&&!S.personal(this.s,k):undefined}},
  async preview(){
   const v=++this.previewId,r=this.center(),w=S.assign(r.w,this.chosen,this.target,this.fillOptions())
-  if(this.data.stick&&!this.review&&this.chosen.length)return
+  if(this.data.stick&&!this.review&&!this.stickerBrowse&&this.chosen.length)return
   try{
    const m=await this.store.prepare(r.cv,this.s,w)
    if(v===this.previewId&&this.data.picker)drawPreview(r.cv,w,m)
@@ -61,8 +64,9 @@ module.exports={
   else return this.toast('最多 '+this.data.limit+' 项')
   this.grid()
  },
- retryPick(){this.review=null;this.chosen=(this.beforeCut||[]).filter(k=>this.s.pool.includes(k)||this.sampleMode);this.rejected=0;this.omitted=0;this.grid()},
- toggleSamples(){if(this.processing||this.review)return;this.sampleMode=!this.sampleMode;this.chosen=[];this.grid()},
+ retryPick(){this.review=null;this.chosen=(this.beforeCut||[]).filter(k=>this.s.pool.includes(k)||this.sampleMode);this.rejected=0;this.omitted=0;this.stickerBrowse=false;this.grid()},
+ toggleStickerBrowse(){if(this.processing)return;this.review=null;this.sampleMode=false;this.stickerBrowse=!this.stickerBrowse;this.chosen=[];this.grid()},
+ toggleSamples(){if(this.processing||this.review)return;this.sampleMode=!this.sampleMode;if(this.sampleMode)this.stickerBrowse=false;else this.stickerBrowse=!!(this.data.stick&&S.stickers(this.s).length);this.chosen=[];this.grid()},
  toggleRepeat(){if(this.processing||!this.data.canRepeat)return;this.repeatFill=!this.repeatFill;this.grid()},
  async removePool(e){
   if(this.processing||this.review||this.sampleMode||this.data.sheet!=='pick')return
@@ -73,7 +77,7 @@ module.exports={
   try{
    const r=await M.call('showModal',{title:'移出素材池？',content:'已生成的模板草稿不受影响。',confirmText:'移出'})
    if(ticket!==this.ticket||!r.confirm)return
-   S.removeFromPool(this.s,key)
+   S.removeFromPool(this.s,key);this.checkpoint?.()
    this.chosen=this.chosen.filter(k=>k!==key);this.grid()
   }catch(e){if(ticket===this.ticket)this.toast('未能移出素材')}finally{if(ticket===this.ticket)this.processing=false}
  },
@@ -83,15 +87,15 @@ module.exports={
  live(){return this.importFiles(true)},
  files(){return this.importFiles(false,true)},
  async pair(){
-  if(this.processing||this.s.pool.length>=30)return this.toast('本次最多选 30 份素材')
+  if(this.processing)return
   const tk=++this.ticket
   this.processing=true
   try{
    const entry=await require('../media/pair').choose(M,require('../media/motion').file)
    if(tk!==this.ticket)return
-   const a=await M.ingest(entry,'u'+(++this.serial),true)
+   const a=await M.ingest(entry,L.key(),true)
    if(tk!==this.ticket)return
-   S.append(this.s,[a]);if(this.sampleMode)this.chosen=[];this.sampleMode=false;this.chosen=[...this.chosen,a.key].slice(-this.data.limit)
+   S.append(this.s,[L.own(a)]);this.checkpoint?.();if(this.sampleMode)this.chosen=[];this.sampleMode=false;this.chosen=[...this.chosen,a.key].slice(-this.data.limit)
    this.processing=false
    if(this.data.limit===1)return this.accept()
    this.grid()
@@ -99,9 +103,9 @@ module.exports={
   finally{if(tk===this.ticket)this.processing=false}
  },
  async importFiles(live,fromFiles=false){
-  if(this.processing||this.review)return
-  const room=30-this.s.pool.length
-  if(!room)return this.toast('本次已选 30 份，请直接复用')
+  if(this.processing)return
+  const room=30
+  const previousReview=this.review?.slice(),previousChosen=this.chosen.slice(),previousStickerBrowse=this.stickerBrowse
   this.processing=true
   const tk=++this.ticket
   try{
@@ -115,11 +119,10 @@ module.exports={
    this.setData({title:'导入中'})
    for(const f of files){
     if(tk!==this.ticket)return
-    try{added.push(await M.ingest(f,'u'+(++this.serial),live))}
+    try{const a=await M.ingest(f,L.key(),live);if(tk!==this.ticket)return;const saved=L.own(a);S.append(this.s,[saved]);added.push(saved);this.checkpoint?.()}
     catch(e){errors.push(e.message||'素材未读取')}
    }
    if(tk!==this.ticket)return
-   S.append(this.s,added)
    if(errors.length)this.toast(errors.length+' 项失败 · '+errors[0])
    if(live&&!added.length&&errors.length){
     this.grid()
@@ -128,7 +131,12 @@ module.exports={
     return
    }
    if(added.length&&this.sampleMode){this.sampleMode=false;this.chosen=[]}
-   this.chosen=[...this.chosen,...added.map(x=>x.key)].slice(0,this.data.limit)
+   if(added.length&&this.data.stick){
+    this.processing=false;this.stickerBrowse=false;this.sampleMode=false
+    if(previousReview||previousStickerBrowse){this.review=previousReview||previousChosen;this.chosen=previousChosen;return this.extract(added.map(x=>x.key),true)}
+    this.review=null;this.chosen=this.chosen.filter(k=>this.s.assets[k]);
+   }
+   this.chosen=[...new Set([...this.chosen,...added.map(x=>x.key)])].slice(0,this.data.limit)
    if(added.length&&this.data.limit===1){this.chosen=[added[0].key];this.processing=false;return this.accept()}
    this.grid()
   }catch(e){
@@ -143,28 +151,30 @@ module.exports={
   }
   finally{if(tk===this.ticket)this.processing=false}
  },
- async extract(){
-  const batch=this.chosen.slice(),tk=++this.ticket,keys=[],session=this.s
-  this.beforeCut=batch
+ async extract(batch=this.chosen.slice(),incremental=false){
+  const tk=++this.ticket,keys=incremental?this.review.slice():[],initial=keys.length,previousChosen=incremental?this.chosen.slice():[],session=this.s
+  this.beforeCut=incremental?[...new Set([...this.beforeCut,...batch])]:batch
   this.processing=true;this.rejected=0;this.omitted=0;this.lastCutError=''
   for(let i=0;i<batch.length;i++){
    const k=batch[i]
-   if(keys.length>=30){this.omitted+=batch.length-i;break}
+   if(keys.length-initial>=30){this.omitted+=batch.length-i;break}
    this.setData({title:'本机抠图 · '+(i+1)+' / '+batch.length})
    try{
-    const r=await require('../media/cut').cutMany(session,k,30-keys.length,(n,total)=>{if(tk===this.ticket)this.setData({title:'本机抠图 · '+(i+1)+'/'+batch.length+(total>1?' · '+n+'/'+total:'')})},()=>tk===this.ticket)
+    const r=await require('../media/cut').cutMany(session,k,30-(keys.length-initial),(n,total)=>{if(tk===this.ticket)this.setData({title:'本机抠图 · '+(i+1)+'/'+batch.length+(total>1?' · '+n+'/'+total:'')})},()=>tk===this.ticket)
     if(tk!==this.ticket)return
-    keys.push(...r.keys);this.rejected+=r.rejected;this.omitted+=r.omitted;if(r.lastError)this.lastCutError=r.lastError
+    for(const key of r.keys)if(!keys.includes(key)){
+     try{if(session.assets[key]&&!session.pool.includes(key)){const a=L.own(session.assets[key]);S.append(session,[a]);this.checkpoint?.()}keys.push(key)}catch(e){if(!session.pool.includes(key))delete session.assets[key];this.rejected++;this.lastCutError=e.message}
+    }this.rejected+=r.rejected;this.omitted+=r.omitted;if(r.lastError)this.lastCutError=r.lastError
    }catch(e){this.rejected++;this.lastCutError=e.message}
    if(tk!==this.ticket)return
   }
   this.processing=false
   if(!keys.length){this.grid();return this.toast(this.lastCutError||'请重选或使用透明 PNG')}
-  this.chosen=keys.slice(0,this.data.limit);this.review=keys.slice();this.grid()
+  this.chosen=[...new Set([...previousChosen,...keys])].slice(0,this.data.limit);this.review=keys.slice();this.stickerBrowse=true;this.grid()
  },
  async accept(){
   if(!this.chosen.length||this.processing)return
-  if(this.data.stick&&!this.review)return this.extract()
+  if(this.data.stick&&!this.review&&!this.stickerBrowse)return this.extract()
   const r=this.center(),w=S.assign(r.w,this.chosen,this.target,this.fillOptions()),tk=++this.ticket
   this.processing=true;this.previewId++;clearTimeout(this.previewTimer)
   try{
@@ -172,7 +182,7 @@ module.exports={
    if(tk!==this.ticket)return
    this.previewId++
    this.paint({...r,w,media})
-   if(!this.data.editing)S.apply(this.s,w)
+   if(!this.data.editing){S.apply(this.s,w);this.checkpoint?.()}
    r.w=w;r.media=media
    this.close()
    if(!this.data.editing){this.checkReady();this.toast('已填充',true)}

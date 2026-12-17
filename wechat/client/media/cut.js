@@ -58,10 +58,13 @@ function mask(out,rect={x:0,y:0,w:320,h:320},rgba){
  for(let y=rect.y;y<rect.y+rect.h;y++)for(let x=rect.x;x<rect.x+rect.w;x++){const a=out[y*320+x];if(!Number.isFinite(a))throw Error('主体不清晰');lo=Math.min(lo,a);hi=Math.max(hi,a)}
  if(hi<.28||hi-lo<.12)throw Error('主体不清晰')
  const data=new Uint8ClampedArray(409600)
+ let solid=0
  for(let y=rect.y;y<rect.y+rect.h;y++)for(let x=rect.x;x<rect.x+rect.w;x++){
   const i=y*320+x,a=Math.min(1,Math.max(0,((out[i]-lo)/(hi-lo)-.24)/.52));data[i*4+3]=255*a
+  if(a>.6)solid++
   if(a>.04){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
  }
+ if(solid<Math.max(48,rect.w*rect.h*.0025))throw Error('主体过小或不清晰')
  repairInterior(out,data,rect,lo,hi,rgba)
  for(let y=rect.y;y<rect.y+rect.h;y++)for(let x=rect.x;x<rect.x+rect.w;x++)if(data[(y*320+x)*4+3]>10){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
  if(right<=left||bottom<=top)throw Error('未识别到主体')
@@ -96,7 +99,17 @@ async function cutTile(src,tile,transparent){
  const W=tile.w/rect.w,H=tile.h/rect.h,canvas=M.canvas(...M.scale(a.w*W,a.h*H,960)),z=canvas.getContext('2d')
  z.drawImage(src,tile.x+(a.x-rect.x)*W,tile.y+(a.y-rect.y)*H,a.w*W,a.h*H,0,0,canvas.width,canvas.height)
  if(!transparent){z.globalCompositeOperation='destination-in';z.drawImage(c,a.x,a.y,a.w,a.h,0,0,canvas.width,canvas.height)}
- return M.tmp(canvas)
+ const path=await M.tmp(canvas)
+ // Verify the encoded file itself, not just the inference mask. On some devices
+ // a failed Canvas export used to appear as a selectable blank sticker.
+ const probe=M.canvas(96,96),px=probe.getContext('2d')
+ const decoded=await M.load(probe,path)
+ px.drawImage(decoded,0,0,96,96)
+ const pixels=px.getImageData(0,0,96,96).data
+ let visible=0
+ for(let i=3;i<pixels.length;i+=4)if(pixels[i]>24)visible++
+ if(visible<24)throw Error('抠图结果为空白')
+ return path
 }
 async function cutMany(s,k,limit=30,progress=()=>{},active=()=>true){
  const asset=s.assets[k]

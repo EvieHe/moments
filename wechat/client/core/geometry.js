@@ -60,9 +60,9 @@ function orderFor(t){
 function assignment(w,t,a,j,{repeat=false,clearSample}={}){
  const result=copy(w);
  if(!a.length)return result;
- if(j>=0)result.p[j]=fresh(a[0]);
+ if(j>=0){if(result.p[j].k!==a[0])result.p[j]=fresh(a[0]);}
  else orderFor(t).forEach((slot,i)=>{
-  if(i<a.length||repeat&&t.stick)result.p[slot]=fresh(a[i%a.length]);
+  if(i<a.length||repeat&&t.stick){const key=a[i%a.length];if(result.p[slot].k!==key)result.p[slot]=fresh(key);}
   else if(clearSample?.(result.p[slot].k))result.p[slot]=fresh(null);
  });
  return result

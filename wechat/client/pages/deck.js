@@ -71,6 +71,7 @@ module.exports={
    return
   }finally{if(epoch===this.epoch)this.busy=false}
   this.lastGoodId=center.w.id
+  this.checkpoint?.()
   if(this.data.inbox)return
   // Never hold the interaction lock while decoding off-centre previews.
   this.previews=Promise.all(this.rows.filter(r=>r.d&&r.cv).map(async r=>{

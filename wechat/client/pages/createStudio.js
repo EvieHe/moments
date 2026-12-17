@@ -1,10 +1,10 @@
-const S=require('../core/session'),G=require('../core/geometry'),M=require('../media/store')
+const S=require('../core/session'),G=require('../core/geometry'),M=require('../media/store'),L=require('../core/library')
 module.exports = function createStudio(){return {
  ...require('./deck'),...require('./pick'),
  data:{loading:true,cat:0,groups:G.groups,cards:[0,1,2].map(key=>({key})),wall:0,walls:[M.source({assets:{}},'wall0'),M.source({assets:{}},'wall1')],sheet:'',picker:false,full:false,editing:false,active:0,flakes:Array.from({length:36},(_,i)=>'left:'+(i*73%99)+'%;width:'+(1+i%3)+'px;height:'+(1+i%3)+'px;animation-duration:'+(10+i%10)+'s;animation-delay:-'+(i*13%19)+'s')},
  noop(){},
  onLoad(q){
-  this.s=S.empty();this.ticket=this.epoch=this.previewId=this.serial=0;this.store=M.makeStore()
+  const restored=q.r||q.t?{state:S.empty(),recovered:0}:L.restore();this.s=restored.state;this.localState=this.s;this.persistEnabled=!q.r&&!q.t;this.ticket=this.epoch=this.previewId=this.serial=0;this.store=M.makeStore()
   this.measure()
   if(q.t&&G.templates[+q.t])S.focus(this.s,+q.t)
   this.query=q;this.remoteEpoch=0;this.incoming=q.r||''
@@ -14,11 +14,13 @@ module.exports = function createStudio(){return {
   this.pressure=()=>this.store.clear()
   wx.onMemoryWarning?.(this.pressure)
   this.shareMenu(false)
+  if(restored.recovered)this.toast('部分本地素材已失效，可重新替换')
  },
+ checkpoint(){if(!this.persistEnabled||this.s!==this.localState||this.data.inbox||this.data.guest)return;try{L.save(this.s)}catch{this.toast('草稿未保存，请检查微信存储空间')}},
  ...require('./surfaces'),
- onHide(){this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
+ onHide(){this.checkpoint();this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
  onShow(){this.hidden=false;if(this.rows){if(this.incoming&&this.data.inbox)this.refreshRemote();else this.play();this.poll(0)}},
- onUnload(){this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);clearTimeout(this.previewTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
+ onUnload(){this.checkpoint();this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);clearTimeout(this.previewTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
  onResize(){if(this.rows){this.measure();this.arrange()}},
  sync(){
   const s=this.s,t=S.current(s),idx=s.index[s.cat],wall=1-this.data.wall
@@ -34,7 +36,7 @@ module.exports = function createStudio(){return {
  close(){
   if(this.exporting&&this.exportCommitted)return
   const wasPicker=this.data.picker
-  this.ticket++;this.previewId++;this.processing=false;clearTimeout(this.previewTimer)
+  this.ticket++;this.previewId++;this.processing=false;this.chosen=[];this.review=null;clearTimeout(this.previewTimer)
   this.setData({sheet:'',picker:false,mark:'',hint:'',tiles:[]})
   this.arrange(0,310);if(wasPicker&&!this.exporting&&this.center()?.media)this.paint();this.play()
  },
@@ -47,13 +49,13 @@ module.exports = function createStudio(){return {
   this.menu('Moments',[require('../core/api').online&&['manage','已发布作品'],['pause',this.s.paused?'播放':'暂停'],['note','寄语'],['receive','好友预览','仅本机'],this.s.undo[S.current(this.s).id]&&['undo','撤销上次操作'],['reset','还原当前样片']])
  },
  noteInput(e){this.pendingNote=e.detail.value},
- saveNote(){this.s.note=this.pendingNote;this.sync();this.checkReady();this.close()},
+ saveNote(){this.s.note=this.pendingNote;this.checkpoint();this.sync();this.checkReady();this.close()},
  action(e){
   const id=e.currentTarget.dataset.id
   if(id==='note'){this.pendingNote=this.s.note;return this.setData({sheet:'note',title:'寄语'})}
   this.close()
-  if(id==='pause'){this.s.paused=!this.s.paused;this.sync();return this.play()}
-  if(id==='reset'){S.reset(this.s,S.current(this.s).id);return this.build()}
+  if(id==='pause'){this.s.paused=!this.s.paused;this.checkpoint();this.sync();return this.play()}
+  if(id==='reset'){S.reset(this.s,S.current(this.s).id);this.checkpoint();return this.build()}
   if(id==='undo')return this.undo()
   if(id==='receive')return this.receive()
   if(id==='manage')return this.manage()
@@ -62,7 +64,7 @@ module.exports = function createStudio(){return {
   if(id==='download')return this.downloads()
   this.save(id)
  },
- undo(){S.undo(this.s,S.current(this.s).id);this.setData({notice:''});this.build()},
+ undo(){S.undo(this.s,S.current(this.s).id);this.checkpoint();this.setData({notice:''});this.build()},
  edit(){
   if(this.busy||this.exporting)return
   this.shareMenu(false)
@@ -72,7 +74,7 @@ module.exports = function createStudio(){return {
  },
  resetOne(){const w=this.center().w,j=this.data.active;w.p[j]=S.fresh(w.p[j].k);this.paint()},
  swap(){this.target=-1;this.chosen=[];this.review=null;this.setData({sheet:'swap'});this.grid()},
- doneEdit(){S.apply(this.s,this.center().w);this.cancelEdit()},
+ doneEdit(){S.apply(this.s,this.center().w);this.checkpoint();this.cancelEdit()},
  cancelEdit(){this.setData({editing:false});this.arrange(0,300);this.build()},
  receive(){if(this.data.guest)return this.back();this.original=this.s;this.guestState=null;this.setData({inbox:true,guest:false});this.build(true)},
  visit(direct){
@@ -97,8 +99,8 @@ module.exports = function createStudio(){return {
   this.build()
  },
  warning(){
-  const {sample,empty,repeat,unused}=S.summary(this.s,this.center().w)
-  return [sample&&sample+' 格为示例',empty&&empty+' 格留空',repeat&&repeat+' 格重复',unused&&unused+' 项未使用'].filter(Boolean).join(' · ')
+  const {sample,empty,repeat}=S.summary(this.s,this.center().w)
+  return [sample&&sample+' 格为示例',empty&&empty+' 格留空',repeat&&repeat+' 格重复'].filter(Boolean).join(' · ')
  },
  ...require('./share'),
  downloads(){if(!this.busy)this.menu('导出',[['png','图片','PNG　1080 × 1920'],['gif','动图','GIF　450 × 800'],['mp4','视频','720 × 1280'],['receive','好友预览','仅本机']],this.warning())},

@@ -15,7 +15,7 @@ test('13 recipes, 1..30 items, A/B/A independent framing and partial fill',()=>{
    assert.deepEqual(S.work(s),w);S.undo(s,t.id);assert.equal(S.work(s).p[0].z,1)
   }
   assert.deepEqual(s.pool,pool.map(x=>x.key))
-  if(n===30)assert.throws(()=>S.append(s,[{key:'overflow'}]))
+  if(n===30){S.append(s,[{key:'overflow'}]);assert.equal(s.pool.length,31);assert.equal(S.work(s).p.length,G.boxes(S.current(s).id).length)}
  }
 })
 test('top down torn paper, hit test, cancel and stale callback',()=>{
@@ -50,4 +50,14 @@ test('batch personal fill clears only unused sample slots; no demo leak or lost 
  const withSecond=S.assign(w,['u2'],3)
  const edit=S.assign(withSecond,['u1'],-1,{clearSample:k=>!!k&&!s.assets[k]})
  assert.equal(edit.p[3].k,'u2');assert.equal(S.summary(s,edit).sample,0)
+})
+
+test('library supports more than 30 originals; derived stickers and source removal are independent',()=>{
+ const s=S.empty();S.append(s,Array.from({length:45},(_,i)=>({key:'u'+i})))
+ S.append(s,[{key:'derived',parent:'u0',sticker:true}]);assert.deepEqual(S.stickers(s),['derived'])
+ S.append(s,[{key:'derived',parent:'u0',sticker:true}]);assert.equal(s.pool.length,46)
+ S.focus(s,4);const w=S.assign(S.work(s),['derived'],-1);w.p[0].z=1.8;S.apply(s,w)
+ S.removeFromPool(s,'u0');assert.equal(S.personal(s,'derived'),true)
+ const reapplied=S.assign(w,['derived'],-1);assert.equal(reapplied.p.find(p=>p.k==='derived').z,w.p.find(p=>p.k==='derived').z)
+ assert.deepEqual(S.work(s),w)
 })

@@ -1,6 +1,6 @@
 const {tabs,templates,orderFor,copy,fresh,assignment}=require('./geometry')
 function empty(){
- return {v:1,cat:0,index:[0,0,0,0],pool:[],assets:{},drafts:{},undo:{},note:'',paused:false}
+ return {v:2,cat:0,index:[0,0,0,0],pool:[],assets:{},drafts:{},undo:{},note:'',paused:false}
 }
 function current(s,d=0){
  const a=tabs[s.cat]
@@ -24,8 +24,9 @@ function undo(s,id){
  if(s.undo[id]){s.drafts[id]=s.undo[id];delete s.undo[id]}
 }
 function append(s,assets){
- if(s.pool.length+assets.length>30)throw Error('本次最多选 30 份素材')
- for(const a of assets){s.pool.push(a.key);s.assets[a.key]=a}
+ // Library membership is independent of the 1–30 slot limit per work.
+ for(const a of assets){if(!a?.key)throw Error('无效素材');if(!s.pool.includes(a.key))s.pool.push(a.key);s.assets[a.key]=a}
+
 }
 function assign(w,chosen,index,options){
  return assignment(w,templates[w.id],chosen,index,options)
@@ -36,11 +37,12 @@ function removeFromPool(s,key){
  s.pool=s.pool.filter(k=>k!==key)
  return true
 }
-function personal(s,k){return !!(k&&s.assets[k]&&(!s.assets[k].parent||s.assets[s.assets[k].parent]))}
+function personal(s,k){return !!(k&&s.assets[k])}
+function stickers(s){return s.pool.filter(k=>s.assets[k]?.sticker)}
 function summary(s,w){
  const keys=w.p.map(p=>p.k),real=keys.filter(k=>personal(s,k)),used=new Set(real.map(k=>s.assets[k].parent||k))
  const empty=keys.filter(k=>!k).length
- return {sample:keys.length-real.length-empty,empty,real:real.length,repeat:real.length-new Set(real).size,unused:s.pool.filter(k=>!used.has(k)).length}
+ return {sample:keys.length-real.length-empty,empty,real:real.length,repeat:real.length-new Set(real).size,unused:s.pool.filter(k=>!s.assets[k]?.parent&&!used.has(k)&&!real.includes(k)).length}
 }
 function ticket(){
  let id=0
@@ -54,4 +56,4 @@ function fit(p,b,st,asset,dx,dy,ratio,fx=0,fy=0){
  p.y=clamp(fy+(p.y-fy)*z/p.z+dy,st?b.h*.6:Math.max(0,(asset.height*scale-b.h)/2))
  p.z=z
 }
-module.exports={empty,current,focus,work,apply,reset,undo,append,removeFromPool,assign,personal,summary,ticket,fit,copy,fresh,orderFor}
+module.exports={empty,current,focus,work,apply,reset,undo,append,removeFromPool,assign,personal,stickers,summary,ticket,fit,copy,fresh,orderFor}
