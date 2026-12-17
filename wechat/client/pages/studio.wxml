@@ -18,8 +18,9 @@
  </view>
  <view class="stage" style="top:{{full?0:top+45}}px;bottom:{{full?0:bottom+82}}px" catchtouchstart="start" catchtouchmove="move" catchtouchend="end" catchtouchcancel="cancelTouch">
   <view class="card" wx:for="{{cards}}" wx:key="key" style="{{item.style}}">
-    <canvas class="surface" id="cv{{item.key}}" type="2d"/>
-    <image wx:if="{{item.main&&remote}}" src="{{remote}}" class="received" mode="aspectFit"/>
+    <canvas hidden="{{remoteMode}}" class="surface" id="cv{{item.key}}" type="2d"/>
+    <video wx:if="{{item.main&&remote}}" src="{{remote}}" class="received" autoplay loop muted controls="{{false}}" show-center-play-btn="{{false}}" enable-play-gesture="{{false}}" binderror="videoError" object-fit="contain"/>
+    <view wx:if="{{item.main&&unavailable}}" class="unavailable" catchtap="retryRemote">{{unavailable}}</view>
     <view wx:if="{{item.main&&mark}}" class="mark" style="{{mark}}"/>
   </view>
  </view>
@@ -48,7 +49,7 @@
  <view wx:if="{{sheet}}" class="veil" bindtap="close">
   <view class="sheet" style="padding-bottom:{{bottom}}px" catchtap="noop" catchtouchmove="noop">
    <view class="grip"/>
-   <view class="row title">{{title}}<button bindtap="close">关闭</button></view>
+   <view class="row title">{{title}}<button wx:if="{{sheet!=='progress'||title==='生成中'}}" bindtap="close">关闭</button></view>
    <block wx:if="{{picker}}">
     <view wx:if="{{sheet==='pick'}}" class="row tools">
       <block wx:if="{{!review}}">
@@ -75,7 +76,8 @@
    <block wx:else>
     <view class="hint" wx:if="{{hint}}">{{hint}}</view>
     <block wx:for="{{actions}}" wx:key="id">
-     <button wx:if="{{item.id==='sendTemplate'}}" open-type="share" data-template="1" class="opt">{{item.text}}</button>
+     <button wx:if="{{item.id==='sendTemplate'}}" open-type="share" data-kind="template" class="opt">{{item.text}}</button>
+     <button wx:elif="{{item.id==='sendWork'}}" open-type="share" data-kind="work" class="opt">{{item.text}}</button>
      <button wx:else class="opt" bindtap="action" data-id="{{item.id}}">{{item.text}}<text>{{item.sub}}</text></button>
     </block>
    </block>

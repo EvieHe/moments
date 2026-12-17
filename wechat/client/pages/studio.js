@@ -8,7 +8,7 @@ Page({
   this.s=S.empty();this.ticket=this.epoch=this.previewId=this.serial=0;this.store=M.makeStore()
   this.measure()
   if(q.t&&G.templates[+q.t])S.focus(this.s,+q.t)
-  this.query=q
+  this.query=q;this.remoteEpoch=0;this.incoming=q.r||''
   this.pressure=()=>this.store.clear()
   wx.onMemoryWarning?.(this.pressure)
   wx.hideShareMenu?.()
@@ -23,13 +23,17 @@ Page({
     return {cv,key,d:key-1}
    })
    this.output=a[3].node;this.encoder=a[4]?.node
+   if(this.incoming){
+    this.original=this.s;this.setData({inbox:true,remoteMode:true,expired:true})
+    return this.refreshRemote()
+   }
    await this.build(true)
    if(this.query.t&&G.templates[+this.query.t])this.pick()
   })
  },
- onHide(){this.hidden=true;this.stop()},
- onShow(){this.hidden=false;if(this.rows)this.play()},
- onUnload(){this.dead=true;this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
+ onHide(){this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
+ onShow(){this.hidden=false;if(this.rows){if(this.incoming&&this.data.inbox)this.refreshRemote();else this.play();this.poll(0)}},
+ onUnload(){this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
  onResize(){if(this.rows){this.measure();this.arrange()}},
  retryLoad(){if(this.rows)this.build();else this.onReady()},
  sync(){
@@ -53,10 +57,10 @@ Page({
  options(){
   if(this.busy||this.data.editing)return
   if(this.data.inbox||this.data.guest)return this.back()
-  this.menu('Moments',[['pause',this.s.paused?'播放':'暂停'],['note','寄语'],['receive','好友预览','仅本机'],this.s.undo[S.current(this.s).id]&&['undo','撤销上次操作'],['reset','还原当前样片']])
+  this.menu('Moments',[require('../core/api').online&&['manage','已发布作品'],['pause',this.s.paused?'播放':'暂停'],['note','寄语'],['receive','好友预览','仅本机'],this.s.undo[S.current(this.s).id]&&['undo','撤销上次操作'],['reset','还原当前样片']])
  },
  noteInput(e){this.pendingNote=e.detail.value},
- saveNote(){this.s.note=this.pendingNote;this.sync();this.close()},
+ saveNote(){this.s.note=this.pendingNote;this.sync();this.checkReady();this.close()},
  action(e){
   const id=e.currentTarget.dataset.id
   if(id==='note'){this.pendingNote=this.s.note;return this.setData({sheet:'note',title:'寄语'})}
@@ -65,6 +69,9 @@ Page({
   if(id==='reset'){S.reset(this.s,S.current(this.s).id);return this.build()}
   if(id==='undo')return this.undo()
   if(id==='receive')return this.receive()
+  if(id==='manage')return this.manage()
+  if(id==='revoke')return this.revoke()
+  if(id.startsWith('work-'))return this.inspect(Number(id.slice(5)))
   if(id==='download')return this.downloads()
   this.save(id)
  },
@@ -81,15 +88,22 @@ Page({
  cancelEdit(){this.setData({editing:false});this.arrange(300);this.build()},
  receive(){this.original=this.s;this.guestState=null;this.setData({inbox:true,guest:false});this.build(true)},
  visit(direct){
+  if(this.incoming)this.clearRemote()
   const incoming=S.current(this.s)
   this.s=this.guestState||S.empty()
   if(!this.guestState||direct)S.focus(this.s,incoming.id)
-  this.setData({inbox:false,guest:true})
+  this.setData({inbox:false,guest:true,remoteMode:false})
   this.build().then(()=>{if(direct)this.pick()})
  },
  same(){this.visit(true)},
  browse(){this.visit(false)},
  back(){
+  if(this.incoming){
+   if(!this.data.guest)return this.visit(false)
+   this.guestState=this.s;this.s=this.original;this.stop()
+   this.setData({guest:false,inbox:true,remoteMode:true,expired:true,loading:true})
+   return this.refreshRemote()
+  }
   if(this.data.guest){this.guestState=this.s;this.s=this.original;this.setData({guest:false,inbox:true})}
   else{this.s=this.original;this.setData({guest:false,inbox:false})}
   this.build()
@@ -98,8 +112,7 @@ Page({
   const {sample,repeat,unused}=S.summary(this.s,this.center().w)
   return [sample&&sample+' 格为示例',repeat&&repeat+' 格重复',unused&&unused+' 项未使用'].filter(Boolean).join(' · ')
  },
- share(){this.menu('分享',[['sendTemplate','分享模板'],['receive','好友预览','仅本机'],['download','导出作品']],'模板分享不包含你的照片')},
- onShareAppMessage(){const t=S.current(this.s);return {title:'Moments · 做同款',path:'/pages/studio?t='+t.id,imageUrl:M.source(this.s,'wall'+t.id)}},
+ ...require('./share'),
  downloads(){if(!this.busy)this.menu('导出',[['png','图片','PNG　1080 × 1920'],['gif','动图','GIF　450 × 800'],['mp4','视频','720 × 1280'],['receive','好友预览','仅本机']],this.warning())},
  async save(type){
   if(this.exporting)return
@@ -108,7 +121,7 @@ Page({
   this.stop();this.exporting=true
   this.setData({sheet:'progress',title:'生成中',percent:0})
   try{
-   const filePath=await require('../media/output').output(this,w,type,percent=>this.setData({percent}),()=>this.ticket===tk)
+   const filePath=await require('../media/output').output(this,w,type==='publish'?'mp4':type,percent=>this.setData({percent}),()=>this.ticket===tk)
    if(tk!==this.ticket)return
    if(type==='publish')return await this.upload(filePath,w)
    if(type==='gif'){

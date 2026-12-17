@@ -49,7 +49,7 @@ module.exports={
     if(epoch!==this.epoch)return
     r.w=w;r.media=media
     this.paint(r,0,!intro||!!r.d,!!intro&&!r.d)
-    if(!r.d){this.setData({loading:false,broken:false});this.arrange();this.play(intro)}
+    if(!r.d){this.setData({loading:false,broken:false});this.arrange();this.checkReady();this.play(intro)}
    }
   }catch(e){if(epoch===this.epoch){this.toast(e.message||'部分素材无法载入');this.setData({broken:true})}}
   finally{if(epoch===this.epoch)this.busy=false}
@@ -81,9 +81,9 @@ module.exports={
   tick()
  },
  expand(){
-  if(this.data.editing||this.busy)return
+  if(this.data.editing||this.busy||this.data.expired)return
   this.setData({full:!this.data.full})
-  this.rows.forEach(r=>this.paint(r))
+  if(!this.data.remoteMode)this.rows.forEach(r=>this.paint(r))
   this.arrange(500);this.play()
  },
  category(e){
