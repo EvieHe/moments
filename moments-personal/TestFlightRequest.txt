@@ -115,3 +115,5 @@ MOMENTS_RELEASE_V1 {"batch":"MF-20261217-CROP-6ddda9a","source":"6ddda9a204fe353
 MOMENTS_RELEASE_V1 {"batch":"MF-20261217-GALLERY-841cdfe","source":"841cdfed2d9e3a1d39979e2beb75bd414ab4b746","ci_run":50000626277,"ci_state":"pending","stage":"repair-diagnostic","modules":[{"name":"模板与手帐编辑","change":"模板分类和四款原生日历，拆分手帐画布降低栈溢出风险，分离动态素材播放与选中手势。真机表现待复验。","check":"打开含实况照片的撕一棵圣诞树，分别轻点三层、拖动、双击裁切、长按播放，退出重开。检查日历预览和成页。"}]}
 
 MOMENTS_RELEASE_V1 {"batch":"MF-20261217-GALLERY-2556b08","source":"2556b088d49e014d996f81548087733ac9cda790","ci_run":50003224108,"ci_state":"pending","stage":"repair-diagnostic","modules":[{"name":"模板与手帐编辑","change":"模板分类和四款原生日历，拆分手帐画布降低栈溢出风险，分离动态素材播放与选中手势。真机表现待复验。","check":"打开含实况照片的撕一棵圣诞树，分别轻点三层、拖动、双击裁切、长按播放，退出重开。检查日历预览和成页。"}]}
+
+MOMENTS_RELEASE_V1 {"batch":"MF-20261217-GALLERY-33d61c0","source":"33d61c0078780d0d5221841c44948d60b0ab43b1","ci_run":50004736595,"ci_state":"pending","stage":"repair-diagnostic","modules":[{"name":"模板与手帐编辑","change":"模板分类和四款原生日历，拆分手帐画布降低栈溢出风险，分离动态素材播放与选中手势。真机表现待复验。","check":"打开含实况照片的撕一棵圣诞树，分别轻点三层、拖动、双击裁切、长按播放，退出重开。检查日历预览和成页。"}]}
