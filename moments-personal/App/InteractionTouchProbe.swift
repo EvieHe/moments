@@ -13,7 +13,24 @@ final class InteractionTouchGate {
     // A new finger can still interrupt the native rail, but cannot lift a
     // moving/hidden poster from the previous date.
     var presentationBlocked=false
-    func begin() { blocked=false;active=true }
+    // Measure stationary time from physical events, not the delivery time
+    // of the first SwiftUI drag. Once past the slop, a crop stays a crop.
+    private var startTime:TimeInterval?
+    private var startPoint=CGPoint.zero
+    private var stationaryDuration:TimeInterval?
+    func begin(at time:TimeInterval?=nil,point:CGPoint = .zero) {
+        blocked=false;active=true
+        startTime=time;startPoint=point;stationaryDuration=nil
+    }
+    func trackMovement(at time:TimeInterval,point:CGPoint) {
+        guard active,!blocked,let startTime,stationaryDuration==nil,
+              hypot(point.x-startPoint.x,point.y-startPoint.y)>=8 else{return}
+        stationaryDuration=max(0,time-startTime)
+    }
+    var qualifiesForSlotHold:Bool {
+        guard active,!blocked,let startTime else{return false}
+        return (stationaryDuration ?? (ProcessInfo.processInfo.systemUptime-startTime))>=0.35
+    }
     func multiple() { blocked=true }
     func end() { active=false }
 }
@@ -90,7 +107,10 @@ struct InteractionTouchProbe:UIViewRepresentable {
         }
         override func touchesBegan(_ touches:Set<UITouch>,with event:UIEvent) {
             guard let owner=anchor?.owner else { state = .failed;return }
-            if contacts.isEmpty { owner.gate.begin();owner.first() }
+            if contacts.isEmpty,let touch=touches.first {
+                owner.gate.begin(at:touch.timestamp,point:touch.location(in:nil))
+                owner.first()
+            }
             contacts.append(contentsOf:touches.filter{ !contacts.contains($0) })
             if contacts.count>=2 && !consumed,let (center,distance,a,b)=pair() {
                 consumed=true;reporting=true
@@ -112,6 +132,9 @@ struct InteractionTouchProbe:UIViewRepresentable {
             if let changed=owner.pairChanged {changed(lastScale,lastTranslation,lastRotation)} else {owner.changed(lastScale,lastTranslation)}
         }
         override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
+            if !consumed,let touch=contacts.first {
+                anchor?.owner?.gate.trackMovement(at:touch.timestamp,point:touch.location(in:nil))
+            }
             guard reporting else{return}
             samplePair();state = .changed
         }

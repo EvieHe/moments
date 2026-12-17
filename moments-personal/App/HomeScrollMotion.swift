@@ -29,9 +29,23 @@ final class HomeScrollMotion: ObservableObject {
             MainActor.assumeIsolated {
                 let top=view.adjustedContentInset.top
                 let end=max(0,view.contentSize.height-view.bounds.height+top+view.adjustedContentInset.bottom)
-                self?.sample(min(end,max(0,view.contentOffset.y+top)))
+                let offset=min(end,max(0,view.contentOffset.y+top))
+                if view.isTracking || view.isDragging || view.isDecelerating || offset<32 {
+                    self?.sample(offset)
+                } else {
+                    // Reflow, restoration and programmatic scrolling are not a swipe.
+                    self?.previous=offset
+                    self?.directionOrigin=offset
+                    self?.currentDirection=0
+                }
             }
         }
+    }
+
+    func revealDock() {
+        directionOrigin=previous
+        currentDirection=0
+        if dockHidden {dockHidden=false}
     }
 
     func stop() {

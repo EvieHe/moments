@@ -3,6 +3,24 @@ import SwiftUI
 @testable import MomentsPersonal
 
 final class JournalMotionTests: XCTestCase {
+    @MainActor
+    func testSlotHoldUsesInitialStationaryIntervalAndRejectsPinch() {
+        let gate=InteractionTouchGate()
+        gate.begin(at:10,point:.zero)
+        gate.trackMovement(at:10.1,point:CGPoint(x:8,y:0))
+        gate.trackMovement(at:11,point:CGPoint(x:100,y:0))
+        XCTAssertFalse(gate.qualifiesForSlotHold,"A paused crop never becomes a swap")
+        gate.end()
+        gate.begin(at:12,point:.zero)
+        gate.trackMovement(at:12.2,point:CGPoint(x:2,y:3))
+        gate.trackMovement(at:12.55,point:CGPoint(x:90,y:0))
+        XCTAssertTrue(gate.qualifiesForSlotHold)
+        gate.multiple()
+        XCTAssertFalse(gate.qualifiesForSlotHold)
+        gate.end()
+        XCTAssertFalse(gate.qualifiesForSlotHold)
+    }
+
     func testFullScreenRetreatKeepsRestingPageFlushAndHonorsReducedMotion() {
         XCTAssertEqual(NotebookPagingRetreat.progress(distance:0,reduced:false),0)
         XCTAssertEqual(NotebookPagingRetreat.progress(distance:0.5,reduced:false),1)

@@ -62,9 +62,11 @@ private final class DailyRibbonPinchAnchor {
     private var focal: CGFloat = 0
     private var requested: (stride: CGFloat, expected: CGFloat, inset: CGFloat)?
     private var initialIndex:Int?
-    func connect(_ view: UIScrollView,index:Int?,viewport:CGFloat,stride:CGFloat,extent:CGFloat) {
-        if scroll !== view {
+    private var mountedDay:String?
+    func connect(_ view: UIScrollView,day:String,index:Int?,viewport:CGFloat,stride:CGFloat,extent:CGFloat) {
+        if scroll !== view || mountedDay != day {
             touchStartEdge=nil
+            mountedDay=day
             initialIndex=index
         }
         scroll=view
@@ -184,7 +186,11 @@ struct DailyHomeRibbon: View {
             if let id=retained.wrappedValue,records.contains(where:{$0.id==id}) {return id}
             return records.first?.id
         },set:{id in
-            guard let id,records.contains(where:{$0.id==id}) else{return}
+            // Initial layout and a restored vertical scroll can report the
+            // adjacent visible cell before the horizontal rail is positioned.
+            // Only user-driven scrolling may replace the requested anchor.
+            guard dragging || pinching || UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning,
+                  let id,records.contains(where:{$0.id==id}) else{return}
             retained.wrappedValue=id
         })
     }
@@ -434,7 +440,7 @@ struct DailyHomeRibbon: View {
                 CaptureScrollProbe(tracksLayout:true) { view in
                     let target=mountedAnchor.wrappedValue
                     let index=records.firstIndex(where:{$0.id==target})
-                    pinchAnchor.connect(view,index:index,viewport:width,stride:cellWidth+gap,extent:extent)
+                    pinchAnchor.connect(view,day:day,index:index,viewport:width,stride:cellWidth+gap,extent:extent)
                 }
                     .frame(width:0,height:0).allowsHitTesting(false)
             }

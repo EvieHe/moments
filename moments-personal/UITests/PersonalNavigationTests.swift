@@ -2020,7 +2020,7 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [delivered], timeout: 8), .completed)
         XCTAssertEqual(field.value as? String, "A quiet afternoon", "The inline field must retain every typed character")
         first.buttons["journal-done"].tap()
-        XCTAssertTrue(first.staticTexts["A quiet afternoon"].firstMatch.exists)
+        XCTAssertTrue(first.staticTexts["A quiet afternoon"].firstMatch.waitForExistence(timeout:5))
         first.terminate()
 
         let reopened = app(run: run)
@@ -3093,13 +3093,19 @@ final class PersonalNavigationTests: XCTestCase {
         let others=Dictionary(uniqueKeysWithValues:stickers.map { id in
             (id,app.descendants(matching:.any)[id].firstMatch.frame)
         })
-        let center=CGVector(dx:0.5,dy:0.5)
-        first.coordinate(withNormalizedOffset:center).press(forDuration:0.55,thenDragTo:second.coordinate(withNormalizedOffset:center))
+        // Keep the drag endpoints fixed in screen space while the source
+        // is lifted. Neither coordinate should follow the moving artwork.
+        let screen=app.frame
+        let origin=app.coordinate(withNormalizedOffset:.zero)
+        func slotCenter(_ rect:CGRect)->XCUICoordinate {
+            origin.withOffset(CGVector(dx:rect.midX-screen.minX,dy:rect.midY-screen.minY))
+        }
+        slotCenter(a).press(forDuration:0.55,thenDragTo:slotCenter(b))
         let swapped=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
             abs(first.frame.midX-b.midX)<3 && abs(first.frame.midY-b.midY)<3 &&
             abs(second.frame.midX-a.midX)<3 && abs(second.frame.midY-a.midY)<3
         },object:nil)
-        XCTAssertEqual(XCTWaiter.wait(for:[swapped],timeout:5),.completed,"A stationary hold followed by drag must swap the two slot centers")
+        XCTAssertEqual(XCTWaiter.wait(for:[swapped],timeout:5),.completed,"A stationary hold followed by drag must swap the two slot centers. Before \(a), \(b), now \(first.frame), \(second.frame), paper \(body.frame)")
         XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),Set(photos))
         XCTAssertEqual(r4MediaIDs(app),stickers)
         for (id,old) in others {

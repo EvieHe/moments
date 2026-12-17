@@ -193,7 +193,6 @@ struct PersonalRoot: View {
         let ids:Set<UUID>
         let box:CGRect
         let unit:CGFloat
-        let started:Date
         let hit:UUID?
         let corner:Int?
         let slotBrowsing:Bool
@@ -3467,6 +3466,7 @@ struct PersonalRoot: View {
     }
 
     private func completeHomeNotebookClose() {
+        homeScrollMotion.revealDock()
         if let key=currentCover {perform {try store.rememberPage(key)}}
         homeNotebookFlight=nil;homeNotebookOrigin=nil;shelfDragBase=nil;shelfDragIntent=nil;shelfMotion.reset()
         activeBook=nil;currentCover=nil;bookFocusRequest=nil
@@ -6918,7 +6918,7 @@ struct PersonalRoot: View {
         let accessible = AnyView(observed.accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : layer.isDecoration ? (layer.decorationMotion?.systemPreset?.name ?? "Decoration \(layer.decoration?.kind.rawValue ?? "")") : (layer.content ?? "Text"))
             .accessibilityIdentifier(layer.isPrimary ? "journal-text" : "paper-object-\(layer.id.uuidString)")
             .accessibilityValue(layer.isText ? (layer.content ?? "") : "")
-            .accessibilityAddTraits(layer.isText ? [] : .isButton))
+            .accessibilityAddTraits(layer.isText ? (editing ? [] : .isStaticText) : .isButton))
         return accessible.accessibilityAction {
                 if editing && editorSession.cropOriginal == nil && commitEditorProposal(day) && finishInline(day) {
                     selectDirectObject(layer.id,day:day)
@@ -8795,9 +8795,17 @@ struct PersonalRoot: View {
         let outline = AnyView(outlineShape.frame(width: frame.width, height: frame.height)
             .position(x: frame.midX, y: frame.midY).allowsHitTesting(false))
         let content = AnyView(ZStack(alignment: .topLeading) {
-            artwork
-            panSurface
-            outline
+            // The artwork owns the crop coordinate space. The handles are
+            // separate controls with their full 44pt targets outside its edges.
+            ZStack(alignment:.topLeading) {
+                artwork
+                panSurface
+                outline
+            }
+            .frame(width:region.width,height:region.height)
+            .accessibilityElement(children:.ignore)
+            .accessibilityLabel("Crop photo on paper")
+            .accessibilityIdentifier("editor-crop-surface")
             if !editorSession.cropKeepsFrame && layer.displayPhotoShape == .original && layer.photoContour==nil {
                 if editorSession.cropGestureStart != nil {cropGuideGrid(frame:frame)}
                 cropResizeHandles(frame:frame,full:full,angle:angle,board:board,cropCenter:cropCenter)
@@ -8806,9 +8814,6 @@ struct PersonalRoot: View {
         return content.frame(width:region.width,height:region.height)
             .rotationEffect(.degrees(original.angle))
             .position(renderCenter)
-            .accessibilityElement(children:.contain)
-            .accessibilityLabel("Crop photo on paper")
-            .accessibilityIdentifier("editor-crop-surface")
             .onChange(of: cropGestureActive) { was, active in
                 if was && !active {
                     let generation=cropGestureGeneration
@@ -10213,11 +10218,6 @@ struct PersonalRoot: View {
             }
         }
         let surface=Rectangle().fill(.clear).frame(width:width,height:height).contentShape(hit)
-        if browsingDirectSlots {
-            return AnyView(surface
-                .highPriorityGesture(directSlotBrowsingDrag(day,source:source,ids:ids,box:bodyBox,unit:board.unit))
-                .position(x:origin.x+width/2,y:origin.y+height/2))
-        }
         return AnyView(surface
             .highPriorityGesture(directGroupDrag(day,source:source,ids:ids,box:bodyBox,unit:board.unit,corner:nil,body:true))
             .position(x:origin.x+width/2,y:origin.y+height/2))
@@ -10263,28 +10263,7 @@ struct PersonalRoot: View {
             }
     }
 
-    // The hold recognizer starts on touch-down, independently of the first
-    // drag callback. A quick drag remains a crop; a stationary hold owns
-    // the subsequent drag for slot exchange. Handle gestures stay unchanged.
-    private func directSlotBrowsingDrag(_ day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,unit:CGFloat)->some Gesture {
-        DragGesture(minimumDistance:0,coordinateSpace:.local)
-            .simultaneously(with:LongPressGesture(minimumDuration:0.35,maximumDistance:8))
-            .updating($directGroupGestureActive){_,state,transaction in state=true;transaction.animation=nil}
-            .onChanged {value in
-                if let drag=value.first {
-                    updateDirectGroupDrag(drag,day:day,source:source,ids:ids,box:box,unit:unit,
-                                          corner:nil,body:true,holdRecognized:value.second == true)
-                } else if value.second == true {
-                    recognizeDirectSlotSwap(day)
-                }
-            }
-            .onEnded {value in
-                guard let drag=value.first else{clearDirectGroupInteraction();return}
-                endDirectGroupDrag(drag,day:day,corner:nil,body:true)
-            }
-    }
-
-    private func updateDirectGroupDrag(_ value:DragGesture.Value,day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,unit:CGFloat,corner:Int?,body:Bool,holdRecognized:Bool=false) {
+    private func updateDirectGroupDrag(_ value:DragGesture.Value,day:String,source:PersonalPage,ids:Set<UUID>,box:CGRect,unit:CGFloat,corner:Int?,body:Bool) {
         guard capture.route == .paper(day),editing,!paperPinching,!paperTouches.blocked,
               unit>0,(activeDirectGroup != nil || activeTemplateGroup),directParameterSource==nil else{return}
         if directGroupGesture==nil {
@@ -10295,15 +10274,22 @@ struct PersonalRoot: View {
             let eligible=JournalLayoutHitTest.eligibleSwapSlots(visibleHit:topHit,members:ids)
             let slotHit=directSlotHit(point,page:source,ids:eligible)
             let seed=DirectGroupGesture(day:day,revision:store.contentRevision,source:source,ids:ids,box:box,unit:unit,
-                started:value.time,hit:body ? (browsingDirectSlots ? slotHit:topHit):nil,corner:corner,
+                hit:body ? (browsingDirectSlots ? slotHit:topHit):nil,corner:corner,
                 slotBrowsing:body && browsingDirectSlots,wholeStudio:activeTemplateGroup && source.studio != nil)
             directGroupGesture=seed
+            if seed.slotBrowsing,seed.hit != nil {
+                let token=seed.token
+                Task { @MainActor in
+                    try? await Task.sleep(for:.milliseconds(350))
+                    guard !Task.isCancelled,directGroupGesture?.token==token,
+                          paperTouches.qualifiesForSlotHold else{return}
+                    recognizeDirectSlotSwap(day)
+                }
+            }
         }
-        // A coalesced drag can cross the slop before SwiftUI delivers the
-        // simultaneous hold callback. Only an untouched seed can qualify:
-        // an already moving crop must never become a swap mid-drag.
+        // If a frame was skipped, settle ownership before applying movement.
         if let pending=directGroupGesture,pending.slotBrowsing,!pending.moving,!pending.swapping,
-           holdRecognized || value.time.timeIntervalSince(pending.started)>=0.35 {
+           paperTouches.qualifiesForSlotHold {
             recognizeDirectSlotSwap(day)
         }
         guard var seed=directGroupGesture,seed.day==day,seed.corner==corner,

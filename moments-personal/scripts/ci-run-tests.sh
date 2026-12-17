@@ -17,7 +17,7 @@ case "$MOMENTS_CI_MODE" in
   *) echo "Invalid parallel test mode"; exit 2 ;;
 esac
 case "$MOMENTS_CI_SUITE" in
-  ui-0|ui-1|ui-2|ui-3)
+  ui-[0-9])  # ci-ui-shards.py list validates the exact plan bounds.
     INDEX="${MOMENTS_CI_SUITE#ui-}"
     python3 scripts/ci-ui-shards.py list "$INPUTS/ui-shards.json" "$INDEX" > "$INPUTS/assigned.txt"
     while IFS= read -r test_id; do FLAGS+=("-only-testing:$test_id"); done < "$INPUTS/assigned.txt"

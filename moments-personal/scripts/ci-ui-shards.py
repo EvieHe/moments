@@ -5,18 +5,22 @@ import re
 import sys
 from pathlib import Path
 
-SHARDS = 4
+SHARDS = 6
 UI_TARGET = "MomentsPersonalUITests"
 UNIT_TARGET = "MomentsPersonalTests"
 # Refreshed from 49155561939 and 49174717543: all 97 UI methods had
 # raw XCTest durations in both runs. Use the slower observation rounded
 # up to 5 seconds, and preserve prior values for methods not in these runs.
 # Weights schedule tests only; never affect selection or acceptance.
-UNIT_RESERVE = 120  # Integrated 160 native units took 98.9s (117.9s wall) in 47961528685.
+# 49936644434 ran 655 units on ui-0. Keep the 35 minute limit
+# and the existing Mac concurrency cap, leaving room for simulator setup.
+UNIT_RESERVE = 240
 WEIGHTS = {
+    "testNotebookDenseReaderSurvivesOpenPauseAndReverseTurns": 120,
+    "testTideBrowseModeSwitchKeepsPageAndReaderPath": 95,
     # 49896273182, ui-2: a previously unweighted 335s case cost over
     # five default slots. Rebalance by observed duration, keeping all tests.
-    "testDailyRibbonThirtyRecordsPinchAndSettings": 335,
+    "testDailyRibbonThirtyRecordsPinchAndSettings": 350,
     "testAddIndependentTextUndoRedoAndRestart": 190,
     "testAppliedMultiLayoutRestoresIndividualPhotoAndStickerEditing": 185,
     "testAppliedStudioTemplateFirstTapRestoresIndependentEditing": 155,
@@ -24,13 +28,13 @@ WEIGHTS = {
     "testAutoLayoutPreviewCancelApplyAndUndo": 140,
     "testBlankSecondaryTextDoesNotCreateAStoredObject": 180,
     "testCalendarBannerReturnRestoresBrowsePosition": 50,
-    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 70,
-    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 70,
+    "testCalendarDateSwipeDoesNotOpenJournalAndTapStillWorks": 95,
+    "testCalendarMonthAndTabContextSurvivesRepeatedPaperNavigation": 115,
     "testCanvasArtNormalEditorPreviewApplyUndoAndOriginal": 205,
     "testChinesePreviewUsesStableNavigationAndDirectSearch": 15,
     "testCollectionSearchRenameAndReuseToday": 105,
     "testCompositionCurrentPagePreviewCancelApplyUndo": 55,
-    "testContentDrawerShowsImportSourcesBeforeStickerCollection": 50,
+    "testContentDrawerShowsImportSourcesBeforeStickerCollection": 85,
     "testContinuousDecorationInsertionKeepsLibraryAndUndo": 45,
     "testCustomNotebookCreatePageBrowseAndReopen": 140,
     "testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal": 55,
@@ -43,7 +47,7 @@ WEIGHTS = {
     "testEmptyCollectionCanAddExistingStickerWithoutLeavingCategory": 40,
     "testExistingJournalOpensEditableAndKeepsZoomThroughOriginalPhoto": 30,
     "testGlobalCaptureDirectPhotoPickerCancelDoesNotCreateJournal": 85,
-    "testGlobalCapturePickerSelectionUsesExistingTodayJournal": 75,
+    "testGlobalCapturePickerSelectionUsesExistingTodayJournal": 100,
     "testGridLayoutShowsIndependentSpacingControls": 60,
     "testIndependentTextEditsOnPaperAndUndoRestoresOriginal": 80,
     "testIterationColdLaunchWithPersistedLegacyPhotoJournal": 40,
@@ -59,10 +63,10 @@ WEIGHTS = {
     "testObjectAtlasAlternativePreviewThenApply": 45,
     "testObjectAtlasNormalTrayPreviewApplyUndo": 55,
     "testPaperChoiceCommitsUndoAndRestart": 95,
-    "testPaperImportShowsBothModesWithoutSecondPickerAndCancelIsZeroWrite": 30,
+    "testPaperImportShowsBothModesWithoutSecondPickerAndCancelIsZeroWrite": 55,
     "testPaperMultiSelectUsesCurrentCanvasAndArtScope": 50,
-    "testPaperPickerPhotoModeCommitsOnceAndRestoresIndependentEditing": 95,
-    "testPaperTapSwitchesThreeGroupsWithoutChangingToolOrHistory": 60,
+    "testPaperPickerPhotoModeCommitsOnceAndRestoresIndependentEditing": 120,
+    "testPaperTapSwitchesThreeGroupsWithoutChangingToolOrHistory": 80,
     "testPhotoReaderPreviewAndStyleCancelPreserveOriginal": 75,
     "testPhysicalBlankPaperPairChangesViewportWithoutHistory": 35,
     "testPhysicalBookPinchReflowsWithoutOpeningEditor": 20,
@@ -101,9 +105,9 @@ WEIGHTS = {
     "testTextSpecialistControlsAndEraserEntry": 65,
     "testTextStyleHistoryAndSpecialistCopyDeleteKeepNormalSelection": 55,
     "testThemePersistsAndCancelPhotoSourceKeepsEditorOpen": 60,
-    "testTrayAndCollectionManagementShareSelectAllWithoutJournalWritesUntilConfirmed": 70,
+    "testTrayAndCollectionManagementShareSelectAllWithoutJournalWritesUntilConfirmed": 90,
     "testTrayUsesNamedCollectionWithoutInheritingLibraryRecentFilter": 50,
-    "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor": 70,
+    "testTwentyCoverOpenReturnCyclesKeepSameEditableJournalAndAnchor": 100,
     "testUnfinishedWritingAppearsInJournalsAfterRestart": 55,
     "testV3PhotoShapeInspectorAndOnPaperCrop": 45,
     "testVectorAtlasArtRecipeSurvivesSwitchAndUndo": 65,

@@ -486,6 +486,8 @@ struct CalendarHorizontalPan:UIViewRepresentable {
         weak var scroll:UIScrollView?
         weak var probe:Probe?
         private var pan:UIPanGestureRecognizer?
+        private var origin:CGPoint?
+        private var translationCorrection=CGPoint.zero
         init(_ owner:CalendarHorizontalPan) { self.owner=owner }
         func attach(from view:Probe) {
             probe=view
@@ -493,7 +495,10 @@ struct CalendarHorizontalPan:UIViewRepresentable {
             var ancestor=view.superview
             while let candidate=ancestor, !(candidate is UIScrollView) { ancestor=candidate.superview }
             guard let target=ancestor as? UIScrollView else { return }
-            if target === scroll { pan?.isEnabled=owner.enabled;return }
+            if target === scroll {
+                if pan?.isEnabled != owner.enabled {pan?.isEnabled=owner.enabled}
+                return
+            }
             detach()
             let recognizer=UIPanGestureRecognizer(target:self,action:#selector(handle(_:)))
             recognizer.maximumNumberOfTouches=1
@@ -507,17 +512,23 @@ struct CalendarHorizontalPan:UIViewRepresentable {
             if let pan { scroll?.removeGestureRecognizer(pan) }
             pan=nil;scroll=nil
         }
+        func gestureRecognizer(_ recognizer:UIGestureRecognizer,shouldReceive touch:UITouch)->Bool {
+            guard owner.enabled,let probe,let window=probe.window,
+                  probe.bounds.contains(touch.location(in:probe)) else{return false}
+            origin=touch.location(in:window)
+            return true
+        }
         func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
             guard owner.enabled,let pan=gestureRecognizer as? UIPanGestureRecognizer,
-                  let scroll,let probe,probe.window != nil else { return false }
-            let velocity=pan.velocity(in:scroll)
-            let delta=pan.translation(in:probe)
-            guard JournalMotion.monthPanHasHorizontalIntent(
-                translation:CGSize(width:delta.x,height:delta.y),
-                velocity:CGSize(width:velocity.x,height:velocity.y)) else { return false }
-            let location=pan.location(in:probe)
-            let start=CGPoint(x:location.x-delta.x,y:location.y-delta.y)
-            return probe.bounds.contains(start)
+                  let window=probe?.window,let origin else {return false}
+            // The native pan can omit the initial recognition distance.
+            // Measure it once in the stationary window, outside the sliding grid.
+            let here=pan.location(in:window),delta=pan.translation(in:window)
+            let displacement=CGSize(width:here.x-origin.x,height:here.y-origin.y)
+            translationCorrection=CGPoint(x:displacement.width-delta.x,y:displacement.height-delta.y)
+            let velocity=pan.velocity(in:window)
+            return JournalMotion.monthPanHasHorizontalIntent(translation:displacement,
+                velocity:CGSize(width:velocity.x,height:velocity.y))
         }
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {
@@ -526,8 +537,8 @@ struct CalendarHorizontalPan:UIViewRepresentable {
             true
         }
         @objc private func handle(_ recognizer:UIPanGestureRecognizer) {
-            let delta=recognizer.translation(in:scroll)
-            let value=CGSize(width:delta.x,height:delta.y)
+            let delta=recognizer.translation(in:probe?.window)
+            let value=CGSize(width:delta.x+translationCorrection.x,height:delta.y+translationCorrection.y)
             switch recognizer.state {
             case .began,.changed: owner.changed(value)
             case .ended:
