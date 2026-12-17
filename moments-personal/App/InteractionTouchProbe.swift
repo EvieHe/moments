@@ -9,6 +9,9 @@ import UIKit.UIGestureRecognizerSubclass
 final class InteractionTouchGate {
     private(set) var blocked=false
     private(set) var active=false
+    // The final tap may arrive after SwiftUI has reset GestureState.
+    private(set) var objectDragClaimed=false
+    func claimObjectDrag() {objectDragClaimed=true}
     // Cross-day presentation is independent of physical pinch ownership.
     // A new finger can still interrupt the native rail, but cannot lift a
     // moving/hidden poster from the previous date.
@@ -19,7 +22,7 @@ final class InteractionTouchGate {
     private var startPoint=CGPoint.zero
     private var stationaryDuration:TimeInterval?
     func begin(at time:TimeInterval?=nil,point:CGPoint = .zero) {
-        blocked=false;active=true
+        blocked=false;active=true;objectDragClaimed=false
         startTime=time;startPoint=point;stationaryDuration=nil
     }
     func trackMovement(at time:TimeInterval,point:CGPoint) {

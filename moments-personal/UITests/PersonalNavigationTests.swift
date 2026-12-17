@@ -1519,7 +1519,9 @@ final class PersonalNavigationTests: XCTestCase {
         let plus=app.buttons["write-today"]
         XCTAssertTrue(plus.waitForExistence(timeout:8));plus.tap()
         let target=app.buttons["creation-target"]
-        XCTAssertTrue(target.waitForExistence(timeout:8));target.tap()
+        XCTAssertTrue(target.waitForExistence(timeout:8))
+        XCTAssertTrue(target.label.contains("Save to"),target.label)
+        target.tap()
         let newBook=app.buttons["import-new-book"]
         XCTAssertTrue(newBook.waitForExistence(timeout:8));newBook.tap()
         let name=app.textFields["import-notebook-name"]
@@ -3399,6 +3401,31 @@ final class PersonalNavigationTests: XCTestCase {
         // The same previously selected personal asset remains available.
         drawer.tap();app.buttons["tray-stickers-tab"].tap()
         XCTAssertTrue(personal.waitForExistence(timeout:5))
+    }
+
+    @MainActor
+    func testStationaryPhotoTapThenDirectCropTwice() throws {
+        continueAfterFailure=false
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-\(fixture.day)"].tap()
+        openSelectedDailyJournal(app)
+        let photo=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@", "Placed photo")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout:8))
+        let handle=app.buttons["object-crop-handle"]
+        XCTAssertFalse(handle.exists)
+        let before=photo.frame
+        photo.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+        for _ in 0..<2 {
+            XCTAssertTrue(handle.waitForExistence(timeout:5))
+            XCTAssertTrue(handle.isHittable)
+            handle.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+            XCTAssertTrue(app.descendants(matching:.any)["editor-crop-surface"].firstMatch.waitForExistence(timeout:5))
+            app.buttons["Close Crop"].tap()
+            XCTAssertTrue(photo.waitForExistence(timeout:5))
+            XCTAssertEqual(photo.frame.midX,before.midX,accuracy:1)
+            XCTAssertEqual(photo.frame.midY,before.midY,accuracy:1)
+        }
     }
 
     @MainActor

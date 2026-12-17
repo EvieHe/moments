@@ -679,13 +679,15 @@ struct JournalNewPageImportFlow:View {
 
     var body:some View {
         VStack(spacing:0) {
-            header
+            header.fixedSize(horizontal:false,vertical:true).layoutPriority(1)
             ZStack {
                 let showPicker=step==0 && !reviewingSubjects && (!inCreation || creationScreen == .album)
                 // Do not create a system Photos controller for a monthly
                 // export, daily records or the template-first center.
-                if !v4Work || pickerMounted || creationScreen == .album {
-                    pickerPage.opacity(showPicker ? 1:0).allowsHitTesting(showPicker && !busy).accessibilityHidden(!showPicker || busy)
+                if !inCreation || pickerMounted || creationScreen == .album {
+                    GeometryReader { bounds in
+                        pickerPage.frame(width:bounds.size.width,height:bounds.size.height)
+                    }.clipped().opacity(showPicker ? 1:0).allowsHitTesting(showPicker && !busy).accessibilityHidden(!showPicker || busy)
                 }
                 if reviewingSubjects {subjectPreview}
                 else if inCreation && step==0 && creationScreen != .album {
@@ -1349,7 +1351,7 @@ struct JournalNewPageImportFlow:View {
                     creationRow("transparent",JournalCreationPurpose.readySticker.title,"sparkles.rectangle.stack") {openAlbum(for:.readySticker)}
                 case .date:
                     if let onOpenDailyJournal {
-                        creationRow("open-journal",MomentL10n.text(store.hasVisibleContent(request.day) ? "Open journal" : "New blank journal"),"book") {finished=true;onOpenDailyJournal()}
+                        creationRow("open-journal",store.hasVisibleContent(request.day) ? studioText("打开日记","Open journal") : studioText("新建空白日记","New blank journal"),"book") {finished=true;onOpenDailyJournal()}
                     }
                     creationRow("daily",JournalCreationPurpose.daily.title,"calendar") {openAlbum(for:.daily)}
                     creationRow("journal",studioText("新建当日手帐","Create a page for this day"),"book.closed") {pushCreation(.journal)}
@@ -1371,13 +1373,21 @@ struct JournalNewPageImportFlow:View {
                 Spacer(minLength:4)
                 Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
             }.padding(.horizontal,14).padding(.vertical,8).frame(minHeight:54)
-                .background(.thinMaterial,in:RoundedRectangle(cornerRadius:14)).contentShape(Rectangle())
+            .background {
+                RoundedRectangle(cornerRadius:14).fill(reduceTransparency ? Color(uiColor:.secondarySystemBackground):Color.white.opacity(0.12))
+                    .overlay { RoundedRectangle(cornerRadius:14).strokeBorder(.white.opacity(reduceTransparency ? 0:0.32),lineWidth:0.7) }
+            }.contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("creation-"+id)
     }
 
     private var targetChip:some View {
         Button {navigate(1)} label:{
-            Label(destinationName ?? newBook?.name ?? store.bookName(creationRef),systemImage:"book.closed")
+            HStack(spacing:6) {
+                Image(systemName:"book.closed").accessibilityHidden(true)
+                Text(studioText("存入手帐本","Save to")).foregroundStyle(.secondary)
+                Text(destinationName ?? newBook?.name ?? store.bookName(creationRef)).lineLimit(1).truncationMode(.middle)
+                Image(systemName:"chevron.down").font(.caption2.weight(.semibold)).accessibilityHidden(true)
+            }
                 .font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
                 .padding(.horizontal,10).frame(minHeight:44)
         }.buttonStyle(.plain).accessibilityIdentifier("creation-target")
