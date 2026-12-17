@@ -660,6 +660,29 @@
   ],
   "release_receipts": [
     {
+      "run": 50004758322,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [
+        {
+          "id": 154154806583,
+          "name": "Publish exact TestFlight update notes",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-17T08:27:37Z",
+      "source": "33d61c0078780d0d5221841c44948d60b0ab43b1",
+      "request_sha": "122d538f088451eaef4479df74f059a78ce93c05",
+      "ci_run": 50004736595,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "84.1",
+      "uploaded": true,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
       "run": 50003253704,
       "attempt": 1,
       "branch": "integration/ios-v1",
