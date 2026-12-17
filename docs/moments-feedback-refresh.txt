@@ -31,3 +31,4 @@
 2026-12-14 14:41 CST — verify Apple internal installation status for uploaded 67.1; read-only availability check.
 2026-12-15 — verify Apple processing and internal install eligibility for uploaded 75.1 (run 49423383690); read-only availability, no build or distribution change.
 2026-12-17 16:24 CST — verify Apple processing and internal availability of 84.1 after upload; read-only status.
+2026-12-17 16:33 CST — verify Apple processing and internal availability of 84.1 after metadata delay.
