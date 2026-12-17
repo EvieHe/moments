@@ -312,7 +312,8 @@ jobs:
     runs-on: macos-15
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    timeout-minutes: 30
+    # Cold Debug compilation shares this job with unit and priority UI runs.
+    timeout-minutes: ${{ needs.scope.outputs.mode == 'repair' && 65 || 50 }}
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
       suites: ${{ steps.plan.outputs.suites }}
@@ -340,19 +341,6 @@ jobs:
           echo "suites=$SUITES" >> "$GITHUB_OUTPUT"
           xcodebuild -version > "$RUNNER_TEMP/ci-inputs/xcode-version.txt"
           uname -m > "$RUNNER_TEMP/ci-inputs/architecture.txt"
-      - name: Start focus simulator while native build proceeds
-        if: contains(fromJSON('["focus","affected","iteration","checkpoint","repair"]'), steps.plan.outputs.mode)
-        run: |
-          set -euo pipefail
-          RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
-          DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | test("^iPhone (16|17)$"))][-1].identifier')"
-          if [[ -z "$DEVICE" || "$DEVICE" == null ]]; then
-            DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | startswith("iPhone"))][-1].identifier')"
-          fi
-          [[ -n "$RUNTIME" && "$RUNTIME" != null && -n "$DEVICE" && "$DEVICE" != null ]]
-          UDID="$(xcrun simctl create MomentsPersonal-CI "$DEVICE" "$RUNTIME")"
-          echo "MOMENTS_CI_UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
       - name: Fingerprint simulator SDK module cache
         id: simulator-cache
         run: |
@@ -447,6 +435,19 @@ jobs:
         with:
           path: ${{ runner.temp }}/MomentsPersonal-build/ModuleCache.noindex
           key: moments-sdk-modules-v1-simulator-${{ steps.simulator-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}
+      - name: Start focus simulator after compilation, alongside artifact preparation
+        if: contains(fromJSON('["focus","affected","iteration","checkpoint","repair"]'), steps.plan.outputs.mode)
+        run: |
+          set -euo pipefail
+          RUNTIME="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.name | startswith("iOS")))][-1].identifier')"
+          DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | test("^iPhone (16|17)$"))][-1].identifier')"
+          if [[ -z "$DEVICE" || "$DEVICE" == null ]]; then
+            DEVICE="$(xcrun simctl list devicetypes -j | jq -r '[.devicetypes[] | select(.name | startswith("iPhone"))][-1].identifier')"
+          fi
+          [[ -n "$RUNTIME" && "$RUNTIME" != null && -n "$DEVICE" && "$DEVICE" != null ]]
+          UDID="$(xcrun simctl create MomentsPersonal-CI "$DEVICE" "$RUNTIME")"
+          echo "MOMENTS_CI_UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
       - name: Prepare reusable test products and simulator candidate
         env:
           CI_MODE: ${{ steps.plan.outputs.mode }}
@@ -605,7 +606,8 @@ jobs:
     runs-on: ${{ needs.device-evidence.outputs.reused == 'true' && 'ubuntu-latest' || 'macos-15' }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    timeout-minutes: 20
+    # Include the post-link arm64 stack and privacy audits on a cold runner.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: moments-personal
