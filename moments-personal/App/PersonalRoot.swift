@@ -6195,7 +6195,7 @@ struct PersonalRoot: View {
                     else if editing && !paperPinching && inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) {clearPaperTapSelection()}
                 }
                 .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
-                    .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
+                    .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.subviews)
                 .accessibilityLabel("Paper canvas")
                 .accessibilityIdentifier(page.paperRatio == nil ? "free-paper-canvas" : "fixed-paper-canvas")
                 .accessibilityAction(named: Text("Zoom in")) {
@@ -6279,6 +6279,7 @@ struct PersonalRoot: View {
         .overlay {
           if let recipe=page.studio {
               StudioMarks(recipe:recipe,replay:editorSession.editorInspector == .studio || editorSession.editorInspector == .pageMotion ? revealReplay:nil)
+                  .allowsHitTesting(false)
               if studioDrawing && editing && editorSession.editorInspector == .studio {
                   StudioInk(dark:recipe.kind == .coast) {stroke in
                       guard var next=store.displayPage(day).studio else {return}
@@ -6906,29 +6907,32 @@ struct PersonalRoot: View {
         if comparingPhotoID==layer.id && layer.isPhoto {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
-        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:editorSession.editorInspector?.isErase != true && (motionPreviewLayerID==layer.id || (layer.decorationMotion?.systemPreset != nil && chosen && !palette)) && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && selection==layer.id && editorSession.editorInspector?.isErase == true)
+        // Keep the gesture owner stable across poster loads, Live playback and
+        // reveal transitions. A disabled playback view is only the background.
+        let interaction:AnyGesture<Void>
+        if editing && layer.locked != true &&
+            (layer.photoMovie != nil || layer.dynamicSticker != nil || layer.decorationMotion != nil) {
+            let hold=LongPressGesture(minimumDuration:0.35,maximumDistance:12)
+                .sequenced(before:DragGesture(minimumDistance:0))
+                .updating($motionPreviewLayerID) { phase,state,_ in
+                    if case .second(true,_)=phase, !paperTouches.blocked, !paperPinching,
+                       !paperTouches.objectDragClaimed, !reduceMotion, capture.held==nil {
+                        state=layer.id
+                    }
+                }
+            interaction = AnyGesture(bodyGesture.simultaneously(with: hold).map { _ in Void() })
+        } else {
+            interaction=bodyGesture
+        }
+        let playback = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:editorSession.editorInspector?.isErase != true && (motionPreviewLayerID==layer.id || (layer.decorationMotion?.systemPreset != nil && chosen && !palette)) && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && selection==layer.id && editorSession.editorInspector?.isErase == true)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
-            // Bind recognizers to an invariant front plane. Movie views and
-            // reveal effects may swap or disable their own rendered subtree.
-            .allowsHitTesting(false)
-            .overlay {
-                Color.clear.contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
-                    // Holding a dynamic object previews its own motion. This is
-                    // simultaneous with the body drag: a moving finger still edits,
-                    // while a stationary hold never changes the persisted layer.
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration:0.35,maximumDistance:12)
-                            .updating($motionPreviewLayerID) { value,state,_ in
-                                state = value && !paperTouches.blocked && !paperPinching && !reduceMotion && capture.held==nil ? layer.id:nil
-                            },
-                        including:editing && layer.locked != true &&
-                            (layer.photoMovie != nil || layer.dynamicSticker != nil || layer.decorationMotion != nil) ? .all:.none
-                    )
-                    // Artwork owns its body drag; corner handles are separate overlay
-                    // siblings so their higher-priority gestures remain independent.
-                    .highPriorityGesture(bodyGesture)
-            }
+            .allowsHitTesting(false))
+        let artwork = AnyView(Color.clear
+            .frame(width:stamp.width,height:stamp.height)
+            .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
+            .highPriorityGesture(interaction)
+            .background { playback }
             .overlay {
                 if chosen && !detachedChrome && editorSession.editorInspector?.isErase != true {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),
