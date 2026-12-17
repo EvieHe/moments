@@ -3744,8 +3744,10 @@ final class PersonalStoreTests: XCTestCase {
         layer.content = "Hello"; layer.angle = 37; layer.textWidth = 140
         func top(_ item: PersonalLayer) -> CGPoint {
             let h = item.logicalSize().height / 2
-            let a = item.angle * .pi / 180
-            return CGPoint(x: item.at.x * 340 + h * sin(a), y: item.at.y * 340 - h * cos(a))
+            let a = CGFloat(item.angle) * CGFloat.pi / 180
+            let dx: CGFloat = h * sin(a)
+            let dy: CGFloat = h * cos(a)
+            return CGPoint(x: CGFloat(item.at.x) * 340 + dx, y: CGFloat(item.at.y) * 340 - dy)
         }
         let revised = layer.reflowingText(String(repeating: "中文 English ", count: 25))
         XCTAssertEqual(top(layer).x, top(revised).x, accuracy: 0.001)
@@ -3817,9 +3819,11 @@ final class PersonalStoreTests: XCTestCase {
         XCTAssertEqual(next.noteWidth,280)
         func corner(_ item:PersonalLayer) -> CGPoint {
             let size=item.logicalSize()
-            let a=item.angle * .pi/180
-            return CGPoint(x:item.at.x*340-size.width/2*cos(a)+size.height/2*sin(a),
-                           y:item.at.y*340-size.width/2*sin(a)-size.height/2*cos(a))
+            let a = CGFloat(item.angle) * CGFloat.pi / 180
+            let c: CGFloat = cos(a)
+            let s: CGFloat = sin(a)
+            return CGPoint(x: CGFloat(item.at.x) * 340 - size.width/2*c + size.height/2*s,
+                           y: CGFloat(item.at.y) * 340 - size.width/2*s - size.height/2*c)
         }
         XCTAssertEqual(corner(layer).x,corner(next).x,accuracy:0.001)
         XCTAssertEqual(corner(layer).y,corner(next).y,accuracy:0.001)
