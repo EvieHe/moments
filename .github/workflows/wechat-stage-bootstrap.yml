@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: moments-stage-changes
+  group: ${{ contains(github.event.head_commit.message, '[stage:bootstrap]') && 'moments-stage-changes' || github.run_id }}
   cancel-in-progress: false
 jobs:
   bootstrap:

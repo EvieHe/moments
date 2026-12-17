@@ -1,0 +1,44 @@
+name: Moments isolated server diagnostics
+on:
+  push:
+    branches: [feat/wechat-moments-v1]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    if: github.repository == 'EvieHe/moments' && contains(github.event.head_commit.message, '[stage:diagnose]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+    steps:
+      - name: Check public DNS and dedicated host without mutations
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          echo 'stage DNS result:'
+          getent ahostsv4 stage-moments.eviehe.cn | awk '{print $1}' | sort -u || true
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          echo STAGE_DIAGNOSTICS_CONNECTED
+          ps -eo comm | grep -E '^(apt|apt-get|dpkg|unattended-upgr|dockerd|containerd|gzip|pigz|docker|caddy)$' | sort | uniq -c || true
+          df -Pk / | awk 'NR==2 {printf "disk_available_mib=%d\n",$4/1024}'
+          if command -v docker >/dev/null; then
+            sudo -n docker version --format '{{.Server.Version}}' || true
+            sudo -n docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' || true
+            sudo -n docker ps --format '{{.Names}} {{.Status}}' || true
+          else echo DOCKER_NOT_INSTALLED; fi
+          for p in 80 443 8787; do if ss -H -ltn | awk -v port=":$p" '$4 ~ (port"$") {found=1} END {exit !found}'; then echo port_$p=occupied; else echo port_$p=free; fi; done
+          echo STAGE_DIAGNOSTICS_COMPLETE
+          REMOTE
