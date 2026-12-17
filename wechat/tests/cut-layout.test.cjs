@@ -48,3 +48,29 @@ test('picker reviews separate outputs and one-slot users can choose another cand
   p.keys=keys;pick.choose.call(p,{currentTarget:{dataset:{i:6}}});assert.deepEqual(p.chosen,[keys[6]])
  }finally{C.cutMany=old}
 })
+
+test('non-grid separate subjects split conservatively without splitting adjacent features',()=>{
+ const {components,cleanSpecks}=require('../client/media/components')
+ const c=createCanvas(320,320),x=c.getContext('2d')
+ x.fillStyle='#333';x.fillRect(18,45,70,90);x.fillRect(94,70,18,20);x.fillRect(195,155,90,95);x.fillRect(310,5,2,2)
+ let d=x.getImageData(0,0,320,320).data
+ cleanSpecks(d,320,320);assert.equal(d[(5*320+310)*4+3],0)
+ assert.equal(d[(72*320+95)*4+3],255)
+ const a=components(d,320,320);assert.equal(a.length,2);assert.ok(a[0].w>=90)
+ assert.equal(a[0].data[(170*320+200)*4+3],0);assert.equal(a[1].data[(170*320+200)*4+3],255)
+ x.clearRect(195,155,90,95);x.clearRect(310,5,2,2)
+ assert.equal(components(x.getImageData(0,0,320,320).data,320,320),null)
+})
+test('irregular transparent source yields separate cached stickers and keeps source',async()=>{
+ const source=createCanvas(450,300),x=source.getContext('2d')
+ x.fillStyle='#111';x.fillRect(25,30,100,100);x.fillRect(280,135,110,130)
+ const s=S.empty();S.append(s,[{key:'u2',path:'original',proxy:'original',sticker:true}])
+ const old={canvas:M.canvas,load:M.load,tmp:M.tmp};let writes=0
+ M.canvas=createCanvas;M.load=async()=>source;M.tmp=async c=>{assert(c.width<150);return 'generated-'+(++writes)}
+ try{
+  const a=await C.cutMany(s,'u2',1);assert.equal(a.keys.length,1);assert.equal(a.omitted,1)
+  const b=await C.cutMany(s,'u2');assert.equal(b.keys.length,2);assert.equal(b.omitted,0)
+  assert.equal(a.keys[0],b.keys[0]);assert.equal(s.assets.u2.path,'original')
+  const n=writes;assert.deepEqual((await C.cutMany(s,'u2')).keys,b.keys);assert.equal(writes,n)
+ }finally{Object.assign(M,old)}
+})

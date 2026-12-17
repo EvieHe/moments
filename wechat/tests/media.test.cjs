@@ -83,3 +83,19 @@ test('export atlas budget stays bounded for all 1..30 motion sources and improve
  }
  assert(profile(1,true).side>=480)
 })
+
+test('GIF import chooses first visible poster; all-transparent file rejected',async()=>{
+ const {createCanvas}=require('@napi-rs/canvas'),{ingest}=require('../client/media/motion')
+ // GIF89a, 1x1, palette black/white, transparent index 0, clear/0/end LZW.
+ const header=Buffer.from([71,73,70,56,57,97,1,0,1,0,128,0,0,0,0,0,255,255,255])
+ const frame=(transparent,pixel)=>Buffer.from([33,249,4,transparent?1:0,10,0,0,0,44,0,0,0,0,1,0,1,0,0,2,2,pixel?76:68,1,0])
+ const blank=Buffer.concat([header,frame(true,0),Buffer.from([59])])
+ const visible=Buffer.concat([header,frame(true,0),frame(false,1),Buffer.from([59])])
+ global.wx={createOffscreenCanvas:({width,height})=>createCanvas(width,height),getFileSystemManager:()=>({readFile(o){
+  const b=o.filePath==='visible'?visible:blank
+  o.success({data:Uint8Array.from(b.subarray(o.position,o.length?o.position+o.length:undefined)).buffer})
+ }})}
+ const r=await ingest({tempFilePath:'visible'},'u',false,{tmp:async c=>{assert.equal(c.getContext('2d').getImageData(0,0,1,1).data[3],255);return 'poster'}})
+ assert.equal(r.duration,.2)
+ await assert.rejects(ingest({tempFilePath:'blank'},'u',false,{}),/无可见画面/)
+})

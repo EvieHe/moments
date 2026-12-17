@@ -21,7 +21,9 @@ module.exports={
  },
  arrange(v=0,ms=0){
   const {full,picker,editing,inbox,timelineEntry}=this.data
-  const w=full?this.width:this.size,h=full?Math.max(this.height,w*16/9):w*16/9
+  // Fullscreen uses the same 9:16 frame as preview/export. The existing wall
+  // fills any remaining device area instead of stretching the actual work.
+  const w=full?Math.min(this.width,this.height*9/16):this.size,h=w*16/9
   this.cy=timelineEntry?(this.height-48)/2:full?this.height/2:picker?(this.height-this.sheetH+this.top)/2:inbox?(this.height+this.top-this.bottom-66)/2:(this.height+this.top-this.bottom+11)/2
   const scale=picker?Math.max(.22,Math.min(.94,(this.height-this.sheetH-this.top-14)/h)):1
   this.gap=w*(full?1:1.03)
@@ -84,7 +86,7 @@ module.exports={
  },
  paint(r=this.center(),ms=0,still=true,reveal=false){
   if(!r.media)return
-  const h=Math.round(r.cv.width*(this.data.full?Math.max(16/9,this.height/this.width):16/9))
+  const h=Math.round(r.cv.width*16/9)
   if(r.cv.height!==h)r.cv.height=h
   draw(r.cv,r.w,r.media,ms,still,this.data.editing&&!r.d?this.data.active:-1,reveal)
  },

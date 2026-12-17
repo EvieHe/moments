@@ -88,3 +88,14 @@ test('cold Page.onReady paints real default assets and exports with no side or e
 })
 
 test.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+
+test('full view keeps preview/export logical geometry on tall and wide screens',()=>{
+ const deck=require('../client/pages/deck')
+ for(const [width,height] of [[390,844],[800,600]]){
+  const page={width,height,size:250,top:60,bottom:20,data:{full:true},rows:[{key:0,d:0}],setData(v){Object.assign(this.data,v)}}
+  deck.arrange.call(page)
+  const style=page.data.cards[0].style
+  const w=Number(style.match(/width:([\d.]+)px/)[1]),h=Number(style.match(/height:([\d.]+)px/)[1])
+  assert.ok(Math.abs(h/w-16/9)<1e-9);assert(w<=width&&h<=height+1e-7)
+ }
+})

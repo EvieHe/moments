@@ -56,13 +56,18 @@ async function ingest(entry,key,wantLive,M){
  }else if(wantLive)fail('未取得配对实况，视频可从相册导入')
  if(kind==='gif'){
   if(entry.size>16*1024*1024)fail('GIF 文件过大')
-  const d=gif.reader(await file(path)),a=d.next()
-  if(!a)fail('GIF 无画面')
-  const c=off(d.width,d.height);rgba(c,a.data)
-  const proxy=await M.tmp(c)
-  const hasAlpha=data=>{for(let i=3;i<data.length;i+=4)if(data[i]<250)return true;return false}
-  let sticker=hasAlpha(a.data),duration=a.delay,f,n=0
-  while((f=d.next())){duration+=f.delay;if(!sticker)sticker=hasAlpha(f.data);if(++n%6===0)await sleep(0)}
+  const d=gif.reader(await file(path)),c=off(d.width,d.height)
+  let sticker=false,duration=0,f,n=0,poster=false
+  while((f=d.next())){
+   duration+=f.delay
+   let visible=0,clear=0
+   for(let i=3;i<f.data.length;i+=4){if(f.data[i]>=24)visible++;if(f.data[i]<24)clear++}
+   // A transparent opening frame is legitimate animation, not a usable poster.
+   if(visible){if(clear)sticker=true;if(!poster){rgba(c,f.data);poster=true}}
+   if(++n%6===0)await sleep(0)
+  }
+  if(!poster)fail('GIF 无可见画面')
+  const proxy=await M.tmp(c,sticker?'png':'jpg')
   return {key,path,proxy,sticker,motion:'gif',tag:'GIF',duration:duration/1000}
  }
  if(kind==='video'||entry.fileType==='video'||live){

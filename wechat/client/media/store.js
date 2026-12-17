@@ -44,8 +44,10 @@ async function tmp(c,type='png'){
 const scale=(W,H,limit)=>{const f=Math.min(1,limit/Math.max(W,H));return [Math.max(1,Math.round(W*f)),Math.max(1,Math.round(H*f))]}
 function alpha(c){
  const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data
- for(let i=3;i<d.length;i+=100)if(d[i]<80)return true
- return false
+ let visible=0,transparent=0
+ for(let i=3;i<d.length;i+=4){if(d[i]>=24)visible++;if(d[i]<80)transparent++}
+ if(!visible)throw Error('图片没有可见内容')
+ return transparent>0
 }
 function source(s,k){return s.assets[k]?.proxy||art.thumbnails[k]||paths[k]}
 function originalSource(s,k){return s.assets[k]?.path||paths[k]}
@@ -56,7 +58,7 @@ async function still(path,key){
  try{i=await load(c,info.path||path)}catch{if(!wx.compressImage)throw Error('图片解码失败 · U2');const p=await call('compressImage',{src:path,quality:95});i=await load(c,p.tempFilePath)}
  if(i.width&&i.height)[c.width,c.height]=scale(i.width,i.height,640)
  c.getContext('2d').drawImage(i,0,0,c.width,c.height)
- const sticker=['png','webp'].includes(info.type)&&alpha(c)
+ const sticker=['png','webp'].includes(String(info.type).toLowerCase())&&alpha(c)
  return {key,path,proxy:await tmp(c,sticker?'png':'jpg'),sticker}
 }
 function needed(w){
@@ -98,10 +100,11 @@ function makeStore(){
    while(cache.size>60)cache.delete(cache.keys().next().value)
   }
   if(animated){
-   const keys=new Set(line.order.map(k=>k+'@'+line.order.length))
+   const trackId=k=>JSON.stringify([k,s.assets[k]?.path,line.order.length])
+   const keys=new Set(line.order.map(trackId))
    if(!high)for(const key of tracks.keys())if(!keys.has(key))tracks.delete(key)
    for(const k of line.order){
-    const id=k+'@'+line.order.length
+    const id=trackId(k)
     const decode=()=>k==='frost'?packs.frost(c,load):motion.prepare(k==='cat'?{path:'art/sampleGif.gif',motion:'gif'}:s.assets[k],line.order.length,high)
     if(!high&&!tracks.has(id))tracks.set(id,decode())
     try{clips[k]=await (high?decode():tracks.get(id))}catch(e){if(!high)tracks.delete(id);throw Object.assign(Error(e?.message||'动态素材无法载入'),{stage:'M1'})}

@@ -1,6 +1,7 @@
 const M=require('./store')
 const {session}=require('./packs')
 const {sourceCells,fitSquare}=require('./cut-layout')
+const {components,cleanSpecks}=require('./components')
 function tensor(data){
  const input=new Float32Array(307200)
  for(let j=0;j<3;j++)for(let i=0;i<102400;i++)input[i+102400*j]=(data[4*i+j]/255-[.485,.456,.406][j])/[.229,.224,.225][j]
@@ -66,6 +67,8 @@ function mask(out,rect={x:0,y:0,w:320,h:320},rgba){
  }
  if(solid<Math.max(48,rect.w*rect.h*.0025))throw Error('主体过小或不清晰')
  repairInterior(out,data,rect,lo,hi,rgba)
+ cleanSpecks(data,320,320)
+ left=320;top=320;right=-1;bottom=-1
  for(let y=rect.y;y<rect.y+rect.h;y++)for(let x=rect.x;x<rect.x+rect.w;x++)if(data[(y*320+x)*4+3]>10){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
  if(right<=left||bottom<=top)throw Error('未识别到主体')
  const x=Math.max(rect.x,left-2),y=Math.max(rect.y,top-2)
@@ -79,26 +82,33 @@ async function loadSource(s,k){
   return M.load(c,proxy)
  }
 }
-async function cutTile(src,tile,transparent){
+async function cutTileMany(src,tile,transparent,separate=false,limit=30,reuse=[]){
  const c=M.canvas(320,320),x=c.getContext('2d'),rect=fitSquare(tile.w,tile.h)
  if(!transparent){x.fillStyle='#e8e8e8';x.fillRect(0,0,320,320)}
  x.drawImage(src,tile.x,tile.y,tile.w,tile.h,rect.x,rect.y,rect.w,rect.h)
- let a
+ let a,regions
  if(transparent){
   const data=x.getImageData(0,0,320,320).data;let l=320,t=320,r=-1,b=-1
   for(let y=rect.y;y<rect.y+rect.h;y++)for(let i=rect.x;i<rect.x+rect.w;i++)if(data[(y*320+i)*4+3]>10){l=Math.min(l,i);t=Math.min(t,y);r=Math.max(r,i);b=Math.max(b,y)}
   if(r<=l||b<=t)throw Error('未识别到主体')
   const bx=Math.max(rect.x,l-2),by=Math.max(rect.y,t-2)
   a={x:bx,y:by,w:Math.min(r+3,rect.x+rect.w)-bx,h:Math.min(b+3,rect.y+rect.h)-by}
+  if(separate){regions=components(data,320,320);if(!regions)return {original:true,paths:[],total:1}}
  }else{
   const model=await session(),rgba=x.getImageData(0,0,320,320).data,input=tensor(rgba)
   const result=await model.run({'input.1':{type:'float32',shape:[1,3,320,320],data:input.buffer}})
   a=mask(new Float32Array(result['1959'].data),rect,rgba)
-  const im=x.createImageData(320,320);im.data.set(a.data);x.putImageData(im,0,0)
+  if(separate)regions=components(a.data,320,320)
  }
+ const candidates=regions||[a],paths=[]
+ for(const [j,bounds] of candidates.slice(0,limit).entries()){
+ if(reuse[j]){paths.push(reuse[j]);continue}
+ const bx=Math.max(rect.x,bounds.x),by=Math.max(rect.y,bounds.y)
+ a={...bounds,x:bx,y:by,w:Math.min(rect.x+rect.w,bounds.x+bounds.w)-bx,h:Math.min(rect.y+rect.h,bounds.y+bounds.h)-by}
+ if(a.data){const im=x.createImageData(320,320);im.data.set(a.data);x.putImageData(im,0,0)}
  const W=tile.w/rect.w,H=tile.h/rect.h,canvas=M.canvas(...M.scale(a.w*W,a.h*H,960)),z=canvas.getContext('2d')
  z.drawImage(src,tile.x+(a.x-rect.x)*W,tile.y+(a.y-rect.y)*H,a.w*W,a.h*H,0,0,canvas.width,canvas.height)
- if(!transparent){z.globalCompositeOperation='destination-in';z.drawImage(c,a.x,a.y,a.w,a.h,0,0,canvas.width,canvas.height)}
+ if(a.data){z.globalCompositeOperation='destination-in';z.drawImage(c,a.x,a.y,a.w,a.h,0,0,canvas.width,canvas.height)}
  const path=await M.tmp(canvas)
  // Verify the encoded file itself, not just the inference mask. On some devices
  // a failed Canvas export used to appear as a selectable blank sticker.
@@ -109,8 +119,11 @@ async function cutTile(src,tile,transparent){
  let visible=0
  for(let i=3;i<pixels.length;i+=4)if(pixels[i]>24)visible++
  if(visible<24)throw Error('抠图结果为空白')
- return path
+ paths.push(path)
+ }
+ return {paths,total:candidates.length}
 }
+async function cutTile(src,tile,transparent){return (await cutTileMany(src,tile,transparent,false,1)).paths[0]}
 async function cutMany(s,k,limit=30,progress=()=>{},active=()=>true){
  const asset=s.assets[k]
  if(M.builtIn.has(k)||asset?.sticker&&asset.parent)return {keys:[k],rejected:0,omitted:0}
@@ -118,18 +131,30 @@ async function cutMany(s,k,limit=30,progress=()=>{},active=()=>true){
  const src=await loadSource(s,k),[w,h]=M.scale(src.width,src.height,768),c=M.canvas(w,h),x=c.getContext('2d')
  x.drawImage(src,0,0,w,h)
  const sheet=sourceCells(x.getImageData(0,0,w,h).data,w,h,src.width,src.height)
- if(!sheet&&asset?.sticker){asset.stickerReady=true;return {keys:[k],rejected:0,omitted:0}}
- const tiles=sheet||[{x:0,y:0,w:src.width,h:src.height}],keys=[];let rejected=0,lastError=''
- for(let i=0;i<tiles.length&&keys.length<limit;i++){
+ const tiles=sheet||[{x:0,y:0,w:src.width,h:src.height}],keys=[];let rejected=0,lastError='',omitted=0
+ for(let i=0;i<tiles.length;i++){
   if(!active())return {keys:[],rejected:0,omitted:0}
+  if(keys.length>=limit){omitted+=tiles.length-i;break}
   progress(i+1,tiles.length)
-  const key='cut2_'+k+'_'+i
+  // Cache independent derived keys; keep original source and older drafts valid.
+  const prefix='cut3_'+k+'_'+i+'_',first=s.assets[prefix+'0']
   try{
-   if(!s.assets[key]){const path=await cutTile(src,tiles[i],!!asset?.sticker);if(!active())return {keys:[],rejected:0,omitted:0};s.assets[key]={key,parent:k,path,proxy:path,sticker:true,personalOrigin:require('../core/session').personal(s,k),sample:!require('../core/session').personal(s,k)}}
-   keys.push(key)
+   const room=limit-keys.length
+   if(first&&Number.isInteger(first.cutTotal)&&Array.from({length:Math.min(room,first.cutTotal)},(_,j)=>s.assets[prefix+j]).every(Boolean)){
+    keys.push(...Array.from({length:Math.min(room,first.cutTotal)},(_,j)=>prefix+j));omitted+=Math.max(0,first.cutTotal-room);continue
+   }
+   const result=await cutTileMany(src,tiles[i],!!asset?.sticker,!sheet,room,Array.from({length:Math.min(room,first?.cutTotal||0)},(_,j)=>s.assets[prefix+j]?.path))
+   if(!active())return {keys:[],rejected:0,omitted:0}
+   if(result.original){asset.stickerReady=true;keys.push(k);continue}
+   result.paths.forEach((path,j)=>{
+    const key=prefix+j
+    if(!s.assets[key])s.assets[key]={key,parent:k,path,proxy:path,sticker:true,cutTotal:result.total,personalOrigin:require('../core/session').personal(s,k),sample:!require('../core/session').personal(s,k)}
+    keys.push(key)
+   })
+   omitted+=Math.max(0,result.total-result.paths.length)
   }catch(e){rejected++;lastError=e.message}
  }
- return {keys,rejected,omitted:Math.max(0,tiles.length-keys.length-rejected),lastError}
+ return {keys,rejected,omitted,lastError}
 }
 async function cut(s,k){const a=await cutMany(s,k,1);if(!a.keys.length)throw Error(a.lastError||'未识别到主体');return a.keys[0]}
 module.exports={cut,cutMany,tensor,mask,cutTile}
