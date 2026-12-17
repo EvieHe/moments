@@ -163,7 +163,7 @@ module.exports={
     const r=await require('../media/cut').cutMany(session,k,30-(keys.length-initial),(n,total)=>{if(tk===this.ticket)this.setData({title:'本机抠图 · '+(i+1)+'/'+batch.length+(total>1?' · '+n+'/'+total:'')})},()=>tk===this.ticket)
     if(tk!==this.ticket)return
     for(const key of r.keys)if(!keys.includes(key)){
-     try{if(session.assets[key]&&!session.pool.includes(key)){const a=L.own(session.assets[key]);S.append(session,[a]);this.checkpoint?.()}keys.push(key)}catch(e){if(!session.pool.includes(key))delete session.assets[key];this.rejected++;this.lastCutError=e.message}
+     try{if(session.assets[key]){const a=L.own(session.assets[key]);if(S.personal(session,key))S.append(session,[a]);else session.assets[key]=a;this.checkpoint?.()}keys.push(key)}catch(e){if(!session.pool.includes(key))delete session.assets[key];this.rejected++;this.lastCutError=e.message}
     }this.rejected+=r.rejected;this.omitted+=r.omitted;if(r.lastError)this.lastCutError=r.lastError
    }catch(e){this.rejected++;this.lastCutError=e.message}
    if(tk!==this.ticket)return
@@ -182,7 +182,7 @@ module.exports={
    if(tk!==this.ticket)return
    this.previewId++
    this.paint({...r,w,media})
-   if(!this.data.editing){S.apply(this.s,w);this.checkpoint?.()}
+   if(!this.data.editing){S.apply(this.s,w);this.checkpoint?.(w.id)}
    r.w=w;r.media=media
    this.close()
    if(!this.data.editing){this.checkReady();this.toast('已填充',true)}

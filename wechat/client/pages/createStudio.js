@@ -4,19 +4,30 @@ module.exports = function createStudio(){return {
  data:{loading:true,cat:0,groups:G.groups,cards:[0,1,2].map(key=>({key})),wall:0,walls:[M.source({assets:{}},'wall0'),M.source({assets:{}},'wall1')],sheet:'',picker:false,full:false,editing:false,active:0,flakes:Array.from({length:36},(_,i)=>'left:'+(i*73%99)+'%;width:'+(1+i%3)+'px;height:'+(1+i%3)+'px;animation-duration:'+(10+i%10)+'s;animation-delay:-'+(i*13%19)+'s')},
  noop(){},
  onLoad(q){
-  const restored=q.r||q.t?{state:S.empty(),recovered:0}:L.restore();this.s=restored.state;this.localState=this.s;this.persistEnabled=!q.r&&!q.t;this.ticket=this.epoch=this.previewId=this.serial=0;this.store=M.makeStore()
+  const restored=L.restore();this.localState=restored.state;this.s=q.r?S.empty():q.t?this.newCreation():this.localState;this.ticket=this.epoch=this.previewId=this.serial=0;this.store=M.makeStore()
   this.measure()
   if(q.t&&G.templates[+q.t])S.focus(this.s,+q.t)
   this.query=q;this.remoteEpoch=0;this.incoming=q.r||''
   const scene=wx.getEnterOptionsSync?.()?.scene??wx.getLaunchOptionsSync?.()?.scene
   this.setData({timelineEntry:!!this.incoming&&scene===1154})
-  if(q.v&&q.v!=='1'){this.incoming='';this.query={};this.s=S.empty();this.toast('作品版本暂不支持')}
+  if(q.v&&q.v!=='1'){this.incoming='';this.query={};this.s=this.localState;this.toast('作品版本暂不支持')}
   this.pressure=()=>this.store.clear()
   wx.onMemoryWarning?.(this.pressure)
   this.shareMenu(false)
   if(restored.recovered)this.toast('部分本地素材已失效，可重新替换')
  },
- checkpoint(){if(!this.persistEnabled||this.s!==this.localState||this.data.inbox||this.data.guest)return;try{L.save(this.s)}catch{this.toast('草稿未保存，请检查微信存储空间')}},
+ newCreation(){const s=S.empty();s.pool=this.localState.pool.slice();s.assets={...this.localState.assets};return s},
+ checkpoint(commitId){
+  if(this.data.inbox||this.incoming&&!this.data.guest||!this.localState)return
+  const own=this.localState,s=this.s
+  if(s!==own){
+   // A shared template opens a fresh draft. Only the recipient's private
+   // library and explicitly committed work may return to their own studio.
+   own.pool=s.pool.slice();Object.assign(own.assets,s.assets)
+   if(commitId!==undefined&&s.drafts[commitId]){S.apply(own,s.drafts[commitId]);S.focus(own,commitId)}
+  }
+  try{L.save(own)}catch{this.toast('草稿未保存，请检查微信存储空间')}
+ },
  ...require('./surfaces'),
  onHide(){this.checkpoint();this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
  onShow(){this.hidden=false;if(this.rows){if(this.incoming&&this.data.inbox)this.refreshRemote();else this.play();this.poll(0)}},
@@ -74,13 +85,13 @@ module.exports = function createStudio(){return {
  },
  resetOne(){const w=this.center().w,j=this.data.active;w.p[j]=S.fresh(w.p[j].k);this.paint()},
  swap(){this.target=-1;this.chosen=[];this.review=null;this.setData({sheet:'swap'});this.grid()},
- doneEdit(){S.apply(this.s,this.center().w);this.checkpoint();this.cancelEdit()},
+ doneEdit(){S.apply(this.s,this.center().w);this.checkpoint(this.center().w.id);this.cancelEdit()},
  cancelEdit(){this.setData({editing:false});this.arrange(0,300);this.build()},
  receive(){if(this.data.guest)return this.back();this.original=this.s;this.guestState=null;this.setData({inbox:true,guest:false});this.build(true)},
  visit(direct){
   if(this.incoming)this.clearRemote()
   const incoming=S.current(this.s)
-  this.s=this.guestState||S.empty()
+  this.s=this.guestState||this.newCreation()
   if(!this.guestState||direct)S.focus(this.s,incoming.id)
   this.setData({inbox:false,guest:true,remoteMode:false})
   this.build().then(()=>{if(direct)this.pick()})

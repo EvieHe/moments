@@ -37,8 +37,8 @@ function removeFromPool(s,key){
  s.pool=s.pool.filter(k=>k!==key)
  return true
 }
-function personal(s,k){return !!(k&&s.assets[k])}
-function stickers(s){return s.pool.filter(k=>s.assets[k]?.sticker)}
+function personal(s,k){const a=k&&s.assets[k];return !!(a&&!a.sample&&(!a.parent||a.personalOrigin===true||s.assets[a.parent]&&!s.assets[a.parent].sample))}
+function stickers(s){return s.pool.filter(k=>{const a=s.assets[k];return personal(s,k)&&a.sticker&&(a.parent||a.motion||a.stickerReady)})}
 function summary(s,w){
  const keys=w.p.map(p=>p.k),real=keys.filter(k=>personal(s,k)),used=new Set(real.map(k=>s.assets[k].parent||k))
  const empty=keys.filter(k=>!k).length

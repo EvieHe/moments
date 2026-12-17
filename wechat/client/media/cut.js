@@ -118,14 +118,14 @@ async function cutMany(s,k,limit=30,progress=()=>{},active=()=>true){
  const src=await loadSource(s,k),[w,h]=M.scale(src.width,src.height,768),c=M.canvas(w,h),x=c.getContext('2d')
  x.drawImage(src,0,0,w,h)
  const sheet=sourceCells(x.getImageData(0,0,w,h).data,w,h,src.width,src.height)
- if(!sheet&&asset?.sticker)return {keys:[k],rejected:0,omitted:0}
+ if(!sheet&&asset?.sticker){asset.stickerReady=true;return {keys:[k],rejected:0,omitted:0}}
  const tiles=sheet||[{x:0,y:0,w:src.width,h:src.height}],keys=[];let rejected=0,lastError=''
  for(let i=0;i<tiles.length&&keys.length<limit;i++){
   if(!active())return {keys:[],rejected:0,omitted:0}
   progress(i+1,tiles.length)
   const key='cut2_'+k+'_'+i
   try{
-   if(!s.assets[key]){const path=await cutTile(src,tiles[i],!!asset?.sticker);if(!active())return {keys:[],rejected:0,omitted:0};s.assets[key]={key,parent:k,path,proxy:path,sticker:true}}
+   if(!s.assets[key]){const path=await cutTile(src,tiles[i],!!asset?.sticker);if(!active())return {keys:[],rejected:0,omitted:0};s.assets[key]={key,parent:k,path,proxy:path,sticker:true,personalOrigin:require('../core/session').personal(s,k),sample:!require('../core/session').personal(s,k)}}
    keys.push(key)
   }catch(e){rejected++;lastError=e.message}
  }

@@ -54,10 +54,17 @@ test('batch personal fill clears only unused sample slots; no demo leak or lost 
 
 test('library supports more than 30 originals; derived stickers and source removal are independent',()=>{
  const s=S.empty();S.append(s,Array.from({length:45},(_,i)=>({key:'u'+i})))
- S.append(s,[{key:'derived',parent:'u0',sticker:true}]);assert.deepEqual(S.stickers(s),['derived'])
- S.append(s,[{key:'derived',parent:'u0',sticker:true}]);assert.equal(s.pool.length,46)
+ S.append(s,[{key:'derived',parent:'u0',sticker:true,personalOrigin:true}]);assert.deepEqual(S.stickers(s),['derived'])
+ S.append(s,[{key:'derived',parent:'u0',sticker:true,personalOrigin:true}]);assert.equal(s.pool.length,46)
  S.focus(s,4);const w=S.assign(S.work(s),['derived'],-1);w.p[0].z=1.8;S.apply(s,w)
  S.removeFromPool(s,'u0');assert.equal(S.personal(s,'derived'),true)
  const reapplied=S.assign(w,['derived'],-1);assert.equal(reapplied.p.find(p=>p.k==='derived').z,w.p.find(p=>p.k==='derived').z)
  assert.deepEqual(S.work(s),w)
+})
+
+test('sample-derived stickers never enter personal publishing or reusable stickers',()=>{
+ const s=S.empty()
+ S.append(s,[{key:'sampleCut',parent:'c1',sample:true,sticker:true},{key:'rawSheet',sticker:true},{key:'ready',sticker:true,stickerReady:true}])
+ assert.equal(S.personal(s,'sampleCut'),false);assert.deepEqual(S.stickers(s),['ready'])
+ const w=S.assign(S.work(s,4),['sampleCut'],-1);assert.equal(S.summary(s,w).real,0)
 })
