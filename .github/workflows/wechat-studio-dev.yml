@@ -1,0 +1,24 @@
+name: Moments WeChat development
+on:
+  push:
+    branches: [feat/wechat-moments-v1]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.repository == 'EvieHe/moments' && contains(github.event.head_commit.message, '[wx:check]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check development upload configuration without uploading
+        env:
+          WECHAT_UPLOAD_PRIVATE_KEY: ${{ secrets.WECHAT_UPLOAD_PRIVATE_KEY }}
+        run: |
+          node <<'NODE'
+          const crypto = require('node:crypto')
+          const pem = process.env.WECHAT_UPLOAD_PRIVATE_KEY
+          if (!pem) throw Error('Missing upload credential')
+          let key
+          try { key = crypto.createPrivateKey(pem) } catch { throw Error('Invalid upload credential') }
+          console.log('WeChat development credential configured:', key.asymmetricKeyType)
+          NODE
