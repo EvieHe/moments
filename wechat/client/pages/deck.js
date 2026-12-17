@@ -26,7 +26,8 @@ module.exports={
   this.gap=w*(full?1:1.03)
   const cards=this.rows.map(({key,d})=>{
    const r=d+v,u=Math.min(1,Math.abs(r)),far=Math.max(0,Math.abs(r)-1)
-   const alpha=editing||picker||inbox?Number(!d):full?1-far:Math.max(0,1-.4*u-.61*far)
+   const valid=!d||this.rows[key].w?.id===S.current(this.s,d).id
+   const alpha=!valid?0:editing||picker||inbox?Number(!d):full?1-far:Math.max(0,1-.4*u-.61*far)
    const x=r*this.gap,y=full?0:u*w*.044
    const style='width:'+w+'px;height:'+h+'px;left:'+((this.width-w)/2)+'px;top:'+(this.cy-h/2-(full?0:this.top+45))+'px;opacity:'+alpha+';z-index:'+Math.round(20-10*Math.abs(r))+';border-radius:'+(full?0:w*.09)+'px;transition:'+(ms?'all '+ms+'ms cubic-bezier(.2,.79,.15,1)':'none')+';transform:translate3d('+x+'px,'+y+'px,'+(full?0:-u*88)+'px) rotateY('+(full?0:-Math.sign(r)*17*u)+'deg) rotateZ('+(full?0:r*1.5)+'deg) scale('+scale*(1-(full?0:.12*u))+')'
    return {key,main:!d,style}
@@ -34,7 +35,7 @@ module.exports={
   this.setData({cards})
  },
  center(){return this.rows.find(r=>!r.d)},
- async build(intro=false){
+ async build(intro=false,direction=0){
   this.stop()
   const epoch=++this.epoch
   this.busy=true
@@ -49,9 +50,11 @@ module.exports={
     if(epoch!==this.epoch)return
     r.w=w;r.media=media
     this.paint(r,0,!intro||!!r.d,!!intro&&!r.d)
-    if(!r.d){this.setData({loading:false,broken:false});this.arrange();this.checkReady();this.play(intro)}
+    if(r.d)this.arrange(direction?435:260)
+    if(!r.d){this.setData({loading:false,broken:false});this.arrange(direction*.14);this.checkReady();this.play(intro)
+     if(direction)this.arrange(435)}
    }
-  }catch(e){if(epoch===this.epoch){this.toast(e.message||'部分素材无法载入');this.setData({broken:true})}}
+  }catch(e){if(epoch===this.epoch){this.toast(e.message||'部分素材无法载入');this.setData({broken:true,loading:this.center().w?.id!==S.current(this.s).id})}}
   finally{if(epoch===this.epoch)this.busy=false}
  },
  paint(r=this.center(),ms=0,still=true,reveal=false){
@@ -67,7 +70,7 @@ module.exports={
  play(intro=false){
   this.stop()
   const r=this.center()
-  if(!r.media||this.hidden||this.data.picker||this.data.remote||this.exporting)return
+  if(!r.media||this.data.remoteMode||this.hidden||this.data.picker||this.data.remote||this.exporting)return
   if(this.s.paused||this.data.editing){this.paint();return}
   const begin=Date.now(),loop=r.w.id<6||r.w.id===7||r.w.p.some(p=>this.s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat')
   let previous=-100
@@ -90,13 +93,13 @@ module.exports={
   const next=+e.currentTarget.dataset.i
   if(this.busy||next===this.s.cat)return
   const dir=Math.sign(next-this.s.cat)
-  this.s.cat=next;this.arrange(.15*dir)
-  this.build(true)
+  this.s.cat=next
+  this.build(false,dir)
  },
  turn(d){
   if(this.busy)return
   if(!d)return this.arrange(260)
-  this.stop();this.busy=true
+  this.stop();this.busy=true;this.setData({readyShare:false})
   this.arrange(-d,420)
   this.turnTimer=setTimeout(()=>{
    if(this.dead)return
@@ -111,7 +114,7 @@ module.exports={
  },
  local(a){return [(a.x-this.width/2)*600/this.size+300,(a.y-this.cy)*600/this.size+400]},
  start(e){
-  if(this.busy||this.data.sheet||this.exporting||!e.touches.length)return
+  if(this.busy||this.data.sheet||this.exporting||!e.touches.length||this.data.expired)return
   const a=gesture(e.touches)
   this.drag={...a,time:Date.now(),max:0}
   if(this.data.editing&&e.touches.length===1){

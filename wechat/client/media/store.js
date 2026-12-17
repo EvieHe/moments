@@ -35,6 +35,7 @@ function ingest(entry,key,live){return motion.ingest(entry,key,live,module.expor
 async function still(path,key){
  const info=await call('getImageInfo',{src:path})
  const c=canvas(...scale(info.width,info.height,640)),i=await load(c,path)
+ if(i.width&&i.height)[c.width,c.height]=scale(i.width,i.height,640)
  c.getContext('2d').drawImage(i,0,0,c.width,c.height)
  const sticker=['png','webp'].includes(info.type)&&alpha(c)
  return {key,path,proxy:await tmp(c,sticker?'png':'jpg'),sticker}
@@ -91,6 +92,10 @@ function makeStore(){
  }
  return {prepare,clear:()=>{cache.clear();tracks.clear()}}
 }
+async function privacy(){
+ if(!wx.requirePrivacyAuthorize)return
+ try{await call('requirePrivacyAuthorize',{})}catch{throw Error('需要同意隐私说明后才能使用此功能')}
+}
 function cleanTemporary(){
  try{
   const fs=wx.getFileSystemManager(),root=wx.env.USER_DATA_PATH
@@ -99,4 +104,4 @@ function cleanTemporary(){
   }
  }catch{}
 }
-module.exports={cleanTemporary,makeStore,source,still,ingest,tmp,load,alpha,canvas,call,scale,builtIn}
+module.exports={privacy,cleanTemporary,makeStore,source,still,ingest,tmp,load,alpha,canvas,call,scale,builtIn}

@@ -39,7 +39,7 @@ module.exports={
   }catch{if(v===this.previewId)this.toast('素材未载入')}
  },
  choose(e){
-  if(this.processing)return
+  if(this.processing||!this.data.picker)return
   const i=+e.currentTarget.dataset.i,k=this.keys[i]
   if(this.data.sheet==='swap'){
    const a=this.center().w.p,j=this.data.active
@@ -75,12 +75,14 @@ module.exports={
   finally{if(tk===this.ticket)this.processing=false}
  },
  async importFiles(live){
-  if(this.processing)return
+  if(this.processing||this.review)return
   const room=30-this.s.pool.length
   if(!room)return this.toast('本次已选 30 份，请直接复用')
   this.processing=true
   const tk=++this.ticket
   try{
+   await M.privacy()
+   if(tk!==this.ticket)return
    const ver=(wx.getAppBaseInfo?wx.getAppBaseInfo():wx.getSystemInfoSync()).SDKVersion.split('.').map(Number)
    const result=await M.call('chooseMedia',{count:Math.min(room,ver[0]>2||ver[1]>=25?20:9),mediaType:this.data.stick?['image']:['mix'],sourceType:['album'],sizeType:['original']})
    if(tk!==this.ticket)return
@@ -107,11 +109,11 @@ module.exports={
   finally{if(tk===this.ticket)this.processing=false}
  },
  async extract(){
-  const batch=this.chosen.slice(),tk=++this.ticket,keys=[]
+  const batch=this.chosen.slice(),tk=++this.ticket,keys=[],session=this.s
   this.processing=true;this.rejected=0
   for(const k of batch){
    this.setData({title:'本机抠图 · '+(keys.length+this.rejected+1)+' / '+batch.length})
-   try{keys.push(await require('../media/cut').cut(this.s,k))}
+   try{keys.push(await require('../media/cut').cut(session,k))}
    catch(e){this.rejected++;this.lastCutError=e.message}
    if(tk!==this.ticket)return
   }

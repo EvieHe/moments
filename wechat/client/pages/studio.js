@@ -1,14 +1,14 @@
 const S=require('../core/session'),G=require('../core/geometry'),M=require('../media/store')
-const draw=require('../render/draw')
 Page({
  ...require('./deck'),...require('./pick'),
- data:{loading:true,cat:0,groups:G.groups,cards:[0,1,2].map(key=>({key})),wall:0,walls:['/art/wall0.webp','/art/wall0.webp'],sheet:'',picker:false,full:false,editing:false,active:0,flakes:Array.from({length:36},(_,i)=>'left:'+(i*73%99)+'%;width:'+(1+i%3)+'px;height:'+(1+i%3)+'px;animation-duration:'+(10+i%10)+'s;animation-delay:-'+(i*13%19)+'s')},
+ data:{loading:true,cat:0,groups:G.groups,cards:[0,1,2].map(key=>({key})),wall:0,walls:['/art/wall0.webp','/art/wall1.webp'],sheet:'',picker:false,full:false,editing:false,active:0,flakes:Array.from({length:36},(_,i)=>'left:'+(i*73%99)+'%;width:'+(1+i%3)+'px;height:'+(1+i%3)+'px;animation-duration:'+(10+i%10)+'s;animation-delay:-'+(i*13%19)+'s')},
  noop(){},
  onLoad(q){
   this.s=S.empty();this.ticket=this.epoch=this.previewId=this.serial=0;this.store=M.makeStore()
   this.measure()
   if(q.t&&G.templates[+q.t])S.focus(this.s,+q.t)
   this.query=q;this.remoteEpoch=0;this.incoming=q.r||''
+  if(q.v&&q.v!=='1'){this.incoming='';this.query={};this.s=S.empty();this.toast('作品版本暂不支持')}
   this.pressure=()=>this.store.clear()
   wx.onMemoryWarning?.(this.pressure)
   wx.hideShareMenu?.()
@@ -28,7 +28,7 @@ Page({
     return this.refreshRemote()
    }
    await this.build(true)
-   if(this.query.t&&G.templates[+this.query.t])this.pick()
+   if(this.query.t&&G.templates[+this.query.t]&&!this.data.broken)this.pick()
   })
  },
  onHide(){this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
@@ -49,14 +49,14 @@ Page({
  close(){
   if(this.exporting&&this.data.title==='提交审核')return
   this.ticket++;this.previewId++;this.processing=false
-  this.setData({sheet:'',picker:false,mark:'',hint:''})
+  this.setData({sheet:'',picker:false,mark:'',hint:'',tiles:[]})
   this.arrange(310);this.play()
  },
  menu(title,items,hint=''){
   this.setData({sheet:'menu',title,actions:items.filter(Boolean).map(([id,text,sub=''])=>({id,text,sub})),hint})
  },
  options(){
-  if(this.busy||this.data.editing)return
+  if(this.busy||this.exporting||this.data.editing)return
   if(this.data.inbox||this.data.guest)return this.back()
   this.menu('Moments',[require('../core/api').online&&['manage','已发布作品'],['pause',this.s.paused?'播放':'暂停'],['note','寄语'],['receive','好友预览','仅本机'],this.s.undo[S.current(this.s).id]&&['undo','撤销上次操作'],['reset','还原当前样片']])
  },
@@ -78,10 +78,10 @@ Page({
  },
  undo(){S.undo(this.s,S.current(this.s).id);this.setData({notice:''});this.build()},
  edit(){
-  if(this.busy)return
+  if(this.busy||this.exporting)return
   this.stop()
   this.center().w=S.copy(this.center().w)
-  this.setData({editing:true,active:0,notice:''});this.arrange(320);this.paint()
+  this.setData({editing:true,active:0,notice:'',readyShare:false});this.arrange(320);this.paint()
  },
  resetOne(){const w=this.center().w,j=this.data.active;w.p[j]=S.fresh(w.p[j].k);this.paint()},
  swap(){this.target=-1;this.chosen=[];this.review=null;this.setData({sheet:'swap'});this.grid()},
@@ -116,13 +116,14 @@ Page({
  ...require('./share'),
  downloads(){if(!this.busy)this.menu('导出',[['png','图片','PNG　1080 × 1920'],['gif','动图','GIF　450 × 800'],['mp4','视频','720 × 1280'],['receive','好友预览','仅本机']],this.warning())},
  async save(type){
-  if(this.exporting)return
+  if(this.exporting||this.busy)return
   if(this.lastGif)try{wx.getFileSystemManager().unlinkSync(this.lastGif)}catch{}
   this.lastGif=null
   const w=S.copy(this.center().w),tk=++this.ticket
   this.stop();this.exporting=true
   this.setData({sheet:'progress',title:'生成中',percent:0})
   try{
+   if(type==='mp4'||type==='png')await M.privacy()
    const filePath=await require('../media/output').output(this,w,type==='publish'?'mp4':type,percent=>this.setData({percent}),()=>this.ticket===tk)
    if(tk!==this.ticket)return
    if(type==='publish'){this.setData({title:'提交审核'});return await this.upload(filePath,w)}
