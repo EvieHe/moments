@@ -2,23 +2,53 @@ name: Moments WeChat development
 on:
   push:
     branches: [feat/wechat-moments-v1]
+    paths-ignore: ['wechat/ops/receipt.json']
 permissions:
   contents: read
+concurrency:
+  group: moments-wechat-development-upload
+  cancel-in-progress: false
 jobs:
-  preflight:
-    if: github.repository == 'EvieHe/moments' && contains(github.event.head_commit.message, '[wx:check]')
+  upload:
+    if: github.repository == 'EvieHe/moments' && contains(github.event.head_commit.message, '[wx:upload]')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 24
+    defaults:
+      run:
+        working-directory: wechat
     steps:
-      - name: Check development upload configuration without uploading
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: handoff
+        name: Make a one-run public key for internal assets
+        run: |
+          pub=$(node ops/transfer.cjs init "$RUNNER_TEMP")
+          echo "pub=$pub" >> "$GITHUB_OUTPUT"
+          printf '%s' "$pub" > "$RUNNER_TEMP/recipient.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wx-recipient-${{ steps.handoff.outputs.pub }}
+          path: ${{ runner.temp }}/recipient.txt
+          retention-days: 1
+      - name: Install isolated WeChat compiler
+        run: npm install --prefix "$RUNNER_TEMP/wx-ci" --no-audit --no-fund --save-exact miniprogram-ci@2.1.31
+      - name: Receive and authenticate private build inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ops/receive.cjs
+      - name: Verify project and native contracts
+        run: |
+          node ops/check.cjs
+          node --test tests/session.test.cjs
+      - name: Upload development build only
         env:
           WECHAT_UPLOAD_PRIVATE_KEY: ${{ secrets.WECHAT_UPLOAD_PRIVATE_KEY }}
-        run: |
-          node <<'NODE'
-          const crypto = require('node:crypto')
-          const pem = process.env.WECHAT_UPLOAD_PRIVATE_KEY
-          if (!pem) throw Error('Missing upload credential')
-          let key
-          try { key = crypto.createPrivateKey(pem) } catch { throw Error('Invalid upload credential') }
-          console.log('WeChat development credential configured:', key.asymmetricKeyType)
-          NODE
+          NODE_PATH: ${{ runner.temp }}/wx-ci/node_modules
+        run: node ops/upload.cjs
+      - name: Remove internal build inputs
+        if: always()
+        run: rm -f "$RUNNER_TEMP/handoff.pem" "$RUNNER_TEMP/sealed.bin" && rm -rf client/art client/partmodel* client/partfrost* licenses.txt
