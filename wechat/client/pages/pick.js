@@ -83,8 +83,7 @@ module.exports={
   try{
    await M.privacy()
    if(tk!==this.ticket)return
-   const ver=(wx.getAppBaseInfo?wx.getAppBaseInfo():wx.getSystemInfoSync()).SDKVersion.split('.').map(Number)
-   const result=await M.call('chooseMedia',{count:Math.min(room,ver[0]>2||ver[1]>=25?20:9),mediaType:this.data.stick?['image']:['mix'],sourceType:['album'],sizeType:['original']})
+   const result=await require('../media/album').choose(M,room,this.data.stick)
    if(tk!==this.ticket)return
    const files=result.tempFiles,added=[],errors=[]
    this.setData({title:'导入中'})
@@ -105,7 +104,7 @@ module.exports={
    this.chosen=[...this.chosen,...added.map(x=>x.key)].slice(0,this.data.limit)
    if(added.length&&this.data.limit===1){this.chosen=[added[0].key];this.processing=false;return this.accept()}
    this.grid()
-  }catch(e){if(!/cancel/.test(e.errMsg||'')&&tk===this.ticket)this.toast(e.message||'无法选择，请检查相册权限')}
+  }catch(e){if(!require('../media/album').cancelled(e)&&tk===this.ticket)this.toast(require('../media/album').message(e))}
   finally{if(tk===this.ticket)this.processing=false}
  },
  async extract(){
@@ -129,6 +128,7 @@ module.exports={
   try{
    const media=await this.store.prepare(r.cv,this.s,w,false,true)
    if(tk!==this.ticket)return
+   this.previewId++
    if(!this.data.editing)S.apply(this.s,w)
    r.w=w;r.media=media
    this.close()

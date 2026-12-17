@@ -27,17 +27,17 @@ global.wx={
  canvasToTempFilePath({canvas,success}){const p=dir+'/tmp'+(++serial)+'.png';fs.writeFileSync(p,canvas.toBuffer('image/png'));success({tempFilePath:p})},
  getImageInfo:({success})=>success({width:300,height:300,type:'webp'}),
  getAppBaseInfo:()=>({SDKVersion:'3.7.0'}),
- chooseMedia:({count,success})=>success({tempFiles:Array.from({length:count},()=>({tempFilePath:'client'+require('../client/core/paths').x35,fileType:'image'}))})
+ chooseMedia:({count,success})=>{assert(count<=9);return success({tempFiles:Array.from({length:count},()=>({tempFilePath:'client'+require('../client/core/paths').x35,fileType:'image'}))})}
 }
 require('../client/pages/studio')
 const S=require('../client/core/session'),M=require('../client/media/store')
 const {output}=require('../client/media/output')
-test('page controllers: 20+10 imports, independent draft, cut review, editing, guest reset, PNG and GIF',async t=>{
+test('page controllers: 9+9+9+3 imports, independent draft, cut review, editing, guest reset, PNG and GIF',async t=>{
  const p=page;p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}))
  p.output=cv(1,1)
- t.after(()=>{p.onUnload();fs.rmSync(dir,{recursive:true,force:true})})
+ t.after(()=>p.onUnload())
  await p.build();assert(!p.data.broken)
- S.focus(p.s,10);await p.build();p.pick();await p.album();await p.album()
+ S.focus(p.s,10);await p.build();p.pick();await p.album();await p.album();await p.album();await p.album()
  assert.equal(p.s.pool.length,30);assert.equal(p.chosen.length,30)
  await p.accept();await p.build();assert.equal(S.summary(p.s,p.center().w).sample,0)
  S.focus(p.s,1);await p.build();p.pick()
@@ -80,3 +80,5 @@ test('cold Page.onReady paints real default assets and exports with no side or e
  await p.mountExport(false)
  assert.equal(p.output,out);assert.deepEqual(queries[1],['#output'])
 })
+
+test.after(()=>fs.rmSync(dir,{recursive:true,force:true}))

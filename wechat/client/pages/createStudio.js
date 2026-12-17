@@ -1,7 +1,7 @@
 const S=require('../core/session'),G=require('../core/geometry'),M=require('../media/store')
 module.exports = function createStudio(){return {
  ...require('./deck'),...require('./pick'),
- data:{loading:true,cat:0,groups:G.groups,cards:[0,1,2].map(key=>({key})),wall:0,walls:['/art/wall0.webp','/art/wall1.webp'],sheet:'',picker:false,full:false,editing:false,active:0,flakes:Array.from({length:36},(_,i)=>'left:'+(i*73%99)+'%;width:'+(1+i%3)+'px;height:'+(1+i%3)+'px;animation-duration:'+(10+i%10)+'s;animation-delay:-'+(i*13%19)+'s')},
+ data:{loading:true,cat:0,groups:G.groups,cards:[0,1,2].map(key=>({key})),wall:0,walls:[M.source({assets:{}},'wall0'),M.source({assets:{}},'wall1')],sheet:'',picker:false,full:false,editing:false,active:0,flakes:Array.from({length:36},(_,i)=>'left:'+(i*73%99)+'%;width:'+(1+i%3)+'px;height:'+(1+i%3)+'px;animation-duration:'+(10+i%10)+'s;animation-delay:-'+(i*13%19)+'s')},
  noop(){},
  onLoad(q){
   this.s=S.empty();this.ticket=this.epoch=this.previewId=this.serial=0;this.store=M.makeStore()

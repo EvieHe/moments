@@ -60,6 +60,30 @@
       "pages": [
         "entry"
       ]
+    },
+    {
+      "root": "partart0",
+      "pages": [
+        "entry"
+      ]
+    },
+    {
+      "root": "partart1",
+      "pages": [
+        "entry"
+      ]
+    },
+    {
+      "root": "partart2",
+      "pages": [
+        "entry"
+      ]
+    },
+    {
+      "root": "partart3",
+      "pages": [
+        "entry"
+      ]
     }
   ],
   "style": "v2",

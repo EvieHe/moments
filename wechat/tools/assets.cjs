@@ -43,13 +43,10 @@ async function main(){
  }
  async function photo(k,b,w,q){
   const pipeline=sharp(b).resize({width:w,withoutEnlargement:true})
-  // The offline default scene must decode without Canvas WebP support.
-  if(k==='base0'||templates[0].keys.includes(k)||D.styles[0].nodes.some(n=>n.asset===k)){
-   if((await pipeline.metadata()).hasAlpha&&!(await pipeline.stats()).isOpaque)
-    return art(k,await pipeline.png({palette:true,effort:7}).toBuffer(),'png')
-   return art(k,await pipeline.jpeg({quality:90}).toBuffer(),'jpg')
-  }
-  art(k,await pipeline.webp({quality:q,alphaQuality:86}).toBuffer())
+  // Native Canvas and image components share portable JPEG / PNG inputs.
+  if((await pipeline.metadata()).hasAlpha&&!(await pipeline.stats()).isOpaque)
+   return art(k,await pipeline.png({palette:true,effort:6}).toBuffer(),'png')
+  art(k,await pipeline.jpeg({quality:90}).toBuffer(),'jpg')
  }
  const keys=new Set(templates.flatMap(t=>t.keys).concat('hand',D.styles.flatMap(t=>t.nodes.map(n=>n.asset).filter(Boolean)),Array.from({length:11},(_,i)=>'c'+(i+1))))
  for(const k of keys){
@@ -89,14 +86,40 @@ async function main(){
      const end=p+m.readUInt32BE(4+4*(g*15+i))
      frames.push({input:m.subarray(p,end),left:i%5*320,top:Math.floor(i/5)*320});p=end
    }
-   const out=await sharp({create:{width:1600,height:960,channels:4,background:'#0000'}}).composite(frames).webp({lossless:true}).toBuffer()
+   const out=await sharp({create:{width:1600,height:960,channels:4,background:'#0000'}}).composite(frames).png().toBuffer()
    pack('frost'+g,out.toString('base64'))
  }
  if(p!==m.length)throw Error('MSP length')
- const frost=await sharp(m.subarray(244+Array.from({length:36},(_,i)=>m.readUInt32BE(4+4*i)).reduce((a,b)=>a+b,0))).resize(256).webp({lossless:true}).toBuffer()
- art('frost',frost)
+ const frost=await sharp(m.subarray(244+Array.from({length:36},(_,i)=>m.readUInt32BE(4+4*i)).reduce((a,b)=>a+b,0))).resize(256).png().toBuffer()
+ art('frost',frost,'png')
  art('sampleGif',raw(D.media.cat),'gif')
  emit('core/paths',paths)
+ // Keep the initial cover, wallpapers, thumbnails and chrome in the main package.
+ const initial=new Set(['base0','glyphs','frost','cat','sampleGif','brand',...templates[0].keys,...D.styles[0].nodes.map(n=>n.asset)])
+ const samples=new Set(templates.flatMap(t=>t.keys).concat(Array.from({length:11},(_,i)=>'c'+(i+1))))
+ const lookup={},thumbnails={}
+ let part=0,items={},size=0
+ for(const [k,src] of Object.entries(paths)){
+   if(initial.has(k)||k.startsWith('wall')||/^i[a-z]+$/.test(k))continue
+   const name='client'+src,b=fs.readFileSync(name)
+   if(b.length<4000)continue
+   const encoded=b.toString('base64')
+   if(size+encoded.length>1450000&&size){pack('art'+part,items);part++;items={};size=0}
+   if(encoded.length>1450000)throw Error('One artwork exceeds package budget: '+k)
+   items[src]=encoded;size+=encoded.length
+   lookup[src]={part,digest:sha(b).slice(0,16)}
+   if(samples.has(k)){
+    const img=sharp(b).resize(128,128,{fit:'inside',withoutEnlargement:true})
+    const png=src.endsWith('.png')
+    const thumb=await (png?img.png({palette:true,effort:3}):img.jpeg({quality:83})).toBuffer()
+    thumbnails[k]='/art/thumb-'+k+(png?'.png':'.jpg')
+    write('client'+thumbnails[k],thumb)
+   }
+   fs.unlinkSync(name);delete ledger.files[name]
+ }
+ if(size){pack('art'+part,items);part++}
+ emit('core/asset-index',{lookup,thumbnails})
+ write('client/core/asset-parts.js','module.exports=['+Array.from({length:part},(_,i)=>"(ok,fail)=>require('../partart"+i+"/bytes.js',ok,fail)").join(',')+']\n')
  const routes=require('../client/core/routes')
  const data={pages:[routes.main,...routes.legacy],window:{navigationStyle:'custom',navigationBarTextStyle:'white',backgroundColor:'#28231d'},subpackages:packs,style:'v2',lazyCodeLoading:'requiredComponents',__usePrivacyCheck__:true}
  write('client/app.json',JSON.stringify(data,null,2))

@@ -1,6 +1,6 @@
 <view class="studio {{full?'full':''}} {{picker?'picking':''}} {{inbox?'inbox':''}}" catchtouchmove="noop">
- <image class="wall" webp="{{true}}" mode="aspectFill" style="opacity:{{wall===0?1:0}}" src="{{walls[0]}}"/>
- <image class="wall" webp="{{true}}" mode="aspectFill" style="opacity:{{wall===1?1:0}}" src="{{walls[1]}}"/>
+ <image class="wall" mode="aspectFill" style="opacity:{{wall===0?1:0}}" src="{{walls[0]}}"/>
+ <image class="wall" mode="aspectFill" style="opacity:{{wall===1?1:0}}" src="{{walls[1]}}"/>
  <view class="shade"/>
  <view wx:if="{{cat===0&&!paused&&!full}}" class="snow">
   <view wx:for="{{flakes}}" wx:key="*this" style="{{item}}"/>
@@ -33,18 +33,18 @@
  </view>
  <view class="footer" style="bottom:{{bottom}}px">
   <block wx:if="{{inbox}}">
-    <button class="round all" bindtap="browse">全部模板</button>
+    <view aria-role="button" class="round all" bindtap="browse">全部模板</view>
     <button class="pill" bindtap="same" disabled="{{expired}}">做同款</button>
   </block>
   <block wx:elif="{{editing}}">
-   <button class="round" bindtap="cancelEdit">取消</button>
-   <view class="pill"><button bindtap="replace">替换</button><button bindtap="resetOne">复位</button><button wx:if="{{count>1}}" bindtap="swap">换位</button></view>
-   <button class="round" bindtap="doneEdit">完成</button>
+   <view aria-role="button" class="round" bindtap="cancelEdit">取消</view>
+   <view class="pill"><view class="edit-item" aria-role="button" bindtap="replace">替换</view><view class="edit-item" aria-role="button" bindtap="resetOne">复位</view><view class="edit-item" aria-role="button" wx:if="{{count>1}}" bindtap="swap">换位</view></view>
+   <view aria-role="button" class="round" bindtap="doneEdit">完成</view>
   </block>
   <block wx:else>
-   <button class="round" bindtap="edit"><image src="/art/iedit.png"/></button>
-   <button class="pill" bindtap="pick"><image src="{{stick?'/art/isticker.png':'/art/iphoto.png'}}"/>{{stick?'选贴纸':count===1?'选照片':'批量填充'}}<text wx:if="{{count>1}}"> · {{count}}</text></button>
-   <button class="round" bindtap="downloads"><image src="/art/isave.png"/></button>
+   <view aria-role="button" class="round" bindtap="edit"><image src="/art/iedit.png"/></view>
+   <view aria-role="button" class="pill" bindtap="pick"><image src="{{stick?'/art/isticker.png':'/art/iphoto.png'}}"/>{{stick?'选贴纸':count===1?'选照片':'批量填充'}}<text wx:if="{{count>1}}"> · {{count}}</text></view>
+   <view aria-role="button" class="round" bindtap="downloads"><image src="/art/isave.png"/></view>
   </block>
  </view>
  <view wx:if="{{sheet}}" class="veil" bindtap="close">
@@ -64,7 +64,7 @@
     <scroll-view scroll-y enhanced class="scroll" style="height:{{gridH}}px">
      <view class="grid">
       <view wx:for="{{tiles}}" wx:key="key" class="tile {{item.order?'picked':''}}" data-i="{{index}}" bindtap="choose">
-        <image webp="{{true}}" src="{{item.src}}" mode="{{review?'aspectFit':'aspectFill'}}" lazy-load/>
+        <image src="{{item.src}}" mode="{{review?'aspectFit':'aspectFill'}}" lazy-load/>
         <text wx:if="{{item.order}}">{{item.order}}</text><text wx:if="{{item.tag}}" class="tag">{{item.tag}}</text>
       </view>
      </view>

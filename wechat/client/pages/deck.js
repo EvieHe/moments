@@ -58,9 +58,18 @@ module.exports={
    this.setData({loading:false,broken:false,issue:''})
    if(direction)this.arrange(0,435)
   }catch(e){
-   if(epoch===this.epoch)this.failLoad(e?.stage||'D1')
+   if(epoch===this.epoch){
+    const code=e?.stage||'D1'
+    if(this.lastGoodId!==undefined&&this.lastGoodId!==S.current(s).id){
+     S.focus(s,this.lastGoodId)
+     this.toast('此款载入失败 · '+code)
+     return this.build(false)
+    }
+    this.failLoad(code)
+   }
    return
   }finally{if(epoch===this.epoch)this.busy=false}
+  this.lastGoodId=center.w.id
   if(this.data.inbox)return
   // Never hold the interaction lock while decoding off-centre previews.
   this.previews=Promise.all(this.rows.filter(r=>r.d&&r.cv).map(async r=>{
@@ -84,7 +93,7 @@ module.exports={
  play(intro=false){
   this.stop()
   const r=this.center()
-  if(!r.media||this.data.remoteMode||this.hidden||this.data.picker||this.data.remote||this.exporting)return
+  if(!r?.media||this.data.remoteMode||this.hidden||this.data.picker||this.data.remote||this.exporting)return
   if(this.s.paused||this.data.editing){this.paint();return}
   const begin=Date.now(),loop=r.w.id<6||r.w.id===7||r.w.p.some(p=>this.s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat')
   let previous=-100

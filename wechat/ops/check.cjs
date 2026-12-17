@@ -18,7 +18,17 @@ for(const [name,row] of Object.entries(ledger.files)){
  assert.equal(crypto.createHash('sha256').update(b).digest('hex'),row.sha256,name)
 }
 for(const name of ['main',...parts])assert(totals[name]>0&&totals[name]<2*1024*1024,name+' raw size limit')
-for(const v of Object.values(require('../client/core/paths')))assert(fs.existsSync(path.join(client,v)),v)
+const ix=require('../client/core/asset-index')
+for(const v of Object.values(require('../client/core/paths'))){
+ assert(!v.endsWith('.webp'),v)
+ const a=ix.lookup[v]
+ if(!a)assert(fs.existsSync(path.join(client,v)),v)
+ else{
+  const bytes=Buffer.from(require('../client/partart'+a.part+'/bytes')[v],'base64')
+  assert.equal(crypto.createHash('sha256').update(bytes).digest('hex').slice(0,16),a.digest,v)
+ }
+}
+for(const v of Object.values(ix.thumbnails))assert(fs.existsSync(path.join(client,v)),v)
 let page
 global.Page=p=>page=p
 require('../client/pages/studio')

@@ -85,3 +85,32 @@ test('packaged image recovery from relative path and byte fallback, no private p
  s.assets.u1={proxy:'wxfile://private'}
  await assert.rejects(M.makeStore().prepare(cv,s,{id:0,p:[{k:'u1'}]}),e=>e.stage==='U1'&&!e.message.includes('private'))
 })
+test('album parameters bounded for iOS without SDK metadata; privacy/cancel distinguished',async()=>{
+ const A=require('../client/media/album')
+ global.wx={chooseMedia:()=>{}}
+ let args
+ const M={call:async(name,opts)=>{assert.equal(name,'chooseMedia');args=opts;return {tempFiles:[]}}}
+ await A.choose(M,30,false)
+ assert.deepEqual(args,{count:9,mediaType:['image','video'],sourceType:['album'],sizeType:['original']})
+ await A.choose(M,3,true);assert.equal(args.count,3);assert.deepEqual(args.mediaType,['image'])
+ assert(A.cancelled({errMsg:'chooseMedia:fail cancel'}))
+ assert.match(A.message({errMsg:'privacy permission denied'}),/I1/)
+ assert.match(A.message({errno:112}),/I5/)
+ assert.match(A.message({errMsg:'chooseMedia:fail invalid parameter'}),/I3/)
+})
+test('a missing template pack returns to previous working scene instead of the splash',async t=>{
+ const p=boot(t,()=>[{node},null,null])
+ p.paint=()=>{}
+ p.store.prepare=async(c,s,w)=>{if(w.id!==0)throw Object.assign(Error('part missing'),{stage:'A36'});return {}}
+ await p.onReady()
+ await p.turn(1)
+ assert.equal(p.data.loading,false);assert.equal(p.center().w.id,0)
+ assert.match(p.data.notice,/A36/)
+})
+test('all picker thumbnails and backgrounds point to bundled PNG/JPEG files',()=>{
+ const M=require('../client/media/store'),G=require('../client/core/geometry'),s=require('../client/core/session').empty()
+ for(const k of [...G.templates.flatMap(t=>t.keys),'frost',...G.templates.map(t=>'wall'+t.id)]){
+  const p=M.source(s,k)
+  assert.match(p,/\.(png|jpg)$/);assert.ok(fs.existsSync('client'+p),k)
+ }
+})

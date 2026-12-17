@@ -24,7 +24,7 @@ async function cut(s,k){
  if(s.assets[k]?.motion)throw Error('暂不支持动态抠图')
  const key='cut_'+k
  if(s.assets[key])return key
- const c=M.canvas(320,320),x=c.getContext('2d'),src=await M.load(c,s.assets[k]?.path||M.source(s,k))
+ const c=M.canvas(320,320),x=c.getContext('2d'),src=await M.load(c,M.originalSource(s,k))
  x.drawImage(src,0,0,320,320)
  const model=await session()
  const input=tensor(x.getImageData(0,0,320,320).data)

@@ -53,4 +53,4 @@ jobs:
         run: node ops/upload.cjs
       - name: Remove internal build inputs
         if: always()
-        run: rm -f "$RUNNER_TEMP/handoff.pem" "$RUNNER_TEMP/sealed.bin" && rm -rf client/art client/partmodel* client/partfrost* licenses.txt
+        run: rm -f "$RUNNER_TEMP/handoff.pem" "$RUNNER_TEMP/sealed.bin" && rm -rf client/art client/partmodel* client/partfrost* client/partart* licenses.txt

@@ -62,7 +62,7 @@ module.exports={
   const w=target==='work'?this.record:target==='template'?null:this.data.readyShare?this.publication:null
   const id=w?.template??S.current(this.s).id
   const path='/pages/studio?v=1&t='+id+(w?.ref?'&r='+encodeURIComponent(w.ref):'')
-  return {title:w?.ref?'Moments · 给你的一份作品':'Moments · 做同款',path,imageUrl:'/art/wall'+id+'.webp'}
+  return {title:w?.ref?'Moments · 给你的一份作品':'Moments · 做同款',path,imageUrl:M.source(this.s,'wall'+id)}
  },
  async refreshRemote(){
   if(!this.incoming||!this.data.inbox||this.hidden)return

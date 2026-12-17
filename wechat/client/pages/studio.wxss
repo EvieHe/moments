@@ -53,3 +53,14 @@ input{padding:12px;background:#eeebe3;border-radius:12px;margin:12px 0}
 .unavailable{position:absolute;left:0;right:0;top:0;bottom:0;background:#342e28;display:flex;align-items:center;justify-content:center}
 .received{background:#201f1c;pointer-events:none}
 .sheet{overflow-y:auto}
+.footer{display:flex;box-sizing:border-box}
+.footer>.round{width:51px!important;min-width:51px!important;max-width:51px!important;flex:0 0 51px!important;padding:0!important;margin:0!important}
+.footer>.round.all{width:114px!important;min-width:114px!important;max-width:114px!important;flex-basis:114px!important}
+.footer>.pill{width:0!important;min-width:0!important;flex:1 1 0!important;margin:0!important;padding:0!important;white-space:nowrap}
+.footer>.pill>button{width:0!important;min-width:0!important;flex:1 1 0!important;padding:0!important;margin:0!important}
+.header .icons button{min-width:0!important;padding:0!important;margin:0!important}
+.sheet button{min-width:0!important;margin:0}
+.tools button{width:auto!important;flex:none}
+.footer .round image{width:22px;height:22px}
+.footer .edit-item{display:flex;align-items:center;justify-content:center;flex:1 1 0;min-width:0;height:36px;font-size:14px}
+.footer .edit-item+.edit-item{border-left:1px solid #20170820}

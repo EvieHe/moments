@@ -4,7 +4,7 @@ const fs=require('node:fs'), path=require('node:path'), crypto=require('node:cry
 const {gzipSync,gunzipSync}=require('node:zlib')
 const root=path.resolve(__dirname,'..')
 const ledger=require('../assets-lock.json')
-const files=Object.keys(ledger.files).filter(n=>/^client\/(art\/|part(?:model|frost)\d\/)/.test(n)||n==='licenses.txt')
+const files=Object.keys(ledger.files).filter(n=>/^client\/(art\/|part(?:model|frost|art)\d\/)/.test(n)||n==='licenses.txt')
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex')
 function check(n,b){
  if(n.includes('..')||path.isAbsolute(n)||b.length!==ledger.files[n].bytes||sha(b)!==ledger.files[n].sha256)throw Error('Incorrect internal resource: '+n)

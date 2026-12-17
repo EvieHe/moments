@@ -1,6 +1,7 @@
 const motion=require('./motion')
 const packs=require('./packs')
 const paths=require('../core/paths')
+const art=require('./art')
 const glyphs=require('../core/glyphs')
 const styles=require('../core/styles')
 const {templates}=require('../core/geometry')
@@ -18,6 +19,7 @@ function decode(c,path,timeout){
  })
 }
 async function load(c,path){
+ path=await art.resolve(path)
  if(!path.startsWith('/art/'))return decode(c,path,8000)
  try{return await decode(c,path,1800)}catch{}
  const local=path.slice(1)
@@ -45,11 +47,13 @@ function alpha(c){
  for(let i=3;i<d.length;i+=100)if(d[i]<80)return true
  return false
 }
-function source(s,k){if(k==='frost')return paths.frost;return s.assets[k]?.proxy||paths[k]}
+function source(s,k){return s.assets[k]?.proxy||art.thumbnails[k]||paths[k]}
+function originalSource(s,k){return s.assets[k]?.path||paths[k]}
 function ingest(entry,key,live){return motion.ingest(entry,key,live,module.exports)}
 async function still(path,key){
  const info=await call('getImageInfo',{src:path})
- const c=canvas(...scale(info.width,info.height,640)),i=await load(c,path)
+ const c=canvas(...scale(info.width,info.height,640));let i
+ try{i=await load(c,info.path||path)}catch{if(!wx.compressImage)throw Error('图片解码失败 · U2');const p=await call('compressImage',{src:path,quality:95});i=await load(c,p.tempFilePath)}
  if(i.width&&i.height)[c.width,c.height]=scale(i.width,i.height,640)
  c.getContext('2d').drawImage(i,0,0,c.width,c.height)
  const sticker=['png','webp'].includes(info.type)&&alpha(c)
@@ -66,7 +70,8 @@ async function highPhoto(c,w,k,a){
  const bs=require('../core/geometry').boxes(w.id)
  let need=256
  w.p.forEach((p,i)=>{if(p.k===k)need=Math.max(need,Math.max(bs[i].w,bs[i].h)*p.z*c.width/600)})
- const im=await load(c,a.path)
+ let im
+ try{im=await load(c,a.path)}catch{if(!wx.compressImage)throw Error('原图解码失败');const p=await call('compressImage',{src:a.path,quality:100});im=await load(c,p.tempFilePath)}
  const max=Math.max(im.width,im.height),min=Math.min(im.width,im.height)
  const limit=Math.min(2400,Math.ceil(need*max/min))
  if(max<=limit)return im
@@ -75,11 +80,13 @@ async function highPhoto(c,w,k,a){
  return out
 }
 function makeStore(){
- const cache=new Map(),tracks=new Map()
+ let caches=new WeakMap();const tracks=new Map()
  async function prepare(c,s,w,high=false,animated=false){
   const ready={},line=motion.timeline(w,s),clips={}
+  if(!caches.has(c))caches.set(c,new Map())
+  const cache=caches.get(c)
   for(const k of needed(w)){
-   const a=s.assets[k],src=high&&a&&!a.motion?a.path:source(s,k)
+   const a=s.assets[k],src=high&&a&&!a.motion?a.path:a?.proxy||paths[k]
    if(!src)throw Object.assign(Error('素材已过期，请重新选择'),{stage:'A0'})
    let promise=cache.get(src)
    if(!promise){
@@ -105,13 +112,14 @@ function makeStore(){
    return {image:ready[k]}
   }}
  }
- return {prepare,clear:()=>{cache.clear();tracks.clear()}}
+ return {prepare,clear:()=>{caches=new WeakMap();tracks.clear()}}
 }
 async function privacy(){
  if(!wx.requirePrivacyAuthorize)return
- try{await call('requirePrivacyAuthorize',{})}catch{throw Error('需要同意隐私说明后才能使用此功能')}
+ try{await call('requirePrivacyAuthorize',{})}catch(e){throw Object.assign(Error(require('./album').message(e)),{errMsg:e?.errMsg,errno:e?.errno,errCode:e?.errCode})}
 }
 function cleanTemporary(){
+ art.clean()
  try{
   const fs=wx.getFileSystemManager(),root=wx.env.USER_DATA_PATH
   for(const name of fs.readdirSync(root)){
@@ -119,4 +127,4 @@ function cleanTemporary(){
   }
  }catch{}
 }
-module.exports={privacy,cleanTemporary,makeStore,source,still,ingest,tmp,load,alpha,canvas,call,scale,builtIn}
+module.exports={privacy,cleanTemporary,makeStore,source,originalSource,still,ingest,tmp,load,alpha,canvas,call,scale,builtIn}

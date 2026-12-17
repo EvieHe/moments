@@ -1,0 +1,1 @@
+module.exports=[(ok,fail)=>require('../partart0/bytes.js',ok,fail),(ok,fail)=>require('../partart1/bytes.js',ok,fail),(ok,fail)=>require('../partart2/bytes.js',ok,fail),(ok,fail)=>require('../partart3/bytes.js',ok,fail)]

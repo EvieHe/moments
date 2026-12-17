@@ -22,7 +22,7 @@ function part(name,i){
 async function frost(cv,load){
  const sheets=[]
  for(let i=0;i<4;i++){
-  const p=wx.env.USER_DATA_PATH+'/m1-frost-'+i+'.webp',fs=wx.getFileSystemManager()
+  const p=wx.env.USER_DATA_PATH+'/m1-frost-'+i+'.png',fs=wx.getFileSystemManager()
   fs.writeFileSync(p,wx.base64ToArrayBuffer(await part('frost',i)))
   sheets.push(await load(cv,p))
  }
