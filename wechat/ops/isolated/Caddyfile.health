@@ -1,0 +1,13 @@
+{
+    acme_ca https://acme-v02.api.letsencrypt.org/directory
+}
+
+stage-moments.eviehe.cn {
+    header Cache-Control "no-store"
+    handle /health {
+        reverse_proxy 127.0.0.1:8787
+    }
+    handle {
+        respond 404
+    }
+}

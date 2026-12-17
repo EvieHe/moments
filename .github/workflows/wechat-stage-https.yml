@@ -1,0 +1,25 @@
+name: Moments isolated HTTPS health endpoint
+on:
+  push:
+    branches: [feat/wechat-moments-v1]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ contains(github.event.head_commit.message, '[stage:https]') && 'moments-stage-changes' || github.run_id }}
+  cancel-in-progress: false
+jobs:
+  https:
+    if: github.repository == 'EvieHe/moments' && contains(github.event.head_commit.message, '[stage:https]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify DNS and expose only HTTPS health check
+        env:
+          SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+          SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+        run: bash wechat/ops/enable-stage-https.sh
