@@ -18,7 +18,7 @@ module.exports = function createStudio(){return {
  },
  newCreation(){const s=S.empty();s.pool=this.localState.pool.slice();s.assets={...this.localState.assets};return s},
  checkpoint(commitId){
-  if(this.data.inbox||this.incoming&&!this.data.guest||!this.localState)return
+  if(this.data.inbox||this.incoming&&!this.data.guest||!this.incoming&&this.data.guest||!this.localState)return
   const own=this.localState,s=this.s
   if(s!==own){
    // A shared template opens a fresh draft. Only the recipient's private
@@ -91,7 +91,7 @@ module.exports = function createStudio(){return {
  visit(direct){
   if(this.incoming)this.clearRemote()
   const incoming=S.current(this.s)
-  this.s=this.guestState||this.newCreation()
+  this.s=this.guestState||(this.incoming?this.newCreation():S.empty())
   if(!this.guestState||direct)S.focus(this.s,incoming.id)
   this.setData({inbox:false,guest:true,remoteMode:false})
   this.build().then(()=>{if(direct)this.pick()})

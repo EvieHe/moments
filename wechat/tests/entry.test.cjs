@@ -26,8 +26,9 @@ test('unknown cold entry restores only valid moment parameters; never loops',()=
  assert.deepEqual(seen,['/pages/studio','/pages/studio?t=0&r='+ref+'&v=1'])
 })
 function boot(t,selector){
- const p=require('../client/pages/createStudio')()
+ const p=require('../client/pages/createStudio')(),storage=new Map()
  global.wx={
+  getStorageSync:k=>storage.get(k),setStorageSync:(k,v)=>storage.set(k,v),
   getWindowInfo:()=>({windowWidth:390,windowHeight:844,screenHeight:844,safeArea:{bottom:810}}),
   getMenuButtonBoundingClientRect:()=>({top:48,left:291}),
   createSelectorQuery(){

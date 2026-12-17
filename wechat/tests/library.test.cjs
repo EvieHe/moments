@@ -36,7 +36,8 @@ test('remote view cannot overwrite local library; making same starts fresh and o
  S.append(own,[a]);S.apply(own,S.assign(S.work(own,0),['u1'],-1));L.save(own)
  page.localState=own;page.s=S.empty();page.incoming='remote';page.data={inbox:false,guest:false}
  page.checkpoint();assert.deepEqual(L.restore().state.pool,['u1'])
- page.data.guest=true;page.s=page.newCreation();assert.equal(Object.keys(page.s.drafts).length,0);assert.deepEqual(page.s.pool,['u1'])
+ page.incoming='';page.data.guest=true;page.s=S.empty();page.checkpoint();assert.deepEqual(L.restore().state.pool,['u1'])
+ page.incoming='remote';page.data.guest=true;page.s=page.newCreation();assert.equal(Object.keys(page.s.drafts).length,0);assert.deepEqual(page.s.pool,['u1'])
  S.focus(page.s,1);page.checkpoint();assert.ok(!L.restore().state.drafts[1])
  S.apply(page.s,S.assign(S.work(page.s),['u1'],-1));page.checkpoint(1)
  const r=L.restore().state;assert.ok(r.drafts[0]);assert.ok(r.drafts[1]);assert.equal(r.drafts[1].p.filter(p=>p.k==='u1').length,1)

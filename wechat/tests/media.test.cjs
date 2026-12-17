@@ -45,7 +45,10 @@ test('Motion Photo rejects plain still and trailing ftyp without embedded movie'
 test('soft mask keeps fractional edge and rejects empty output',()=>{
  const a=new Float32Array(102400)
  assert.throws(()=>mask(a));a[999]=.5;a[1000]=1;a[2000]=1
- const b=mask(a);assert.ok(b.data[999*4+3]>0&&b.data[999*4+3]<255)
+ assert.throws(()=>mask(a),/主体过小/)
+ a.fill(0)
+ for(let y=80;y<200;y++)for(let x=80;x<200;x++)a[y*320+x]=x===80?.5:1
+ const b=mask(a),edge=(100*320+80)*4+3;assert.ok(b.data[edge]>0&&b.data[edge]<255)
  assert.equal(tensor(new Uint8Array(409600)).length,307200)
 })
 test('packs stay bounded and reconstruct original model and all 60 atlas cells',async()=>{
