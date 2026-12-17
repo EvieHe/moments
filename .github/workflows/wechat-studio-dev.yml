@@ -44,7 +44,7 @@ jobs:
       - name: Verify project and native contracts
         run: |
           node ops/check.cjs
-          node --test tests/session.test.cjs
+          node --test tests/session.test.cjs tests/entry.test.cjs
       - name: Upload development build only (direct)
         timeout-minutes: 6
         env:

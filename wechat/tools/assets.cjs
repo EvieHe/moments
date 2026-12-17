@@ -91,7 +91,8 @@ async function main(){
  art('frost',frost)
  art('sampleGif',raw(D.media.cat),'gif')
  emit('core/paths',paths)
- const data={pages:['pages/studio'],window:{navigationStyle:'custom',navigationBarTextStyle:'white',backgroundColor:'#28231d'},subpackages:packs,style:'v2',lazyCodeLoading:'requiredComponents',__usePrivacyCheck__:true}
+ const routes=require('../client/core/routes')
+ const data={pages:[routes.main,...routes.legacy],window:{navigationStyle:'custom',navigationBarTextStyle:'white',backgroundColor:'#28231d'},subpackages:packs,style:'v2',lazyCodeLoading:'requiredComponents',__usePrivacyCheck__:true}
  write('client/app.json',JSON.stringify(data,null,2))
  write('licenses.txt',D.licenses)
  fs.writeFileSync('assets-lock.json',JSON.stringify(ledger,null,2))

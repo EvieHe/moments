@@ -1,6 +1,11 @@
 {
   "pages": [
-    "pages/studio"
+    "pages/studio",
+    "pages/home/index",
+    "pages/book/index",
+    "pages/editor/index",
+    "pages/spike/index",
+    "pages/index/index"
   ],
   "window": {
     "navigationStyle": "custom",
