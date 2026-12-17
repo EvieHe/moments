@@ -13,6 +13,18 @@ struct JournalCalendarRecipe: Codable, Equatable {
         var filledOpacity:Double {self == .year ? 0.85:self == .week ? 0.65:0.4}
         var defaultSize:Double {switch self {case .quiet:0.82;case .blue:0.84;case .week:0.9;case .year:0.88}}
     }
+    // Absent on earlier pages. Calendar arithmetic stays independent of artwork.
+    enum Print:String,Codable,CaseIterable {
+        case nine,tree,sea,night
+        var kind:Kind {
+            switch self {
+            case .nine,.sea:return .quiet
+            case .night:return .blue
+            case .tree:return .year
+            }
+        }
+    }
+    var printStyle:Print?
     var kind:Kind
     var year:Int
     var month:Int
@@ -40,7 +52,7 @@ struct JournalCalendarRecipe: Codable, Equatable {
     }
     var draftTransform:DraftTransform?
     var valid:Bool {
-        (1900...2200).contains(year) && (1...12).contains(month) && (1...31).contains(day) &&
+        (printStyle == nil || printStyle?.kind == kind) && (1900...2200).contains(year) && (1...12).contains(month) && (1...31).contains(day) &&
         TimeZone(identifier:timeZoneID) != nil && (0.45...1).contains(size) &&
         (0...48).contains(margin) && (0...30).contains(gapX) && (0...30).contains(gapY) && (aspect.map{(0.25...4).contains($0)} ?? true) && (corner.map{(0...0.5).contains($0)} ?? true) && (margins?.valid ?? true) && (draftTransform?.valid ?? true) && date != nil
     }
@@ -72,6 +84,7 @@ struct JournalCalendarRecipe: Codable, Equatable {
     /// Capacity is a date contract, independent of whether a particular
     /// spacing/size combination fits the target sheet.
     var capacity:Int {
+        if printStyle == .nine {return 9}
         guard let date else{return 0}
         switch kind {
         case .week:return 7
@@ -136,6 +149,20 @@ struct JournalCalendarRecipe: Codable, Equatable {
         let safe=safeRect(in:paper)
         let offset=(calendar.component(.weekday,from:start)-calendar.firstWeekday+7)%7
         let rows=(offset+range.count+6)/7
+        if let style=printStyle {
+            guard style == .sea || style == .night else{return nil}
+            let sea=style == .sea
+            let top=paper.height*(sea ? 0.30:0.491)-(rows==6 ? paper.height*0.012:0)
+            let maxStep=(paper.height-top-0.03*paper.height)/Double(rows)
+            let scale=CGFloat(size/kind.defaultSize)
+            let desired=paper.width*(sea ? 0.1148:0.1136)
+            let availableWidth=paper.width-2*max(0,margin-20)
+            let step=min(desired*scale,min(availableWidth/7,maxStep))
+            let pitch=sea ? min(maxStep,max(step,paper.height*0.082*scale)):step
+            guard step>0,pitch>0 else{return nil}
+            let rect=CGRect(x:paper.midX-3.5*step,y:top,width:7*step,height:Double(rows)*pitch)
+            return (rect,rows,offset)
+        }
         let bottom=kind == .blue ? min(safe.maxY,paper.maxY-58*paper.height/453.333):safe.maxY
         let preferredTop=paper.minY+129*paper.height/453.333
         let minimumTop=kind == .blue ? safe.minY+min(150,safe.height*0.44):max(safe.minY+70,preferredTop)
@@ -155,7 +182,28 @@ struct JournalCalendarRecipe: Codable, Equatable {
         guard valid,let date,paper.width>0,paper.height>0 else{return nil}
         let safe=safeRect(in:paper)
         var slots:[Slot]=[]
-        if kind == .year {
+        if let style=printStyle,style == .nine || style == .tree {
+            let nine=style == .nine
+            let scale=CGFloat(size/kind.defaultSize)
+            let w=paper.width,h=paper.height
+            let step=min((w-2*max(0,margin-20))/3,w*(nine ? 0.255:0.30)*scale)
+            let pitch=nine ? min(w*0.313*scale,h*0.235):h*0.165*scale
+            let width=min(step,w*(nine ? 0.215:0.206)*scale)-gapX
+            let height=nine ? min(width,pitch)-gapY:min(pitch,h*(h/w>1.55 ? 0.104:0.113)*scale)-gapY
+            let actualWidth=nine ? height:width
+            guard min(height,actualWidth)>=12 else{return nil}
+            let shortMonths=calendar.shortMonthSymbols
+            for i in 0..<(nine ? 9:12) {
+                let x=paper.midX+CGFloat(i%3-1)*step
+                let row=CGFloat(i/3)
+                let y:CGFloat=nine ? h*0.5+(row-1)*pitch-w*0.005:h*0.306+row*pitch+height/2
+                let frame=CGRect(x:x-actualWidth/2,y:y-height/2,width:actualWidth,height:height)
+                let label=nine ? "(\(i+1))":shortMonths[i].uppercased()
+                let identity=nine ? "frame-\(i)":String(format:"%04d-%02d",year,i+1)
+                let anchor=nine ? frame.maxY+min(0.035*w,(pitch-height)/2):frame.minY-h*0.0195
+                slots.append(Slot(key:identity,label:label,frame:frame,labelCenter:CGPoint(x:x,y:anchor)))
+            }
+        } else if kind == .year {
             let top=max(safe.minY+65,paper.minY+108*paper.height/453.333)
             let budget=min(safe.height*size,safe.maxY-top)
             let h=min((safe.width*size-2*gapX)/4,(budget-3*(19+gapY))/4)
@@ -187,7 +235,11 @@ struct JournalCalendarRecipe: Codable, Equatable {
                   let range=calendar.range(of:.day,in:.month,for:date),
                   let grid=monthGrid(in:paper) else{return nil}
             let stepX=grid.rect.width/7,stepY=grid.rect.height/Double(grid.rows)
-            let edge=min(stepX-gapX,stepY-gapY)
+            let edge:CGFloat
+            if printStyle == .sea {
+                edge=min(stepX,stepY)*0.7875-max(gapX,gapY)
+            } else {edge=min(stepX-gapX,stepY-gapY)}
+            if printStyle != nil && edge<12 {return nil}
             guard edge>0 else{return nil}
             for index in 0..<range.count {
                 guard let d=calendar.date(byAdding:.day,value:index,to:start) else{return nil}
@@ -195,7 +247,10 @@ struct JournalCalendarRecipe: Codable, Equatable {
                 let cx=grid.rect.minX+(Double(cell%7)+0.5)*stepX
                 let cy=grid.rect.minY+(Double(cell/7)+0.5)*stepY
                 let frame=CGRect(x:cx-edge/2,y:cy-edge/2,width:edge,height:edge)
-                let anchor=kind == .blue ? CGPoint(x:grid.rect.minX+Double(cell%7)*stepX+7,y:grid.rect.minY+Double(cell/7)*stepY+7):CGPoint(x:cx,y:cy+3)
+                let anchor:CGPoint
+                if printStyle == .sea {anchor=CGPoint(x:cx,y:cy)}
+                else if printStyle == .night {anchor=CGPoint(x:cx-stepX/2+5,y:cy-stepY/2+5)}
+                else {anchor=kind == .blue ? CGPoint(x:grid.rect.minX+Double(cell%7)*stepX+7,y:grid.rect.minY+Double(cell/7)*stepY+7):CGPoint(x:cx,y:cy+3)}
                 slots.append(Slot(key:key(d),label:String(index+1),frame:frame,labelCenter:anchor))
             }
         }

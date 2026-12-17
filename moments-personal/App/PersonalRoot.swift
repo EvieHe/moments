@@ -6141,22 +6141,24 @@ struct PersonalRoot: View {
             .accessibilityIdentifier("paper-background-framing")
     }
 
-    @ViewBuilder private func canvasArtworkLayer(_ layer:PersonalLayer,day:String,size:CGSize,board:PaperBoardGeometry,index:Int,graded:Bool)->some View {
+    private func canvasArtworkLayer(_ layer:PersonalLayer,day:String,size:CGSize,board:PaperBoardGeometry,index:Int,graded:Bool)->AnyView {
+        // Bound each media branch before the realtime/ForEach wrappers.
+        // Expanding the full paperLayer type here can overflow the device stack.
         let detached=graded || (editing && (layer.isPhoto || layer.isSticker))
         if !layer.hasMedia {
-            paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
+            return paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
         } else if let image=stagedLayoutMedia?.previewImage(layer.sticker) {
-            paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
+            return paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
         } else if let image=pageStyleDraft?.art?.images[layer.sticker] {
-            paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
+            return paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
         } else {
             // Selection and gesture frames must not change the decode tier.
             // The crop workspace owns its separate detail request.
             let tier:JournalPreviewTier=editing ? NotebookReaderImageBudget.editorTier(layer,unit:board.unit,
                 scale:paperDisplayScale,cropping:editorSession.cropOriginal?.id == layer.id):.detail
-            JournalPaperMedia(store:store,key:layer.sticker,tier:tier) {image in
+            return AnyView(JournalPaperMedia(store:store,key:layer.sticker,tier:tier) {image in
                 paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
-            }
+            })
         }
     }
 
@@ -6167,6 +6169,129 @@ struct PersonalRoot: View {
                   !Task.isCancelled,readingPhoto?.id==key else{return}
             readingPhoto=JournalReadingPhoto(id:key,image:image)
         }
+    }
+
+    // Keep canvas builder branches in separate bounded view types. A single
+    // expanded builder exhausts the main-thread stack on existing device pages.
+    @inline(never) private func canvasPaperSurface(_ day:String,page:PersonalPage,board:PaperBoardGeometry)->AnyView {
+        AnyView(Group {
+            if let asset=page.paperBackground {
+                PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && !paperPinching && capture.held==nil,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
+                    .journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)
+            } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
+            else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
+        })
+    }
+
+    @inline(never) private func canvasTouchSurface(_ day:String,page:PersonalPage)->AnyView {
+        AnyView(Group {
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
+                    guard !paperTouches.blocked else { return }
+                    if capture.selectingPlacement { capture.choosePoint(point) }
+                    else if notebookReaderSession && !editing {
+                        if canTurnReaderPage(day) && !readerDragActive && !readerTurnSettling {leaveNotebookReader(day)}
+                    }
+                    else if editing && !paperPinching && inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) {clearPaperTapSelection()}
+                }
+                .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
+                    .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.subviews)
+                .accessibilityLabel("Paper canvas")
+                .accessibilityIdentifier(page.paperRatio == nil ? "free-paper-canvas" : "fixed-paper-canvas")
+                .accessibilityAction(named: Text("Zoom in")) {
+                    setBoardZoom(paperZoom * 1.35)
+                }
+                .accessibilityAction(named: Text("Fit all content")) { fitBoard(day) }
+        })
+    }
+
+    @inline(never) private func canvasItemSurface(_ day:String,page:PersonalPage,board:PaperBoardGeometry,size:CGSize,graded:Bool,localizedTransforms:Bool,layer:PersonalLayer,index:Int,ranks:[UUID:Int])->AnyView {
+        AnyView(Group {
+            if !(layer.isPrimary && editing && capture.held == nil) {
+                if editing && (inlineText?.id == layer.id || (graded && editorSession.cropOriginal?.id == layer.id)) {
+                    // Native text controls must never be inside a colorEffect subtree.
+                    EmptyView()
+                } else {
+                    if localizedTransforms {
+                        EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:layer,
+                            allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil,board:board,
+                            allowRigid:editorSession.cropOriginal==nil && inlineText==nil && pageStyleDraft==nil && landingID != layer.id) { current in
+                            canvasArtworkLayer(current,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
+                        }.zIndex(Double(index))
+                    } else {
+                        canvasArtworkLayer(layer,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
+                            .zIndex(Double(index))
+                    }
+                }
+            }
+        })
+    }
+
+    @inline(never) private func canvasDepthSurface(page:PersonalPage,board:PaperBoardGeometry)->AnyView {
+        AnyView(Group {
+            if let source=page.studioDepthSource,let depthIndex=page.studioDepthOrder,
+               editorSession.cropOriginal?.id != source.id,transformOwner != source.id {
+                StudioDepthPass(layer:source,board:board,store:store)
+                    .zIndex(Double(depthIndex)+0.25).allowsHitTesting(false)
+            }
+        })
+    }
+
+    @inline(never) private func canvasPrimarySurface(_ day:String,page:PersonalPage,board:PaperBoardGeometry,size:CGSize,graded:Bool,localizedTransforms:Bool)->AnyView {
+        AnyView(Group {
+            if editing && capture.held == nil && (page.items.isEmpty || page.items.contains(where: \.isPrimary)) {
+                // Keep the TextField at a stable structural identity when
+                // the first character materializes the primary note.
+                let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
+                if !typing && inlineText?.id != primary.id && page.items.contains(where: \.isPrimary) {
+                    if localizedTransforms {
+                        EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:primary,
+                            allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil,board:board,allowRigid:false) { current in
+                            paperLayer(current,image:nil,day:day,size:size,board:board,detachedChrome:graded || page.fixedBounds != nil)
+                        }.zIndex(Double(page.items.firstIndex(where:\.isPrimary) ?? 0))
+                    } else {
+                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded || page.fixedBounds != nil)
+                            .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
+                    }
+                }
+            }
+        })
+    }
+
+    @inline(never) private func canvasBaseArtwork(_ day:String,page:PersonalPage,board:PaperBoardGeometry,size:CGSize,graded:Bool,localizedTransforms:Bool,rendered:[PersonalLayer],ranks:[UUID:Int])->AnyView {
+        AnyView(ZStack {
+            canvasPaperSurface(day,page:page,board:board)
+            canvasTouchSurface(day,page:page)
+            ForEach(Array(rendered.enumerated()), id: \.element.id) { index, layer in
+                canvasItemSurface(day,page:page,board:board,size:size,graded:graded,localizedTransforms:localizedTransforms,layer:layer,index:index,ranks:ranks)
+            }
+            canvasDepthSurface(page:page,board:board)
+            canvasPrimarySurface(day,page:page,board:board,size:size,graded:graded,localizedTransforms:localizedTransforms)
+        }
+        .background {
+          if graded && page.compositionPaper == nil {
+              Group {
+                  if let color=page.paperColor {color.color}
+                  else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
+              }.journalMaterial(page.basePaperMaterial,unit:board.unit)
+          }
+        }
+        .overlay {
+          if let recipe=page.studio {
+              StudioMarks(recipe:recipe,replay:editorSession.editorInspector == .studio || editorSession.editorInspector == .pageMotion ? revealReplay:nil)
+                  .allowsHitTesting(false)
+              if studioDrawing && editing && editorSession.editorInspector == .studio {
+                  StudioInk(dark:recipe.kind == .coast) {stroke in
+                      guard var next=store.displayPage(day).studio else {return}
+                      next.strokes=(next.strokes ?? [])+[stroke]
+                      perform {try store.applyStudio(next,day:day,metadata:true)}
+                  }
+              }
+          }
+        }
+        .frame(width:size.width,height:size.height)
+        .modifier(JournalFixedArtworkClip(fixed:page.fixedBounds != nil))
+        .journalGrade(page.pageGrade))
     }
 
     private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry,localizedTransforms:Bool=false) -> AnyView {
@@ -6193,100 +6318,14 @@ struct PersonalRoot: View {
             let size = geometry.size
             let graded=page.pageGrade?.nonNeutral != nil
             let ranks=page.revealRecipe?.ranks(in:page) ?? [:]
-            let rendered=editing || page.fixedBounds == nil ? page.items :
-                JournalStaticCanvas.visibleItems(page.items,board:board,height:size.height)
+            let rendered=editing || page.fixedBounds == nil ? page.visiblePrintItems :
+                JournalStaticCanvas.visibleItems(page.visiblePrintItems,board:board,height:size.height)
             let systemCandidates=rendered.filter{$0.decorationMotion?.systemPreset != nil && $0.decorationMotion?.paused == false}
             let activeSystemIDs=Set((editing ? systemCandidates.filter{$0.id==selection || $0.id==motionPreviewLayerID}:Array(systemCandidates.prefix(8))).map(\.id))
             let motionLoad=editing ? 1:rendered.filter { JournalPlaybackBudget.playsInReader($0) || activeSystemIDs.contains($0.id) }.count +
                 (page.paperBackground?.movie == nil ? 0:1)
             ZStack {
-              ZStack {
-                if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && !paperPinching && capture.held==nil,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
-                        .journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)
-                } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
-                else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
-                Color.clear.contentShape(Rectangle())
-                    .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
-                        guard !paperTouches.blocked else { return }
-                        if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if notebookReaderSession && !editing {
-                            if canTurnReaderPage(day) && !readerDragActive && !readerTurnSettling {leaveNotebookReader(day)}
-                        }
-                        else if editing && !paperPinching && inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) {clearPaperTapSelection()}
-                    }
-                    .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
-                        .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
-                    .accessibilityLabel("Paper canvas")
-                    .accessibilityIdentifier(page.paperRatio == nil ? "free-paper-canvas" : "fixed-paper-canvas")
-                    .accessibilityAction(named: Text("Zoom in")) {
-                        setBoardZoom(paperZoom * 1.35)
-                    }
-                    .accessibilityAction(named: Text("Fit all content")) { fitBoard(day) }
-                ForEach(Array(rendered.enumerated()), id: \.element.id) { index, layer in
-                    if !(layer.isPrimary && editing && capture.held == nil) {
-                        if editing && (inlineText?.id == layer.id || (graded && editorSession.cropOriginal?.id == layer.id)) {
-                            // Native text controls must never be inside a colorEffect subtree.
-                            EmptyView()
-                        } else {
-                            if localizedTransforms {
-                                EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:layer,
-                                    allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil,board:board,
-                                    allowRigid:editorSession.cropOriginal==nil && inlineText==nil && pageStyleDraft==nil && landingID != layer.id) { current in
-                                    canvasArtworkLayer(current,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
-                                }.zIndex(Double(index))
-                            } else {
-                                canvasArtworkLayer(layer,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
-                                    .zIndex(Double(index))
-                            }
-                        }
-                    }
-                }
-                if let source=page.studioDepthSource,let depthIndex=page.studioDepthOrder,
-                   editorSession.cropOriginal?.id != source.id,transformOwner != source.id {
-                    StudioDepthPass(layer:source,board:board,store:store)
-                        .zIndex(Double(depthIndex)+0.25).allowsHitTesting(false)
-                }
-                if editing && capture.held == nil && (page.items.isEmpty || page.items.contains(where: \.isPrimary)) {
-                    // Keep the TextField at a stable structural identity when
-                    // the first character materializes the primary note.
-                    let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
-                    if !typing && inlineText?.id != primary.id && page.items.contains(where: \.isPrimary) {
-                        if localizedTransforms {
-                            EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:primary,
-                                allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil,board:board,allowRigid:false) { current in
-                                paperLayer(current,image:nil,day:day,size:size,board:board,detachedChrome:graded || page.fixedBounds != nil)
-                            }.zIndex(Double(page.items.firstIndex(where:\.isPrimary) ?? 0))
-                        } else {
-                            paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded || page.fixedBounds != nil)
-                                .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
-                        }
-                    }
-                }
-              }
-              .background {
-                if graded && page.compositionPaper == nil {
-                    Group {
-                        if let color=page.paperColor {color.color}
-                        else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
-                    }.journalMaterial(page.basePaperMaterial,unit:board.unit)
-                }
-              }
-              .overlay {
-                if let recipe=page.studio {
-                    StudioMarks(recipe:recipe,replay:editorSession.editorInspector == .studio || editorSession.editorInspector == .pageMotion ? revealReplay:nil)
-                    if studioDrawing && editing && editorSession.editorInspector == .studio {
-                        StudioInk(dark:recipe.kind == .coast) {stroke in
-                            guard var next=store.displayPage(day).studio else {return}
-                            next.strokes=(next.strokes ?? [])+[stroke]
-                            perform {try store.applyStudio(next,day:day,metadata:true)}
-                        }
-                    }
-                }
-              }
-              .frame(width:size.width,height:size.height)
-              .modifier(JournalFixedArtworkClip(fixed:page.fixedBounds != nil))
-              .journalGrade(page.pageGrade)
+              canvasBaseArtwork(day,page:page,board:board,size:size,graded:graded,localizedTransforms:localizedTransforms,rendered:rendered,ranks:ranks)
               if graded && editing {
                 if let layer=page.items.first(where:{$0.id==editorSession.cropOriginal?.id}) {
                     JournalPaperMedia(store:store,key:layer.sticker,tier:.detail){image in
@@ -6614,101 +6653,114 @@ struct PersonalRoot: View {
         return notebookReaderSession || layer.isDecoration ? .immediate:.reveal
     }
 
-    @ViewBuilder private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
+    // Both primary text and media enter here. Keep inactive modes out of
+    // the caller's stack frame, including during live transform updates.
+    private func paperLayer(_ layer: PersonalLayer, image: UIImage?, day: String, size: CGSize, board: PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> AnyView {
         let arrangementPreview = calendarDraft?.day == day || layoutDraft?.day == day || studioDraft?.day == day || stagedLayoutMedia?.day == day
         if arrangementPreview || pageStyleDraft?.hasChanges == true || pageStyleSaveTask != nil {
-            let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
-            let logical=layer.logicalSize(aspect:aspect)
-            PaperObjectArt(layer:layer,image:image,unit:board.unit,showCalendarSlots:editing)
-                .frame(width:logical.width*board.unit,height:logical.height*board.unit,alignment:.top)
-                .journalRotatedArtwork(size:CGSize(width:logical.width*board.unit,height:logical.height*board.unit),angle:layer.angle).position(board.local(layer.at))
-                .allowsHitTesting(false)
-                // Draft media is visible but not independently editable. Give
-                // VoiceOver the real preview items without adding a tap action.
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(layer.isSticker ? "Placed sticker" : "Placed photo")
-                .accessibilityIdentifier("paper-object-\(layer.id.uuidString)")
-                .accessibilityHidden(!arrangementPreview || (!layer.isPhoto && !layer.isSticker))
+            return draftPaperLayer(layer,image:image,board:board,arrangementPreview:arrangementPreview)
         } else if !editing {
-            let unit = board.unit
-            let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
-            let logical = layer.logicalSize(aspect: aspect)
-            if layer.isPhoto, let image {
-                Button {
-                    guard !paperTouches.blocked,!paperPinching else { return }
-                    if notebookReaderSession {beginNotebookReaderEdit(day)}
-                    else {readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)}
-                } label: {
-                    PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day))
-                        .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
+            return readingPaperLayer(layer,image:image,day:day,board:board,revealOrder:revealOrder)
+        } else if let selected=paperMultiSelection {
+            return multiPaperLayer(layer,image:image,day:day,board:board,selected:selected,detachedChrome:detachedChrome)
+        } else if layer.id == editorSession.cropOriginal?.id, let image {
+            return AnyView(editorCropSurface(layer, image: image, board: board))
+        }
+        return AnyView(editableLayer(layer,image:image,day:day,size:size,board:board,revealOrder:revealOrder,detachedChrome:detachedChrome)
+            .allowsHitTesting(editorSession.cropOriginal == nil))
+    }
+
+    @inline(never) private func draftPaperLayer(_ layer:PersonalLayer,image:UIImage?,board:PaperBoardGeometry,arrangementPreview:Bool)->AnyView {
+        let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
+        let logical=layer.logicalSize(aspect:aspect)
+        return AnyView(PaperObjectArt(layer:layer,image:image,unit:board.unit,showCalendarSlots:editing)
+            .frame(width:logical.width*board.unit,height:logical.height*board.unit,alignment:.top)
+            .journalRotatedArtwork(size:CGSize(width:logical.width*board.unit,height:logical.height*board.unit),angle:layer.angle).position(board.local(layer.at))
+            .allowsHitTesting(false)
+            // Draft media is visible but not independently editable. Give
+            // VoiceOver the real preview items without adding a tap action.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(layer.isSticker ? "Placed sticker" : "Placed photo")
+            .accessibilityIdentifier("paper-object-\(layer.id.uuidString)")
+            .accessibilityHidden(!arrangementPreview || (!layer.isPhoto && !layer.isSticker)))
+    }
+
+    @inline(never) private func readingPaperLayer(_ layer:PersonalLayer,image:UIImage?,day:String,board:PaperBoardGeometry,revealOrder:Int)->AnyView {
+        let unit = board.unit
+        let aspect = image.map { Double($0.size.width / max(1, $0.size.height)) } ?? 1
+        let logical = layer.logicalSize(aspect: aspect)
+        if layer.isPhoto, let image {
+            return AnyView(Button {
+                guard !paperTouches.blocked,!paperPinching else { return }
+                if notebookReaderSession {beginNotebookReaderEdit(day)}
+                else {readingPhoto = JournalReadingPhoto(id: layer.sticker, image: image)}
+            } label: {
+                PaperObjectArt(layer: layer, image: image, unit: unit,motionURL:motionURL(layer,day:day))
+                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
+            }
+            .buttonStyle(.plain)
+            .frame(width: logical.width * unit, height: logical.height * unit)
+            .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession && NotebookArrivalPolicy.eligible(layer,authored:store.displayPage(day).revealRecipe),defaultArrival:true,layer:layer))
+            .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
+            .modifier(NotebookReaderLiveLayerInertia(signal:readerMotion.layerInertia,layer:layer,order:revealOrder,enabled:notebookReaderSession && homeMotionEnabled))
+            .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(day).layer(layer.id):nil)
+            .position(board.local(layer.at))
+            .accessibilityLabel(notebookReaderSession ? "Edit journal photo":"View original photo")
+            .accessibilityIdentifier(notebookReaderSession ? "notebook-reader-photo-"+layer.id.uuidString : "reader-photo-"+layer.id.uuidString)
+            .contextMenu {
+                if notebookReaderSession {
+                    Button("View original photo") { readingPhoto=JournalReadingPhoto(id:layer.sticker,image:image) }
                 }
-                .buttonStyle(.plain)
-                .frame(width: logical.width * unit, height: logical.height * unit)
+            }
+            .accessibilityAction(named:Text("View original photo")) {
+                readingPhoto=JournalReadingPhoto(id:layer.sticker,image:image)
+            })
+        } else {
+            return AnyView(PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && capture.held==nil && layer.motionPaused != true)
+                .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
+                .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
                 .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession && NotebookArrivalPolicy.eligible(layer,authored:store.displayPage(day).revealRecipe),defaultArrival:true,layer:layer))
                 .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
                 .modifier(NotebookReaderLiveLayerInertia(signal:readerMotion.layerInertia,layer:layer,order:revealOrder,enabled:notebookReaderSession && homeMotionEnabled))
                 .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(day).layer(layer.id):nil)
                 .position(board.local(layer.at))
-                .accessibilityLabel(notebookReaderSession ? "Edit journal photo":"View original photo")
-                .accessibilityIdentifier(notebookReaderSession ? "notebook-reader-photo-"+layer.id.uuidString : "reader-photo-"+layer.id.uuidString)
-                .contextMenu {
-                    if notebookReaderSession {
-                        Button("View original photo") { readingPhoto=JournalReadingPhoto(id:layer.sticker,image:image) }
-                    }
-                }
-                .accessibilityAction(named:Text("View original photo")) {
-                    readingPhoto=JournalReadingPhoto(id:layer.sticker,image:image)
-                }
-            } else {
-                PaperObjectArt(layer: layer, image: image, unit: unit,dynamicStore:capture.route == .paper(day) && !reduceMotion && !paperPinching && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && capture.held==nil && JournalPlaybackBudget.playsInReader(layer) ? store:nil,playDecoration:capture.route == .paper(day) && !reduceMotion && !paperPinching && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && capture.held==nil && layer.motionPaused != true)
-                    .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
-                    .frame(width: logical.width * unit, height: logical.height * unit, alignment: .top)
-                    .modifier(NotebookAuthoredLayerSample(recipe:store.displayPage(day).revealRecipe,order:revealOrder,enabled:notebookReaderSession && NotebookArrivalPolicy.eligible(layer,authored:store.displayPage(day).revealRecipe),defaultArrival:true,layer:layer))
-                    .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
-                    .modifier(NotebookReaderLiveLayerInertia(signal:readerMotion.layerInertia,layer:layer,order:revealOrder,enabled:notebookReaderSession && homeMotionEnabled))
-                    .environment(\.notebookPlaybackScope,notebookReaderSession ? notebookPlaybackScope(day).layer(layer.id):nil)
-                    .position(board.local(layer.at))
-                    .allowsHitTesting(false)
-            }
-        } else if let selected=paperMultiSelection {
-            let unit=board.unit
-            let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
-            let logical=layer.logicalSize(aspect:aspect)
-            let eligible=layer.locked != true
-            PaperObjectArt(layer:layer,image:image,unit:unit)
-                .frame(width:logical.width*unit,height:logical.height*unit,alignment:.top)
-                .overlay {
-                    if eligible && !detachedChrome {
-                        RoundedRectangle(cornerRadius:3)
-                            .strokeBorder(theme.ink.opacity(selected.contains(layer.id) ? 0.8:0.22),
-                                style:StrokeStyle(lineWidth:1,dash:[3,3]))
-                            .overlay(alignment:.topTrailing) {
-                                Image(systemName:selected.contains(layer.id) ? "checkmark.circle.fill":"circle")
-                                    .font(.system(size:18)).foregroundStyle(theme.ink)
-                                    .background(.white,in:Circle())
-                            }.allowsHitTesting(false)
-                    }
-                }
-                .contentShape(Rectangle())
-                .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
-                .contentShape(JournalRotatedObjectHitShape(layer:layer,chosen:true,size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle))
-                .position(board.local(layer.at))
-                .onTapGesture {
-                    guard eligible,!paperTouches.blocked,!paperPinching else {return}
-                    togglePaperMulti(layer.id,day:day)
-                }
-                .allowsHitTesting(eligible)
-                .accessibilityLabel(MomentL10n.text("Sticker layer"))
-                .accessibilityIdentifier("paper-multi-layer-"+layer.id.uuidString)
-                .accessibilityAddTraits(selected.contains(layer.id) ? [.isButton,.isSelected]:.isButton)
-                .accessibilityAction {if eligible {togglePaperMulti(layer.id,day:day)}}
-                .accessibilityHidden(!eligible)
-        } else if layer.id == editorSession.cropOriginal?.id, let image {
-            editorCropSurface(layer, image: image, board: board)
-        } else {
-            editableLayer(layer,image:image,day:day,size:size,board:board,revealOrder:revealOrder,detachedChrome:detachedChrome)
-                .allowsHitTesting(editorSession.cropOriginal == nil)
+                .allowsHitTesting(false))
         }
+    }
+
+    @inline(never) private func multiPaperLayer(_ layer:PersonalLayer,image:UIImage?,day:String,board:PaperBoardGeometry,selected:Set<UUID>,detachedChrome:Bool)->AnyView {
+        let unit=board.unit
+        let aspect=image.map{Double($0.size.width/max(1,$0.size.height))} ?? 1
+        let logical=layer.logicalSize(aspect:aspect)
+        let eligible=layer.locked != true
+        return AnyView(PaperObjectArt(layer:layer,image:image,unit:unit)
+            .frame(width:logical.width*unit,height:logical.height*unit,alignment:.top)
+            .overlay {
+                if eligible && !detachedChrome {
+                    RoundedRectangle(cornerRadius:3)
+                        .strokeBorder(theme.ink.opacity(selected.contains(layer.id) ? 0.8:0.22),
+                            style:StrokeStyle(lineWidth:1,dash:[3,3]))
+                        .overlay(alignment:.topTrailing) {
+                            Image(systemName:selected.contains(layer.id) ? "checkmark.circle.fill":"circle")
+                                .font(.system(size:18)).foregroundStyle(theme.ink)
+                                .background(.white,in:Circle())
+                        }.allowsHitTesting(false)
+                }
+            }
+            .contentShape(Rectangle())
+            .journalRotatedArtwork(size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle)
+            .contentShape(JournalRotatedObjectHitShape(layer:layer,chosen:true,size:CGSize(width:logical.width*unit,height:logical.height*unit),angle:layer.angle))
+            .position(board.local(layer.at))
+            .onTapGesture {
+                guard eligible,!paperTouches.blocked,!paperPinching else {return}
+                togglePaperMulti(layer.id,day:day)
+            }
+            .allowsHitTesting(eligible)
+            .accessibilityLabel(MomentL10n.text("Sticker layer"))
+            .accessibilityIdentifier("paper-multi-layer-"+layer.id.uuidString)
+            .accessibilityAddTraits(selected.contains(layer.id) ? [.isButton,.isSelected]:.isButton)
+            .accessibilityAction {if eligible {togglePaperMulti(layer.id,day:day)}}
+            .accessibilityHidden(!eligible))
     }
 
     private func editableLayer(_ layer: PersonalLayer,image:UIImage?,day:String,size:CGSize,board:PaperBoardGeometry,revealOrder:Int=0,detachedChrome:Bool=false) -> some View {
@@ -6855,29 +6907,32 @@ struct PersonalRoot: View {
         if comparingPhotoID==layer.id && layer.isPhoto {
             visibleLayer.photoGrade=nil;visibleLayer.photoFilter=nil;visibleLayer.photoBrightness=nil;visibleLayer.photoSaturation=nil
         }
-        let artwork = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:editorSession.editorInspector?.isErase != true && (motionPreviewLayerID==layer.id || (layer.decorationMotion?.systemPreset != nil && chosen && !palette)) && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && selection==layer.id && editorSession.editorInspector?.isErase == true)
+        // Keep the gesture owner stable across poster loads, Live playback and
+        // reveal transitions. A disabled playback view is only the background.
+        let interaction:AnyGesture<Void>
+        if editing && layer.locked != true &&
+            (layer.photoMovie != nil || layer.dynamicSticker != nil || layer.decorationMotion != nil) {
+            let hold=LongPressGesture(minimumDuration:0.35,maximumDistance:12)
+                .sequenced(before:DragGesture(minimumDistance:0))
+                .updating($motionPreviewLayerID) { phase,state,_ in
+                    if case .second(true,_)=phase, !paperTouches.blocked, !paperPinching,
+                       !paperTouches.objectDragClaimed, !reduceMotion, capture.held==nil {
+                        state=layer.id
+                    }
+                }
+            interaction = AnyGesture(bodyGesture.simultaneously(with: hold).map { _ in Void() })
+        } else {
+            interaction=bodyGesture
+        }
+        let playback = AnyView(PaperObjectArt(layer: visibleLayer, image: image, unit: unit,motionURL:motionURL(layer,day:day),dynamicStore:editorSession.editorInspector?.isErase != true && motionPreviewLayerID==layer.id && !reduceMotion && !paperPinching && layer.motionPaused != true ? store:nil,playDecoration:editorSession.editorInspector?.isErase != true && (motionPreviewLayerID==layer.id || (layer.decorationMotion?.systemPreset != nil && chosen && !palette)) && !reduceMotion && !paperPinching && capture.held==nil && layer.motionPaused != true,showCalendarSlots:editing,cacheTextMaskHistory:editing && selection==layer.id && editorSession.editorInspector?.isErase == true)
             .journalReveal(paperReveal(layer,day:day),style:.paper,order:revealOrder,recipe:store.displayPage(day).revealRecipe,replay:(editorSession.editorInspector == .pageMotion || editorSession.editorInspector == .studio) ? revealReplay:nil)
             .frame(width: stamp.width, height: stamp.height, alignment: .top)
-            // Bind recognizers to an invariant front plane. Movie views and
-            // reveal effects may swap or disable their own rendered subtree.
-            .allowsHitTesting(false)
-            .overlay {
-                Color.clear.contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
-                    // Holding a dynamic object previews its own motion. This is
-                    // simultaneous with the body drag: a moving finger still edits,
-                    // while a stationary hold never changes the persisted layer.
-                    .simultaneousGesture(
-                        LongPressGesture(minimumDuration:0.35,maximumDistance:12)
-                            .updating($motionPreviewLayerID) { value,state,_ in
-                                state = value && !paperTouches.blocked && !paperPinching && !reduceMotion && capture.held==nil ? layer.id:nil
-                            },
-                        including:editing && layer.locked != true &&
-                            (layer.photoMovie != nil || layer.dynamicSticker != nil || layer.decorationMotion != nil) ? .all:.none
-                    )
-                    // Artwork owns its body drag; corner handles are separate overlay
-                    // siblings so their higher-priority gestures remain independent.
-                    .highPriorityGesture(bodyGesture)
-            }
+            .allowsHitTesting(false))
+        let artwork = AnyView(Color.clear
+            .frame(width:stamp.width,height:stamp.height)
+            .contentShape(JournalObjectHitShape(layer:layer,chosen:chosen))
+            .highPriorityGesture(interaction)
+            .background { playback }
             .overlay {
                 if chosen && !detachedChrome && editorSession.editorInspector?.isErase != true {
                     RoundedRectangle(cornerRadius: 2).strokeBorder(theme.ink.opacity(0.72),

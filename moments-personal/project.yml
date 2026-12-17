@@ -20,6 +20,10 @@ targets:
           - ReleaseNotesHistory.json
           - SystemMotionAssets
           - Noel
+          - TimePrint
+      - path: App/TimePrint
+        type: folder
+        buildPhase: resources
       - path: App/Noel
         type: folder
         buildPhase: resources
@@ -33,6 +37,10 @@ targets:
       path: GeneratedInfo.plist
       properties:
         UIAppFonts:
+          - TimePrint/Din.otf
+          - TimePrint/News.ttf
+          - TimePrint/NewsBold.ttf
+          - TimePrint/Script.ttf
           - Noel/noel-Bold.ttf
           - Noel/noel-Book.ttf
           - Noel/noel-Didone.ttf

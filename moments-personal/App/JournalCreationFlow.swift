@@ -88,7 +88,7 @@ struct JournalCreationMonth:Equatable {
         guard first != nil else{return nil}
         var next=candidate
         if var definition=next.calendarDefinition {
-            guard definition.kind == .quiet || definition.kind == .blue else{return nil}
+            guard definition.printStyle != .nine,definition.kind == .quiet || definition.kind == .blue else{return nil}
             definition.year=year;definition.month=month;definition.day=1;definition.timeZoneID=timeZoneID
             next.calendarDefinition=definition
         } else if next.kind != .lamp {return nil}

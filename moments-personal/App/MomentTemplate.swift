@@ -671,8 +671,8 @@ struct MomentTemplate: Codable, Equatable {
         }
         return current + noelCatalog(date:date)
     }
-    var catalogID:String {if let noelID {return noelID};return calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? winterLife.map{"winter-"+$0.rawValue} ?? cafeLife.map{"cafe-"+$0.rawValue} ?? petLife.map{"pet-"+$0.rawValue} ?? kind.rawValue}
-    var displayTitle:String {if let design=noel{return studioText(design.title,design.english)};return calendarDefinition?.kind.rawValue ?? winterLife?.title ?? cafeLife?.title ?? petLife?.title ?? kind.title}
+    var catalogID:String {if let timePrint {return "time-"+timePrint.rawValue};if let noelID {return noelID};return calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? winterLife.map{"winter-"+$0.rawValue} ?? cafeLife.map{"cafe-"+$0.rawValue} ?? petLife.map{"pet-"+$0.rawValue} ?? kind.rawValue}
+    var displayTitle:String {if let timePrint {return timePrint.title};if let design=noel{return studioText(design.title,design.english)};return calendarDefinition?.kind.rawValue ?? winterLife?.title ?? cafeLife?.title ?? petLife?.title ?? kind.title}
     var periodDriven:Bool {calendarDefinition != nil || kind == .lamp || noelID=="noel-21"}
     var periodTitle:String {
         if let definition=calendarDefinition {
@@ -709,7 +709,7 @@ struct MomentTemplate: Codable, Equatable {
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     static var portableForegroundRoleIDs:Set<UUID> {
         let names=["title","subtitle","calendar-grid","caption","heading","quote","mantra","winter-goodnight-caption","winter-goodnight-moon","winter-goodnight-star","winter-winterwish-tree","winter-moon-caption","winter-moon-crescent","winter-moon-star","winter-quiet-heart","winter-forest-caption"] + (0..<7).map{"weekday-\($0)"} + (0..<31).map{"date-\($0)"}
-        return Set((names+CafeLifeTemplate.allCases.flatMap(\.roleNames)+PetLifeTemplate.allCases.flatMap(\.roleNames)).map{PersonalPage.stableID("studio-foreground-"+$0)}).union(NoelCatalog.foregroundIDs)
+        return Set((names+CafeLifeTemplate.allCases.flatMap(\.roleNames)+PetLifeTemplate.allCases.flatMap(\.roleNames)).map{PersonalPage.stableID("studio-foreground-"+$0)}).union(NoelCatalog.foregroundIDs).union(MomentTemplate.printFrameIDs)
     }
     var valid: Bool {
         if kind == .noel {
@@ -757,6 +757,11 @@ struct MomentTemplate: Codable, Equatable {
             var result=Slot(frame:CGRect(x:f.minX/paper.width,y:f.minY/paper.height,width:f.width/paper.width,height:f.height/paper.height))
             result.shape=definition.kind == .quiet ? .circle:definition.kind == .blue ? .square:.original
             result.corner=definition.kind == .week ? min(0.5,4/min(f.width,f.height)):definition.kind == .year ? min(0.5,5/min(f.width,f.height)):0
+            if let style=definition.printStyle {
+                if style == .nine {result.shape = .original}
+                if style == .tree {result.corner=min(0.5,paper.width*0.025/min(f.width,f.height))}
+                result.shadow=false;result.border=0
+            }
             if let shape=definition.shape,shape != .natural {
                 result.shape=shape == .circle ? .circle:shape == .star ? .star:shape == .square ? .square:.original
                 result.corner=shape == .rounded ? definition.corner ?? 0.15:0
@@ -968,7 +973,7 @@ struct MomentTemplate: Codable, Equatable {
             cleanSource.calendarHeaderRole=nil;cleanSource.calendarLabelDate=nil
             guard var style=cleanSource.studioFixed(at:.center) else{continue}
             style.id=base.id;style.angle=0;style.scale=1;style.content=nil
-            if item.calendarLabelDate != nil {
+            if value.timePrint == nil,item.calendarLabelDate != nil {
                 let faded=value.calendarDefinition?.kind.filledOpacity ?? 0.4
                 if item.objectOpacity==faded || item.objectOpacity==(value.calendarDefinition?.kind.emptyOpacity ?? 0.9) {style.objectOpacity=base.objectOpacity}
             }
@@ -1060,6 +1065,63 @@ extension MomentTemplate {
             result.append(layer)
         }
         if let definition=calendarDefinition,let generated=definition.slots(in:paper) {
+            if let style=definition.printStyle {
+                let w=paper.width,h=paper.height
+                let month=definition.calendar.monthSymbols[definition.month-1]
+                let ink=NoelCatalog.rgb(style == .tree ? "#413831":style == .sea ? "#192B32":style == .night ? "#FFF8EB":"#FFFFFF")
+                let news="Newsreader-Regular",bold="Newsreader-ExtraBold"
+                let sans="DMSans-Regular",mono="DMMono-Regular"
+                switch style {
+                case .nine:
+                    let distance=min(w*0.408+h*0.095,h*0.42)
+                    let script=JournalFontCatalog.isInstalled("Sansino") ? "Sansino":"Licorice-Regular"
+                    text("title","little moments",CGPoint(x:w/2,y:h/2-distance),w*0.78,w*0.078,NoelCatalog.rgb("#F5F4F4"),font:script,header:"title")
+                    text("subtitle",month,CGPoint(x:w/2,y:h/2+distance),w*0.75,w*0.0375,NoelCatalog.rgb("#EEEEEE"),font:sans,header:"subtitle")
+                    result[result.count-1].letterSpacing=w*0.0375*0.15
+                    for (i,slot) in generated.enumerated() {
+                        let f=slot.frame
+                        var frame=PersonalLayer(sticker:"",at:LayerPoint(x:f.midX/340,y:f.midY/340),kind:.decoration)
+                        frame.id=Self.printFrameIDs[i]
+                        frame.decoration=JournalDecoration(kind:.rectangle,width:f.width,height:f.height,stroke:0.65,color:ink,corner:0)
+                        frame.objectOpacity=0.72;frame.studioOrnament=true;frame.studioInstanceMember=true
+                        result.append(frame)
+                        text("date-\(i)",slot.label,slot.labelCenter,36,0.029*w,ink,font:sans,opacity:0.8)
+                    }
+                case .tree:
+                    text("title",String(definition.year),CGPoint(x:w/2,y:0.129*h),0.46*w,w*0.074,ink,font:bold,header:"title")
+                    for (i,slot) in generated.enumerated() {
+                        text("date-\(i)",slot.label,slot.labelCenter,slot.frame.width,w*0.0238,ink,font:bold,date:slot.key)
+                        result[result.count-1].letterSpacing=0.22
+                    }
+                case .sea,.night:
+                    guard let grid=definition.monthGrid(in:paper) else{return []}
+                    let sea=style == .sea
+                    let titleY=sea ? h*0.149:grid.rect.minY-0.073*h
+                    text("title",month,CGPoint(x:w/2,y:titleY),w*0.9,w*(sea ? 0.067:0.0448),ink,font:sea ? "D-DIN":"Fraunces-Regular",header:"title")
+                    if sea {result[result.count-1].letterSpacing=w*0.067*0.12}
+                    let weekdays=sea ? ["日","一","二","三","四","五","六"]:["Sun","Mon","Tue","Wed","Thu","Fri","Sat"]
+                    let pitch=grid.rect.width/7
+                    for j in 0..<7 {
+                        let name=weekdays[(j+definition.calendar.firstWeekday-1)%7]
+                        let point=CGPoint(x:grid.rect.minX+(Double(j)+0.5)*pitch,y:sea ? 0.24*h:grid.rect.minY-0.0195*h)
+                        text("weekday-\(j)",name,point,pitch,w*(sea ? 0.03:0.0213),ink,font:sea ? sans:mono,header:"weekday-\(j)")
+                    }
+                    if !sea {
+                        let f=grid.rect
+                        var gridLayer=PersonalLayer(sticker:"",at:LayerPoint(x:f.midX/340,y:f.midY/340),kind:.decoration)
+                        gridLayer.id=PersonalPage.stableID("studio-foreground-calendar-grid")
+                        var lines=JournalDecoration(kind:.rectangle,width:f.width,height:f.height,stroke:0.5,color:ink)
+                        lines.lamplightGridRows=grid.rows
+                        gridLayer.decoration=lines;gridLayer.objectOpacity=0.26
+                        gridLayer.studioOrnament=true;gridLayer.studioInstanceMember=true
+                        result.insert(gridLayer,at:0)
+                    }
+                    for (i,slot) in generated.enumerated() {
+                        text("date-\(i)",slot.label,slot.labelCenter,18,w*(sea ? 0.022:0.0172),ink,font:sea ? news:mono,date:slot.key)
+                    }
+                }
+                return resolvedForeground(result)
+            }
             let ink:JournalRGB
             switch definition.kind {
             case .quiet:ink=JournalRGB(r:0.231,g:0.282,b:0.251)
@@ -1414,6 +1476,11 @@ struct StudioArtwork: View, Animatable {
                     return
                 }
                 if let color=recipe.color {context.fill(Path(paper),with:.color(color.color));return}
+                if let image=recipe.timePrint?.ground(size) {
+                    var backgroundContext=previewContext
+                    backgroundContext.draw(Image(uiImage:image),in:CGRect(origin:.zero,size:size))
+                    return
+                }
                 if let design=recipe.noel {NoelCatalog.draw(design.paper,in:&context,rect:paper);return}
                 if let winter=recipe.winterLife {
                     func tone(_ r:Double,_ g:Double,_ b:Double)->Color {Color(red:r/255,green:g/255,blue:b/255)}

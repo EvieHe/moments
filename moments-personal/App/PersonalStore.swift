@@ -7820,7 +7820,7 @@ extension PersonalPage {
     }
 
     mutating func refreshStudioDateOpacity() {
-        guard let studio,studio.editableForeground == true,studio.periodDriven,fixedBounds != nil else{return}
+        guard let studio,studio.timePrint==nil,studio.editableForeground == true,studio.periodDriven,fixedBounds != nil else{return}
         let filled=Set(items.filter(\.hasMedia).compactMap(\.studioSlotIndex))
         let indices=Dictionary(uniqueKeysWithValues:(0..<studio.capacity).map{(PersonalPage.stableID("studio-foreground-date-\($0)"),$0)})
         for i in items.indices {

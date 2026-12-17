@@ -78,17 +78,26 @@ struct StudioBookmarks: View {
 }
 
 enum StudioCatalogCategory:String,CaseIterable {
-    case all,life,calendar,mine
+    case all,christmas,life,pets,calendar,mine
     var title:String {
         switch self {
         case .all:return studioText("全部","All")
         case .life:return studioText("生活","Life")
-        case .calendar:return studioText("日历","Calendar")
+        case .christmas:return studioText("圣诞","Noël")
+        case .pets:return studioText("宠物","Pets")
+        case .calendar:return studioText("时间","Time")
         case .mine:return studioText("我的","Mine")
         }
     }
     func includes(_ recipe:MomentTemplate)->Bool {
-        self == .all || (self == .calendar && recipe.periodDriven) || (self == .life && !recipe.periodDriven)
+        switch self {
+        case .all:return true
+        case .mine:return false
+        case .christmas:return recipe.noelID != nil || recipe.winterLife == .winterwish
+        case .pets:return recipe.petLife != nil
+        case .calendar:return recipe.periodDriven
+        case .life:return !recipe.periodDriven && recipe.noelID == nil && recipe.petLife == nil
+        }
     }
 }
 
@@ -287,7 +296,7 @@ struct StudioPicker: View {
         return mediaCandidates
     }
     private var catalog:[MomentTemplate] {
-        let recipes=MomentTemplate.catalog()
+        let recipes=MomentTemplate.gallery()
         let media=catalogMedia
         guard !media.isEmpty else{return recipes}
         let subjects=media.map(\.isSticker)
@@ -469,7 +478,7 @@ struct StudioPicker: View {
         }
                         StudioCatalogTabs(category:$category)
                 ScrollView(.horizontal,showsIndicators:false) {
-                    HStack(spacing:12) {
+                    LazyHStack(spacing:12) {
                         ForEach(catalog.filter{category.includes($0)},id:\.catalogID) { recipe in
                             card(recipe,recipe.displayTitle,catalogSample:true)
                         }
@@ -635,8 +644,8 @@ struct StudioPicker: View {
                 let free=store.studioAvailableSlots(recipe,source:target)
                 let positions=media.isEmpty ? Array(free.prefix(31)):JournalTemplateSelection.positions(free,for:recipe,existing:media,sameTemplate:target.studio==recipe)
                 let routed=recipe.hasTypedSlots ? recipe.routes(media.map(\.isSticker),available:free,existing:media,keep:target.studio==recipe):[:]
-                let shown=recipe.hasTypedSlots ? media.indices.compactMap{routed[$0]}:media.isEmpty ? positions.filter{i in recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil && (recipe.kind != .lamp || i%3 == 1)}:Array(positions.prefix(media.count))
-                let subjects=Set(zip(shown,media).compactMap{entry in entry.1.isSticker ? entry.0:nil})
+                let shown=recipe.hasTypedSlots ? media.indices.compactMap{routed[$0]}:media.isEmpty ? positions.filter{i in recipe.timePrint == nil && recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil && (recipe.kind != .lamp || i%3 == 1)}:Array(positions.prefix(media.count))
+                let subjects=recipe.hasTypedSlots ? Set(routed.compactMap{media[$0.key].isSticker ? $0.value:nil}):Set(zip(shown,media).compactMap{entry in entry.1.isSticker ? entry.0:nil})
                 StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:shown,catalogPoster:catalogSample && media.isEmpty,
                     stickerSlots:subjects) {slot in
                     if let i=(recipe.hasTypedSlots ? routed.first(where:{$0.value==slot})?.key:shown.firstIndex(of:slot)),i<media.count {
@@ -650,11 +659,12 @@ struct StudioPicker: View {
                     } else {
                         Image(slot%2==0 ? "moments-voyage-ocean":"moments-voyage-forest").resizable().scaledToFill()
                     }
-                }.frame(width:min(66,88*paper.width/paper.height),height:min(88,66*paper.height/paper.width))
+                }.frame(width:catalogSample && media.isEmpty ? 66:min(66,88*paper.width/paper.height),
+                         height:catalogSample && media.isEmpty ? 88:min(88,66*paper.height/paper.width))
                  .clipShape(RoundedRectangle(cornerRadius:7))
                  .overlay {if recipe == (selectedTemplate ?? page.studio) {RoundedRectangle(cornerRadius:7).strokeBorder(lineWidth:2)}}
                  .frame(width:66,height:88)
-                Text(verbatim:name).font(.caption)
+                Text(verbatim:name).font(.caption).lineLimit(1).minimumScaleFactor(0.8)
             }
         }.accessibilityLabel(Text(verbatim:name))
     }
@@ -736,7 +746,9 @@ struct StudioTemplateArt<Media:View>:View {
         self.stickerSlots=stickerSlots;self.animatePreview=animatePreview
     }
     @ViewBuilder var body:some View {
-        if let design=recipe.noel {
+        if catalogPoster,let image=recipe.timePrint?.image("sample") {
+            Image(uiImage:image).resizable().scaledToFit().accessibilityHidden(true)
+        } else if let design=recipe.noel {
             if catalogPoster,let image=UIImage(named:"Noel/"+design.id+"-poster.jpg") {
                 Image(uiImage:image).resizable().scaledToFit().accessibilityHidden(true)
             } else {
@@ -745,16 +757,13 @@ struct StudioTemplateArt<Media:View>:View {
                 }.clipped()
             }
         } else if catalogPoster,let pet=recipe.petLife,PetLifeTemplate.assetsReady,UIImage(named:pet.posterName) != nil {
-            Image(pet.posterName).resizable().scaledToFit()
-                .aspectRatio(paper.width/paper.height,contentMode:.fit).accessibilityHidden(true)
+            Image(pet.posterName).resizable().scaledToFit().accessibilityHidden(true)
         } else if catalogPoster,let cafe=recipe.cafeLife,CafeLifeTemplate.assetsReady {
             Image(cafe.posterName).resizable().scaledToFit()
-                .aspectRatio(paper.width/paper.height,contentMode:.fit)
                 .accessibilityHidden(true)
         } else if catalogPoster,let winter=recipe.winterLife,WinterLifeTemplate.assetsReady {
             // Composed preview only. Never insert sample photography into user media.
             Image(winter.posterName).resizable().scaledToFit()
-                .aspectRatio(paper.width/paper.height,contentMode:.fit)
                 .accessibilityHidden(true)
         } else { liveArt }
     }
@@ -844,7 +853,9 @@ struct StudioTemplateArt<Media:View>:View {
                 }
             }
             .overlay {
-                if recipe.calendarDefinition.map({$0.slots(in:paper)?.count==recipe.capacity}) ?? true {
+                if recipe.timePrint != nil {
+                    TimePrintOverlay(recipe:recipe,paper:paper,filled:Set(filledSlots))
+                } else if recipe.calendarDefinition.map({$0.slots(in:paper)?.count==recipe.capacity}) ?? true {
                     StudioArtwork(recipe:recipe,foreground:true,previewGeneratedText:true,previewFilledSlots:Set(filledSlots),previewPaper:paper)
                 } else {
                     Text(studioText("当前参数不适合此纸幅","Layout does not fit this paper")).font(.caption2).multilineTextAlignment(.center).padding(4)
@@ -978,7 +989,7 @@ private struct StudioStructureControls:View {
         if var definition=next.calendarDefinition {
             let defaults=JournalCalendarRecipe(kind:definition.kind,date:definition.date ?? recipe.first,timeZone:definition.calendar.timeZone)
             definition.size=defaults.size;definition.margin=defaults.margin;definition.margins=nil
-            definition.gapX=defaults.gapX;definition.gapY=defaults.gapY
+            definition.gapX=definition.printStyle == nil ? defaults.gapX:0;definition.gapY=definition.printStyle == nil ? defaults.gapY:0
             definition.shape=nil;definition.aspect=nil;definition.corner=nil
             next.calendarDefinition=definition
         } else {next.lampMediaSettings=nil}
