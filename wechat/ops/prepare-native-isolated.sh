@@ -22,7 +22,9 @@ set -euo pipefail
 [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 && "$(uname -m)" == x86_64 ]]
 version="$1"; sum="$2"
 [[ "$version" == v24.24.0 && "$sum" =~ ^[a-f0-9]{64}$ ]]
-sudo -n apt-get -o DPkg::Lock::Timeout=120 install -y -qq --no-install-recommends ffmpeg ca-certificates xz-utils
+if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+  sudo -n apt-get -o DPkg::Lock::Timeout=120 install -y -qq --no-install-recommends ffmpeg ca-certificates xz-utils
+fi
 base=/opt/moments-stage-node
 install -d -m 0755 "$base"
 if [[ ! -x "$base/$version/bin/node" ]]; then
@@ -39,26 +41,29 @@ fi
 ffmpeg -version | head -1
 ffprobe -version | head -1
 getent passwd moments-stage-native >/dev/null || useradd --system --no-create-home --shell /usr/sbin/nologin moments-stage-native
-install -d -m 0755 /srv/moments-stage/native-releases
+install -d -m 0755 /opt/moments-stage-node/releases
 install -d -m 0700 /etc/moments-stage
 install -d -o moments-stage-native -g moments-stage-native -m 0700 /var/lib/moments-stage-native
 REMOTE
 # Tiny server source and synthetic HTTP/FFmpeg regression (no user assets).
 tar -C wechat -czf "$work/source.tgz" server tests/server.test.cjs
 sum=$(sha256sum "$work/source.tgz" | awk '{print $1}')
-"${ssh_cmd[@]}" "sudo -n bash -c 'umask 077; cat > /srv/moments-stage/native-releases/$GITHUB_SHA.tgz'" < "$work/source.tgz"
+"${ssh_cmd[@]}" "sudo -n bash -c 'umask 077; cat > /opt/moments-stage-node/releases/$GITHUB_SHA.tgz'" < "$work/source.tgz"
 "${ssh_cmd[@]}" "sudo -n bash -s -- '$GITHUB_SHA' '$sum'" <<'REMOTE'
 set -euo pipefail
 sha="$1"; sum="$2"
 [[ "$sha" =~ ^[a-f0-9]{40}$ && "$sum" =~ ^[a-f0-9]{64}$ ]]
-base=/srv/moments-stage/native-releases
+base=/opt/moments-stage-node/releases
 printf '%s  %s\n' "$sum" "$base/$sha.tgz" | sha256sum -c -
 if [[ ! -d "$base/$sha" ]]; then
   tmp=$(mktemp -d "$base/.extract.XXXXXX")
   tar -xzf "$base/$sha.tgz" -C "$tmp" --no-same-owner --no-same-permissions
   chmod -R a+rX "$tmp"
+  chmod 0755 "$tmp"
   mv -T "$tmp" "$base/$sha"
 fi
+runuser -u moments-stage-native -- test -r "$base/$sha/server/main.cjs"
+runuser -u moments-stage-native -- test -x "$base/$sha"
 # Separate network namespace contains only loopback; synthetic tests cannot publish externally.
 systemd-run --quiet --wait --pipe --collect -p User=moments-stage-native -p Group=moments-stage-native -p PrivateNetwork=yes -p PrivateTmp=yes -p NoNewPrivileges=yes -p ProtectSystem=strict -p MemoryMax=1G -p CPUQuota=150% -p TasksMax=96 --working-directory="$base/$sha" /opt/moments-stage-node/v24.24.0/bin/node --test tests/server.test.cjs
 echo STAGE_NATIVE_RUNTIME_VERIFIED

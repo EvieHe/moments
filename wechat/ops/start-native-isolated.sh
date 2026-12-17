@@ -11,7 +11,7 @@ unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
 ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
 ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
 ssh_cmd=(ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST")
-"${ssh_cmd[@]}" "sudo -n test -f /srv/moments-stage/native-releases/$NATIVE_SHA/server/main.cjs && sudo -n test -x /opt/moments-stage-node/v24.24.0/bin/node"
+"${ssh_cmd[@]}" "sudo -n test -f /opt/moments-stage-node/releases/$NATIVE_SHA/server/main.cjs && sudo -n test -x /opt/moments-stage-node/v24.24.0/bin/node"
 # Refuse to replace another service, or overwrite identity if already enrolled.
 "${ssh_cmd[@]}" 'if ss -H -ltn | awk '\''$4 ~ /:8787$/ {found=1} END {exit !found}'\''; then echo STAGE_PORT_OCCUPIED; exit 1; fi'
 printf '%s\n' "$WX_SECRET" | "${ssh_cmd[@]}" 'sudo -n bash -c '\''
@@ -49,7 +49,7 @@ Environment=MOMENTS_DATA=/var/lib/moments-stage-native
 Environment=MOMENTS_BIND_HOST=127.0.0.1
 Environment=PORT=8787
 Environment=NODE_OPTIONS=--max-old-space-size=512
-WorkingDirectory=/srv/moments-stage/native-releases/$sha
+WorkingDirectory=/opt/moments-stage-node/releases/$sha
 ExecStart=/opt/moments-stage-node/v24.24.0/bin/node server/main.cjs
 StateDirectory=moments-stage-native
 StateDirectoryMode=0700

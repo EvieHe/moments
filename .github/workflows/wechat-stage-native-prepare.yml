@@ -11,7 +11,7 @@ jobs:
   prepare:
     if: github.repository == 'EvieHe/moments' && contains(github.event.head_commit.message, '[stage:native-prepare]')
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -23,3 +23,21 @@ jobs:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
           SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
         run: bash wechat/ops/prepare-native-isolated.sh
+
+      - name: Start verified native runtime in closed isolated mode
+        if: contains(github.event.head_commit.message, '[stage:native-activate]')
+        env:
+          SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+          SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+          WX_SECRET: ${{ secrets.MOMENTS_STAGE_WX_SECRET }}
+        run: NATIVE_SHA="$GITHUB_SHA" bash wechat/ops/start-native-isolated.sh
+      - name: Verify HTTPS health-only boundary
+        if: contains(github.event.head_commit.message, '[stage:native-activate]')
+        env:
+          SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+          SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+        run: bash wechat/ops/enable-stage-https.sh
