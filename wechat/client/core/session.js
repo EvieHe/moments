@@ -40,7 +40,7 @@ function personal(s,k){return !!(k&&s.assets[k]&&(!s.assets[k].parent||s.assets[
 function summary(s,w){
  const keys=w.p.map(p=>p.k),real=keys.filter(k=>personal(s,k)),used=new Set(real.map(k=>s.assets[k].parent||k))
  const empty=keys.filter(k=>!k).length
- return {sample:keys.length-real.length-empty,empty,real:real.length,repeat:real.length-used.size,unused:s.pool.filter(k=>!used.has(k)).length}
+ return {sample:keys.length-real.length-empty,empty,real:real.length,repeat:real.length-new Set(real).size,unused:s.pool.filter(k=>!used.has(k)).length}
 }
 function ticket(){
  let id=0

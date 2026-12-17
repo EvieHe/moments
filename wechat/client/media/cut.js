@@ -1,48 +1,122 @@
 const M=require('./store')
 const {session}=require('./packs')
+const {sourceCells,fitSquare}=require('./cut-layout')
 function tensor(data){
  const input=new Float32Array(307200)
  for(let j=0;j<3;j++)for(let i=0;i<102400;i++)input[i+102400*j]=(data[4*i+j]/255-[.485,.456,.406][j])/[.229,.224,.225][j]
  return input
 }
-function mask(out){
- let lo=1,hi=0,left=320,top=320,right=0,bottom=0
- for(const a of out){lo=Math.min(lo,a);hi=Math.max(hi,a)}
- if(out.length!==102400||hi<.28||hi-lo<.12)throw Error('主体不清晰')
- const data=new Uint8ClampedArray(409600)
- for(let i=0;i<out.length;i++){
-  const a=Math.min(1,Math.max(0,((out[i]-lo)/(hi-lo)-.24)/.52))
-  data[i*4+3]=255*a
-  if(a>.04){const x=i%320,y=Math.floor(i/320);left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
+// A common lightweight-model failure is translucent white fur inside a
+// foreground silhouette. Rebuild only the confident interior, keeping the
+// original fractional boundary; do not use brightness as a background mask.
+function flatBackdrop(rgba,out,rect,lo,hi){
+ if(!rgba)return null
+ // A flat studio backdrop is estimated only from low-confidence near-edge
+ // samples. Require the same color on multiple sides; never assume white fur
+ // itself is background just because it is light.
+ const buckets=new Map(),margin=Math.max(5,Math.round(Math.min(rect.w,rect.h)*.065));let total=0
+ for(let side=0;side<4;side++)for(let j=0;j<(side%2?rect.h:rect.w);j+=3){
+  const x=side%2?(side===1?rect.x+rect.w-1-margin:rect.x+margin):rect.x+j,y=side%2?rect.y+j:(side===0?rect.y+margin:rect.y+rect.h-1-margin)
+  const i=y*320+x,k=i*4,r=rgba[k],g=rgba[k+1],b=rgba[k+2]
+  if((out[i]-lo)/(hi-lo)>.13||Math.min(r,g,b)<155||Math.max(r,g,b)-Math.min(r,g,b)>45)continue
+  total++;const key=(r>>3)*1024+(g>>3)*32+(b>>3),q=buckets.get(key)||{count:0,r:0,g:0,b:0,sides:0}
+  q.count++;q.r+=r;q.g+=g;q.b+=b;q.sides|=1<<side;buckets.set(key,q)
  }
- if(right<=left||bottom<=top)throw Error('未识别到主体')
- const x=Math.max(0,left-2),y=Math.max(0,top-2)
- return {data,x,y,w:Math.min(right+3,320)-x,h:Math.min(bottom+3,320)-y}
+ const q=[...buckets.values()].sort((a,b)=>b.count-a.count)[0]
+ if(!q||q.count<Math.max(18,total*.22)||(q.sides&(q.sides-1))===0)return null
+ return [q.r/q.count,q.g/q.count,q.b/q.count]
 }
-async function cut(s,k){
- if(M.builtIn.has(k)||s.assets[k]?.sticker)return k
- if(s.assets[k]?.motion)throw Error('该动图没有透明背景，暂不支持动态抠图；可用于照片模板')
- const key='cut_'+k
- if(s.assets[key])return key
- const c=M.canvas(320,320),x=c.getContext('2d')
- let src
- try{src=await M.load(c,M.originalSource(s,k))}catch(e){
+function repairInterior(out,data,rect,lo,hi,rgba){
+ const size=102400,keep=new Uint8Array(size),outside=new Uint8Array(size),queue=new Int32Array(size),distance=new Uint16Array(size)
+ let strong=0,support=0,soft=0
+ const bg=flatBackdrop(rgba,out,rect,lo,hi)
+ for(let y=rect.y;y<rect.y+rect.h;y++)for(let x=rect.x;x<rect.x+rect.w;x++){
+  const i=y*320+x,v=(out[i]-lo)/(hi-lo),a=data[i*4+3]
+  const k=i*4,edge=Math.min(x-rect.x,y-rect.y,rect.x+rect.w-1-x,rect.y+rect.h-1-y)
+  const different=bg&&v>=.035&&Math.max(Math.abs(rgba[k]-bg[0]),Math.abs(rgba[k+1]-bg[1]),Math.abs(rgba[k+2]-bg[2]))>16&&!(edge<10&&Math.min(rgba[k],rgba[k+1],rgba[k+2])>=243)
+  if(v>=.14||different){keep[i]=different?2:1;support++}if(a>=220)strong++;else if(a>8)soft++
+ }
+ // Only refine a substantial mask, and avoid unstable near-full-frame support.
+ if(strong<350||soft<(strong+soft)*.045||support>rect.w*rect.h*.94||support>(strong+soft)*1.75)return
+ let head=0,tail=0
+ const push=(x,y)=>{if(x<rect.x||y<rect.y||x>=rect.x+rect.w||y>=rect.y+rect.h)return;const i=y*320+x;if(!keep[i]&&!outside[i]){outside[i]=1;queue[tail++]=i}}
+ for(let x=rect.x;x<rect.x+rect.w;x++){push(x,rect.y);push(x,rect.y+rect.h-1)}
+ for(let y=rect.y;y<rect.y+rect.h;y++){push(rect.x,y);push(rect.x+rect.w-1,y)}
+ while(head<tail){const i=queue[head++],x=i%320,y=Math.floor(i/320);push(x-1,y);push(x+1,y);push(x,y-1);push(x,y+1)}
+ for(let y=rect.y;y<rect.y+rect.h;y++)for(let x=rect.x;x<rect.x+rect.w;x++){
+  const i=y*320+x;let d=outside[i]?0:1000
+  if(x>rect.x)d=Math.min(d,distance[i-1]+1);if(y>rect.y)d=Math.min(d,distance[i-320]+1);distance[i]=d
+ }
+ for(let y=rect.y+rect.h-1;y>=rect.y;y--)for(let x=rect.x+rect.w-1;x>=rect.x;x--){
+  const i=y*320+x;let d=distance[i];if(x<rect.x+rect.w-1)d=Math.min(d,distance[i+1]+1);if(y<rect.y+rect.h-1)d=Math.min(d,distance[i+320]+1);distance[i]=d
+  if(d>=4&&(!keep[i]||keep[i]===2||(out[i]-lo)/(hi-lo)>=.20))data[i*4+3]=Math.max(data[i*4+3],255*Math.min(1,(d-3)/5))
+ }
+}
+function mask(out,rect={x:0,y:0,w:320,h:320},rgba){
+ if(out.length!==102400)throw Error('主体不清晰')
+ let lo=1,hi=0,left=320,top=320,right=-1,bottom=-1
+ for(let y=rect.y;y<rect.y+rect.h;y++)for(let x=rect.x;x<rect.x+rect.w;x++){const a=out[y*320+x];if(!Number.isFinite(a))throw Error('主体不清晰');lo=Math.min(lo,a);hi=Math.max(hi,a)}
+ if(hi<.28||hi-lo<.12)throw Error('主体不清晰')
+ const data=new Uint8ClampedArray(409600)
+ for(let y=rect.y;y<rect.y+rect.h;y++)for(let x=rect.x;x<rect.x+rect.w;x++){
+  const i=y*320+x,a=Math.min(1,Math.max(0,((out[i]-lo)/(hi-lo)-.24)/.52));data[i*4+3]=255*a
+  if(a>.04){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
+ }
+ repairInterior(out,data,rect,lo,hi,rgba)
+ for(let y=rect.y;y<rect.y+rect.h;y++)for(let x=rect.x;x<rect.x+rect.w;x++)if(data[(y*320+x)*4+3]>10){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
+ if(right<=left||bottom<=top)throw Error('未识别到主体')
+ const x=Math.max(rect.x,left-2),y=Math.max(rect.y,top-2)
+ return {data,x,y,w:Math.min(right+3,rect.x+rect.w)-x,h:Math.min(bottom+3,rect.y+rect.h)-y}
+}
+async function loadSource(s,k){
+ const c=M.canvas(1,1)
+ try{return await M.load(c,M.originalSource(s,k))}catch(e){
   const proxy=s.assets[k]?.proxy
   if(!proxy||proxy===M.originalSource(s,k))throw e
-  src=await M.load(c,proxy)
+  return M.load(c,proxy)
  }
- x.drawImage(src,0,0,320,320)
- const model=await session()
- const input=tensor(x.getImageData(0,0,320,320).data)
- const result=await model.run({'input.1':{type:'float32',shape:[1,3,320,320],data:input.buffer}})
- const a=mask(new Float32Array(result['1959'].data)),im=x.createImageData(320,320)
- im.data.set(a.data);x.putImageData(im,0,0)
- const W=src.width/320,H=src.height/320
- const canvas=M.canvas(...M.scale(a.w*W,a.h*H,960)),z=canvas.getContext('2d')
- z.drawImage(src,a.x*W,a.y*H,a.w*W,a.h*H,0,0,canvas.width,canvas.height)
- z.globalCompositeOperation='destination-in';z.drawImage(c,a.x,a.y,a.w,a.h,0,0,canvas.width,canvas.height)
- const path=await M.tmp(canvas)
- s.assets[key]={key,parent:k,path,proxy:path,sticker:true}
- return key
 }
-module.exports={cut,tensor,mask}
+async function cutTile(src,tile,transparent){
+ const c=M.canvas(320,320),x=c.getContext('2d'),rect=fitSquare(tile.w,tile.h)
+ if(!transparent){x.fillStyle='#e8e8e8';x.fillRect(0,0,320,320)}
+ x.drawImage(src,tile.x,tile.y,tile.w,tile.h,rect.x,rect.y,rect.w,rect.h)
+ let a
+ if(transparent){
+  const data=x.getImageData(0,0,320,320).data;let l=320,t=320,r=-1,b=-1
+  for(let y=rect.y;y<rect.y+rect.h;y++)for(let i=rect.x;i<rect.x+rect.w;i++)if(data[(y*320+i)*4+3]>10){l=Math.min(l,i);t=Math.min(t,y);r=Math.max(r,i);b=Math.max(b,y)}
+  if(r<=l||b<=t)throw Error('未识别到主体')
+  const bx=Math.max(rect.x,l-2),by=Math.max(rect.y,t-2)
+  a={x:bx,y:by,w:Math.min(r+3,rect.x+rect.w)-bx,h:Math.min(b+3,rect.y+rect.h)-by}
+ }else{
+  const model=await session(),rgba=x.getImageData(0,0,320,320).data,input=tensor(rgba)
+  const result=await model.run({'input.1':{type:'float32',shape:[1,3,320,320],data:input.buffer}})
+  a=mask(new Float32Array(result['1959'].data),rect,rgba)
+  const im=x.createImageData(320,320);im.data.set(a.data);x.putImageData(im,0,0)
+ }
+ const W=tile.w/rect.w,H=tile.h/rect.h,canvas=M.canvas(...M.scale(a.w*W,a.h*H,960)),z=canvas.getContext('2d')
+ z.drawImage(src,tile.x+(a.x-rect.x)*W,tile.y+(a.y-rect.y)*H,a.w*W,a.h*H,0,0,canvas.width,canvas.height)
+ if(!transparent){z.globalCompositeOperation='destination-in';z.drawImage(c,a.x,a.y,a.w,a.h,0,0,canvas.width,canvas.height)}
+ return M.tmp(canvas)
+}
+async function cutMany(s,k,limit=30,progress=()=>{},active=()=>true){
+ const asset=s.assets[k]
+ if(M.builtIn.has(k)||asset?.sticker&&asset.parent)return {keys:[k],rejected:0,omitted:0}
+ if(asset?.motion){if(asset.sticker)return {keys:[k],rejected:0,omitted:0};throw Error('该动图没有透明背景，暂不支持动态抠图；可用于照片模板')}
+ const src=await loadSource(s,k),[w,h]=M.scale(src.width,src.height,768),c=M.canvas(w,h),x=c.getContext('2d')
+ x.drawImage(src,0,0,w,h)
+ const sheet=sourceCells(x.getImageData(0,0,w,h).data,w,h,src.width,src.height)
+ if(!sheet&&asset?.sticker)return {keys:[k],rejected:0,omitted:0}
+ const tiles=sheet||[{x:0,y:0,w:src.width,h:src.height}],keys=[];let rejected=0,lastError=''
+ for(let i=0;i<tiles.length&&keys.length<limit;i++){
+  if(!active())return {keys:[],rejected:0,omitted:0}
+  progress(i+1,tiles.length)
+  const key='cut2_'+k+'_'+i
+  try{
+   if(!s.assets[key]){const path=await cutTile(src,tiles[i],!!asset?.sticker);if(!active())return {keys:[],rejected:0,omitted:0};s.assets[key]={key,parent:k,path,proxy:path,sticker:true}}
+   keys.push(key)
+  }catch(e){rejected++;lastError=e.message}
+ }
+ return {keys,rejected,omitted:Math.max(0,tiles.length-keys.length-rejected),lastError}
+}
+async function cut(s,k){const a=await cutMany(s,k,1);if(!a.keys.length)throw Error(a.lastError||'未识别到主体');return a.keys[0]}
+module.exports={cut,cutMany,tensor,mask,cutTile}
