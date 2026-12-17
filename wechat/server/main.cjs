@@ -18,16 +18,28 @@ async function json(req){
  reject(400)
 }
 function config(env){
+ const mode=env.MOMENTS_MODE||'local',managed=mode==='staging',isolated=mode==='isolated',online=managed||isolated
+ if(!['local','staging','isolated'].includes(mode))throw Error('Production is not enabled')
  const root=path.resolve(env.MOMENTS_DATA||'private')
- const online=env.MOMENTS_MODE==='staging'
  const key=env.MOMENTS_KEY||(!online?token():'')
- if(!['local','staging'].includes(env.MOMENTS_MODE||'local'))throw Error('Production is not enabled')
- if(online&&(!env.WX_APPID||!env.WX_SECRET||key.length<32||!env.DATABASE_URL||!env.COS_BUCKET||!env.COS_REGION||!env.COS_SECRET_ID||!env.COS_SECRET_KEY))throw Error('Staging credentials incomplete')
- return {root,key,online,appId:env.WX_APPID,secret:env.WX_SECRET,db:online?env.DATABASE_URL:null,
-  cloud:online?{bucket:env.COS_BUCKET,region:env.COS_REGION,secretId:env.COS_SECRET_ID,secretKey:env.COS_SECRET_KEY,sessionToken:env.COS_TOKEN}:{},
-  publish:online?env.MOMENTS_ALLOW_TEST_PUBLISH==='yes':true}
+ if(online&&(!env.WX_APPID||!env.WX_SECRET||key.length<32))throw Error('Staging identity credentials incomplete')
+ if(managed&&(!env.DATABASE_URL||!env.COS_BUCKET||!env.COS_REGION||!env.COS_SECRET_ID||!env.COS_SECRET_KEY))throw Error('Managed staging credentials incomplete')
+ // Reuse existing compute for a bounded private test only: real WeChat login,
+ // isolated local objects and SQLite, no paid cloud storage prerequisite.
+ const testOwners=isolated?(env.MOMENTS_TEST_OPENIDS||'').split(',').map(x=>x.trim()).filter(Boolean):[]
+ if(isolated&&(!env.MOMENTS_DATA||!path.isAbsolute(env.MOMENTS_DATA)||root==='/'||testOwners.length>10||testOwners.some(x=>!/^[-_a-zA-Z0-9]{8,128}$/.test(x))))throw Error('Invalid isolated staging config')
+ if(isolated&&env.MOMENTS_ALLOW_TEST_PUBLISH==='yes'&&!testOwners.length)throw Error('Isolated publishing requires explicit test owner allowlist')
+ return {root,key,online,isolated,testOwners,appId:env.WX_APPID,secret:env.WX_SECRET,db:managed?env.DATABASE_URL:null,
+  cloud:managed?{bucket:env.COS_BUCKET,region:env.COS_REGION,secretId:env.COS_SECRET_ID,secretKey:env.COS_SECRET_KEY,sessionToken:env.COS_TOKEN}:{},
+  publish:online?env.MOMENTS_ALLOW_TEST_PUBLISH==='yes':true,
+  bind:isolated&&env.MOMENTS_BIND_HOST==='0.0.0.0'?'0.0.0.0':'127.0.0.1'}
 }
-async function create(opt,now=Date.now){
+async function exchangeWx(opt,code){
+ const query=new URLSearchParams({appid:opt.appId,secret:opt.secret,js_code:code,grant_type:'authorization_code'})
+ const r=await fetch('https://api.weixin.qq.com/sns/jscode2session?'+query,{signal:AbortSignal.timeout(7000)})
+ return (await r.json()).openid
+}
+async function create(opt,now=Date.now,exchange=exchangeWx){
  const {key,root}=opt
  await fs.mkdir(root,{recursive:true,mode:0o700})
  const db=await database(path.join(root,'index.sqlite'),opt.db),files=store(root,opt.cloud)
@@ -40,6 +52,7 @@ async function create(opt,now=Date.now){
  function owner(req){
   const t=(req.headers.authorization||'').replace(/^Bearer /,''),[uid,end,mac]=t.split('.')
   if(!uid||!(Number(end)>now())||!equal(mac,sign('session:'+uid+'.'+end)))reject(401)
+  if(opt.isolated&&!opt.testOwners.some(id=>equal(uid,sign('owner:'+id))))reject(403)
   return uid
  }
  const enforce=new Map()
@@ -88,10 +101,9 @@ async function create(opt,now=Date.now){
    if(typeof code!=='string'||!code||code.length>256)reject(400)
    let id=code
    if(opt.online){
-    const query=new URLSearchParams({appid:opt.appId,secret:opt.secret,js_code:code,grant_type:'authorization_code'})
-    const r=await fetch('https://api.weixin.qq.com/sns/jscode2session?'+query,{signal:AbortSignal.timeout(7000)})
-    id=(await r.json()).openid
-    if(!id)reject(401)
+    id=await exchange(opt,code)
+    if(typeof id!=='string'||!id)reject(401)
+    if(opt.isolated&&!opt.testOwners.includes(id))reject(403)
    }else if(!/^fixture-[a-zA-Z0-9_-]{8,64}$/.test(id))reject(401)
    const payload=sign('owner:'+id)+'.'+(now()+3600000)
    return send({token:payload+'.'+sign('session:'+payload)})
@@ -111,6 +123,12 @@ async function create(opt,now=Date.now){
     const previous=()=>db.one("SELECT * FROM works WHERE owner=? AND idem=?",uid,idem)
     const cached=await previous()
     if(cached){if(cached.source_hash!==source)reject(409);return send(presenter(cached))}
+    if(opt.isolated){
+     const retained=await db.one("SELECT COUNT(*) AS n FROM works WHERE cleaned=0 AND state IN ('pending','active')")
+     if(Number(retained.n)+inflight>20)reject(429)
+     const space=await fs.statfs(root)
+     if(space.bavail*space.bsize<512*1024*1024)reject(429)
+    }
     const usage=await db.one('SELECT COUNT(*) AS n FROM works WHERE owner=? AND created>?',uid,now()-86400000)
     if(+usage.n>=30)reject(429)
     const sanitized=await clean(root,bytes).catch(()=>reject(422))
@@ -173,6 +191,6 @@ module.exports={config,create}
 if(require.main===module)(async()=>{
  const cfg=config(process.env),app=await create(cfg)
  await app.sweep()
- app.server.listen(Number(process.env.PORT||8787),'127.0.0.1',()=>console.log('Moments loopback ready'))
+ app.server.listen(Number(process.env.PORT||8787),cfg.bind,()=>console.log('Moments test service ready'))
  process.once('SIGTERM',()=>app.close())
 })().catch(e=>{console.error('Startup failed',e.code||'config');process.exitCode=1})

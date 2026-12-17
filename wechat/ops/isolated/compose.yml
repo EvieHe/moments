@@ -1,0 +1,33 @@
+name: moments-stage
+services:
+  api:
+    build:
+      context: ../..
+      dockerfile: ops/isolated/Dockerfile
+    env_file:
+      - ${MOMENTS_STAGE_ENV:?set MOMENTS_STAGE_ENV to a private environment file}
+    environment:
+      MOMENTS_MODE: isolated
+      MOMENTS_DATA: /data
+      MOMENTS_BIND_HOST: 0.0.0.0
+      PORT: "8787"
+    ports:
+      - "127.0.0.1:${MOMENTS_STAGE_PORT:-8787}:8787"
+    volumes:
+      - stage-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 96
+    mem_limit: 1g
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: "no"
+volumes:
+  stage-data:

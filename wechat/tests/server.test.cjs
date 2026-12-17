@@ -59,3 +59,24 @@ test('HTTP + SQLite + FFmpeg: authorize, inspect, moderate, replay, revoke, expi
 test('reject unconfigured staging or production',()=>{
  assert.throws(()=>config({MOMENTS_MODE:'staging'}));assert.throws(()=>config({MOMENTS_MODE:'production'}))
 })
+
+test('isolated server requires real auth, explicit owners and gated publishing; no COS dependency',async t=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'moment-stage-'))
+ const env={MOMENTS_MODE:'isolated',MOMENTS_DATA:root,MOMENTS_KEY:'k'.repeat(40),WX_APPID:'wxfixture',WX_SECRET:'fixture-not-a-real-secret'}
+ assert.throws(()=>config({...env,MOMENTS_ALLOW_TEST_PUBLISH:'yes'}),/allowlist/)
+ assert.throws(()=>config({...env,MOMENTS_DATA:'relative'}),/Invalid/)
+ const cfg=config({...env,MOMENTS_TEST_OPENIDS:'owner_test_a'})
+ assert.equal(cfg.online,true);assert.equal(cfg.isolated,true);assert.equal(cfg.publish,false);assert.equal(cfg.db,null);assert.deepEqual(cfg.cloud,{})
+ const app=await create(cfg,Date.now,async(o,code)=>code==='authorized'?'owner_test_a':code==='not-listed'?'owner_test_b':null)
+ t.after(async()=>{await app.close();await fs.rm(root,{recursive:true,force:true})})
+ await new Promise(ok=>app.server.listen(0,'127.0.0.1',ok))
+ const api='http://127.0.0.1:'+app.server.address().port
+ const login=code=>fetch(api+'/v1/session',{method:'POST',body:JSON.stringify({code})})
+ const health=await (await fetch(api+'/health')).json();assert.equal(health.publishing,false)
+ assert.equal((await login('not-listed')).status,403);assert.equal((await login('fixture-000alice')).status,401)
+ const valid=await login('authorized');assert.equal(valid.status,200)
+ const {token}=await valid.json()
+ const r=await fetch(api+'/v1/works',{method:'POST',headers:{authorization:'Bearer '+token},body:'x'})
+ assert.equal(r.status,403)
+ assert.equal(config({...env,MOMENTS_TEST_OPENIDS:'owner_test_a',MOMENTS_ALLOW_TEST_PUBLISH:'yes'}).publish,true)
+})

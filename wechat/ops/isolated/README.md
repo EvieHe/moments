@@ -1,0 +1,23 @@
+# 既有服务器隔离联调（首发，非生产）
+
+用途：不新购 PostgreSQL、COS 或机器，使用现有服务器上独立 Docker 项目和私有 SQLite/本地衍生视频文件，验证真实微信身份、好友接收、做同款、撤回。此路径只用于隔离测试，不是生产托管方案。正式托管仍沿用 ops/README.md 的 PostgreSQL、私有对象存储与审核门禁。
+
+## 安全顺序
+
+1. 先执行正式分支的只读 preflight workflow。须确认 SSH 固定主机指纹、Docker 权限、空闲 CPU/内存与磁盘、计划端口未占用。配置项缺失时不猜测、不绕过密钥、不触发其他项目原有部署。
+2. 只在授权的独立目录放入服务端制品，项目名固定为 moments-stage，本机端口仅绑定 127.0.0.1。不可使用既有容器、卷、域名虚拟主机或修改防火墙。首次拉取、镜像构建及运行需核实服务器资源余量。容器运行身份非 root，配置 CPU/内存/PID 上限，默认不自动重启。
+3. 由管理员在独立的权限 0600 环境文件中注入随机 MOMENTS_KEY（32 字符以上）、对应微信 AppID/AppSecret。MOMENTS_TEST_OPENIDS 是最多 10 个明确批准的测试作者标识，绝不进入仓库、日志、客户端或聊天。发布默认关闭；未列入允许列表的登录和作者令牌均禁止。接收者持有效、已审核引用即可查看。
+4. 在确认 8787 空闲后，指定环境文件和端口执行下列命令。安装目录、已有容器及卷均不可覆盖。
+
+    export MOMENTS_STAGE_ENV=/absolute/private/moments-stage.env
+    export MOMENTS_STAGE_PORT=8787
+    docker compose -f ops/isolated/compose.yml config --quiet
+    docker compose -f ops/isolated/compose.yml build api
+    docker compose -f ops/isolated/compose.yml up -d api
+    curl --fail --max-time 5 http://127.0.0.1:8787/health
+
+   不要在公开日志中运行会展开 env 内容的 compose config；只用 --quiet。停用时使用同一项目配置 stop api，保留测试卷供核查。删除卷、修改现有服务或新增资源需要单独明确授权。
+5. 公网联调另需独立 HTTPS 域名及微信 request/downloadFile 合法域名，不能把 fixture 暴露在公网。若既有 443 和代理已承担其他业务，禁止擅自改动；先决定独立域名/端口与验证路径。只接入已核权、获授权的测试素材。服务端限制最多 20 份未清理作品，磁盘可用空间小于 512 MiB 时拒绝新建；清理、撤回不受限制。启用发布后必须走人工审核，生产前另补自动内容安全审核、端侧监控与合规验收。
+6. 客户端真实云配置始终使用 HTTPS、fixture:false。确认发布与回流后再触发新微信开发版上传。保持默认离线的开发版不受隔离环境变更影响。
+
+本地验证：Node 24 / SQLite / FFmpeg HTTP 回归、真实登录交换为严格注入的测试替身。Docker 镜像构建、实际服务器连接、域名及真实微信授权待现场验证。不得把模拟登录列为真实微信通过。
