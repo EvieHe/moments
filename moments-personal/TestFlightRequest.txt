@@ -111,3 +111,5 @@ MOMENTS_RELEASE_V1 {"batch":"MF-20261217-EDIT-f656d8f","source":"f656d8f00bc68d6
 MOMENTS_RELEASE_V1 {"batch":"MF-20261217-CROP-4f5718a","source":"4f5718aab84b2b71e1fef913735c9c0bf0cd8ea2","ci_run":49972252787,"ci_state":"pending","stage":"repair-diagnostic","modules":[{"name":"编辑与创作录屏修复","change":"调整对象轻点、拖角裁剪与旋转提交，修正日期菜单标题及中文文案，明确存入手帐本入口并统一贴纸分类材质。动态素材和闪退待真机复验。","check":"覆盖安装后打开 goodnight，轻点上下图，拖左上裁剪角并撤销。检查日期加号菜单、切换手帐本和贴纸分类。"}]}
 
 MOMENTS_RELEASE_V1 {"batch":"MF-20261217-CROP-6ddda9a","source":"6ddda9a204fe3537e0a3cbaf5db62c6783e1253f","ci_run":49986714226,"ci_state":"pending","stage":"repair-diagnostic","modules":[{"name":"编辑与创作录屏修复","change":"调整对象轻点、拖角裁剪与旋转提交，修正日期菜单标题及中文文案，明确存入手帐本入口并统一贴纸分类材质。动态素材和闪退待真机复验。","check":"覆盖安装后打开 goodnight，轻点上下图，拖左上裁剪角并撤销。检查日期加号菜单、切换手帐本和贴纸分类。"}]}
+
+MOMENTS_RELEASE_V1 {"batch":"MF-20261217-GALLERY-841cdfe","source":"841cdfed2d9e3a1d39979e2beb75bd414ab4b746","ci_run":50000626277,"ci_state":"pending","stage":"repair-diagnostic","modules":[{"name":"模板与手帐编辑","change":"模板分类和四款原生日历，拆分手帐画布降低栈溢出风险，分离动态素材播放与选中手势。真机表现待复验。","check":"打开含实况照片的撕一棵圣诞树，分别轻点三层、拖动、双击裁切、长按播放，退出重开。检查日历预览和成页。"}]}
