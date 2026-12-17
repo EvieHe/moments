@@ -46,14 +46,36 @@ footer{width:min(89%,375px);gap:14px;justify-content:center}footer>button,.pill,
 body.choosing nav,body.choosing header,body.choosing footer,body.choosing #dots{opacity:0;pointer-events:none}
 #modal.picker article:before{content:'';display:block;width:30px;height:3px;background:#d8d5ce;margin:0 auto 3px;border-radius:9px}
 @media(max-height:650px){#modal.picker article{max-height:62dvh;padding-bottom:10px}#modal.picker #grid{max-height:24dvh}}
+
+header .row{gap:4px}#capsule{margin-left:6px}
+#send svg{width:21px;height:21px}
+main.inbox nav{height:0;margin:0;overflow:hidden}
+main.inbox #dots{height:38px;font-size:17px;letter-spacing:1px;font-family:'Songti SC','Noto Serif CJK SC',serif}
+main.inbox footer>button{width:auto;min-width:114px;padding:0 20px;font-size:15px}
+main.inbox footer .pill{max-width:194px}
+main.inbox .pill button{font-weight:550}
+main.inbox #logo,main.visitor #logo{font-size:27px;display:flex;align-items:center;gap:6px}
+main.inbox .card .received{position:absolute;inset:0;object-fit:cover;width:100%;height:100%;pointer-events:none}
+#grid .live small{display:flex;align-items:center;gap:3px}
+#grid .live small:before{content:'';border:3px double #fff;border-radius:50%;width:5px;height:5px}
+#modal.picker .row .origin{display:flex;gap:7px;align-items:center}
+#modal.picker .row .origin button{margin:0}
+#modal.picker .row .origin i{height:12px;width:1px;background:#28231e33}
+@media(max-width:360px){header{padding:0 14px}header .row{gap:1px}#capsule{margin-left:3px}#modal.picker .row{gap:3px}#modal.picker .row button{font-size:13px}}
 </style>
-<main><img class="wall"><img class="wall"><div id="shade"></div><div id="snow"></div><header><button class="logo" id="logo">Moments</button><div class="row"><button id="more" aria-label="更多"></button><div id="capsule">•••<i></i><b></b></div></div></header>
+<main><img class="wall"><img class="wall"><div id="shade"></div><div id="snow"></div><header><button class="logo" id="logo">Moments</button><div class="row"><button id="send" aria-label="分享" title="分享"></button><button id="more" aria-label="更多"></button><div id="capsule">•••<i></i><b></b></div></div></header>
 <nav></nav><section id="stage"></section><div id="deck"></div><div id="dots"></div><footer></footer><button id="float" aria-label="退出全屏"></button><div id="modal" hidden><article></article></div><div id="toast" hidden></div><input id="file" hidden type="file" multiple accept="image/*,video/mp4,video/webm,video/quicktime"><div id="start">Moments</div></main>
 <script>/*LIB*/</script><script>
 const D=/*ASSETS*/null;
-if(!D){document.querySelector('#start').textContent='请打开 Moments-V3.2.html';throw Error('Missing private assets')}
+const pristineMain=document.querySelector('main').outerHTML;
+const launchCard=document.documentElement.getAttribute('data-card');
+const liveKeys=new Set(['water']);
+let guest=false,guestState=null,sharedFile=null,sharedSignature='',packedCard=null,liveMode=false;
+
+if(!D){document.querySelector('#start').textContent='请打开 Moments-V3.3.html';throw Error('Missing private assets')}
 const $=q=>document.querySelector(q),sheet=$('article'),stage=$('#stage'),deck=$('#deck'),nav=$('nav'),clone=structuredClone,H=3200/3,Y=(H-800)/2,reduce=matchMedia('(prefers-reduced-motion: reduce)');
 const icon=k=>'<svg viewBox="0 0 24 24"><path d="'+({
+ share:'M7.5 9H4v12h16V9h-3.5M12 15V2M8 6l4-4 4 4',
  expand:'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5',
  photo:'M6 3h12q3 0 3 3v12q0 3-3 3H6q-3 0-3-3V6q0-3 3-3M3 16l5-5 6 6 3-3 4 4M15 8a1.5 1.5 0 1 0 3 0 1.5 1.5 0 0 0-3 0',
  sticker:'M21 12a9 9 0 1 0-9 9q6-1 9-9M12 21q-1-10 9-9M8 9h.1M14 9h.1M8 13q1 2 3 1',
@@ -292,26 +314,80 @@ function background(t){
 $('#snow').innerHTML=Array.from({length:36},(_,i)=>'<i style="left:'+((i*73)%99)+'%;width:'+(i%3+1)+'px;aspect-ratio:1;animation-duration:'+(10+i%10)+'s;animation-delay:-'+(i*13%19)+'s"></i>').join('');
 nav.innerHTML=groups.map((s,i)=>btn(s,'switchCat('+i+')')).join('')+'<i></i>';
 $('#float').innerHTML=icon('close');$('#float').onclick=()=>expand(false);
-$('#logo').onclick=()=>recipient?restore():options();$('#more').onclick=()=>expand(true);
+$('#send').innerHTML=icon('share');$('#send').onclick=shareNow;
+$('#logo').onclick=()=>recipient?restore():guest?backToCard():options();$('#more').onclick=()=>expand(true);
 function controls(){if(!edit)$('#toast').hidden=true;
- $('#logo').innerHTML=recipient?icon('back'):'Moments';$('#more').innerHTML=icon('expand');$('#more').ariaLabel='全屏';$('#more').hidden=edit;
+ $('main').classList.toggle('inbox',recipient);$('main').classList.toggle('visitor',guest);
+ $('#send').hidden=edit||recipient;$('#logo').innerHTML=(recipient||guest?icon('back'):'')+'Moments';$('#more').innerHTML=icon('expand');$('#more').ariaLabel='全屏';$('#more').hidden=edit;
  nav.style.visibility=edit||recipient?'hidden':'visible';
  [...nav.children].forEach((b,i)=>b.classList.toggle('on',cat===i));
  let b=nav.children[cat];nav.querySelector('i').style.transform='translateX('+(b.offsetLeft+b.offsetWidth/2-8.5)+'px)';
- $('#dots').innerHTML=edit?(active+1)+' / '+make(current()).p.length:recipient?(msg?'': 'Moments'):tabs[cat].map((t,i)=>'<i class="'+(idx[cat]===i?'on':'')+'"></i>').join('');
+ $('#dots').innerHTML=edit?(active+1)+' / '+make(current()).p.length:recipient?'':tabs[cat].map((t,i)=>'<i class="'+(idx[cat]===i?'on':'')+'"></i>').join('');
  if(recipient&&msg)$('#dots').textContent=msg;
  let t=current(),n=t.keys.length;
  let main=icon(t.stick?'sticker':'photo')+(n===1?'选照片':(t.stick?'选贴纸':'批量填充')+'<span class="qty"> · '+n+'</span>');
- $('footer').innerHTML=edit?btn('取消','cancelEdit()')+'<div class="pill">'+btn('替换','replaceOne()')+'<i></i>'+btn('复位','resetOne()')+(current().keys.length>1?'<i></i>'+btn('换位','swap()'):'')+'</div>'+btn('完成','doneEdit()'):recipient?'<div class="pill">'+btn('做同款','remix()')+'</div>':btn(icon('edit'),'editNow()','微调')+'<div class="pill">'+btn(main,'pickSlot(-1)',n===1?'选照片':'批量填充','fill')+'</div>'+btn(icon('save'),'downloads()','导出')
+ $('footer').innerHTML=edit?btn('取消','cancelEdit()')+'<div class="pill">'+btn('替换','replaceOne()')+'<i></i>'+btn('复位','resetOne()')+(current().keys.length>1?'<i></i>'+btn('换位','swap()'):'')+'</div>'+btn('完成','doneEdit()'):recipient?btn('全部模板','visit(false)')+'<div class="pill">'+btn('做同款','visit(true)')+'</div>':btn(icon('edit'),'editNow()','微调')+'<div class="pill">'+btn(main,'pickSlot(-1)',n===1?'选照片':'批量填充','fill')+'</div>'+btn(icon('save'),'downloads()','导出')
  background(current())
 }
 function options(){modal('Moments',opt(paused?'播放':'暂停','togglePlay()')+opt('寄语','writeNote()')+opt('好友预览','receive()')+(undos[current().id]?opt('撤销上次操作','revert()'):'')+opt('还原当前样片','resetPool()'))}
 function togglePlay(){paused=!paused;closeSheet();controls();run(false)}
 function resetPool(){let id=current().id;undos[id]=clone(make(current()));delete cache[id];closeSheet();build()}
 function writeNote(){modal('寄语','<input id="note" maxlength="16">'+action('完成','msg=$("#note").value;closeSheet()'.replaceAll('"',"'")));$('#note').value=msg;$('#note').focus()}
-function receive(){original={cache,custom,msg,cat,idx:[...idx]};recipient=true;closeSheet();build(true)}
-function restore(){if(!original)return;({cache,custom,msg,cat}=original);idx.splice(0,4,...original.idx);recipient=false;original=null;build()}
-async function remix(){recipient=false;original=null;custom=[];cache={};for(const id in undos)delete undos[id];msg='';await build();pickSlot(-1)}
+
+function snapshot(){return {cache,custom,msg,cat,idx:[...idx],undos:{...undos},paused}}
+function applyState(state){
+ ({cache,custom,msg,cat,paused}=state);idx.splice(0,4,...state.idx);
+ for(let k in undos)delete undos[k];Object.assign(undos,state.undos)
+}
+function receive(){
+ if(busy||edit||exporting)return;
+ if(guest){closeSheet();return backToCard()}
+ original=snapshot();guestState=null;recipient=true;closeSheet();return build(true)
+}
+function restore(){
+ if(!original)return visit(false);
+ applyState(original);original=null;guestState=null;recipient=guest=false;closeSheet();build()
+}
+async function visit(create){
+ if(busy)return;
+ const from=current();
+ const state=guestState||{cache:{},custom:[],msg:'',cat:from.group,idx:[...idx],undos:{},paused:reduce.matches};
+ applyState(state);
+ if(create){cat=from.group;idx[cat]=tabs[cat].indexOf(from)}
+ guest=true;recipient=false;closeSheet();await build(false);
+ if(create)pickSlot(-1)
+}
+function backToCard(){
+ if(busy)return;
+ guestState=snapshot();guest=false;recipient=true;closeSheet();applyState(original||packedCard.state);build(false)
+}
+async function systemSend(file){
+ if(!navigator.share||!navigator.canShare?.({files:[file]}))return false;
+ try{await navigator.share({files:[file],title:'Moments'});return true}catch(e){return e.name==='AbortError'}
+}
+async function shareNow(){
+ if(busy||recipient||exporting||target||edit)return;
+ let id=current().id;
+ if(navigator.share&&navigator.canShare){
+ if(sharedFile&&sharedSignature===JSON.stringify(make(current()))&&await systemSend(sharedFile))return;
+ const cv=canvas(1080,1920);draw(cv,make(current()),0,true);
+ const data=bits(cv.toDataURL('image/png').split(',')[1]);
+ if(await systemSend(new File([data],'Moments.png',{type:'image/png'})))return
+ }
+ if(busy||current().id!==id)return;
+ if(guest)return downloads();
+ await receive();toast('好友预览 · 未发送')
+}
+async function sendExport(){
+ if(!sharedFile)return;
+ if(!await systemSend(sharedFile))toast('当前浏览器不支持系统分享，请先下载')
+}
+async function cardURL(blob,id,note){
+ const art=await new Promise((ok,no)=>{let reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=no;reader.readAsDataURL(blob)});
+ const seed=encodeURIComponent(JSON.stringify({id,note})),scripts=[...document.scripts].map(x=>x.outerHTML);
+ const out=new Blob(['<!doctype html><html lang="zh-CN" data-card="',seed,'"><head>',document.head.innerHTML,'</head><body>',pristineMain,'<template id="flat">',art,'</template>',scripts[0],scripts[1],'</body></html>'],{type:'text/html;charset=utf-8'});
+ return URL.createObjectURL(out)
+}
 function measure(){
  let a=stage.getBoundingClientRect();W=Math.min(innerWidth*.755,a.height*.537,490);cy=a.top+a.height/2-innerHeight/2;space=W*1.03;
  items.forEach(r=>{r.node.style.width=W+'px';});position(pos)
@@ -350,6 +426,7 @@ function extend(){
 function stop(){cancelAnimationFrame(frame);Object.values(movies).forEach(v=>v.pause())}
 function run(intro=false){
  stop();let r=items.find(x=>!x.d);if(!r)return;let w=r.w;start=performance.now();
+ if(packedCard&&recipient)return;
  if(paused||edit){draw(r.cv,w,0,true,edit?active:-1);extend();return}
  let mv=[...new Set(w.p.map(p=>movies[p.k]).filter(Boolean))];mv.forEach(v=>{v.currentTime=0;v.loop=true;v.play().catch(()=>{})});
  let last=-100;function tick(t){if(document.hidden||exporting)return;
@@ -365,6 +442,9 @@ async function build(intro=false,direction=0){
  if(stamp!==epoch)return;
  let old=items;items=rows;pos=0;
  rows.forEach(r=>{draw(r.cv,r.w,0,true,edit?active:-1);deck.append(r.node)});
+ if(packedCard&&recipient){
+ const r=items.find(x=>!x.d),a=new Image();a.className='received';a.src=packedCard.art;r.node.append(a);
+ }
  measure();extend();busy=false;
  if(direction&&!reduce.matches){
  let fx={duration:435,easing:'cubic-bezier(.2,.75,.25,1)'};
@@ -470,8 +550,8 @@ function grid(){
  let title=review?'选择贴纸':replacing?(make(t).p[target.j].k?'替换':'填入')+(t.stick?'贴纸':'照片'):t.stick?'制作贴纸':one?'选择照片':'批量填充';
  if(tag)title+=' · '+tag;
  let scroll=$('#grid')?.scrollTop||0;
- let group='<div class="row">'+(review?btn('重选','retryPick()'):btn(icon('photo')+' 本机相册','files()'))+(!one&&!review?btn('试用样片','examples()'):'')+(one?'':btn(n?'清空':review?'全选':'', 'toggleAll()'))+'</div>';
- let tiles='<div id="grid" class="'+(review?'cuts':'')+'">'+arr.map((k,i)=>'<button aria-label="素材 '+(i+1)+'" class="'+(chosen.includes(k)?'chosen':'')+'" style="background-image:url('+M[k]+')" onclick="choose('+i+')">'+(chosen.includes(k)?'<b>'+(chosen.indexOf(k)+1)+'</b>':'')+(movies[k]?'<small>'+(k==='water'?'实况':'视频')+'</small>':anim[k]||k==='cat'?'<small>GIF</small>':'')+'</button>').join('')+'</div>';
+ let group='<div class="row">'+(review?btn('重选','retryPick()'):'<div class="origin">'+btn(icon('photo')+' 相册','files(false)')+(cutMode?'':'<i></i>'+btn('实况','files(true)'))+'</div>')+(!one&&!review?btn('试用样片','examples()'):'')+(one?'':btn(n?'清空':review?'全选':'', 'toggleAll()'))+'</div>';
+ let tiles='<div id="grid" class="'+(review?'cuts':'')+'">'+arr.map((k,i)=>'<button aria-label="素材 '+(i+1)+'" class="'+(liveKeys.has(k)?'live ':'')+(chosen.includes(k)?'chosen':'')+'" style="background-image:url('+M[k]+')" onclick="choose('+i+')">'+(chosen.includes(k)?'<b>'+(chosen.indexOf(k)+1)+'</b>':'')+(movies[k]?'<small>'+(liveKeys.has(k)?'实况':'视频')+'</small>':anim[k]||k==='cat'?'<small>GIF</small>':'')+'</button>').join('')+'</div>';
  let summary=review&&defects?defects+' 项未识别':(!one&&n&&n<L?(t.stick&&review?'按顺序循环填满 '+L+' 格':!cutMode?'按顺序填入前 '+n+' 格，其余保留':''):'');
  let cta=one&&!review?'':action((review?'使用贴纸':t.stick?'抠图':'填充')+(one?'':'　'+n+' / '+L),'accept()');
  modal(title,group+tiles+(summary?'<p class="note">'+summary+'</p>':'')+cta);
@@ -485,11 +565,78 @@ function choose(i){
  if(limit()===1&&!review){chosen=[k];return accept()}
  if(chosen.includes(k))chosen.splice(chosen.indexOf(k),1);else if(chosen.length<limit())chosen.push(k);else return toast('最多 '+limit()+' 项');grid()
 }
-function files(){$('#file').value='';$('#file').multiple=limit()>1;$('#file').click()}
+function files(live=false){
+ liveMode=live&&!cutMode;let f=$('#file');f.value='';f.multiple=liveMode||limit()>1;
+ f.accept=liveMode?'.livp,.heic,.heif,.jpg,.jpeg,.mov,.mp4,.webp':cutMode?'image/*':'image/*,video/mp4,video/webm,video/quicktime,.livp';
+ f.click()
+}
+const isVideo=f=>f.type.startsWith('video/')||/\.(mp4|mov|webm|m4v)$/i.test(f.name);
+const stem=f=>f.name.toLowerCase().replace(/\.[^.]+$/,'');
+function assets(fs){
+ let paired=new Map(),used=new Set();
+ if(!cutMode)for(let photo of fs){
+ if(!/\.(jpe?g|heic|heif)$/i.test(photo.name))continue;
+ let clip=fs.find(v=>v!==photo&&isVideo(v)&&stem(v)===stem(photo)&&!used.has(v));
+ if(clip){paired.set(photo,clip);used.add(clip)}
+ }
+ return fs.map((f,i)=>({file:f,clip:paired.get(f),i:paired.has(f)?Math.min(i,fs.indexOf(paired.get(f))):i})).filter(a=>!used.has(a.file)).sort((a,b)=>a.i-b.i)
+}
+async function transcode(clip){
+ if(clip.size>48*1024*1024)throw Error('文件过大');
+ const ticket=token;
+ let progress=sheet.querySelector('h3');if(progress)progress.textContent='处理实况';
+ const address=URL.createObjectURL(new Blob([D.avCore,'\n',D.avWorker],{type:'text/javascript'}));
+ const worker=new Worker(address),raw=await clip.arrayBuffer(),h264=!!document.createElement('video').canPlayType('video/mp4; codecs="avc1.42E01E"');
+ let cancel;
+ try{
+ const u=await new Promise((resolve,reject)=>{
+ cancel=setInterval(()=>{if(token!==ticket)reject(Error('取消'))},150);
+ worker.onerror=reject;worker.onmessage=({data})=>data.u?resolve(data.u):reject(Error(data.error));
+ const wasm=bits(D.avWasm);worker.postMessage({clip:raw,wasm,h264},[raw,wasm.buffer])
+ });
+ return new File([u],h264?'live.mp4':'live.webm',{type:h264?'video/mp4':'video/webm'})
+ }finally{clearInterval(cancel);worker.terminate();URL.revokeObjectURL(address)}
+}
+async function readLive(photo,clip){
+ if(!clip){
+ const buf=await photo.arrayBuffer();
+ if(/\.livp$/i.test(photo.name)){
+ const pair=await motionParser.appleStrategy.parse(buf);photo=pair.image;clip=pair.video
+ }else{
+ let start=motionParser.findVideoStart(buf);
+ if(start<=0)return null;
+ clip=(await motionParser.androidStrategy.parse(buf)).video;photo=photo.slice(0,start,photo.type)
+ }
+ }else{
+ const identifiers=async f=>new Set(new TextDecoder('latin1').decode(await f.arrayBuffer()).toLowerCase().match(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/g)||[]);
+ let [a,b]=await Promise.all([identifiers(photo),identifiers(clip)]);
+ if(a.size&&b.size&&![...a].some(u=>b.has(u)))throw Error('配对标识不一致')
+ }
+ if(!clip)throw Error('未获取运动片段');
+ let key;
+ try{key=await importFile(new File([clip],'motion.mov',{type:clip.type||'video/quicktime'}))}
+ catch{key=await importFile(await transcode(clip))}
+ 
+ if(photo){
+ const still=URL.createObjectURL(photo);
+ try{let a=new Image();a.src=still;await a.decode();M[key]=still;imgs[key]=a}
+ catch{URL.revokeObjectURL(still)}
+ }
+ liveKeys.add(key);return key
+}
+async function mediaEntry({file:f,clip},wantLive){
+ if(cutMode&&(isVideo(f)||/\.livp$/i.test(f.name)))throw Error('实况贴纸暂未开放');
+ if(!cutMode&&(clip||/\.livp$/i.test(f.name)||/\.(jpe?g|heic|heif|webp)$/i.test(f.name))){
+ const k=await readLive(f,clip);if(k)return k
+ }
+ if(wantLive)throw Error('缺少实况配对');
+ return importFile(f)
+}
 async function importFile(f){
  let k=URL.createObjectURL(f);M[k]=k;
- if(f.type.startsWith('video/')){
- let v=movie(k,k);await new Promise((resolve,reject)=>{v.onloadeddata=resolve;v.onerror=reject;setTimeout(reject,10000)});
+ if(isVideo(f)){
+ let v=movie(k,k);try{await new Promise((resolve,reject)=>{let timer=setTimeout(reject,9000);v.onloadeddata=()=>{clearTimeout(timer);resolve()};v.onerror=()=>{clearTimeout(timer);reject()}})}
+ catch{delete movies[k];delete M[k];URL.revokeObjectURL(k);throw Error('浏览器无法播放')}
  let cv=canvas(v.videoWidth,v.videoHeight);cv.getContext('2d').drawImage(v,0,0);M[k]=cv.toDataURL('image/jpeg',.92)
  }else if(f.type==='image/gif'){await gif(k);stickKeys.add(k)}
  else{
@@ -500,11 +647,19 @@ async function importFile(f){
  await load(k);return k
 }
 $('#file').onchange=async e=>{
- let fs=[...e.target.files];if(!fs.length)return;
- if(fs.length>limit())return toast('最多 '+limit()+' 个素材');
- let tk=++token,added=[];modal('导入','<progress></progress>');
- for(let f of fs){try{added.push(await importFile(f))}catch{}if(tk!==token)return;sheet.querySelector('progress').value=added.length/fs.length}
- custom.unshift(...added);keys.unshift(...added);chosen=limit()===1?added:[...added,...chosen].slice(0,limit());if(limit()===1&&added.length)return accept();grid();if(added.length<fs.length)toast('未读出的素材已跳过')
+ const fs=[...e.target.files],wantLive=liveMode;liveMode=false;if(!fs.length||!target)return;
+ let entries=assets(fs);
+ if(entries.length>limit())return toast('最多 '+limit()+' 个素材');
+ let tk=++token,added=[],failures=[];
+ modal('导入','<progress></progress>');
+ for(let entry of entries){
+ try{added.push(await mediaEntry(entry,wantLive))}catch(err){failures.push(err.message)}
+ if(tk!==token)return;sheet.querySelector('progress').value=(added.length+failures.length)/entries.length
+ }
+ custom.unshift(...added);keys.unshift(...added);
+ if(added.length)chosen=limit()===1?added:[...added,...chosen].slice(0,limit());
+ if(limit()===1&&added.length){await accept();return}
+ grid();if(failures.length)toast(wantLive||entries.some(e=>e.clip||/\.livp$/i.test(e.file.name))?'请选可播放的实况文件，或同名照片与 MOV':'有素材未读出，已保留其余选择')
 };
 async function predict(p){
  if(!segmentation){
@@ -565,10 +720,10 @@ async function accept(){
  for(let r of items)if(r.d&&r.w===w)draw(r.cv,w,0,true);
  if(!edit)notice(dest.j>=0||a.length===1&&!t.stick?'已替换':'已填充')
 }
-function downloads(){if(!available())return;modal('导出',opt('图片<small>PNG　1080 × 1920</small>',"save('png')")+opt('动图<small>GIF　450 × 800</small>',"save('gif')")+(window.MediaRecorder?opt('视频<small>720 × 1280</small>',"save('video')"):'')+opt('好友预览<small>仅本机</small>','receive()'))}
+function downloads(){if(!available())return;modal('导出',opt('图片<small>PNG　1080 × 1920</small>',"save('png')")+opt('动图<small>GIF　450 × 800</small>',"save('gif')")+opt('互动作品<small>离线 HTML · 含模板</small>',"save('card')")+(window.MediaRecorder?opt('视频<small>720 × 1280</small>',"save('video')"):'')+opt('好友预览<small>仅本机</small>','receive()'))}
 function seek(v,s){return new Promise(ok=>{if(!v.duration||Math.abs(v.currentTime-s%v.duration)<.002)return ok();v.onseeked=ok;v.currentTime=s%v.duration;setTimeout(ok,900)})}
 async function save(type){
- if(exporting)return;let tk=++token,worker,rec,stream,blob,ext=type;
+ if(exporting)return;const portable=type==='card';if(portable)type='gif';let tk=++token,worker,rec,stream,blob,ext=type;
  let w=clone(make(current())),vid=[...new Set(w.p.map(p=>movies[p.k]).filter(Boolean))],W=type==='gif'?450:type==='png'?1080:720,cv=canvas(W,W*16/9),c=cv.getContext('2d',{willReadFrequently:true});
  exporting=true;stop();modal('生成中','<progress value="0" max="1"></progress><p id="pct">0%</p>');
  const report=k=>{sheet.querySelector('progress').value=k;$('#pct').textContent=Math.round(100*k)+'%'};
@@ -576,7 +731,7 @@ async function save(type){
  if(type==='png'){draw(cv,w,0,true);blob=await new Promise(ok=>cv.toBlob(ok))}
  else if(type==='gif'){
  worker=new Worker(URL.createObjectURL(new Blob([D.worker],{type:'text/javascript'})));
- let N=50,delay=80;
+ exportingFrame=true;let N=50,delay=80;
  for(let f=0;f<N;f++){
  if(token!==tk)return;
  await Promise.all(vid.map(v=>seek(v,f*delay/1000)));
@@ -594,10 +749,20 @@ async function save(type){
  rec.stop();await done;blob=new Blob(parts,{type:mimeType})
  }
  if(token!==tk)return;
- if(!blob?.size)throw Error();let url=URL.createObjectURL(blob);
- modal('已生成 · '+ext.toUpperCase(),'<div style="text-align:center;margin:12px">'+(type==='video'?'<video style="max-height:42dvh;max-width:100%" loop autoplay muted playsinline src="'+url+'"></video>':'<img style="height:42dvh;border-radius:15px" src="'+url+'">')+'</div><a class="primary" href="'+url+'" download="Moments.'+ext+'">下载　'+(blob.size/1048576).toFixed(1)+' MB</a>')
+ if(!blob?.size)throw Error();
+ if(portable){
+ let href=await cardURL(blob,w.id,msg);if(tk!==token)return;
+ modal('互动作品','<p>打开文件即可看作品、做同款或浏览全部模板。包含离线模板库，仅供内部体验。</p><a class="primary" download="Moments-Card.html" href="'+href+'">下载作品</a>');return
+ }
+ sharedSignature=JSON.stringify(w);sharedFile=new File([blob],'Moments.'+ext,{type:blob.type.split(';')[0]});let url=URL.createObjectURL(blob);
+ modal('已生成 · '+ext.toUpperCase(),'<div style="text-align:center;margin:12px">'+(type==='video'?'<video style="max-height:42dvh;max-width:100%" loop autoplay muted playsinline src="'+url+'"></video>':'<img style="height:42dvh;border-radius:15px" src="'+url+'">')+'</div><a class="primary" href="'+url+'" download="Moments.'+ext+'">下载　'+(blob.size/1048576).toFixed(1)+' MB</a>'+(navigator.canShare?.({files:[sharedFile]})?action('分享','sendExport()'):''))
  }catch(e){console.error(e);if(tk===token)modal('导出未完成','<p>作品已保留，可切换格式重试。</p>'+action('重试','downloads()'))}
- finally{worker?.terminate();if(rec?.state==='recording')rec.stop();stream?.getTracks().forEach(t=>t.stop());exporting=false;run()}
+ finally{exportingFrame=false;worker?.terminate();if(rec?.state==='recording')rec.stop();stream?.getTracks().forEach(t=>t.stop());exporting=false;run()}
+}
+if(launchCard){
+ const {id,note}=JSON.parse(decodeURIComponent(launchCard));let t=templates[id];
+ cat=t.group;idx[cat]=tabs[cat].indexOf(t);msg=note;recipient=true;
+ packedCard={art:$('#flat').content.textContent,state:snapshot()};$('#flat').remove()
 }
 Promise.all(Object.entries(D.fonts).map(async([k,u])=>document.fonts.add(await new FontFace(k,'url('+u+')').load()))).finally(()=>build());
 </script></html>

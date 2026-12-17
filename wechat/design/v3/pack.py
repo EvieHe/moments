@@ -46,5 +46,11 @@ def bundle(s):
 D['worker']=bundle("import {GIFEncoder,quantize,applyPalette} from 'gifenc';"+(d/'encode.js').read_text())
 lib=bundle("import {parseGIF,decompressFrames} from 'gifuct-js';window.gifTools={parseGIF,decompressFrames}")
 D['sources']['calendar']=hashlib.sha256(r.encode()).hexdigest()
+parser=subprocess.check_output(['node_modules/.bin/esbuild','--bundle','--minify','--format=iife'],input=b'import {appleStrategy} from "./pairs/src/parser/apple.js";import {androidStrategy,findVideoStart} from "./pairs/src/parser/android.js";window.motionParser={appleStrategy,androidStrategy,findVideoStart}').decode()
+lib+=';\n/*'+P('pairs/LICENSE').read_text()+'*/\n'+parser
+import gzip,base64,json
+av=P('av33/package/dist/umd')
+data={'avWorker':(d/'live-worker.js').read_text(),'avCore':(av/'ffmpeg-core.js').read_text(),'avWasm':base64.b64encode(gzip.compress((av/'ffmpeg-core.wasm').read_bytes(),4)).decode()}
+D.update(data)
 out=(d/'index.html').read_text().replace('/*LIB*/',lib).replace('/*ASSETS*/null',json.dumps(D,ensure_ascii=False,separators=(',',':')).replace('</','<\\/'))
-P('Moments-V3.2.html').write_text(out)
+P('Moments-V3.3.html').write_text(out)
