@@ -2,6 +2,190 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 49986714226,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-17T06:21:50Z",
+      "source": "6ddda9a204fe3537e0a3cbaf5db62c6783e1253f",
+      "safety": {
+        "native": "cancelled",
+        "device": "success",
+        "release": "success"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 49972252787,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [
+        {
+          "id": 154033444853,
+          "name": "Release cold-start smoke",
+          "conclusion": "failure"
+        },
+        {
+          "id": 154046822702,
+          "name": "Test (ui-3)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 154046822743,
+          "name": "Test (ui-0)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-17T05:49:59Z",
+      "source": "4f5718aab84b2b71e1fef913735c9c0bf0cd8ea2",
+      "safety": {
+        "native": "success",
+        "device": "success",
+        "release": "failure"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 49973652141,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-17T04:12:27Z",
+      "source": "6fb396bddd736ec042c4bea949b1a93614b6ba5f",
+      "safety": {
+        "native": "skipped",
+        "device": "skipped",
+        "release": "skipped"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 49967348907,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-17T04:02:04Z",
+      "source": "dd6765ae73e0e898f2a4347f5cf989261f6d517d",
+      "safety": {
+        "native": "success",
+        "device": "success",
+        "release": "cancelled"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 49962701879,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-17T03:25:16Z",
+      "source": "379d4cf483e1faa6ea9c5fd6571710c3df68c745",
+      "safety": {
+        "native": "cancelled",
+        "device": "success",
+        "release": "cancelled"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 49936644434,
+      "attempt": 2,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [
+        {
+          "id": 153952958573,
+          "name": "Test (ui-3)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-17T02:23:57Z",
+      "source": "f656d8f00bc68d640484cabcb95d67fbe7e424e9",
+      "safety": {
+        "native": "success",
+        "device": "success",
+        "release": "success"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 49933575358,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-17T00:00:22Z",
+      "source": "7522702b803b10707f4307a1cc3ecfa98fe5601d",
+      "safety": {
+        "native": "cancelled",
+        "device": "cancelled",
+        "release": "cancelled"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 49932896417,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-16T23:40:54Z",
+      "source": "5bb13e62dffe0ba4f9354cd5ebe1251a7ec0ea2e",
+      "safety": {
+        "native": "cancelled",
+        "device": "cancelled",
+        "release": "cancelled"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 49916645479,
+      "attempt": 2,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [
+        {
+          "id": 153877399790,
+          "name": "Test (ui-0)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-16T23:34:44Z",
+      "source": "b4ec8034462a6140353e592d3f9f0e67197f9753",
+      "safety": {
+        "native": "success",
+        "device": "success",
+        "release": "success"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 49896273182,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 153786437423,
+          "name": "Test (ui-0)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-16T22:03:13Z",
+      "source": "02f9ee9c41b92a7434c3aa5680abe0a52480135f",
+      "safety": {
+        "native": "success",
+        "device": "cancelled",
+        "release": "cancelled"
+      },
+      "full_gate": false
+    },
+    {
       "run": 49242540110,
       "attempt": 1,
       "source": "542ca05b8bc848308a729edc5533608b2a5dd068",
@@ -437,5 +621,516 @@
       "failed_jobs": [],
       "completed_at": "2026-12-13T21:38:11Z"
     }
-  ]
+  ],
+  "release_receipts": [
+    {
+      "run": 50000670191,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 154126016166,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-17T07:41:54Z",
+      "source": "841cdfed2d9e3a1d39979e2beb75bd414ab4b746",
+      "request_sha": "2f87473a0116f661da7ec81d9a5a12a3af56881f",
+      "ci_run": 50000626277,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "82.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49986761697,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 154080663057,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-17T06:20:47Z",
+      "source": "6ddda9a204fe3537e0a3cbaf5db62c6783e1253f",
+      "request_sha": "74edbbeaf693841c0f961f82f6a39611b638b969",
+      "ci_run": 49986714226,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "81.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49972308085,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-17T04:54:12Z",
+      "source": "4f5718aab84b2b71e1fef913735c9c0bf0cd8ea2",
+      "request_sha": "5f7b0501edbb5769b086a7116294e11881cdf02b",
+      "ci_run": 49972252787,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "80.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49937293509,
+      "attempt": 2,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-17T01:02:56Z",
+      "source": "f656d8f00bc68d640484cabcb95d67fbe7e424e9",
+      "request_sha": "742dd59347cd52d66f6340a9ca38adce9a788861",
+      "ci_run": 49936644434,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "79.2",
+      "uploaded": true,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49933756966,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 153904008797,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-16T23:59:13Z",
+      "source": "7522702b803b10707f4307a1cc3ecfa98fe5601d",
+      "request_sha": "d963311e96085cf00e82fc9dd6a20dfa86e08d9b",
+      "ci_run": 49933575358,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "78.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49933650425,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 153903451056,
+          "name": "Check Apple app record without a Mac",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-16T23:39:28Z",
+      "source": "7522702b803b10707f4307a1cc3ecfa98fe5601d",
+      "request_sha": "d10bac619943e73f2bc10b6c53e94bba4cae5c04",
+      "ci_run": 49933582971,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "77.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49521458162,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 152461890068,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-15T11:05:41Z",
+      "source": "5adb04f9dbcaade851b0e6f4e51091564a3031ab",
+      "request_sha": "1a90cfdb188c711d1d7354ace08bb3df4be38068",
+      "ci_run": 49521406850,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "76.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49423383690,
+      "attempt": 2,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-15T01:08:56Z",
+      "source": "4103b77e112c755a9729fc266124d7e38b98711b",
+      "request_sha": "40cc1914b805bfa5f69de19de58b207e62917f4d",
+      "ci_run": 49423311035,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "75.2",
+      "uploaded": true,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49272085522,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [
+        {
+          "id": 151616404636,
+          "name": "Publish exact TestFlight update notes",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-14T11:51:54Z",
+      "source": "6df8db645eb0ccbc23eeeb3a48e2680165a2fa6f",
+      "request_sha": "45c3ea2ab79a05d83f7d8c66022fe1c9ca71e3bb",
+      "ci_run": 49271972382,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "74.1",
+      "uploaded": true,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49254301983,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 151532239565,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-14T10:13:04Z",
+      "source": "9e72a5545f32cefc62fe09c5ae43c42fd2a5be99",
+      "request_sha": "f540af2c60a40dbc7388fd0a562817afaf8e3ddf",
+      "ci_run": 49254175130,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "73.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49252941413,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-14T09:27:33Z",
+      "source": "e068299b91aebecc002efd57000c7b5bbbfb10e8",
+      "request_sha": "e2c1536a1c971051081aecea921bfcfbe2ee523d",
+      "ci_run": 49252846488,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "72.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49242806970,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 151509807812,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-14T09:16:52Z",
+      "source": "542ca05b8bc848308a729edc5533608b2a5dd068",
+      "request_sha": "4e8f4bb40c68cee22ecb6a317fe39ca184d817f7",
+      "ci_run": 49242540110,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "71.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49241087420,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 151487821066,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-14T08:48:40Z",
+      "source": "bb5b6c5bdf6bbcaf4069071860968b168d30f8c2",
+      "request_sha": "e85dcf48cf1c209534591135a170e90e48e23562",
+      "ci_run": 49240943466,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "70.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49237057133,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 151474429355,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-14T08:07:28Z",
+      "source": "897079ca50b3fd862e6dbc74fc655a604bd8b952",
+      "request_sha": "f56b233a60ca9c8aeea72d98fd07685b4662a2bb",
+      "ci_run": 49236723782,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "69.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49234154619,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-14T07:36:08Z",
+      "source": "cfc5d5eddc6a7c98687b829e02f0ac03020557ce",
+      "request_sha": "7d43989d038279ef8437d9090f99db4e0f009915",
+      "ci_run": 49224207715,
+      "stage": "first_green",
+      "requested_async": false,
+      "build": "68.1",
+      "uploaded": true,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49224288233,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-14T06:35:37Z",
+      "source": "cfc5d5eddc6a7c98687b829e02f0ac03020557ce",
+      "request_sha": "324d8ddb074ad4b8549a659cd345a30266b362f7",
+      "ci_run": 49224207715,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "67.1",
+      "uploaded": true,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49209792110,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-14T04:44:45Z",
+      "source": "843a266dc1a3d41a3365f97c9b55087e1df8aa86",
+      "request_sha": "4d88c47a72c17644be62a39c6b67536b120cc2ff",
+      "ci_run": 49209761340,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "66.1",
+      "uploaded": true,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49207890617,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 151380518499,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-14T04:00:48Z",
+      "source": "242b222e90a73dd2a4df724f3b5ee76e31c2b60d",
+      "request_sha": "1239072bf67a4c0b05d793b683441fba33f60d1d",
+      "ci_run": 49207842212,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "64.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49077944715,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-13T06:56:14Z",
+      "source": "b64d83ceff07a582487b9a0ffda61021a2dba8ca",
+      "request_sha": "3c1f0a6303e0710d820ac002ddd0c6a206a7e4b8",
+      "ci_run": 49074591183,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "56.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49065683892,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-13T04:34:36Z",
+      "source": "777cbc335e136bb4f973895b8a27faf56c4a471b",
+      "request_sha": "e6cbe37dcedcc4a697f23eb9af34c0efc1a30212",
+      "ci_run": 49065658080,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "54.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49065053494,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-13T04:15:54Z",
+      "source": "ace20fa0fd1d10c80e7db605f499fa7711eda57e",
+      "request_sha": "d0921179ac8fd8649aa7362168dfa4c83d8d9eac",
+      "ci_run": 49065022708,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "53.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49060831992,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-13T03:37:55Z",
+      "source": "e112be445b9ef753a614f834508e088c4597ef2e",
+      "request_sha": "ed07a8b47f05f388aa9f5af616f80036aa472e30",
+      "ci_run": 49060788462,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "52.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49015789564,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-12T19:42:35Z",
+      "source": "647ddb9b692ab652d2ed6c76fd4e7bf5ba40444d",
+      "request_sha": "1a0dcaa8ce3e14b466f26c99a15cd676bfc64ca3",
+      "ci_run": 49015748595,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "50.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49007879024,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-12T18:24:30Z",
+      "source": "ee38f99ec8227f26688a9eb6b9d6a47db6dba0ae",
+      "request_sha": "7d1ec328d5476b2a36e3e20ad1d60dc39dd36ad3",
+      "ci_run": 49007668993,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "49.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49004396664,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-12T17:59:35Z",
+      "source": "099e5ef8bdf7eaf5068f0a1a647e11a2caba3c79",
+      "request_sha": "6f409fc87f46308a2613af53bc9155700ca7f1c4",
+      "ci_run": 49003979505,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "48.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
+      "run": 49003763706,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-12T17:33:02Z",
+      "source": "a27daaba0067415808af301ce88bc6385a8b6f23",
+      "request_sha": "eddaadf98008e0a41011d3c0a3d41e73426e17eb",
+      "ci_run": 49003543919,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "47.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    }
+  ],
+  "green_upgrades": []
 }
