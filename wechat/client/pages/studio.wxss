@@ -64,3 +64,12 @@ input{padding:12px;background:#eeebe3;border-radius:12px;margin:12px 0}
 .footer .round image{width:22px;height:22px}
 .footer .edit-item{display:flex;align-items:center;justify-content:center;flex:1 1 0;min-width:0;height:36px;font-size:14px}
 .footer .edit-item+.edit-item{border-left:1px solid #20170820}
+
+/* Picker owns a single inner scroll region; action row stays visible. */
+.picking .sheet{overflow:hidden}
+.tools{gap:12px;flex-wrap:wrap}
+.tools button{font-size:13px}
+.empty-pool{height:85px;display:flex;align-items:center;justify-content:center;color:#716d65;font-size:14px;background:#eeebe3;border-radius:9px}
+.repeat-row{height:30px;display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#716d65}
+.repeat-check{width:18px;height:18px;border:1px solid #9c9e91;border-radius:5px;text-align:center;line-height:16px}
+.repeat-check.on{color:white;background:#56795e;border-color:#56795e}

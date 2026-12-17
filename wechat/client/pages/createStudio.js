@@ -16,7 +16,7 @@ module.exports = function createStudio(){return {
  ...require('./surfaces'),
  onHide(){this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
  onShow(){this.hidden=false;if(this.rows){if(this.incoming&&this.data.inbox)this.refreshRemote();else this.play();this.poll(0)}},
- onUnload(){this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
+ onUnload(){this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);clearTimeout(this.previewTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
  onResize(){if(this.rows){this.measure();this.arrange()}},
  sync(){
   const s=this.s,t=S.current(s),idx=s.index[s.cat],wall=1-this.data.wall
@@ -29,10 +29,11 @@ module.exports = function createStudio(){return {
   this.noticeTimer=setTimeout(()=>this.setData({notice:''}),3100)
  },
  close(){
-  if(this.exporting&&this.data.title==='提交审核')return
-  this.ticket++;this.previewId++;this.processing=false
+  if(this.exporting&&this.exportCommitted)return
+  const wasPicker=this.data.picker
+  this.ticket++;this.previewId++;this.processing=false;clearTimeout(this.previewTimer)
   this.setData({sheet:'',picker:false,mark:'',hint:'',tiles:[]})
-  this.arrange(0,310);this.play()
+  this.arrange(0,310);if(wasPicker&&!this.exporting&&this.center()?.media)this.paint();this.play()
  },
  menu(title,items,hint=''){
   this.setData({sheet:'menu',title,actions:items.filter(Boolean).map(([id,text,sub=''])=>({id,text,sub})),hint})
@@ -102,30 +103,33 @@ module.exports = function createStudio(){return {
   if(this.lastGif)try{wx.getFileSystemManager().unlinkSync(this.lastGif)}catch{}
   this.lastGif=null
   const w=S.copy(this.center().w),tk=++this.ticket
-  this.stop();this.exporting=true
-  this.setData({sheet:'progress',title:'生成中',percent:0})
+  this.stop();this.exporting=true;this.exportCommitted=false
+  this.setData({sheet:'progress',title:'生成中',exportCommitted:false,percent:0,phase:'准备素材'})
   try{
    if(type==='mp4'||type==='png')await M.privacy()
    await this.mountExport(type==='mp4'||type==='publish')
    if(tk!==this.ticket)return
-   const filePath=await require('../media/output').output(this,w,type==='publish'?'mp4':type,percent=>this.setData({percent}),()=>this.ticket===tk)
+   const filePath=await require('../media/output').output(this,w,type==='publish'?'mp4':type,(percent,phase)=>{if(tk===this.ticket)this.setData({percent,phase})},()=>this.ticket===tk)
    if(tk!==this.ticket)return
-   if(type==='publish'){this.setData({title:'提交审核'});return await this.upload(filePath,w)}
+   this.exportCommitted=true;this.setData({exportCommitted:true})
+   if(type==='publish'){this.setData({title:'提交审核',phase:'上传及提交审核',percent:95});return await this.upload(filePath,w)}
    if(type==='gif'){
     this.lastGif=filePath
+    this.setData({phase:'等待系统分享',percent:95})
     await M.call('showShareImageMenu',{path:filePath});return
    }
+   this.setData({phase:'写入相册',percent:95})
    await M.call(type==='mp4'?'saveVideoToPhotosAlbum':'saveImageToPhotosAlbum',{filePath})
-   this.toast('已保存到相册')
+   if(tk===this.ticket){this.setData({percent:100,phase:'保存完成'});this.toast('已保存到相册')}
   }catch(e){
    if(tk===this.ticket){
     if(type==='gif'&&this.lastGif)wx.previewImage({urls:[this.lastGif]})
     else this.toast(e.message||'保存失败，请检查相册权限')
    }
   }finally{
-   this.output=this.encoder=null;this.exporting=false
+   this.output=this.encoder=null;this.exporting=false;this.exportCommitted=false
    if(!this.dead){
-    this.setData({renderOutput:false,renderVideo:false})
+    this.setData({renderOutput:false,renderVideo:false,exportCommitted:false})
     if(tk===this.ticket)this.close();else this.play()
    }
   }

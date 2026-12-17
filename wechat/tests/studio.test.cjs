@@ -38,6 +38,7 @@ test('page controllers: 9+9+9+3 imports, independent draft, cut review, editing,
  p.output=cv(1,1)
  t.after(()=>p.onUnload())
  await p.build();assert(!p.data.broken)
+ p.pick();assert.equal(p.keys.length,0);p.toggleSamples();assert(p.keys.length>0);p.toggleSamples();assert.equal(p.keys.length,0);p.close()
  S.focus(p.s,10);await p.build();p.pick();await p.album();await p.album();await p.album();await p.album()
  assert.equal(p.s.pool.length,30);assert.equal(p.chosen.length,30)
  await p.accept();await p.build();assert.equal(S.summary(p.s,p.center().w).sample,0)

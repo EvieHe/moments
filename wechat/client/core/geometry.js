@@ -57,11 +57,11 @@ function orderFor(t){
  const b=boxes(t.id),indices=t.keys.map((_,i)=>i);
  return t.id===1?indices.sort((a,z)=>b[a].y-b[z].y):indices
 }
-function assignment(w,t,a,j){
+function assignment(w,t,a,j,{repeat=false}={}){
  const result=copy(w);
  if(!a.length)return result;
  if(j>=0)result.p[j]=fresh(a[0]);
- else orderFor(t).forEach((slot,i)=>{if(i<a.length||t.stick)result.p[slot]=fresh(a[i%a.length])});
+ else orderFor(t).forEach((slot,i)=>{if(i<a.length||repeat&&t.stick)result.p[slot]=fresh(a[i%a.length])});
  return result
 }
 

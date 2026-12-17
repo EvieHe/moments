@@ -6,14 +6,14 @@ module.exports={
  openPicker(j){
   if(this.busy||this.exporting)return
   this.stop();this.ticket++
-  this.target=j;this.chosen=[];this.review=null;this.rejected=0
+  this.target=j;this.chosen=[];this.review=null;this.beforeCut=[];this.rejected=0;this.sampleMode=false;this.repeatFill=false
   this.grid()
  },
  grid(){
   const t=S.current(this.s),one=this.target>=0||t.keys.length===1,limit=one?1:t.keys.length
   const selected=this.chosen.length,review=!!this.review
   const swap=this.data.sheet==='swap'
-  const keys=swap?this.center().w.p.map(p=>p.k):this.review||[...new Set([...this.s.pool,'frost',...(t.stick?['c1','c2','c3']:[]),...t.keys,...samples])].filter(k=>!t.stick||!this.s.assets[k]?.video)
+  const keys=swap?this.center().w.p.map(p=>p.k):this.review||(this.sampleMode?[...new Set([...t.keys,...(t.stick?['c1','c2','c3','cat','frost']:['frost',...samples])])]:this.s.pool).filter(k=>!t.stick||!this.s.assets[k]?.video)
   this.keys=keys
   const tiles=keys.map((k,i)=>({key:k+'-'+i,src:M.source(this.s,k),tag:k==='frost'?'光效':k==='cat'?'GIF':this.s.assets[k]?.tag||'',order:swap?i+1:this.chosen.indexOf(k)+1}))
   let title=swap?'换位':review?'选择贴纸':this.target>=0?'替换'+(t.stick?'贴纸':'照片'):t.stick?'制作贴纸':one?'选择照片':'批量填充'
@@ -24,15 +24,21 @@ module.exports={
    const a=G.boxes(t.id)[this.target],p=this.center().w.p[this.target],st=t.stick
    mark='left:'+((a.x+(st?p.x:0))/6)+'%;top:'+((a.y+G.Y+(st?p.y:0))*100/G.H)+'%;width:'+a.w*(st?p.z:1)/6+'%;height:'+a.h*(st?p.z:1)*100/G.H+'%;transform:translate(-50%,-50%) rotate('+(a.angle||0)+'deg)'
   }
-  if(selected&&selected<limit)hint+=' '+(t.stick?'按顺序循环填满 '+limit+' 格':'按顺序填入前 '+selected+' 格，其余保留')
-  const gridH=Math.min(this.height*.266,Math.ceil(keys.length/4)*((this.width-38)/4+2))
-  this.sheetH=gridH+this.bottom+64+(swap?0:42)+(one&&!review||swap?0:53)+(hint?31:0)
-  this.setData({sheet:swap?'swap':'pick',picker:true,title,tiles,gridH,selected,limit,review,mark,hint})
-  this.arrange(0,320);this.preview()
+  if(selected&&selected<limit)hint+=' '+(t.stick&&this.repeatFill?'循环填满 '+limit+' 格':'按顺序填入 '+selected+' 格，其余保留')
+  if(!review&&!swap)hint+=(hint?' · ':'')+(this.sampleMode?'示例素材，不计入素材池':this.s.pool.length+'/30 · 长按移出')
+  const gridH=Math.max(85,Math.min(this.height*.266,Math.ceil(keys.length/4)*((Math.min(this.width,490)-38)/4+5)))
+  const canRepeat=!swap&&t.stick&&limit>1
+  const sheetH=gridH+this.bottom+64+(swap?0:42)+(one&&!review||swap?0:53)+(hint?31:0)+(canRepeat?30:0)
+  const resize=!this.data.picker||this.sheetH!==sheetH
+  this.sheetH=sheetH
+  this.setData({sheet:swap?'swap':'pick',picker:true,title,tiles,gridH,selected,limit,review,mark,hint,sampleMode:!!this.sampleMode,canRepeat,repeatFill:!!this.repeatFill,poolCount:this.s.pool.length})
+  if(resize)this.arrange(0,320)
+  clearTimeout(this.previewTimer);this.previewId++
+  if(!swap)this.previewTimer=setTimeout(()=>this.preview(),70)
  },
  async preview(){
-  const v=++this.previewId,r=this.center(),w=S.assign(r.w,this.chosen,this.target)
-  if(this.data.stick&&!this.review)return
+  const v=++this.previewId,r=this.center(),w=S.assign(r.w,this.chosen,this.target,{repeat:this.repeatFill})
+  if(this.data.stick&&!this.review&&this.chosen.length)return
   try{
    const m=await this.store.prepare(r.cv,this.s,w)
    if(v===this.previewId&&this.data.picker)drawPreview(r.cv,w,m)
@@ -41,6 +47,7 @@ module.exports={
  choose(e){
   if(this.processing||!this.data.picker)return
   const i=+e.currentTarget.dataset.i,k=this.keys[i]
+  if(!k)return
   if(this.data.sheet==='swap'){
    const a=this.center().w.p,j=this.data.active
    ;[a[i],a[j]]=[a[j],a[i]]
@@ -53,9 +60,24 @@ module.exports={
   else return this.toast('最多 '+this.data.limit+' 项')
   this.grid()
  },
- retryPick(){this.chosen=[];this.review=null;this.rejected=0;this.grid()},
- clearPick(){this.chosen=this.chosen.length?[]:(this.review||[]).slice(0,this.data.limit);this.grid()},
- examples(){const t=S.current(this.s);this.chosen=S.orderFor(t).map(i=>t.keys[i]);this.grid()},
+ retryPick(){this.review=null;this.chosen=(this.beforeCut||[]).filter(k=>this.s.pool.includes(k)||this.sampleMode);this.rejected=0;this.grid()},
+ toggleSamples(){if(this.processing||this.review)return;this.sampleMode=!this.sampleMode;this.chosen=[];this.grid()},
+ toggleRepeat(){if(this.processing||!this.data.canRepeat)return;this.repeatFill=!this.repeatFill;this.grid()},
+ async removePool(e){
+  if(this.processing||this.review||this.sampleMode||this.data.sheet!=='pick')return
+  const key=this.keys[+e.currentTarget.dataset.i]
+  if(!this.s.pool.includes(key))return
+  const ticket=this.ticket
+  this.processing=true
+  try{
+   const r=await M.call('showModal',{title:'移出素材池？',content:'已生成的模板草稿不受影响。',confirmText:'移出'})
+   if(ticket!==this.ticket||!r.confirm)return
+   S.removeFromPool(this.s,key)
+   this.chosen=this.chosen.filter(k=>k!==key);this.grid()
+  }catch(e){if(ticket===this.ticket)this.toast('未能移出素材')}finally{if(ticket===this.ticket)this.processing=false}
+ },
+ clearPick(){this.chosen=this.chosen.length?[]:(this.review||this.keys||[]).slice(0,this.data.limit);this.grid()},
+ examples(){const t=S.current(this.s);this.sampleMode=true;this.chosen=S.orderFor(t).map(i=>t.keys[i]);this.grid()},
  album(){return this.importFiles(false)},
  live(){return this.importFiles(true)},
  async pair(){
@@ -67,7 +89,7 @@ module.exports={
    if(tk!==this.ticket)return
    const a=await M.ingest(entry,'u'+(++this.serial),true)
    if(tk!==this.ticket)return
-   S.append(this.s,[a]);this.chosen=[...this.chosen,a.key].slice(-this.data.limit)
+   S.append(this.s,[a]);if(this.sampleMode)this.chosen=[];this.sampleMode=false;this.chosen=[...this.chosen,a.key].slice(-this.data.limit)
    this.processing=false
    if(this.data.limit===1)return this.accept()
    this.grid()
@@ -102,6 +124,7 @@ module.exports={
     if(tk===this.ticket&&result.confirm){this.processing=false;return this.pair()}
     return
    }
+   if(added.length&&this.sampleMode){this.sampleMode=false;this.chosen=[]}
    this.chosen=[...this.chosen,...added.map(x=>x.key)].slice(0,this.data.limit)
    if(added.length&&this.data.limit===1){this.chosen=[added[0].key];this.processing=false;return this.accept()}
    this.grid()
@@ -119,6 +142,7 @@ module.exports={
  },
  async extract(){
   const batch=this.chosen.slice(),tk=++this.ticket,keys=[],session=this.s
+  this.beforeCut=batch
   this.processing=true;this.rejected=0
   for(const k of batch){
    this.setData({title:'本机抠图 · '+(keys.length+this.rejected+1)+' / '+batch.length})
@@ -133,16 +157,17 @@ module.exports={
  async accept(){
   if(!this.chosen.length||this.processing)return
   if(this.data.stick&&!this.review)return this.extract()
-  const r=this.center(),w=S.assign(r.w,this.chosen,this.target),tk=++this.ticket
-  this.processing=true
+  const r=this.center(),w=S.assign(r.w,this.chosen,this.target,{repeat:this.repeatFill}),tk=++this.ticket
+  this.processing=true;this.previewId++;clearTimeout(this.previewTimer)
   try{
    const media=await this.store.prepare(r.cv,this.s,w,false,true)
    if(tk!==this.ticket)return
    this.previewId++
+   this.paint({...r,w,media})
    if(!this.data.editing)S.apply(this.s,w)
    r.w=w;r.media=media
    this.close()
-   if(!this.data.editing){this.toast('已填充',true);this.build(true)}
+   if(!this.data.editing){this.checkReady();this.toast('已填充',true)}
   }catch(e){if(tk===this.ticket)this.toast(e.message)}
   finally{if(tk===this.ticket)this.processing=false}
  }

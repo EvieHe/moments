@@ -45,10 +45,11 @@ async function output(page,w,type,progress,active){
  const c=page.output,video=type==='mp4',gif=type==='gif'
  const width=gif?450:video?720:1080,height=width*16/9
  c.width=width;c.height=height
+ progress(5,'准备素材')
  const media=await page.store.prepare(c,page.s,w,true,true)
  const check=()=>{if(!active())throw Error('已取消')}
  check()
- if(!video&&!gif){draw(c,w,media,0,true);return tmp(c)}
+ if(!video&&!gif){progress(35,'高清渲染');draw(c,w,media,0,true);check();progress(85,'生成图片');return tmp(c)}
  const line=timeline(w,page.s),fps=video?20:12.5
  const duration=line.groups>1?line.groups*1400:Math.max(4000,...w.p.map(p=>p.k==='frost'?5200:Math.min(5200,1000*(page.s.assets[p.k]?.duration||0))))
  const total=Math.ceil(duration*fps/1000)
@@ -67,10 +68,11 @@ async function output(page,w,type,progress,active){
    const pixels=c.getContext('2d').getImageData(0,0,width,height).data
    if(gif)g.add(pixels,80)
    else{gl.frame(pixels);await timed(ok=>rec.requestFrame(ok))}
-   progress(Math.round((i+1)/total*100))
+   progress(10+Math.round((i+1)/total*75),'逐帧渲染')
    await new Promise(r=>setTimeout(r,0))
   }
   check()
+  progress(88,'编码封装')
   if(gif){
    const path=wx.env.USER_DATA_PATH+'/m33-gif-'+Date.now()+'.gif'
    wx.getFileSystemManager().writeFileSync(path,g.finish());return path

@@ -27,8 +27,14 @@ function append(s,assets){
  if(s.pool.length+assets.length>30)throw Error('本次最多选 30 份素材')
  for(const a of assets){s.pool.push(a.key);s.assets[a.key]=a}
 }
-function assign(w,chosen,index){
- return assignment(w,templates[w.id],chosen,index)
+function assign(w,chosen,index,options){
+ return assignment(w,templates[w.id],chosen,index,options)
+}
+// Remove from the reusable pool, never invalidate existing draft/undo references.
+function removeFromPool(s,key){
+ if(!s.pool.includes(key))return false
+ s.pool=s.pool.filter(k=>k!==key)
+ return true
 }
 function summary(s,w){
  const keys=w.p.map(p=>p.k),real=keys.filter(k=>s.assets[k]&&(!s.assets[k].parent||s.assets[s.assets[k].parent])),used=new Set(real.map(k=>s.assets[k].parent||k))
@@ -46,4 +52,4 @@ function fit(p,b,st,asset,dx,dy,ratio,fx=0,fy=0){
  p.y=clamp(fy+(p.y-fy)*z/p.z+dy,st?b.h*.6:Math.max(0,(asset.height*scale-b.h)/2))
  p.z=z
 }
-module.exports={empty,current,focus,work,apply,reset,undo,append,assign,summary,ticket,fit,copy,fresh,orderFor}
+module.exports={empty,current,focus,work,apply,reset,undo,append,removeFromPool,assign,summary,ticket,fit,copy,fresh,orderFor}
