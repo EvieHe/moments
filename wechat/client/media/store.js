@@ -86,11 +86,11 @@ function makeStore(){
   if(!caches.has(c))caches.set(c,new Map())
   const cache=caches.get(c)
   for(const k of needed(w)){
-   const a=s.assets[k],src=high&&a&&!a.motion?a.path:a?.proxy||paths[k]
+   const a=s.assets[k],stillOriginal=high&&a&&(!a.motion||!animated&&a.stillPath),src=stillOriginal?(a.stillPath||a.path):a?.proxy||paths[k]
    if(!src)throw Object.assign(Error('素材已过期，请重新选择'),{stage:'A0'})
    let promise=cache.get(src)
    if(!promise){
-    promise=high&&a&&!a.motion?highPhoto(c,w,k,a):load(c,src)
+    promise=stillOriginal?highPhoto(c,w,k,{...a,path:src}):load(c,src)
     if(!high||!a)cache.set(src,promise)
    }
    try{ready[k]=await promise}catch(e){cache.delete(src);throw Object.assign(Error('图片读取失败'),{stage:a?'U1':'A'+(1+Object.keys(paths).indexOf(k))})}
@@ -99,11 +99,12 @@ function makeStore(){
   }
   if(animated){
    const keys=new Set(line.order.map(k=>k+'@'+line.order.length))
-   for(const key of tracks.keys())if(!keys.has(key))tracks.delete(key)
+   if(!high)for(const key of tracks.keys())if(!keys.has(key))tracks.delete(key)
    for(const k of line.order){
     const id=k+'@'+line.order.length
-    if(!tracks.has(id))tracks.set(id,k==='frost'?packs.frost(c,load):motion.prepare(k==='cat'?{path:'art/sampleGif.gif',motion:'gif'}:s.assets[k],line.order.length))
-    try{clips[k]=await tracks.get(id)}catch(e){tracks.delete(id);throw Object.assign(Error(e?.message||'动态素材无法载入'),{stage:'M1'})}
+    const decode=()=>k==='frost'?packs.frost(c,load):motion.prepare(k==='cat'?{path:'art/sampleGif.gif',motion:'gif'}:s.assets[k],line.order.length,high)
+    if(!high&&!tracks.has(id))tracks.set(id,decode())
+    try{clips[k]=await (high?decode():tracks.get(id))}catch(e){if(!high)tracks.delete(id);throw Object.assign(Error(e?.message||'动态素材无法载入'),{stage:'M1'})}
    }
   }
   return {glyphs,image:k=>ready[k],sticker:k=>builtIn.has(k)||s.assets[k]?.sticker,sample(k,ms){

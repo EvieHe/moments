@@ -46,7 +46,7 @@ async function output(page,w,type,progress,active){
  const width=gif?450:video?720:1080,height=width*16/9
  c.width=width;c.height=height
  progress(5,'准备素材')
- const media=await page.store.prepare(c,page.s,w,true,true)
+ const media=await page.store.prepare(c,page.s,w,true,video||gif)
  const check=()=>{if(!active())throw Error('已取消')}
  check()
  if(!video&&!gif){progress(35,'高清渲染');draw(c,w,media,0,true);check();progress(85,'生成图片');return tmp(c)}

@@ -59,9 +59,10 @@ async function ingest(entry,key,wantLive,M){
   const d=gif.reader(await file(path)),a=d.next()
   if(!a)fail('GIF 无画面')
   const c=off(d.width,d.height);rgba(c,a.data)
-  const proxy=await M.tmp(c),sticker=M.alpha(c)
-  let duration=a.delay,f,n=0
-  while((f=d.next())){duration+=f.delay;if(++n%6===0)await sleep(0)}
+  const proxy=await M.tmp(c)
+  const hasAlpha=data=>{for(let i=3;i<data.length;i+=4)if(data[i]<250)return true;return false}
+  let sticker=hasAlpha(a.data),duration=a.delay,f,n=0
+  while((f=d.next())){duration+=f.delay;if(!sticker)sticker=hasAlpha(f.data);if(++n%6===0)await sleep(0)}
   return {key,path,proxy,sticker,motion:'gif',tag:'GIF',duration:duration/1000}
  }
  if(kind==='video'||entry.fileType==='video'||live){
@@ -71,7 +72,7 @@ async function ingest(entry,key,wantLive,M){
   const clip={key,path,video:true,motion:'video',duration:info.duration,tag:live?'实况':'视频',rotation:info.orientation,liveSource}
   const first=await videoFrames(clip,1,640)
   clip.proxy=await M.tmp(first.surface,'jpg')
-  if(still)try{clip.proxy=(await M.still(still,key)).proxy}catch{}
+  if(still)try{clip.proxy=(await M.still(still,key)).proxy;clip.stillPath=still}catch{}
   return clip
  }
  return M.still(path,key)
@@ -158,9 +159,19 @@ function timeline(w,s){
   return t<0||t>=1400?null:t
  }}
 }
-async function prepare(a,n){
+// Export uses a separate, bounded atlas profile. Reserve canvas cells, not
+// nominal sampled frames, so even square inputs stay under the byte ceiling.
+const exportBytes=48*1024*1024
+function profile(n,high=false){
+ n=Math.max(1,n)
  const count=n>12?14:n>5?20:n>2?32:48
- const side=n>12?112:n>5?144:n>2?192:256
+ const previewSide=n>12?112:n>5?144:n>2?192:256
+ const cols=Math.ceil(Math.sqrt(count)),cells=cols*Math.ceil(count/cols)
+ const side=high?Math.min(640,Math.floor(Math.sqrt(exportBytes/(4*n*cells)))):previewSide
+ return {count,side,cells,bytes:4*n*cells*side*side}
+}
+async function prepare(a,n,high=false){
+ const {count,side}=profile(n,high)
  return a.motion==='gif'?gifFrames(a,count,side):videoFrames(a,count,side)
 }
-module.exports={file,detect,embedded,ingest,prepare,timeline,videoFrames}
+module.exports={file,detect,embedded,ingest,prepare,profile,exportBytes,timeline,videoFrames}

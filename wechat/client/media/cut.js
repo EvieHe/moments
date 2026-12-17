@@ -20,11 +20,17 @@ function mask(out){
  return {data,x,y,w:Math.min(right+3,320)-x,h:Math.min(bottom+3,320)-y}
 }
 async function cut(s,k){
- if(M.builtIn.has(k)||s.assets[k]?.sticker||s.assets[k]?.motion==="gif")return k
- if(s.assets[k]?.motion)throw Error('暂不支持动态抠图')
+ if(M.builtIn.has(k)||s.assets[k]?.sticker)return k
+ if(s.assets[k]?.motion)throw Error('该动图没有透明背景，暂不支持动态抠图；可用于照片模板')
  const key='cut_'+k
  if(s.assets[key])return key
- const c=M.canvas(320,320),x=c.getContext('2d'),src=await M.load(c,M.originalSource(s,k))
+ const c=M.canvas(320,320),x=c.getContext('2d')
+ let src
+ try{src=await M.load(c,M.originalSource(s,k))}catch(e){
+  const proxy=s.assets[k]?.proxy
+  if(!proxy||proxy===M.originalSource(s,k))throw e
+  src=await M.load(c,proxy)
+ }
  x.drawImage(src,0,0,320,320)
  const model=await session()
  const input=tensor(x.getImageData(0,0,320,320).data)

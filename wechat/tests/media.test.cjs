@@ -71,3 +71,12 @@ test('raw GIF ingest validates full timeline and keeps original; static image is
  await assert.rejects(ingest({tempFilePath:'photo.png',size:20},'u2',true,{}),/未获取实况运动段/)
  await assert.rejects(ingest({tempFilePath:'photo.png',livePhotoVideoPath:'photo.png'},'u2',true,{}),/有效的实况/)
 })
+
+test('export atlas budget stays bounded for all 1..30 motion sources and improves single-media detail',()=>{
+ const {profile,exportBytes}=require('../client/media/motion')
+ for(let n=1;n<=30;n++){
+  const a=profile(n),b=profile(n,true)
+  assert(b.bytes<=exportBytes);assert(b.side>=a.side);assert.equal(b.count,a.count)
+ }
+ assert(profile(1,true).side>=480)
+})
