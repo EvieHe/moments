@@ -1,7 +1,8 @@
 function cancelled(e){return /cancel/i.test(e?.errMsg||e?.message||'')}
 function message(e){
  const raw=String(e?.errMsg||e?.message||'')
- if(Number(e?.errno??e?.errCode)===112||/not declared|not configured|未声明|未配置/i.test(raw))return '相册隐私接口尚未在微信后台声明 · I5'
+ if(/privacy api banned|api banned/i.test(raw))return '微信平台限制了隐私接口 · I6'
+ if(Number(e?.errno??e?.errCode)===112||/not declared|not configured|未声明|未配置/i.test(raw))return '微信未识别相册隐私声明 · I5'
  if(/privacy|private|隐私/i.test(raw))return '请同意小程序隐私说明后重试 · I1'
  if(/auth deny|permission|authorize|scope\.|denied|权限/i.test(raw))return '相册访问未授权，请检查微信设置 · I2'
  if(/invalid|param/i.test(raw))return '相册接口参数不兼容 · I3'
@@ -18,4 +19,26 @@ async function choose(M,room,sticker){
  }
  return M.call('chooseMedia',{count,mediaType:sticker?['image']:['image','video'],sourceType:['album'],sizeType:['original']})
 }
-module.exports={choose,cancelled,message}
+// wx.chooseMedia/chooseImage are privacy-protected APIs themselves. With no
+// custom authorization callback registered, WeChat owns the consent dialog.
+// The explicit probe is read-only and runs only after a genuine failure.
+async function details(M,e){
+ const raw=String(e?.errMsg||e?.message||'未知错误')
+ // Only expose platform error text; never include user file paths or payloads.
+ const safe=raw.replace(/(?:wxfile|https?|file):\/\/[^\s]+/gi,'[路径已隐藏]').slice(0,180)
+ let version='',privacy='无法读取'
+ try{
+  const a=wx.getAccountInfoSync?.().miniProgram
+  if(a)version='版本环境：'+a.envVersion+'\nAppID：'+a.appId
+ }catch{}
+ if(wx.getPrivacySetting){
+  let timer
+  try{
+   const r=await Promise.race([M.call('getPrivacySetting',{}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),1500)})])
+   privacy=r.needAuthorization?'需要用户授权':'微信返回无需再次授权'
+  }catch{}finally{clearTimeout(timer)}
+ }
+ const code=e?.errno??e?.errCode
+ return [message(e),safe,code!=null?'微信错误码：'+code:'','隐私状态：'+privacy,version].filter(Boolean).join('\n')
+}
+module.exports={choose,cancelled,message,details}

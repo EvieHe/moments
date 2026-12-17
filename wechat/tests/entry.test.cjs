@@ -114,3 +114,13 @@ test('all picker thumbnails and backgrounds point to bundled PNG/JPEG files',()=
   assert.match(p,/\.(png|jpg)$/);assert.ok(fs.existsSync('client'+p),k)
  }
 })
+
+test('privacy failure diagnostics preserve the exact native code and read-only consent state',async()=>{
+ const A=require('../client/media/album')
+ global.wx={getPrivacySetting:()=>{},getAccountInfoSync:()=>({miniProgram:{appId:'wxfixture',envVersion:'trial'}})}
+ const M={call:async name=>{assert.equal(name,'getPrivacySetting');return {needAuthorization:true}}}
+ const d=await A.details(M,{errno:112,errMsg:'chooseMedia:fail api scope is not declared in the privacy agreement'})
+ assert.match(d,/chooseMedia:fail api scope is not declared/)
+ assert.match(d,/112/);assert.match(d,/trial/);assert.match(d,/需要用户授权/)
+ assert.match(A.message({errMsg:'chooseMedia:fail appid privacy api banned'}),/I6/)
+})

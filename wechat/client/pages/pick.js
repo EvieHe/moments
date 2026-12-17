@@ -81,8 +81,9 @@ module.exports={
   this.processing=true
   const tk=++this.ticket
   try{
-   await M.privacy()
-   if(tk!==this.ticket)return
+   // Access must begin inside this tap. The actual privacy-protected native
+   // chooser handles authorization; a separate simulated privacy call can
+   // fail before the picker is even invoked and obscures the real API error.
    const result=await require('../media/album').choose(M,room,this.data.stick)
    if(tk!==this.ticket)return
    const files=result.tempFiles,added=[],errors=[]
@@ -104,7 +105,16 @@ module.exports={
    this.chosen=[...this.chosen,...added.map(x=>x.key)].slice(0,this.data.limit)
    if(added.length&&this.data.limit===1){this.chosen=[added[0].key];this.processing=false;return this.accept()}
    this.grid()
-  }catch(e){if(!require('../media/album').cancelled(e)&&tk===this.ticket)this.toast(require('../media/album').message(e))}
+  }catch(e){
+   const A=require('../media/album')
+   if(!A.cancelled(e)&&tk===this.ticket){
+    const diagnostic=await A.details(M,e)
+    if(tk!==this.ticket)return
+    this.toast(A.message(e))
+    // A modal preserves the actual platform error for the user to report.
+    try{await M.call('showModal',{title:'无法打开相册',content:diagnostic,showCancel:false,confirmText:'知道了'})}catch{}
+   }
+  }
   finally{if(tk===this.ticket)this.processing=false}
  },
  async extract(){

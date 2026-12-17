@@ -27,6 +27,7 @@ global.wx={
  canvasToTempFilePath({canvas,success}){const p=dir+'/tmp'+(++serial)+'.png';fs.writeFileSync(p,canvas.toBuffer('image/png'));success({tempFilePath:p})},
  getImageInfo:({success})=>success({width:300,height:300,type:'webp'}),
  getAppBaseInfo:()=>({SDKVersion:'3.7.0'}),
+ requirePrivacyAuthorize:()=>{throw Error('separate privacy probe must not gate the protected chooser')},
  chooseMedia:({count,success})=>{assert(count<=9);return success({tempFiles:Array.from({length:count},()=>({tempFilePath:'client'+require('../client/core/paths').x35,fileType:'image'}))})}
 }
 require('../client/pages/studio')
