@@ -2,6 +2,32 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 50021577183,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 154196376755,
+          "name": "Native build (once)",
+          "conclusion": "failure"
+        },
+        {
+          "id": 154196376794,
+          "name": "Release cold-start smoke",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-17T09:55:22Z",
+      "source": "9c8b6a32385a9f0198d280778dc3c13079a8a912",
+      "safety": {
+        "native": "failure",
+        "device": "success",
+        "release": "failure"
+      },
+      "full_gate": false
+    },
+    {
       "run": 50015885742,
       "attempt": 1,
       "branch": "integration/ios-v1",
