@@ -1,0 +1,109 @@
+const S=require('../core/session'),G=require('../core/geometry'),M=require('../media/store')
+const samples=[...new Set(G.templates.flatMap(t=>t.keys).concat(Array.from({length:11},(_,i)=>'c'+(i+1))))]
+module.exports={
+ pick(){this.openPicker(-1)},
+ replace(){this.openPicker(this.data.active)},
+ openPicker(j){
+  if(this.busy||this.exporting)return
+  this.stop();this.ticket++
+  this.target=j;this.chosen=[];this.review=null;this.rejected=0
+  this.grid()
+ },
+ grid(){
+  const t=S.current(this.s),one=this.target>=0||t.keys.length===1,limit=one?1:t.keys.length
+  const selected=this.chosen.length,review=!!this.review
+  const swap=this.data.sheet==='swap'
+  const keys=swap?this.center().w.p.map(p=>p.k):this.review||[...new Set([...this.s.pool,...(t.stick?['c1','c2','c3']:[]),...t.keys,...samples])].filter(k=>!t.stick||!this.s.assets[k]?.video)
+  this.keys=keys
+  const tiles=keys.map((k,i)=>({key:k+'-'+i,src:M.source(this.s,k),tag:this.s.assets[k]?.tag||'',order:swap?i+1:this.chosen.indexOf(k)+1}))
+  let title=swap?'换位':review?'选择贴纸':this.target>=0?'替换'+(t.stick?'贴纸':'照片'):t.stick?'制作贴纸':one?'选择照片':'批量填充'
+  const tag=!swap&&this.target>=0?G.handleSlot(t,this.target):''
+  if(tag)title+=' · '+tag
+  let mark='',hint=this.rejected?this.rejected+' 项未识别':''
+  if(this.target>=0&&!swap){
+   const a=G.boxes(t.id)[this.target],p=this.center().w.p[this.target],st=t.stick
+   mark='left:'+((a.x+(st?p.x:0))/6)+'%;top:'+((a.y+G.Y+(st?p.y:0))*100/G.H)+'%;width:'+a.w*(st?p.z:1)/6+'%;height:'+a.h*(st?p.z:1)*100/G.H+'%;transform:translate(-50%,-50%) rotate('+(a.angle||0)+'deg)'
+  }
+  if(selected&&selected<limit)hint+=' '+(t.stick?'按顺序循环填满 '+limit+' 格':'按顺序填入前 '+selected+' 格，其余保留')
+  const gridH=Math.min(this.height*.266,Math.ceil(keys.length/4)*((this.width-38)/4+2))
+  this.sheetH=gridH+this.bottom+64+(swap?0:42)+(one&&!review||swap?0:53)+(hint?31:0)
+  this.setData({sheet:swap?'swap':'pick',picker:true,title,tiles,gridH,selected,limit,review,mark,hint})
+  this.arrange(320);this.preview()
+ },
+ async preview(){
+  const v=++this.previewId,r=this.center(),w=S.assign(r.w,this.chosen,this.target)
+  if(this.data.stick&&!this.review)return
+  try{
+   const m=await this.store.prepare(r.cv,this.s,w)
+   if(v===this.previewId&&this.data.picker)drawPreview(r.cv,w,m)
+  }catch{if(v===this.previewId)this.toast('素材未载入')}
+ },
+ choose(e){
+  if(this.processing)return
+  const i=+e.currentTarget.dataset.i,k=this.keys[i]
+  if(this.data.sheet==='swap'){
+   const a=this.center().w.p,j=this.data.active
+   ;[a[i],a[j]]=[a[j],a[i]]
+   this.setData({active:i});this.close();return
+  }
+  if(this.data.limit===1&&!this.review){this.chosen=[k];return this.accept()}
+  const at=this.chosen.indexOf(k)
+  if(at>=0)this.chosen.splice(at,1)
+  else if(this.chosen.length<this.data.limit)this.chosen.push(k)
+  else return this.toast('最多 '+this.data.limit+' 项')
+  this.grid()
+ },
+ retryPick(){this.chosen=[];this.review=null;this.rejected=0;this.grid()},
+ clearPick(){this.chosen=this.chosen.length?[]:(this.review||[]).slice(0,this.data.limit);this.grid()},
+ examples(){const t=S.current(this.s);this.chosen=S.orderFor(t).map(i=>t.keys[i]);this.grid()},
+ album(){this.importFiles(false)},
+ live(){this.importFiles(true)},
+ async importFiles(live){
+  if(this.processing)return
+  const room=30-this.s.pool.length
+  if(!room)return this.toast('本次已选 30 份，请直接复用')
+  this.processing=true
+  const tk=++this.ticket
+  try{
+   const ver=(wx.getAppBaseInfo?wx.getAppBaseInfo():wx.getSystemInfoSync()).SDKVersion.split('.').map(Number)
+   const result=await M.call('chooseMedia',{count:Math.min(room,ver[0]>2||ver[1]>=25?20:9),mediaType:this.data.stick?['image']:['mix'],sourceType:['album'],sizeType:['original']})
+   if(tk!==this.ticket)return
+   const files=result.tempFiles,added=[],errors=[]
+   this.setData({title:'导入中'})
+   for(const f of files){
+    if(tk!==this.ticket)return
+    try{added.push(await M.ingest(f,'u'+(++this.serial),live))}
+    catch(e){errors.push(e.message||'素材未读取')}
+   }
+   if(tk!==this.ticket)return
+   S.append(this.s,added)
+   if(errors.length)this.toast(errors.length+' 项失败 · '+errors[0])
+   this.chosen=[...this.chosen,...added.map(x=>x.key)].slice(0,this.data.limit)
+   if(added.length&&this.data.limit===1){this.chosen=[added[0].key];this.processing=false;return this.accept()}
+   this.grid()
+  }catch(e){if(!/cancel/.test(e.errMsg||'')&&tk===this.ticket)this.toast(e.message||'无法选择，请检查相册权限')}
+  finally{if(tk===this.ticket)this.processing=false}
+ },
+ async extract(){
+  const keys=this.chosen.filter(k=>M.builtIn.has(k)||this.s.assets[k]?.sticker)
+  this.rejected=this.chosen.length-keys.length
+  if(!keys.length)return this.toast('请选择透明贴纸')
+  this.chosen=keys;this.review=keys.slice();this.grid()
+ },
+ async accept(){
+  if(!this.chosen.length||this.processing)return
+  if(this.data.stick&&!this.review)return this.extract()
+  const r=this.center(),w=S.assign(r.w,this.chosen,this.target),tk=++this.ticket
+  this.processing=true
+  try{
+   const media=await this.store.prepare(r.cv,this.s,w)
+   if(tk!==this.ticket)return
+   if(!this.data.editing)S.apply(this.s,w)
+   r.w=w;r.media=media
+   this.close()
+   if(!this.data.editing){this.toast('已填充',true);this.build(true)}
+  }catch(e){if(tk===this.ticket)this.toast(e.message)}
+  finally{if(tk===this.ticket)this.processing=false}
+ }
+}
+const drawPreview=(c,w,m)=>require('../render/draw')(c,w,m,0,true)

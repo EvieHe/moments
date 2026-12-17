@@ -1,0 +1,88 @@
+<view class="studio {{full?'full':''}} {{picker?'picking':''}} {{inbox?'inbox':''}}" catchtouchmove="noop">
+ <image wx:for="{{walls}}" wx:key="index" class="wall" mode="aspectFill" style="opacity:{{index===wall?1:0}}" src="{{item}}"/>
+ <view class="shade"/>
+ <view wx:if="{{cat===0&&!paused&&!full}}" class="snow">
+  <view wx:for="{{flakes}}" wx:key="index" style="{{item}}"/>
+ </view>
+ <view class="header" style="top:{{top}}px;padding-right:{{right}}px">
+  <view class="logo" bindtap="options"><image wx:if="{{guest||inbox}}" src="/art/iback.png"/><image class="word" src="/art/brand.png"/></view>
+  <view class="icons" wx:if="{{!editing}}">
+   <button wx:if="{{!inbox&&readyShare}}" open-type="share"><image src="/art/ishare.png"/></button>
+   <button wx:elif="{{!inbox}}" bindtap="share"><image src="/art/ishare.png"/></button>
+   <button bindtap="expand"><image src="/art/iexpand.png"/></button>
+  </view>
+ </view>
+ <view class="tabs" wx:if="{{!editing&&!inbox}}" style="top:{{top+51}}px">
+  <view class="{{cat===index?'active':''}}" wx:for="{{groups}}" wx:key="*this" bindtap="category" data-i="{{index}}">{{item}}</view>
+  <view class="line" style="left:{{12.5+cat*25}}%"/>
+ </view>
+ <view class="stage" style="top:{{full?0:top+45}}px;bottom:{{full?0:bottom+82}}px" catchtouchstart="start" catchtouchmove="move" catchtouchend="end" catchtouchcancel="cancelTouch">
+  <view class="card" wx:for="{{cards}}" wx:key="key" style="{{item.style}}">
+    <canvas class="surface" id="cv{{item.key}}" type="2d"/>
+    <image wx:if="{{item.main&&remote}}" src="{{remote}}" class="received" mode="aspectFit"/>
+    <view wx:if="{{item.main&&mark}}" class="mark" style="{{mark}}"/>
+  </view>
+ </view>
+ <view wx:if="{{full}}" class="round exit" style="top:{{top+46}}px" bindtap="expand"><image src="/art/iclose.png"/></view>
+ <view class="dots" style="bottom:{{bottom+64}}px">
+  <text wx:if="{{inbox}}" class="note">{{note}}</text>
+  <text wx:elif="{{editing}}">{{active+1}} / {{count}}</text>
+  <view wx:else wx:for="{{dots}}" wx:key="*this" class="{{index===idx?'on':''}}"/>
+ </view>
+ <view class="footer" style="bottom:{{bottom}}px">
+  <block wx:if="{{inbox}}">
+    <button class="round all" bindtap="browse">全部模板</button>
+    <button class="pill" bindtap="same" disabled="{{expired}}">做同款</button>
+  </block>
+  <block wx:elif="{{editing}}">
+   <button class="round" bindtap="cancelEdit">取消</button>
+   <view class="pill"><button bindtap="replace">替换</button><button bindtap="resetOne">复位</button><button wx:if="{{count>1}}" bindtap="swap">换位</button></view>
+   <button class="round" bindtap="doneEdit">完成</button>
+  </block>
+  <block wx:else>
+   <button class="round" bindtap="edit"><image src="/art/iedit.png"/></button>
+   <button class="pill" bindtap="pick"><image src="{{stick?'/art/isticker.png':'/art/iphoto.png'}}"/>{{stick?'选贴纸':count===1?'选照片':'批量填充'}}<text wx:if="{{count>1}}"> · {{count}}</text></button>
+   <button class="round" bindtap="downloads"><image src="/art/isave.png"/></button>
+  </block>
+ </view>
+ <view wx:if="{{sheet}}" class="veil" bindtap="close">
+  <view class="sheet" style="padding-bottom:{{bottom}}px" catchtap="noop" catchtouchmove="noop">
+   <view class="grip"/>
+   <view class="row title">{{title}}<button bindtap="close">关闭</button></view>
+   <block wx:if="{{picker}}">
+    <view wx:if="{{sheet==='pick'}}" class="row tools">
+      <block wx:if="{{!review}}">
+       <button bindtap="album"><image src="/art/iphoto.png"/> 相册</button>
+       <button wx:if="{{!stick}}" bindtap="live">实况</button>
+       <button wx:if="{{limit>1}}" bindtap="examples">试用样片</button>
+      </block>
+      <button wx:else bindtap="retryPick">重选</button>
+      <button wx:if="{{selected||review}}" class="last" bindtap="clearPick">{{selected?'清空':'全选'}}</button>
+    </view>
+    <scroll-view scroll-y enhanced class="scroll" style="height:{{gridH}}px">
+     <view class="grid">
+      <view wx:for="{{tiles}}" wx:key="key" class="tile {{item.order?'picked':''}}" data-i="{{index}}" bindtap="choose">
+        <image src="{{item.src}}" mode="{{review?'aspectFit':'aspectFill'}}" lazy-load/>
+        <text wx:if="{{item.order}}">{{item.order}}</text><text wx:if="{{item.tag}}" class="tag">{{item.tag}}</text>
+      </view>
+     </view>
+    </scroll-view>
+    <view class="hint" wx:if="{{hint}}">{{hint}}</view>
+    <button class="primary" wx:if="{{sheet==='pick'&&(limit>1||review)}}" disabled="{{!selected}}" bindtap="accept">{{review?'使用贴纸':stick?'抠图':'填充'}}　{{selected}} / {{limit}}</button>
+   </block>
+   <block wx:elif="{{sheet==='note'}}"><input maxlength="16" value="{{note}}" focus bindinput="noteInput"/><button class="primary" bindtap="saveNote">完成</button></block>
+   <block wx:elif="{{sheet==='progress'}}"><progress percent="{{percent}}" activeColor="#3c5041"/><view class="hint">{{percent}}%</view></block>
+   <block wx:else>
+    <view class="hint" wx:if="{{hint}}">{{hint}}</view>
+    <block wx:for="{{actions}}" wx:key="id">
+     <button wx:if="{{item.id==='sendTemplate'}}" open-type="share" data-template="1" class="opt">{{item.text}}</button>
+     <button wx:else class="opt" bindtap="action" data-id="{{item.id}}">{{item.text}}<text>{{item.sub}}</text></button>
+    </block>
+   </block>
+  </view>
+ </view>
+ <view class="notice" wx:if="{{notice}}">{{notice}}<text wx:if="{{canUndo}}" bindtap="undo">撤销</text></view>
+ <view wx:if="{{loading}}" class="splash"><image src="/art/brand.png"/><text wx:if="{{broken}}" bindtap="retryLoad">重试载入</text></view>
+ <canvas type="2d" id="output" class="hidden"/>
+ <canvas type="webgl" id="encoder" class="hidden"/>
+</view>

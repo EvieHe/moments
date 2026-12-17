@@ -36,20 +36,20 @@ async function main(){
  for(const t of templates){
   if(t.id!==6){
    images['base'+t.id]=backdrop(t.id)
-   await photo('base'+t.id,images['base'+t.id].toBuffer('image/png'),t.id>=8?1080:810,82)
+   await photo('base'+t.id,images['base'+t.id].toBuffer('image/png'),t.id>=8?960:640,76)
   }
   await photo('wall'+t.id,await sharp(raw(D.media[t.bg])).resize(128,228).blur(4).jpeg().toBuffer(),128,78)
   draw(createCanvas(360,640),{id:t.id,p:t.keys.map(fresh)},{glyphs:{},image,sticker:()=>false,sample:k=>({image:image(k)})},0,true,-1,false,labels)
  }
  async function photo(k,b,w,q){
   const pipeline=sharp(b).resize({width:w,withoutEnlargement:true})
-  art(k,await pipeline.webp({quality:q,alphaQuality:95}).toBuffer())
+  art(k,await pipeline.webp({quality:q,alphaQuality:86}).toBuffer())
  }
  const keys=new Set(templates.flatMap(t=>t.keys).concat('hand',D.styles.flatMap(t=>t.nodes.map(n=>n.asset).filter(Boolean)),Array.from({length:11},(_,i)=>'c'+(i+1))))
  for(const k of keys){
    const b=raw(D.media[k])
-   const w=k.startsWith('art-')||k.includes('-')&&/^(mat|elem)/.test(k)?840:['c2','x48','x35','x2'].includes(k)?680:/^m\d/.test(k)?220:300
-   await photo(k,b,w,85)
+   const w=k.startsWith('art-')||k.includes('-')&&/^(mat|elem)/.test(k)?700:['c2','x48','x35','x2'].includes(k)?520:/^m\d/.test(k)?180:230
+   await photo(k,b,w,74)
  }
  const page=createCanvas(2048,2048),c=page.getContext('2d')
  let u=0,v=0,line=0

@@ -1,0 +1,160 @@
+const S=require('../core/session')
+const G=require('../core/geometry')
+const draw=require('../render/draw')
+const M=require('../media/store')
+const bound=(x,l,h)=>Math.max(l,Math.min(h,x))
+function point(t){return [t.clientX,t.clientY]}
+function gesture(t){
+ let [x,y]=point(t[0]),d=0
+ if(t.length>1){const [a,b]=point(t[1]);d=Math.hypot(a-x,b-y);x=(x+a)/2;y=(y+b)/2}
+ return {x,y,d}
+}
+module.exports={
+ measure(){
+  const a=wx.getWindowInfo?wx.getWindowInfo():wx.getSystemInfoSync(),cap=wx.getMenuButtonBoundingClientRect()
+  this.width=a.windowWidth;this.height=a.windowHeight
+  this.top=cap.top>0?cap.top-3:a.statusBarHeight+3
+  this.bottom=Math.max(20,a.screenHeight-(a.safeArea?.bottom||a.screenHeight))
+  this.size=Math.max(100,Math.min(this.width*.755,(this.height-this.top-this.bottom-198)*.537,490))
+  this.setData({top:this.top,right:cap.left>0?this.width-cap.left+6:102,bottom:this.bottom})
+ },
+ arrange(v=0,ms=0){
+  const {full,picker,editing,inbox}=this.data
+  const w=full?this.width:this.size,h=full?Math.max(this.height,w*16/9):w*16/9
+  this.cy=full?this.height/2:picker?(this.height-this.sheetH+this.top)/2:inbox?(this.height+this.top-this.bottom-66)/2:(this.height+this.top-this.bottom+11)/2
+  const scale=picker?Math.max(.22,Math.min(.94,(this.height-this.sheetH-this.top-14)/h)):1
+  this.gap=w*(full?1:1.03)
+  const cards=this.rows.map(({key,d})=>{
+   const r=d+v,u=Math.min(1,Math.abs(r)),far=Math.max(0,Math.abs(r)-1)
+   const alpha=editing||picker||inbox?Number(!d):full?1-far:Math.max(0,1-.4*u-.61*far)
+   const x=r*this.gap,y=full?0:u*w*.044
+   const style='width:'+w+'px;height:'+h+'px;left:'+((this.width-w)/2)+'px;top:'+(this.cy-h/2-(full?0:this.top+45))+'px;opacity:'+alpha+';z-index:'+Math.round(20-10*Math.abs(r))+';border-radius:'+(full?0:w*.09)+'px;transition:'+(ms?'all '+ms+'ms cubic-bezier(.2,.79,.15,1)':'none')+';transform:translate3d('+x+'px,'+y+'px,'+(full?0:-u*88)+'px) rotateY('+(full?0:-Math.sign(r)*17*u)+'deg) rotateZ('+(full?0:r*1.5)+'deg) scale('+scale*(1-(full?0:.12*u))+')'
+   return {key,main:!d,style}
+  })
+  this.setData({cards})
+ },
+ center(){return this.rows.find(r=>!r.d)},
+ async build(intro=false){
+  this.stop()
+  const epoch=++this.epoch
+  this.busy=true
+  const s=this.s
+  this.sync()
+  try{
+   const order=[this.center(),...this.rows.filter(r=>r.d)]
+   for(const r of order){
+    if(r.d&&this.data.inbox)continue
+    const t=S.current(s,r.d),w=S.work(s,t.id)
+    const media=await this.store.prepare(r.cv,s,w)
+    if(epoch!==this.epoch)return
+    r.w=w;r.media=media
+    this.paint(r,0,!intro||!!r.d)
+    if(!r.d){this.setData({loading:false,broken:false});this.arrange();this.play(intro)}
+   }
+  }catch(e){if(epoch===this.epoch){this.toast(e.message||'部分素材无法载入');this.setData({broken:true})}}
+  finally{if(epoch===this.epoch)this.busy=false}
+ },
+ paint(r=this.center(),ms=0,still=true,reveal=false){
+  if(!r.media)return
+  const h=Math.round(r.cv.width*(this.data.full?Math.max(16/9,this.height/this.width):16/9))
+  if(r.cv.height!==h)r.cv.height=h
+  draw(r.cv,r.w,r.media,ms,still,this.data.editing&&!r.d?this.data.active:-1,reveal)
+ },
+ stop(){
+  if(this.raf!=null&&this.rafCanvas)this.rafCanvas.cancelAnimationFrame(this.raf)
+  this.raf=null
+ },
+ play(intro=false){
+  this.stop()
+  const r=this.center()
+  if(!r.media||this.hidden||this.data.picker||this.data.remote||this.exporting)return
+  if(this.s.paused||this.data.editing){this.paint();return}
+  const begin=Date.now(),loop=r.w.id<6||r.w.id===7||r.w.p.some(p=>this.s.assets[p.k]?.motion)
+  let previous=-100
+  this.rafCanvas=r.cv
+  const tick=()=>{
+   if(this.hidden||this.dead||this.exporting)return
+   const t=Date.now()-begin
+   if(!this.drag&&t-previous>=38){this.paint(r,t,false,intro);previous=t}
+   if(t<1950||loop)this.raf=r.cv.requestAnimationFrame(tick)
+  }
+  tick()
+ },
+ expand(){
+  if(this.data.editing||this.busy)return
+  this.setData({full:!this.data.full})
+  this.rows.forEach(r=>this.paint(r))
+  this.arrange(500);this.play()
+ },
+ category(e){
+  const next=+e.currentTarget.dataset.i
+  if(this.busy||next===this.s.cat)return
+  const dir=Math.sign(next-this.s.cat)
+  this.s.cat=next;this.arrange(.15*dir)
+  this.build(true)
+ },
+ turn(d){
+  if(this.busy)return
+  if(!d)return this.arrange(260)
+  this.stop();this.busy=true
+  this.arrange(-d,420)
+  this.turnTimer=setTimeout(()=>{
+   if(this.dead)return
+   const t=S.current(this.s,d);S.focus(this.s,t.id)
+   for(const r of this.rows){
+    r.d-=d
+    if(Math.abs(r.d)>1)r.d=d
+   }
+   this.arrange()
+   this.build()
+  },425)
+ },
+ local(a){return [(a.x-this.width/2)*600/this.size+300,(a.y-this.cy)*600/this.size+400]},
+ start(e){
+  if(this.busy||this.data.sheet||this.exporting||!e.touches.length)return
+  const a=gesture(e.touches)
+  this.drag={...a,time:Date.now(),max:0}
+  if(this.data.editing&&e.touches.length===1){
+   const j=G.hit(this.center().w,...this.local(a))
+   if(j>=0){this.setData({active:j});this.paint()}
+  }
+ },
+ move(e){
+  const start=this.drag
+  if(!start||!e.touches.length)return
+  const a=gesture(e.touches),dx=a.x-start.x,dy=a.y-start.y
+  if(this.data.editing){
+   const j=this.data.active,r=this.center(),p=r.w.p[j],b=G.boxes(r.w.id)[j]
+   const f=600/this.size,angle=-(b.angle||0)*Math.PI/180
+   const rotate=(x,y)=>[x*Math.cos(angle)-y*Math.sin(angle),x*Math.sin(angle)+y*Math.cos(angle)]
+   if(!!a.d===!!start.d){
+    const [x,y]=this.local(start)
+    S.fit(p,b,G.templates[r.w.id].stick||r.media.sticker(p.k),r.media.image(p.k),...rotate(dx*f,dy*f),start.d?a.d/start.d:1,...rotate(x-b.x,y-b.y))
+    this.paint()
+   }
+   this.drag=a;return
+  }
+  start.max=Math.max(start.max,Math.abs(dx)+Math.abs(dy))
+  if(!this.data.inbox&&Math.abs(dx)>6&&Date.now()-(this.lastDrag||0)>14){
+   this.lastDrag=Date.now();this.arrange(bound(dx/this.gap,-.99,.99))
+  }
+ },
+ end(e){
+  const start=this.drag
+  if(!start)return
+  this.drag=null
+  if(this.data.editing){if(e.touches.length)this.drag=gesture(e.touches);return}
+  const [x,y]=point(e.changedTouches[0]),dx=x-start.x,dy=y-start.y
+  if(this.data.full&&Math.abs(dy)>55&&Math.abs(dy)>Math.abs(dx))return this.expand()
+  if(!this.data.inbox&&Math.abs(dx)>Math.abs(dy)&&(Math.abs(dx)>this.size*.18||Math.abs(dx)>15&&Math.abs(dx)/Math.max(1,Date.now()-start.time)>.4))return this.turn(dx>0?-1:1)
+  if(start.max>=12||Math.abs(dx)+Math.abs(dy)>=12)return this.turn(0)
+  if(!this.data.full&&!this.data.inbox){
+   const [u,v]=this.local({x,y})
+   if(u<0||u>600)return this.turn(u<0?-1:1)
+   const j=G.hit(this.center().w,u,v)
+   if(j>=0)return this.openPicker(j)
+  }
+  this.expand()
+ },
+ cancelTouch(){this.drag=null;this.arrange(220)}
+}

@@ -1,0 +1,119 @@
+const S=require('../core/session'),G=require('../core/geometry'),M=require('../media/store')
+const draw=require('../render/draw')
+Page({
+ ...require('./deck'),...require('./pick'),
+ data:{loading:true,cat:0,groups:G.groups,cards:[0,1,2].map(key=>({key})),wall:0,walls:['/art/wall0.webp','/art/wall0.webp'],sheet:'',picker:false,full:false,editing:false,active:0,flakes:Array.from({length:36},(_,i)=>'left:'+(i*73%99)+'%;width:'+(1+i%3)+'px;height:'+(1+i%3)+'px;animation-duration:'+(10+i%10)+'s;animation-delay:-'+(i*13%19)+'s')},
+ noop(){},
+ onLoad(q){
+  this.s=S.empty();this.ticket=this.epoch=this.previewId=this.serial=0;this.store=M.makeStore()
+  this.measure()
+  if(q.t&&G.templates[+q.t])S.focus(this.s,+q.t)
+  this.query=q
+  this.pressure=()=>this.store.clear()
+  wx.onMemoryWarning?.(this.pressure)
+  wx.hideShareMenu?.()
+ },
+ onReady(){
+  const q=wx.createSelectorQuery().in(this)
+  for(const id of ['cv0','cv1','cv2','output','encoder'])q.select('#'+id).fields({node:true})
+  q.exec(async a=>{
+   if(!a[0]?.node)return this.setData({broken:true})
+   this.rows=a.slice(0,3).map(({node:cv},key)=>{
+    cv.width=720;cv.height=1280
+    return {cv,key,d:key-1}
+   })
+   this.output=a[3].node;this.encoder=a[4]?.node
+   await this.build(true)
+   if(this.query.t&&G.templates[+this.query.t])this.pick()
+  })
+ },
+ onHide(){this.hidden=true;this.stop()},
+ onShow(){this.hidden=false;if(this.rows)this.play()},
+ onUnload(){this.dead=true;this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
+ onResize(){if(this.rows){this.measure();this.arrange()}},
+ retryLoad(){if(this.rows)this.build();else this.onReady()},
+ sync(){
+  const s=this.s,t=S.current(s),idx=s.index[s.cat],wall=1-this.data.wall
+  const changes={cat:s.cat,idx,dots:G.tabs[s.cat].map(i=>i.id),count:t.keys.length,stick:t.stick,paused:s.paused,note:s.note,readyShare:false}
+  if(this.data.walls[this.data.wall]!==M.source(s,'wall'+t.id)){changes.wall=wall;changes['walls['+wall+']']=M.source(s,'wall'+t.id)}
+  this.setData(changes)
+ },
+ toast(notice,canUndo=false){
+  clearTimeout(this.noticeTimer);this.setData({notice,canUndo})
+  this.noticeTimer=setTimeout(()=>this.setData({notice:''}),3100)
+ },
+ close(){
+  this.ticket++;this.previewId++;this.processing=false
+  this.setData({sheet:'',picker:false,mark:'',hint:''})
+  this.arrange(310);this.play()
+ },
+ menu(title,items,hint=''){
+  this.setData({sheet:'menu',title,actions:items.filter(Boolean).map(([id,text,sub=''])=>({id,text,sub})),hint})
+ },
+ options(){
+  if(this.busy||this.data.editing)return
+  if(this.data.inbox||this.data.guest)return this.back()
+  this.menu('Moments',[['pause',this.s.paused?'播放':'暂停'],['note','寄语'],['receive','好友预览','仅本机'],this.s.undo[S.current(this.s).id]&&['undo','撤销上次操作'],['reset','还原当前样片']])
+ },
+ noteInput(e){this.pendingNote=e.detail.value},
+ saveNote(){this.s.note=this.pendingNote;this.sync();this.close()},
+ action(e){
+  const id=e.currentTarget.dataset.id
+  if(id==='note'){this.pendingNote=this.s.note;return this.setData({sheet:'note',title:'寄语'})}
+  this.close()
+  if(id==='pause'){this.s.paused=!this.s.paused;this.sync();return this.play()}
+  if(id==='reset'){S.reset(this.s,S.current(this.s).id);return this.build()}
+  if(id==='undo')return this.undo()
+  if(id==='receive')return this.receive()
+  if(id==='download')return this.downloads()
+  this.save(id)
+ },
+ undo(){S.undo(this.s,S.current(this.s).id);this.setData({notice:''});this.build()},
+ edit(){
+  if(this.busy)return
+  this.stop()
+  this.center().w=S.copy(this.center().w)
+  this.setData({editing:true,active:0,notice:''});this.arrange(320);this.paint()
+ },
+ resetOne(){const w=this.center().w,j=this.data.active;w.p[j]=S.fresh(w.p[j].k);this.paint()},
+ swap(){this.target=-1;this.chosen=[];this.review=null;this.setData({sheet:'swap'});this.grid()},
+ doneEdit(){S.apply(this.s,this.center().w);this.cancelEdit()},
+ cancelEdit(){this.setData({editing:false});this.arrange(300);this.build()},
+ receive(){this.original=this.s;this.guestState=null;this.setData({inbox:true,guest:false});this.build(true)},
+ visit(direct){
+  const incoming=S.current(this.s)
+  this.s=this.guestState||S.empty()
+  if(!this.guestState||direct)S.focus(this.s,incoming.id)
+  this.setData({inbox:false,guest:true})
+  this.build().then(()=>{if(direct)this.pick()})
+ },
+ same(){this.visit(true)},
+ browse(){this.visit(false)},
+ back(){
+  if(this.data.guest){this.guestState=this.s;this.s=this.original;this.setData({guest:false,inbox:true})}
+  else{this.s=this.original;this.setData({guest:false,inbox:false})}
+  this.build()
+ },
+ warning(){
+  const {sample,repeat,unused}=S.summary(this.s,this.center().w)
+  return [sample&&sample+' 格为示例',repeat&&repeat+' 格重复',unused&&unused+' 项未使用'].filter(Boolean).join(' · ')
+ },
+ share(){this.menu('分享',[['sendTemplate','分享模板'],['receive','好友预览','仅本机'],['download','导出作品']],'模板分享不包含你的照片')},
+ onShareAppMessage(){const t=S.current(this.s);return {title:'Moments · 做同款',path:'/pages/studio?t='+t.id,imageUrl:M.source(this.s,'wall'+t.id)}},
+ downloads(){if(!this.busy)this.menu('导出',[['png','图片','PNG　1080 × 1920'],['receive','好友预览','仅本机']],this.warning())},
+ async save(type){
+  if(this.exporting)return
+  const w=S.copy(this.center().w),c=this.output
+  this.stop();this.exporting=true
+  this.setData({sheet:'progress',title:'生成中',percent:0})
+  try{
+   c.width=1080;c.height=1920
+   const m=await this.store.prepare(c,this.s,w,true)
+   draw(c,w,m,0,true)
+   const filePath=await M.tmp(c)
+   await M.call('saveImageToPhotosAlbum',{filePath})
+   this.toast('已保存到相册')
+  }catch(e){this.toast(e.message||'保存失败，请检查相册权限')}
+  finally{c.width=c.height=1;this.exporting=false;this.close()}
+ }
+})
