@@ -40,5 +40,8 @@ jobs:
             sudo -n docker ps --format '{{.Names}} {{.Status}}' || true
           else echo DOCKER_NOT_INSTALLED; fi
           for p in 80 443 8787; do if ss -H -ltn | awk -v port=":$p" '$4 ~ (port"$") {found=1} END {exit !found}'; then echo port_$p=occupied; else echo port_$p=free; fi; done
+          for url in https://registry-1.docker.io/v2/ https://nodejs.org/dist/index.json; do
+            printf "upstream_%s=" "$url"; curl --silent --output /dev/null --write-out '%{http_code} time=%{time_total}\n' --connect-timeout 4 --max-time 8 "$url" || true
+          done
           echo STAGE_DIAGNOSTICS_COMPLETE
           REMOTE
