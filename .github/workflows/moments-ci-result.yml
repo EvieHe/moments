@@ -68,7 +68,15 @@ jobs:
               if(!line)return null;
               const req=JSON.parse(line.slice(prefix.length));
               if(!/^[0-9a-f]{40}$/.test(req.source??'')||!Number.isSafeInteger(req.ci_run)||req.ci_run<=0||
-                !['repair-diagnostic','first_green'].includes(req.stage)||!Number.isSafeInteger(run.run_number))throw Error('Invalid frozen release identity');
+                !['repair-diagnostic','first_green'].includes(req.stage)||!Number.isSafeInteger(run.run_number)){
+                // Pre-migration manifests did not require a paired CI run.
+                // Never infer a source, upload or green status for those records.
+                if(Date.parse(run.created_at)<cutoff){
+                  core.warning('Skipping unpaired legacy TestFlight run '+run.id);
+                  return null;
+                }
+                throw Error('Invalid frozen release identity for TestFlight run '+run.id);
+              }
               const archive=jobs.filter(j=>j.name==='Archive and upload TestFlight beta');
               const uploaded=archive.length===1&&archive[0].steps?.some(s=>s.name==='Verify, export and upload exact audited archive'&&s.conclusion==='success')===true;
               return {bucket:'release_receipts',item:{...common,source:req.source,request_sha:run.head_sha,ci_run:req.ci_run,
