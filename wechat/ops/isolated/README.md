@@ -29,3 +29,7 @@
     bash wechat/ops/setup-stage-ssh.sh HOST SSH_USER /path/to/existing/private-key
 
 脚本先验证旧登录和已固定主机指纹，再生成新的本地 Moments 专用 Ed25519 密钥，向原账号追加该公钥并验证连接。仅将专用私钥和已有固定指纹通过 GitHub CLI 写入 Moments Actions Secrets，主机/用户名写入仓库 Variables。不覆盖旧密钥、不读取或复制 Lilt 的 GitHub Secrets、不运行部署。若原账号已有 Docker 权限，该 SSH key 仍拥有该账号的远程命令权限；restrict 禁止转发和 PTY，不代替独立的低权限账号或固定部署命令。此方式只作受控测试接入，生产前应改用独立部署角色。凭据不出现在仓库或聊天中。配置完成后重新触发 [stage:probe] 检查，待通过才执行隔离部署。
+
+## 专用新机初始化（2026-12-17）
+
+只读探测 Actions #50046165049 已确认新机 SSH 成功，2 核、3248 MiB 可用内存、52473 MiB 可用磁盘、8787 空闲，Docker 尚不可用。负责人授权专用新机隔离测试初始化。`[stage:bootstrap]` 仅允许指定主机、ubuntu 用户及已验证的 ED25519 指纹，使用 Ubuntu 24.04 发行版 apt 仓库安装 Docker/Compose；镜像在 Actions 构建并经固定指纹 SSH 传输，不依赖机器到 Docker Hub 的公网连通性。只进行无网络、无端口、无真实账号、无持久卷的容器健康检查，发布必须关闭。此检查不代表微信真实登录、远程媒体或分享通过。真实凭据、单独测试作者、HTTPS 与微信合法域名配置后才能启动联调。正式生产不在授权范围内。

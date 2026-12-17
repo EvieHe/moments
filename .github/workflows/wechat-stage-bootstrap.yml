@@ -1,0 +1,37 @@
+name: Moments isolated server bootstrap
+on:
+  push:
+    branches: [feat/wechat-moments-v1]
+permissions:
+  contents: read
+concurrency:
+  group: moments-stage-changes
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    if: github.repository == 'EvieHe/moments' && contains(github.event.head_commit.message, '[stage:bootstrap]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build private API runtime image (no user assets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull node:24-bookworm-slim
+          docker image inspect --format '{{index .RepoDigests 0}}' node:24-bookworm-slim
+          context=$(mktemp -d)
+          trap 'rm -rf "$context"' EXIT
+          cp -r wechat/server "$context/server"
+          cp wechat/ops/isolated/Dockerfile "$context/Dockerfile"
+          docker build --pull=false --tag "moments-stage-api:$GITHUB_SHA" "$context"
+      - name: Initialize dedicated Ubuntu and verify isolated runtime
+        shell: bash
+        env:
+          SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+          SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+        run: bash wechat/ops/bootstrap-isolated.sh
