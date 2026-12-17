@@ -309,7 +309,9 @@ jobs:
     needs: [latest-source, scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
     name: Native build (once)
-    runs-on: macos-latest
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 30
     outputs:
       mode: ${{ steps.plan.outputs.mode }}
@@ -848,7 +850,9 @@ jobs:
     name: Test (${{ matrix.suite }})
     needs: [build, ui-admission]
     if: ${{ !cancelled() && needs.ui-admission.result == 'success' && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair') }}
-    runs-on: macos-latest
+    runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     # Keep time for simulator teardown and uploading result evidence after a slow shard.
     timeout-minutes: 35
     strategy:
