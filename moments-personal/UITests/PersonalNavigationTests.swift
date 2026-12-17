@@ -3426,6 +3426,21 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertEqual(photo.frame.midX,before.midX,accuracy:1)
             XCTAssertEqual(photo.frame.midY,before.midY,accuracy:1)
         }
+        // The last touch in the recording starts just left of the icon,
+        // holds, then travels outward. Also exercise a real inward edit.
+        for offset in [CGVector(dx:-28,dy:-20),CGVector(dx:24,dy:16)] {
+            XCTAssertTrue(handle.waitForExistence(timeout:5))
+            let start=handle.coordinate(withNormalizedOffset:CGVector(dx:0.32,dy:0.58))
+            start.press(forDuration:0.35,thenDragTo:start.withOffset(offset))
+            XCTAssertEqual(app.state,.runningForeground)
+            XCTAssertFalse(app.descendants(matching:.any)["editor-crop-surface"].firstMatch.exists)
+            XCTAssertTrue(handle.waitForExistence(timeout:5))
+        }
+        XCTAssertLessThan(photo.frame.width,before.width)
+        let undo=app.buttons["Undo edit"]
+        XCTAssertTrue(undo.isEnabled)
+        undo.tap()
+        XCTAssertEqual(photo.frame.width,before.width,accuracy:1)
     }
 
     @MainActor
