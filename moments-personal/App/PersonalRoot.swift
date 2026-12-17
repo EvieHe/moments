@@ -6141,22 +6141,24 @@ struct PersonalRoot: View {
             .accessibilityIdentifier("paper-background-framing")
     }
 
-    @ViewBuilder private func canvasArtworkLayer(_ layer:PersonalLayer,day:String,size:CGSize,board:PaperBoardGeometry,index:Int,graded:Bool)->some View {
+    private func canvasArtworkLayer(_ layer:PersonalLayer,day:String,size:CGSize,board:PaperBoardGeometry,index:Int,graded:Bool)->AnyView {
+        // Bound each media branch before the realtime/ForEach wrappers.
+        // Expanding the full paperLayer type here can overflow the device stack.
         let detached=graded || (editing && (layer.isPhoto || layer.isSticker))
         if !layer.hasMedia {
-            paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
+            return AnyView(paperLayer(layer,image:nil,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached))
         } else if let image=stagedLayoutMedia?.previewImage(layer.sticker) {
-            paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
+            return AnyView(paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached))
         } else if let image=pageStyleDraft?.art?.images[layer.sticker] {
-            paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
+            return AnyView(paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached))
         } else {
             // Selection and gesture frames must not change the decode tier.
             // The crop workspace owns its separate detail request.
             let tier:JournalPreviewTier=editing ? NotebookReaderImageBudget.editorTier(layer,unit:board.unit,
                 scale:paperDisplayScale,cropping:editorSession.cropOriginal?.id == layer.id):.detail
-            JournalPaperMedia(store:store,key:layer.sticker,tier:tier) {image in
-                paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached)
-            }
+            return AnyView(JournalPaperMedia(store:store,key:layer.sticker,tier:tier) {image in
+                AnyView(paperLayer(layer,image:image,day:day,size:size,board:board,revealOrder:index,detachedChrome:detached))
+            })
         }
     }
 
