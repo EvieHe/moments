@@ -54,10 +54,10 @@ final class PersonalNavigationTests: XCTestCase {
         let app=app(run:UUID().uuidString)
         let plus=app.buttons["write-today"]
         XCTAssertTrue(plus.waitForExistence(timeout:8));plus.tap()
-        // The original Summer recipe is still supported for saved works;
-        // current catalogs may replace its card with the native Lamplight.
-        let summer=app.buttons["creation-template-summer"]
-        let template=summer.exists ? summer:app.buttons["creation-template-lamp"]
+        let time=app.segmentedControls.buttons["Time"]
+        XCTAssertTrue(time.waitForExistence(timeout:8))
+        time.tap()
+        let template=app.buttons["creation-template-time-nine"]
         XCTAssertTrue(template.waitForExistence(timeout:8));template.tap()
         let fill=app.buttons["creation-fill-photos"]
         XCTAssertTrue(fill.waitForExistence(timeout:8));fill.tap()
@@ -969,13 +969,17 @@ final class PersonalNavigationTests: XCTestCase {
         let c=tray.element(boundBy:0),d=tray.element(boundBy:1)
         XCTAssertTrue(c.waitForExistence(timeout:5));XCTAssertTrue(d.isHittable)
         c.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:d.coordinate(withNormalizedOffset:center))
-        XCTAssertTrue(app.buttons["Add selected (2)"].waitForExistence(timeout:5))
+        let trayAdd=app.buttons["tray-add-selected"]
+        let selectedTwo=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@", "Add selected (2)"),object:trayAdd)
+        XCTAssertEqual(XCTWaiter.wait(for:[selectedTwo],timeout:5),.completed,"Forward sweep: "+trayAdd.label)
         d.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:c.coordinate(withNormalizedOffset:center))
-        XCTAssertTrue(app.buttons["Add selected (0)"].waitForExistence(timeout:5))
+        let selectedNone=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@", "Add selected (0)"),object:trayAdd)
+        XCTAssertEqual(XCTWaiter.wait(for:[selectedNone],timeout:5),.completed,"Reverse sweep: "+trayAdd.label)
         trayAll.tap()
-        XCTAssertTrue(app.buttons["Add selected (6)"].waitForExistence(timeout:5))
+        let selectedAll=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@", "Add selected (6)"),object:trayAdd)
+        XCTAssertEqual(XCTWaiter.wait(for:[selectedAll],timeout:5),.completed,"Select all: "+trayAdd.label)
         trayAll.tap()
-        XCTAssertTrue(app.buttons["Add selected (0)"].exists)
+        XCTAssertEqual(trayAdd.label,"Add selected (0)")
         XCTAssertEqual(traySelect.label,"Cancel selection")
         traySelect.tap()
         XCTAssertFalse(trayAll.exists)
@@ -1600,7 +1604,7 @@ final class PersonalNavigationTests: XCTestCase {
         captureScreenshot(app,name:"V4-month-home-recorded")
         let started=Date()
         export.tap()
-        let choice=app.buttons["creation-template-lamp"]
+        let choice=app.buttons["creation-template-time-night"]
         XCTAssertTrue(choice.waitForExistence(timeout:8))
         print("MOMENTS_V4_TIMING|monthly-style-open|"+String(Date().timeIntervalSince(started)))
         captureScreenshot(app,name:"V4-month-prefilled-choices")
@@ -1619,10 +1623,13 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(export.waitForExistence(timeout:8))
         captureScreenshot(app,name:"V4-month-home-empty")
         export.tap()
-        let month=app.buttons["creation-template-lamp"]
+        let month=app.buttons["creation-template-time-night"]
         XCTAssertTrue(month.waitForExistence(timeout:8))
         XCTAssertFalse(app.buttons["creation-template-calendar-Seven quiet days"].exists)
         XCTAssertFalse(app.buttons["creation-template-calendar-A year in pieces"].exists)
+        XCTAssertFalse(app.buttons["creation-template-time-tree"].exists)
+        XCTAssertFalse(app.buttons["creation-template-time-nine"].exists)
+        XCTAssertTrue(app.buttons["creation-template-time-sea"].exists)
         captureScreenshot(app,name:"V4-empty-month-choices")
         month.tap()
         let blank=app.buttons["creation-empty-template"]
@@ -2246,10 +2253,15 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:10))
         let stickers=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed sticker"))
         XCTAssertTrue(stickers.firstMatch.waitForExistence(timeout:5))
-        let object=stickers.firstMatch
+        let objectID=stickers.firstMatch.identifier
+        XCTAssertTrue(objectID.hasPrefix("paper-object-"))
+        let object=app.descendants(matching:.any)[objectID].firstMatch
         object.tap()
         let eraser=app.buttons["editor-tool-Sticker eraser"]
         XCTAssertTrue(eraser.waitForExistence(timeout:5))
+        // Opening the eraser refits the viewport. Compare the same object
+        // before and after a stroke in brush mode, then in normal mode on cancel.
+        let entry=object.frame
         eraser.tap()
         let canvas=app.descendants(matching:.any)["sticker-eraser-canvas"].firstMatch
         XCTAssertTrue(canvas.waitForExistence(timeout:5))
@@ -2271,8 +2283,14 @@ final class PersonalNavigationTests: XCTestCase {
         cancel.tap()
         XCTAssertFalse(canvas.exists)
         XCTAssertEqual(stickers.count,2)
-        XCTAssertEqual(object.frame.midX,before.midX,accuracy:3)
-        XCTAssertEqual(object.frame.midY,before.midY,accuracy:3)
+        let restored=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            guard object.exists,eraser.isHittable else{return false}
+            let frame=object.frame
+            return abs(frame.midX-entry.midX)<=3 && abs(frame.midY-entry.midY)<=3
+        },object:object)
+        XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:5),.completed)
+        XCTAssertEqual(object.frame.midX,entry.midX,accuracy:3)
+        XCTAssertEqual(object.frame.midY,entry.midY,accuracy:3)
         XCTAssertFalse(app.buttons["Undo edit"].isEnabled,"Cancelling the eraser restores its entry checkpoint")
     }
 
@@ -3484,16 +3502,34 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching:.any)["editor-crop-surface"].firstMatch.waitForExistence(timeout:5))
         app.buttons["Close Crop"].tap()
         let placed=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo")).firstMatch
-        let originalFrame=placed.frame
+        // Both closes animate the paper viewport. Compare settled screen
+        // coordinates on both sides, retaining the one-point tolerance.
+        func settledPhotoFrame() -> CGRect {
+            var last=CGRect.null
+            var since=ProcessInfo.processInfo.systemUptime
+            let settled=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+                guard placed.exists else {last = .null;return false}
+                let frame=placed.frame
+                let now=ProcessInfo.processInfo.systemUptime
+                guard !frame.isEmpty, !frame.isInfinite, frame==last else {
+                    last=frame;since=now;return false
+                }
+                return now-since >= 0.35
+            },object:placed)
+            XCTAssertEqual(XCTWaiter.wait(for:[settled],timeout:5),.completed)
+            return last
+        }
+        let originalFrame=settledPhotoFrame()
         placed.doubleTap()
         let closeReframe=app.buttons["Close Reframe"]
         XCTAssertTrue(closeReframe.waitForExistence(timeout:5))
         XCTAssertFalse(app.buttons["1:1"].exists)
         closeReframe.tap()
-        XCTAssertEqual(placed.frame.midX,originalFrame.midX,accuracy:1)
-        XCTAssertEqual(placed.frame.midY,originalFrame.midY,accuracy:1)
-        XCTAssertEqual(placed.frame.width,originalFrame.width,accuracy:1)
-        XCTAssertEqual(placed.frame.height,originalFrame.height,accuracy:1)
+        let restoredFrame=settledPhotoFrame()
+        XCTAssertEqual(restoredFrame.midX,originalFrame.midX,accuracy:1)
+        XCTAssertEqual(restoredFrame.midY,originalFrame.midY,accuracy:1)
+        XCTAssertEqual(restoredFrame.width,originalFrame.width,accuracy:1)
+        XCTAssertEqual(restoredFrame.height,originalFrame.height,accuracy:1)
 
         tapScrollableEditorDockButton(app, identifier:"editor-photo-more")
         let live = app.buttons["editor-replace-live-photo"]
@@ -4359,7 +4395,7 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
-    func testTextStyleHistoryAndSpecialistCopyDeleteKeepNormalSelection() {
+    func testTextStyleHistoryAndSpecialistCopyDeleteKeepNormalSelection() throws {
         continueAfterFailure=false
         let app=app(run:UUID().uuidString)
         tapWriteToday(app)
@@ -4398,11 +4434,27 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(opacity.isHittable)
         let before=opacity.value as? String
         opacity.adjust(toNormalizedSliderPosition:0.45)
+        // As in the brightness regression, record the committed slider
+        // value after release, never an intermediate accessibility sample.
+        var mostRecent:String?
+        var since=ProcessInfo.processInfo.systemUptime
+        let settled=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            guard let sample=opacity.value as? String,sample != before else {mostRecent=nil;return false}
+            let now=ProcessInfo.processInfo.systemUptime
+            if sample != mostRecent {mostRecent=sample;since=now;return false}
+            return now-since >= 0.35
+        },object:opacity)
+        XCTAssertEqual(XCTWaiter.wait(for:[settled],timeout:5),.completed)
         let after=opacity.value as? String
         XCTAssertNotEqual(before,after)
+        XCTAssertEqual(after,mostRecent)
         app.buttons["Undo edit"].tap()
+        let undone=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@",try XCTUnwrap(before)),object:opacity)
+        XCTAssertEqual(XCTWaiter.wait(for:[undone],timeout:5),.completed)
         XCTAssertEqual(opacity.value as? String,before)
         app.buttons["Redo edit"].tap()
+        let redone=XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@",try XCTUnwrap(after)),object:opacity)
+        XCTAssertEqual(XCTWaiter.wait(for:[redone],timeout:5),.completed)
         XCTAssertEqual(opacity.value as? String,after)
         let background=app.buttons["text-style-tab-Background"]
         let tabs=app.scrollViews["editor-text-style-tabs"].firstMatch
@@ -5089,8 +5141,10 @@ final class PersonalNavigationTests: XCTestCase {
         }
         XCTAssertFalse(app.buttons["creation-journal"].exists)
         XCTAssertTrue(app.descendants(matching:.any)["creation-center-tabs"].firstMatch.exists)
-        let summer=app.buttons["creation-template-summer"]
-        let template=summer.exists ? summer:app.buttons["creation-template-lamp"]
+        let time=app.segmentedControls.buttons["Time"]
+        XCTAssertTrue(time.waitForExistence(timeout:8))
+        time.tap()
+        let template=app.buttons["creation-template-time-nine"]
         XCTAssertTrue(template.waitForExistence(timeout:5));template.tap()
         XCTAssertTrue(app.buttons["creation-empty-template"].waitForExistence(timeout:5))
         app.buttons["import-back"].tap()
