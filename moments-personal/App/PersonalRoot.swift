@@ -6171,6 +6171,128 @@ struct PersonalRoot: View {
         }
     }
 
+    // Keep canvas builder branches in separate bounded view types. A single
+    // expanded builder exhausts the main-thread stack on existing device pages.
+    @inline(never) private func canvasPaperSurface(_ day:String,page:PersonalPage,board:PaperBoardGeometry)->AnyView {
+        AnyView(Group {
+            if let asset=page.paperBackground {
+                PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && !paperPinching && capture.held==nil,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
+                    .journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)
+            } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
+            else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
+        })
+    }
+
+    @inline(never) private func canvasTouchSurface(_ day:String,page:PersonalPage)->AnyView {
+        AnyView(Group {
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
+                    guard !paperTouches.blocked else { return }
+                    if capture.selectingPlacement { capture.choosePoint(point) }
+                    else if notebookReaderSession && !editing {
+                        if canTurnReaderPage(day) && !readerDragActive && !readerTurnSettling {leaveNotebookReader(day)}
+                    }
+                    else if editing && !paperPinching && inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) {clearPaperTapSelection()}
+                }
+                .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
+                    .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
+                .accessibilityLabel("Paper canvas")
+                .accessibilityIdentifier(page.paperRatio == nil ? "free-paper-canvas" : "fixed-paper-canvas")
+                .accessibilityAction(named: Text("Zoom in")) {
+                    setBoardZoom(paperZoom * 1.35)
+                }
+                .accessibilityAction(named: Text("Fit all content")) { fitBoard(day) }
+        })
+    }
+
+    @inline(never) private func canvasItemSurface(_ day:String,page:PersonalPage,board:PaperBoardGeometry,size:CGSize,graded:Bool,localizedTransforms:Bool,layer:PersonalLayer,index:Int,ranks:[UUID:Int])->AnyView {
+        AnyView(Group {
+            if !(layer.isPrimary && editing && capture.held == nil) {
+                if editing && (inlineText?.id == layer.id || (graded && editorSession.cropOriginal?.id == layer.id)) {
+                    // Native text controls must never be inside a colorEffect subtree.
+                    EmptyView()
+                } else {
+                    if localizedTransforms {
+                        EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:layer,
+                            allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil,board:board,
+                            allowRigid:editorSession.cropOriginal==nil && inlineText==nil && pageStyleDraft==nil && landingID != layer.id) { current in
+                            canvasArtworkLayer(current,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
+                        }.zIndex(Double(index))
+                    } else {
+                        canvasArtworkLayer(layer,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
+                            .zIndex(Double(index))
+                    }
+                }
+            }
+        })
+    }
+
+    @inline(never) private func canvasDepthSurface(page:PersonalPage,board:PaperBoardGeometry)->AnyView {
+        AnyView(Group {
+            if let source=page.studioDepthSource,let depthIndex=page.studioDepthOrder,
+               editorSession.cropOriginal?.id != source.id,transformOwner != source.id {
+                StudioDepthPass(layer:source,board:board,store:store)
+                    .zIndex(Double(depthIndex)+0.25).allowsHitTesting(false)
+            }
+        })
+    }
+
+    @inline(never) private func canvasPrimarySurface(_ day:String,page:PersonalPage,board:PaperBoardGeometry,size:CGSize,graded:Bool,localizedTransforms:Bool)->AnyView {
+        AnyView(Group {
+            if editing && capture.held == nil && (page.items.isEmpty || page.items.contains(where: \.isPrimary)) {
+                // Keep the TextField at a stable structural identity when
+                // the first character materializes the primary note.
+                let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
+                if !typing && inlineText?.id != primary.id && page.items.contains(where: \.isPrimary) {
+                    if localizedTransforms {
+                        EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:primary,
+                            allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil,board:board,allowRigid:false) { current in
+                            paperLayer(current,image:nil,day:day,size:size,board:board,detachedChrome:graded || page.fixedBounds != nil)
+                        }.zIndex(Double(page.items.firstIndex(where:\.isPrimary) ?? 0))
+                    } else {
+                        paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded || page.fixedBounds != nil)
+                            .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
+                    }
+                }
+            }
+        })
+    }
+
+    @inline(never) private func canvasBaseArtwork(_ day:String,page:PersonalPage,board:PaperBoardGeometry,size:CGSize,graded:Bool,localizedTransforms:Bool,rendered:[PersonalLayer],ranks:[UUID:Int])->AnyView {
+        AnyView(ZStack {
+            canvasPaperSurface(day,page:page,board:board)
+            canvasTouchSurface(day,page:page)
+            ForEach(Array(rendered.enumerated()), id: \.element.id) { index, layer in
+                canvasItemSurface(day,page:page,board:board,size:size,graded:graded,localizedTransforms:localizedTransforms,layer:layer,index:index,ranks:ranks)
+            }
+            canvasDepthSurface(page:page,board:board)
+            canvasPrimarySurface(day,page:page,board:board,size:size,graded:graded,localizedTransforms:localizedTransforms)
+        }
+        .background {
+          if graded && page.compositionPaper == nil {
+              Group {
+                  if let color=page.paperColor {color.color}
+                  else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
+              }.journalMaterial(page.basePaperMaterial,unit:board.unit)
+          }
+        }
+        .overlay {
+          if let recipe=page.studio {
+              StudioMarks(recipe:recipe,replay:editorSession.editorInspector == .studio || editorSession.editorInspector == .pageMotion ? revealReplay:nil)
+              if studioDrawing && editing && editorSession.editorInspector == .studio {
+                  StudioInk(dark:recipe.kind == .coast) {stroke in
+                      guard var next=store.displayPage(day).studio else {return}
+                      next.strokes=(next.strokes ?? [])+[stroke]
+                      perform {try store.applyStudio(next,day:day,metadata:true)}
+                  }
+              }
+          }
+        }
+        .frame(width:size.width,height:size.height)
+        .modifier(JournalFixedArtworkClip(fixed:page.fixedBounds != nil))
+        .journalGrade(page.pageGrade))
+    }
+
     private func canvas(_ day: String, page: PersonalPage, board: PaperBoardGeometry,localizedTransforms:Bool=false) -> AnyView {
         // Fixed notebook pages share the read-only renderer with adjacent
         // pages. Keep the legacy/unbounded and held-capture paths unchanged.
@@ -6202,93 +6324,7 @@ struct PersonalRoot: View {
             let motionLoad=editing ? 1:rendered.filter { JournalPlaybackBudget.playsInReader($0) || activeSystemIDs.contains($0.id) }.count +
                 (page.paperBackground?.movie == nil ? 0:1)
             ZStack {
-              ZStack {
-                if let asset=page.paperBackground {
-                    PaperBackgroundSurface(asset:asset,store:store,image:studioDraft?.importedBackgroundPreview,play:studioDraft?.package == nil && capture.route == .paper(day) && !reduceMotion && (!editing || paperMotionPressed) && (readerTurn==nil || notebookReaderSession) && coverFlight==nil && !paperPinching && capture.held==nil,framing:(framingPaper ? liveBackgroundFrame:nil) ?? page.backgroundFraming ?? .initial)
-                        .journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)
-                } else if let recipe=page.studio,page.paperColor==nil {StudioArtwork(recipe:recipe).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
-                else if let style=page.compositionPaper {CompositionPaperSurface(style:style,board:board,visibleHeight:board.size.height).journalMaterial(page.paperMaterial,unit:board.unit).zIndex(-1)}
-                Color.clear.contentShape(Rectangle())
-                    .onTapGesture(coordinateSpace: .named("personalCapture")) { point in
-                        guard !paperTouches.blocked else { return }
-                        if capture.selectingPlacement { capture.choosePoint(point) }
-                        else if notebookReaderSession && !editing {
-                            if canTurnReaderPage(day) && !readerDragActive && !readerTurnSettling {leaveNotebookReader(day)}
-                        }
-                        else if editing && !paperPinching && inlineText == nil && !typing && editorSession.cropOriginal == nil && commitEditorProposal(day) {clearPaperTapSelection()}
-                    }
-                    .simultaneousGesture(LongPressGesture(minimumDuration:0.35,maximumDistance:12).sequenced(before:DragGesture(minimumDistance:0))
-                        .updating($paperMotionPressed){value,state,_ in if case .second(true,_) = value {state = !paperTouches.blocked}}, including:editing && page.paperBackground?.movie != nil ? .all:.none)
-                    .accessibilityLabel("Paper canvas")
-                    .accessibilityIdentifier(page.paperRatio == nil ? "free-paper-canvas" : "fixed-paper-canvas")
-                    .accessibilityAction(named: Text("Zoom in")) {
-                        setBoardZoom(paperZoom * 1.35)
-                    }
-                    .accessibilityAction(named: Text("Fit all content")) { fitBoard(day) }
-                ForEach(Array(rendered.enumerated()), id: \.element.id) { index, layer in
-                    if !(layer.isPrimary && editing && capture.held == nil) {
-                        if editing && (inlineText?.id == layer.id || (graded && editorSession.cropOriginal?.id == layer.id)) {
-                            // Native text controls must never be inside a colorEffect subtree.
-                            EmptyView()
-                        } else {
-                            if localizedTransforms {
-                                EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:layer,
-                                    allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil,board:board,
-                                    allowRigid:editorSession.cropOriginal==nil && inlineText==nil && pageStyleDraft==nil && landingID != layer.id) { current in
-                                    canvasArtworkLayer(current,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
-                                }.zIndex(Double(index))
-                            } else {
-                                canvasArtworkLayer(layer,day:day,size:size,board:board,index:ranks[layer.id] ?? index,graded:graded || page.fixedBounds != nil)
-                                    .zIndex(Double(index))
-                            }
-                        }
-                    }
-                }
-                if let source=page.studioDepthSource,let depthIndex=page.studioDepthOrder,
-                   editorSession.cropOriginal?.id != source.id,transformOwner != source.id {
-                    StudioDepthPass(layer:source,board:board,store:store)
-                        .zIndex(Double(depthIndex)+0.25).allowsHitTesting(false)
-                }
-                if editing && capture.held == nil && (page.items.isEmpty || page.items.contains(where: \.isPrimary)) {
-                    // Keep the TextField at a stable structural identity when
-                    // the first character materializes the primary note.
-                    let primary = page.items.first(where: \.isPrimary) ?? emptyNote()
-                    if !typing && inlineText?.id != primary.id && page.items.contains(where: \.isPrimary) {
-                        if localizedTransforms {
-                            EditorRealtimeLayerSurface(presentation:realtimePreview,day:day,base:primary,
-                                allowGroup:directParameterPreview==nil,enabled:pendingDirectSave==nil,board:board,allowRigid:false) { current in
-                                paperLayer(current,image:nil,day:day,size:size,board:board,detachedChrome:graded || page.fixedBounds != nil)
-                            }.zIndex(Double(page.items.firstIndex(where:\.isPrimary) ?? 0))
-                        } else {
-                            paperLayer(primary, image: nil, day: day, size: size, board: board,detachedChrome:graded || page.fixedBounds != nil)
-                                .zIndex(Double(page.items.firstIndex(where: \.isPrimary) ?? 0))
-                        }
-                    }
-                }
-              }
-              .background {
-                if graded && page.compositionPaper == nil {
-                    Group {
-                        if let color=page.paperColor {color.color}
-                        else {PersonalPaper(theme:theme,finish:paperPreview ?? page.finish)}
-                    }.journalMaterial(page.basePaperMaterial,unit:board.unit)
-                }
-              }
-              .overlay {
-                if let recipe=page.studio {
-                    StudioMarks(recipe:recipe,replay:editorSession.editorInspector == .studio || editorSession.editorInspector == .pageMotion ? revealReplay:nil)
-                    if studioDrawing && editing && editorSession.editorInspector == .studio {
-                        StudioInk(dark:recipe.kind == .coast) {stroke in
-                            guard var next=store.displayPage(day).studio else {return}
-                            next.strokes=(next.strokes ?? [])+[stroke]
-                            perform {try store.applyStudio(next,day:day,metadata:true)}
-                        }
-                    }
-                }
-              }
-              .frame(width:size.width,height:size.height)
-              .modifier(JournalFixedArtworkClip(fixed:page.fixedBounds != nil))
-              .journalGrade(page.pageGrade)
+              canvasBaseArtwork(day,page:page,board:board,size:size,graded:graded,localizedTransforms:localizedTransforms,rendered:rendered,ranks:ranks)
               if graded && editing {
                 if let layer=page.items.first(where:{$0.id==editorSession.cropOriginal?.id}) {
                     JournalPaperMedia(store:store,key:layer.sticker,tier:.detail){image in
