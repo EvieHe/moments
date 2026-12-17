@@ -251,7 +251,7 @@ def main():
         f"- Validation elapsed: {elapsed:.1f}s (120s target; excludes runner queue)",
         "- Native SwiftUI/UIKit type checking, app build, XCTest and real-device acceptance NOT covered.",
         "- Native UI/storage failures from prior commits remain open until rerun successfully.",
-        "- Ordinary pushes require both SDK builds, all native units and startup UI smoke. Explicit checkpoint adds feature UI; release: [ci:full].",
+        "- Ordinary integration pushes are local acceptance only. For native iteration use [ci:build], for targeted checks [ci:focus] with CI-Tests, for full regression [ci:full].",
     ]
     print("\n".join(lines),flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

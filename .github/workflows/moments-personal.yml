@@ -42,7 +42,9 @@ concurrency:
 
 jobs:
   latest-source:
-    name: Supersede obsolete CI and coalesce ordinary pushes
+    name: Route local acceptance or admit explicit native CI
+    outputs:
+      local_only: ${{ steps.route.outputs.local_only }}
     if: github.ref == 'refs/heads/integration/ios-v1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 110
@@ -50,10 +52,21 @@ jobs:
       actions: write
       contents: read
     steps:
-      - name: Cancel older integration CI runs and debounce ordinary pushes
+      - name: Keep ordinary integration pushes on Linux and protect active native runs
+        id: route
         uses: actions/github-script@v8
         with:
           script: |
+            // Only an explicit native candidate may supersede another one.
+            const nativePush = message => typeof message === 'string' &&
+              /\[ci:(full|repair|focus|repair-only|build|paired-release)\]/i.test(message);
+            const message=context.payload.head_commit?.message;
+            if(context.eventName==='push' && !nativePush(message)){
+              core.setOutput('local_only','true');
+              core.info('Local acceptance: Linux feedback only. No native build, release, or cancellation.');
+              return;
+            }
+            core.setOutput('local_only','false');
             const repo=context.repo, branch='integration/ios-v1';
             const active=new Set(['queued','in_progress','pending','waiting','requested']);
             const {data:current}=await github.rest.actions.getWorkflowRun({...repo,run_id:context.runId});
@@ -88,14 +101,11 @@ jobs:
               core.info('Cancellation requested for obsolete CI '+run.id+' ('+run.head_sha+')');
             };
             const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-            const message=context.payload.head_commit?.message||'';
-            if(context.eventName==='push'&&!/\[ci:(full|repair|focus|repair-only|build|paired-release)\]/.test(message)){
-              core.info('Ordinary push: 90-second native coalescing window.');await sleep(90000);
-            }
             const started=Date.now(),deadline=started+100*60*1000;
             let last='';
             while(Date.now()<deadline){
-              const runs=await listActive(current.workflow_id);
+              const runs=(await listActive(current.workflow_id)).filter(run =>
+                run.id===current.id || run.event==='workflow_dispatch' || nativePush(run.head_commit?.message));
               let owners;
               try{owners=await releaseOwners();}
               catch(error){
@@ -122,7 +132,7 @@ jobs:
                   (paired?paired.run_number<current.run_number:Date.parse(release.created_at)<Date.parse(current.created_at));
               });
               const earlierGrace=runs.some(r=>r.run_number<current.run_number&&grace(r)&&!owns(owners,r));
-              const awaitingPair=message.includes('[ci:paired-release]')&&!own&&Date.now()-started<120000;
+              const awaitingPair=message?.includes('[ci:paired-release]')&&!own&&Date.now()-started<120000;
               if(older.length||(!own&&(awaitingPair||earlierGrace))){
                 const reason=older.length?'Earlier beta owns native admission: '+older.map(x=>x.release.id).join(','):'Awaiting paired frozen release request';
                 if(reason!==last){core.info(reason);last=reason;}
@@ -167,7 +177,7 @@ jobs:
   scope:
     name: Plan native scope (Linux)
     needs: latest-source
-    if: ${{ !cancelled() && needs.device-evidence.outputs.invalid != 'true' && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
+    if: ${{ !cancelled() && needs.latest-source.outputs.local_only != 'true' && needs.device-evidence.outputs.invalid != 'true' && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -588,7 +598,7 @@ jobs:
   device-build:
     name: Device SDK build (unsigned arm64)
     needs: [latest-source, device-evidence]
-    if: ${{ !cancelled() && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
+    if: ${{ !cancelled() && needs.latest-source.outputs.local_only != 'true' && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
     # Legacy job name retained for consumers: reuse exact audited signed device build when paired; otherwise compile unsigned.
     runs-on: ${{ needs.device-evidence.outputs.reused == 'true' && 'ubuntu-latest' || 'macos-15' }}
     env:
