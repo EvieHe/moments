@@ -191,15 +191,30 @@ def main():
             spec = importlib.util.spec_from_file_location("ci_shards", ROOT/planner)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            tiny = [f"MomentsPersonalUITests/Fake/testTiny{i}" for i in range(4)]
-            for i in range(4):
+            # Exercise the same per-index lookup used on the Mac runners,
+            # including the last shard. A valid plan must be consumable in full.
+            def verify_assignments(name, expected):
+                plan = tmp+"/"+name+".json"
+                groups = module.read_plan(plan)
+                assert len(groups) == module.SHARDS
+                assigned = []
+                for index, group in enumerate(groups):
+                    output = run(["python3",planner,"list",plan,str(index)],stdout=subprocess.PIPE)
+                    actual = output.stdout.decode().splitlines()
+                    assert actual == group and actual
+                    assigned.extend(actual)
+                assert sorted(assigned) == sorted(expected)
+                assert len(assigned) == len(set(assigned))
+            verify_assignments("ui",module.discover(ROOT/ui,module.UI_TARGET))
+            tiny = [f"MomentsPersonalUITests/Fake/testTiny{i}" for i in range(module.SHARDS)]
+            for i in range(len(tiny)):
                 module.WEIGHTS[f"testTiny{i}"] = 1
-            for count in range(1,5):
+            for count in range(1,len(tiny)+1):
                 for reserve in (0,120,10000):
                     plan, loads = module.partition(tiny,count,unit_reserve=reserve)
                     assert len(plan)==count and all(plan)
                     assert sorted(t for shard in plan for t in shard)==sorted(tiny)
-                    assert sum(loads)==4+reserve
+                    assert sum(loads)==len(tiny)+reserve
             unit = "MomentsPersonalTests/Fake/testUnit"
             ui_case = tiny[0]
             log = ("Test Case '-[MomentsPersonalTests.Fake testUnit]' passed (0.1 seconds).\n"
@@ -223,6 +238,7 @@ def main():
             assert set(priority) == set(iteration_ids) | {t for t in full_ids if t.rsplit("/",1)[-1] in names}
             assert not set(priority) & set(remaining)
             assert sorted(priority+remaining) == sorted(full_ids)
+            verify_assignments("remaining",set(full_ids)-set(priority))
             for bad in ("","not-a-test",names[0]+","+names[0]):
                 rejected = subprocess.run(["python3",planner,"plan-repair",ui,tmp+"/bad1.json",tmp+"/bad2.json",bad],cwd=ROOT)
                 assert rejected.returncode != 0
