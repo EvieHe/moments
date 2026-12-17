@@ -107,3 +107,5 @@ MOMENTS_RELEASE_V1 {"batch":"MF-20261217-EDIT-7522702","source":"7522702b803b107
 MOMENTS_RELEASE_V1 {"batch":"MF-20261217-EDIT-R2-7522702","source":"7522702b803b10707f4307a1cc3ecfa98fe5601d","ci_run":49933575358,"ci_state":"pending","stage":"repair-diagnostic","modules":[{"name":"录屏反馈定向修复","change":"调整照片轻点与拖动识别、贴纸缩放和照片取景提交、切月贴纸显示、创作抽屉及全屏翻页。闪退仍需真机验证。","check":"覆盖安装后试 Tiny trouble 缩放和 goodnight 双图轻点、取景、完成重开，再检查全屏翻页及贴纸抽屉。"}]}
 
 MOMENTS_RELEASE_V1 {"batch":"MF-20261217-EDIT-f656d8f","source":"f656d8f00bc68d640484cabcb95d67fbe7e424e9","ci_run":49936644434,"ci_state":"pending","stage":"repair-diagnostic","modules":[{"name":"录屏反馈定向修复","change":"调整照片轻点与拖动识别、贴纸缩放和照片取景提交、切月贴纸显示、创作抽屉及全屏翻页。闪退仍需真机验证。","check":"覆盖安装后试 Tiny trouble 缩放和 goodnight 双图轻点、取景、完成重开，再检查全屏翻页及贴纸抽屉。"}]}
+
+MOMENTS_RELEASE_V1 {"batch":"MF-20261217-CROP-4f5718a","source":"4f5718aab84b2b71e1fef913735c9c0bf0cd8ea2","ci_run":49972252787,"ci_state":"pending","stage":"repair-diagnostic","modules":[{"name":"编辑与创作录屏修复","change":"调整对象轻点、拖角裁剪与旋转提交，修正日期菜单标题及中文文案，明确存入手帐本入口并统一贴纸分类材质。动态素材和闪退待真机复验。","check":"覆盖安装后打开 goodnight，轻点上下图，拖左上裁剪角并撤销。检查日期加号菜单、切换手帐本和贴纸分类。"}]}
