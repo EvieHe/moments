@@ -2,6 +2,27 @@
   "schema": 1,
   "receipts": [
     {
+      "run": 50199374257,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 154816864035,
+          "name": "Native build (once)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-18T01:41:46Z",
+      "source": "3c3fa848d208174e6c6f3961618257921b2e0ef4",
+      "safety": {
+        "native": "failure",
+        "device": "success",
+        "release": "success"
+      },
+      "full_gate": false
+    },
+    {
       "run": 50021577183,
       "attempt": 1,
       "branch": "integration/ios-v1",
@@ -731,6 +752,23 @@
     }
   ],
   "release_receipts": [
+    {
+      "run": 50199420034,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-18T01:41:52Z",
+      "source": "3c3fa848d208174e6c6f3961618257921b2e0ef4",
+      "request_sha": "9a8101898d336ee0700c8a6705914d148fcf4772",
+      "ci_run": 50199374257,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "85.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
     {
       "run": 50004758322,
       "attempt": 1,
