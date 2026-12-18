@@ -5286,7 +5286,9 @@ struct PersonalRoot: View {
             .personalRegion(.viewport)
             .accessibilityHidden(!activePaper)
             .allowsHitTesting(activePaper)
-            .overlay(alignment: .bottomTrailing) {
+            // The text inspector reduces the visible viewport. Keep zoom
+            // controls away from the selected text's delete/transform handles.
+            .overlay(alignment: textInspectorOpen && selection != nil ? .topTrailing : .bottomTrailing) {
                 if activePaper && capture.held == nil && !typing && inlineText == nil {
                     HStack(spacing: 0) {
                         tool("minus.magnifyingglass", "Zoom out canvas") { setBoardZoom(paperZoom / 1.35) }
