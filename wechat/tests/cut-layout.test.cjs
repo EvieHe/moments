@@ -74,3 +74,16 @@ test('irregular transparent source yields separate cached stickers and keeps sou
   const n=writes;assert.deepEqual((await C.cutMany(s,'u2')).keys,b.keys);assert.equal(writes,n)
  }finally{Object.assign(M,old)}
 })
+
+test('one failed independent sticker keeps successes and retries its stable key',async()=>{
+ const source=createCanvas(480,320),x=source.getContext('2d')
+ x.fillStyle='#111';x.fillRect(10,25,90,100);x.fillRect(195,75,90,100);x.fillRect(380,140,90,100)
+ const s=S.empty();S.append(s,[{key:'u3',path:'original',proxy:'original',sticker:true}])
+ const old={canvas:M.canvas,load:M.load,tmp:M.tmp};let writes=0,fail=true
+ M.canvas=createCanvas;M.load=async()=>source;M.tmp=async c=>{writes++;if(fail&&writes===2)throw Error('encode failed');return 'generated-'+writes}
+ try{
+  const a=await C.cutMany(s,'u3');assert.equal(a.keys.length,2);assert.equal(a.rejected,1)
+  fail=false;const b=await C.cutMany(s,'u3');assert.equal(b.keys.length,3);assert.equal(b.rejected,0)
+  assert.equal(b.keys[0],a.keys[0]);assert.equal(b.keys[2],a.keys[1]);assert.equal(writes,4)
+ }finally{Object.assign(M,old)}
+})

@@ -88,3 +88,7 @@ input{padding:12px;background:#eeebe3;border-radius:12px;margin:12px 0}
 .format-row{display:flex;gap:8px;margin:10px 0 16px}
 .format-row button{flex:1;height:54px;background:#eeebe4;border-radius:12px}
 .format-row .selected-format{background:#dce6db;color:#293f31;box-shadow:inset 0 0 0 1px #67806b}
+
+.add-tile{background:#efede7}.add-tile>view{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center}
+.add-tile>view text{position:static;background:none;color:#6c756a;font-size:30px;font-weight:300;padding:0}
+.sources{border-top:1px solid #e7e4dc;margin-bottom:4px;height:34px}

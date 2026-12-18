@@ -7,6 +7,21 @@ function rounded(c,w,h,r){
  c.arcTo(-x,y,-x,-y,r);c.arcTo(-x,-y,x,-y,r)
 }
 const white='#fff9eb';
+// The approved CJK weekday labels are simple ideographs. Render these seven
+// glyphs as small fixed strokes so missing OS/atlas CJK fonts cannot show tofu.
+const weekdays={
+ '一':[[[2,8],[14,8]]],
+ '二':[[[4,4],[12,4]],[[2,12],[14,12]]],
+ '三':[[[4,3],[12,3]],[[5,8],[11,8]],[[2,13],[14,13]]],
+ '四':[[[2,3],[14,3],[14,13],[2,13],[2,3]],[[6,3],[6,7],[4,10]],[[10,3],[10,9],[13,9]]],
+ '五':[[[3,3],[13,3]],[[7,3],[5,13]],[[4,7],[11,7],[11,13]],[[2,13],[14,13]]],
+ '六':[[[7,2],[9,4]],[[2,6],[14,6]],[[6,9],[3,13]],[[10,9],[13,13]]],
+ '日':[[[4,2],[12,2],[12,14],[4,14],[4,2]],[[4,8],[12,8]]]
+}
+function weekday(c,t,x,y,color){
+ c.save();c.translate(x-8,y-8);c.strokeStyle=color;c.lineWidth=1.4;c.lineCap='round';c.lineJoin='round'
+ c.beginPath();for(const path of weekdays[t]){c.moveTo(...path[0]);for(const p of path.slice(1))c.lineTo(...p)}c.stroke();c.restore()
+}
 function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels){
  const img=media.image;let id=w.id,bs=boxes(id),q=el.width/600,c=el.getContext('2d'),s=still?0:ms/1000;
  c.save();try{
@@ -26,6 +41,7 @@ function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels){
  function text(t,x,y,font,col=white,space=0){
    const key=JSON.stringify([String(t),font,col,space])
    if(labels){labels[key]={t:String(t),font,col,space};return}
+   if(font==='18px S,sans-serif'&&weekdays[t])return weekday(c,t,x,y,col)
    const b=imgForText[key]
    if(b){const [u,v,w,h]=b;c.drawImage(img('glyphs'),u,v,w,h,x-w/4,y-h/4,w/2,h/2);return}
    c.save();c.fillStyle=col;c.font=font;c.textAlign='center';c.textBaseline='middle';c.fillText(String(t),x,y);c.restore()
@@ -47,7 +63,7 @@ function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels){
  }
  let scale=(st?Math.min:Math.max)(ww/W,hh/L)*p.z,dx=st?ww*.6:Math.max(0,(W*scale-ww)/2),dy=st?hh*.6:Math.max(0,(L*scale-hh)/2),x=Math.min(dx,Math.max(-dx,p.x)),y=Math.min(dy,Math.max(-dy,p.y));
  
- if(st){c.shadowColor='#17090355';c.shadowBlur=4*q;c.shadowOffsetY=3*q}
+ if(st){c.translate(x,y);c.rotate((p.rotation||0)*Math.PI/180);x=0;y=0;c.shadowColor='#17090355';c.shadowBlur=4*q;c.shadowOffsetY=3*q}
  if(frame.rect)c.drawImage(asset,...frame.rect,x-W*scale/2,y-L*scale/2,W*scale,L*scale)
  else c.drawImage(asset,x-W*scale/2,y-L*scale/2,W*scale,L*scale)
  if(!st&&id>=8){c.fillStyle=id===12?'#201c1635':'#1f18100b';c.fillRect(-ww/2,-hh/2,ww,hh)}
@@ -107,7 +123,7 @@ function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels){
  if(id===11)text('31',300,.30*H-Y+4*.082*H+27,'13px N','#192b32')
  }
  
- if(focus>=0){let a=bs[focus],p=w.p[focus],st=templates[id].stick||media.sticker(p.k);c.save();c.translate(a.x+(st?p.x:0),a.y+(st?p.y:0));if(st)c.scale(p.z,p.z);c.rotate((a.angle||0)*Math.PI/180);c.lineWidth=2;c.shadowColor='black';c.shadowBlur=3;c.strokeStyle='#fff';if(c.setLineDash)c.setLineDash([7,5]);c.strokeRect(-a.w/2+1,-a.h/2+1,a.w-2,a.h-2);c.restore()}
+ if(focus>=0){let a=bs[focus],p=w.p[focus],st=templates[id].stick||media.sticker(p.k);c.save();c.translate(a.x+(st?p.x:0),a.y+(st?p.y:0));if(st)c.scale(p.z,p.z);c.rotate(((a.angle||0)+(st?p.rotation||0:0))*Math.PI/180);c.lineWidth=2;c.shadowColor='black';c.shadowBlur=3;c.strokeStyle='#fff';if(c.setLineDash)c.setLineDash([7,5]);c.strokeRect(-a.w/2+1,-a.h/2+1,a.w-2,a.h-2);c.restore()}
  }finally{c.restore()}
 }
 

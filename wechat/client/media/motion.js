@@ -166,17 +166,17 @@ function timeline(w,s){
 }
 // Export uses a separate, bounded atlas profile. Reserve canvas cells, not
 // nominal sampled frames, so even square inputs stay under the byte ceiling.
-const exportBytes=48*1024*1024
+const exportBytes=48*1024*1024,previewBytes=24*1024*1024
 function profile(n,high=false){
  n=Math.max(1,n)
  const count=n>12?14:n>5?20:n>2?32:48
  const previewSide=n>12?112:n>5?144:n>2?192:256
  const cols=Math.ceil(Math.sqrt(count)),cells=cols*Math.ceil(count/cols)
- const side=high?Math.min(640,Math.floor(Math.sqrt(exportBytes/(4*n*cells)))):previewSide
+ const side=Math.min(high?640:previewSide,Math.floor(Math.sqrt((high?exportBytes:previewBytes)/(4*n*cells))))
  return {count,side,cells,bytes:4*n*cells*side*side}
 }
 async function prepare(a,n,high=false){
  const {count,side}=profile(n,high)
  return a.motion==='gif'?gifFrames(a,count,side):videoFrames(a,count,side)
 }
-module.exports={file,detect,embedded,ingest,prepare,profile,exportBytes,timeline,videoFrames}
+module.exports={file,detect,embedded,ingest,prepare,profile,exportBytes,previewBytes,timeline,videoFrames}

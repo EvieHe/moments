@@ -6,7 +6,7 @@ module.exports={
  openPicker(j){
   if(this.busy||this.exporting||this.data.picker)return
   this.stop();this.ticket++
-  this.target=j;this.chosen=[];this.review=null;this.beforeCut=[];this.rejected=0;this.omitted=0;this.sampleMode=false;this.repeatFill=false;this.stickerBrowse=S.current(this.s).stick&&S.stickers(this.s).length>0
+  this.target=j;this.sourceMenu=false;this.chosen=[];this.review=null;this.beforeCut=[];this.rejected=0;this.omitted=0;this.sampleMode=false;this.repeatFill=false;this.stickerBrowse=S.current(this.s).stick&&S.stickers(this.s).length>0
   if(j<0&&S.current(this.s).keys.length>1){const t=S.current(this.s),w=this.center().w
    this.chosen=[...new Set(S.orderFor(t).map(i=>w.p[i].k).filter(k=>this.s.pool.includes(k)&&S.personal(this.s,k)&&(t.stick?this.stickerBrowse&&this.s.assets[k].sticker:!this.s.assets[k].parent)))].slice(0,t.keys.length)
   }
@@ -25,16 +25,17 @@ module.exports={
   let mark='',hint=[this.rejected?this.rejected+' 项未识别':'',this.omitted?this.omitted+' 项超出本次 30 张贴纸上限':''].filter(Boolean).join(' · ')
   if(this.target>=0&&!swap){
    const a=G.boxes(t.id)[this.target],p=this.center().w.p[this.target],st=t.stick
-   mark='left:'+((a.x+(st?p.x:0))/6)+'%;top:'+((a.y+G.Y+(st?p.y:0))*100/G.H)+'%;width:'+a.w*(st?p.z:1)/6+'%;height:'+a.h*(st?p.z:1)*100/G.H+'%;transform:translate(-50%,-50%) rotate('+(a.angle||0)+'deg)'
+   mark='left:'+((a.x+(st?p.x:0))/6)+'%;top:'+((a.y+G.Y+(st?p.y:0))*100/G.H)+'%;width:'+a.w*(st?p.z:1)/6+'%;height:'+a.h*(st?p.z:1)*100/G.H+'%;transform:translate(-50%,-50%) rotate('+((a.angle||0)+(st?p.rotation||0:0))+'deg)'
   }
   if(selected&&selected<limit)hint+=' '+(t.stick&&this.repeatFill?'循环填满 '+limit+' 格':'按顺序填入 '+selected+' 格'+(this.sampleMode?'，其余保留':'，未填示例留空'))
   if(!review&&!swap)hint+=(hint?' · ':'')+(this.sampleMode?'示例素材，不计入素材池':keys.length+' 项 · 长按移出')
-  const gridH=Math.max(85,Math.min(this.height*.266,Math.ceil(keys.length/4)*((Math.min(this.width,490)-38)/4+5)))
+  const addTile=!swap&&!review&&!this.sampleMode
+  const gridH=Math.max(85,Math.min(this.height*.266,Math.ceil((keys.length+Number(addTile))/4)*((Math.min(this.width,490)-38)/4+5)))
   const canRepeat=!swap&&t.stick&&limit>1
-  const sheetH=gridH+this.bottom+64+(swap?0:42)+(one&&!review||swap?0:53)+(hint?31:0)+(canRepeat?30:0)
+  const sheetH=gridH+this.bottom+64+(swap?0:42)+(this.sourceMenu?38:0)+(one&&!review||swap?0:53)+(hint?31:0)+(canRepeat?30:0)
   const resize=!this.data.picker||this.sheetH!==sheetH
   this.sheetH=sheetH
-  this.setData({sheet:swap?'swap':'pick',picker:true,title,tiles,gridH,selected,limit,review,mark,hint,sampleMode:!!this.sampleMode,canRepeat,repeatFill:!!this.repeatFill,poolCount:this.s.pool.length,stickerBrowse:!!this.stickerBrowse})
+  this.setData({sheet:swap?'swap':'pick',picker:true,title,tiles,gridH,selected,limit,review,mark,hint,sampleMode:!!this.sampleMode,canRepeat,repeatFill:!!this.repeatFill,poolCount:this.s.pool.length,stickerBrowse:!!this.stickerBrowse,addTile,sourceMenu:!!this.sourceMenu})
   if(resize)this.arrange(0,320)
   clearTimeout(this.previewTimer);this.previewId++
   if(!swap)this.previewTimer=setTimeout(()=>this.preview(),70)
@@ -65,6 +66,7 @@ module.exports={
   this.grid()
  },
  retryPick(){this.review=null;this.chosen=(this.beforeCut||[]).filter(k=>this.s.pool.includes(k)||this.sampleMode);this.rejected=0;this.omitted=0;this.stickerBrowse=false;this.grid()},
+ toggleSources(){if(this.processing||this.review)return;this.sourceMenu=!this.sourceMenu;this.grid()},
  toggleStickerBrowse(){if(this.processing)return;this.review=null;this.sampleMode=false;this.stickerBrowse=!this.stickerBrowse;this.chosen=[];this.grid()},
  toggleSamples(){if(this.processing||this.review)return;this.sampleMode=!this.sampleMode;if(this.sampleMode)this.stickerBrowse=false;else this.stickerBrowse=!!(this.data.stick&&S.stickers(this.s).length);this.chosen=[];this.grid()},
  toggleRepeat(){if(this.processing||!this.data.canRepeat)return;this.repeatFill=!this.repeatFill;this.grid()},
@@ -126,9 +128,16 @@ module.exports={
    if(errors.length)this.toast(errors.length+' 项失败 · '+errors[0])
    if(live&&!added.length&&errors.length){
     this.grid()
-    const result=await M.call('showModal',{title:'没有取得可播放的实况',content:'也可从聊天文件选择同名照片与 MOV，或未压缩的 LIVP。普通短视频请从相册导入。',confirmText:'选文件'})
-    if(tk===this.ticket&&result.confirm){this.processing=false;return this.pair()}
-    return
+    const fallback=await M.call('showModal',{title:'没有取得可播放的实况',content:'选择配对文件保留运动，或明确作为静态照片导入（不会标记为实况）。',confirmText:'选配对文件',cancelText:'用静态照片'})
+    if(tk!==this.ticket)return
+    if(fallback.confirm){this.processing=false;return this.pair()}
+    if(!fallback.cancel)return
+    for(const f of files.filter(f=>f.fileType!=='video')){
+     if(tk!==this.ticket)return
+     try{const a=await M.still(f.tempFilePath||f.path,L.key());if(tk!==this.ticket)return;const saved=L.own(a);S.append(this.s,[saved]);added.push(saved);this.checkpoint?.()}catch{}
+    }
+    if(!added.length)return this.toast('未能读取静态照片，请重选')
+    this.toast('已按静态照片导入')
    }
    if(added.length&&this.sampleMode){this.sampleMode=false;this.chosen=[]}
    if(added.length&&this.data.stick){
@@ -178,13 +187,14 @@ module.exports={
   const r=this.center(),w=S.assign(r.w,this.chosen,this.target,this.fillOptions()),tk=++this.ticket
   this.processing=true;this.previewId++;clearTimeout(this.previewTimer)
   try{
-   const media=await this.store.prepare(r.cv,this.s,w,false,true)
+   const media=await this.store.prepare(r.cv,this.s,w,false,false)
    if(tk!==this.ticket)return
    this.previewId++
    this.paint({...r,w,media})
    if(!this.data.editing){S.apply(this.s,w);this.checkpoint?.(w.id)}
    r.w=w;r.media=media
    this.close()
+   this.refreshMotion?.(r,this.s,w)
    if(!this.data.editing){this.checkReady();this.toast('已填充',true)}
   }catch(e){if(tk===this.ticket)this.toast(e.message)}
   finally{if(tk===this.ticket)this.processing=false}

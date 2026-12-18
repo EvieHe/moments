@@ -68,3 +68,17 @@ test('sample-derived stickers never enter personal publishing or reusable sticke
  assert.equal(S.personal(s,'sampleCut'),false);assert.deepEqual(S.stickers(s),['ready'])
  const w=S.assign(S.work(s,4),['sampleCut'],-1);assert.equal(S.summary(s,w).real,0)
 })
+
+test('new-template automatic preview is pure, type-aware and explicit reset suppresses it',()=>{
+ const s=S.empty()
+ S.append(s,[{key:'u1',path:'a'},{key:'u2',path:'b'},{key:'cut',parent:'u1',sticker:true,personalOrigin:true}])
+ S.focus(s,1)
+ const before=JSON.stringify(s),preview=S.previewWork(s)
+ assert.equal(JSON.stringify(s),before);assert.equal(S.summary(s,preview).real,2);assert.equal(S.summary(s,preview).sample,0)
+ S.apply(s,preview);s.drafts[1].p[0].z=2
+ S.reset(s,1);assert.equal(S.previewWork(s).p.every(p=>!S.personal(s,p.k)),true)
+ S.undo(s,1);assert.equal(S.previewWork(s).p[0].z,2)
+ S.focus(s,5);assert.equal(S.summary(s,S.previewWork(s)).real,1)
+ const single=S.assign(S.work(S.empty(),1),['u1'],0,{clearSample:k=>!S.personal(s,k)})
+ assert.equal(single.p.filter(p=>p.k).length,1)
+})

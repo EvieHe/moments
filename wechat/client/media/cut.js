@@ -67,6 +67,14 @@ function mask(out,rect={x:0,y:0,w:320,h:320},rgba){
  }
  if(solid<Math.max(48,rect.w*rect.h*.0025))throw Error('主体过小或不清晰')
  repairInterior(out,data,rect,lo,hi,rgba)
+ const bg=flatBackdrop(rgba,out,rect,lo,hi),original=new Uint8ClampedArray(data)
+ for(let y=rect.y+1;y<rect.y+rect.h-1;y++)for(let x=rect.x+1;x<rect.x+rect.w-1;x++){
+  const i=y*320+x,k=i*4,v=(out[i]-lo)/(hi-lo)
+  if(v<.16||v>=.24||original[k+3]>10)continue
+  const neighbors=[i-1,i+1,i-320,i+320].filter(j=>original[j*4+3]>=120).length
+  const contrast=bg&&Math.max(Math.abs(rgba[k]-bg[0]),Math.abs(rgba[k+1]-bg[1]),Math.abs(rgba[k+2]-bg[2]))
+  if(neighbors>=2||neighbors===1&&(contrast>18||v>.21))data[k+3]=Math.min(54,Math.round((v-.14)*450))
+ }
  cleanSpecks(data,320,320)
  left=320;top=320;right=-1;bottom=-1
  for(let y=rect.y;y<rect.y+rect.h;y++)for(let x=rect.x;x<rect.x+rect.w;x++)if(data[(y*320+x)*4+3]>10){left=Math.min(left,x);top=Math.min(top,y);right=Math.max(right,x);bottom=Math.max(bottom,y)}
@@ -100,9 +108,10 @@ async function cutTileMany(src,tile,transparent,separate=false,limit=30,reuse=[]
   a=mask(new Float32Array(result['1959'].data),rect,rgba)
   if(separate)regions=components(a.data,320,320)
  }
- const candidates=regions||[a],paths=[]
+ const candidates=regions||[a],paths=[];let rejected=0,lastError=''
  for(const [j,bounds] of candidates.slice(0,limit).entries()){
- if(reuse[j]){paths.push(reuse[j]);continue}
+ if(reuse[j]){paths[j]=reuse[j];continue}
+ try{
  const bx=Math.max(rect.x,bounds.x),by=Math.max(rect.y,bounds.y)
  a={...bounds,x:bx,y:by,w:Math.min(rect.x+rect.w,bounds.x+bounds.w)-bx,h:Math.min(rect.y+rect.h,bounds.y+bounds.h)-by}
  if(a.data){const im=x.createImageData(320,320);im.data.set(a.data);x.putImageData(im,0,0)}
@@ -119,14 +128,15 @@ async function cutTileMany(src,tile,transparent,separate=false,limit=30,reuse=[]
  let visible=0
  for(let i=3;i<pixels.length;i+=4)if(pixels[i]>24)visible++
  if(visible<24)throw Error('抠图结果为空白')
- paths.push(path)
+ paths[j]=path
+ }catch(e){rejected++;lastError=e.message}
  }
- return {paths,total:candidates.length}
+ return {paths,total:candidates.length,rejected,lastError}
 }
-async function cutTile(src,tile,transparent){return (await cutTileMany(src,tile,transparent,false,1)).paths[0]}
+async function cutTile(src,tile,transparent){const r=await cutTileMany(src,tile,transparent,false,1);if(!r.paths[0])throw Error(r.lastError||'未识别到主体');return r.paths[0]}
 async function cutMany(s,k,limit=30,progress=()=>{},active=()=>true){
  const asset=s.assets[k]
- if(M.builtIn.has(k)||asset?.sticker&&asset.parent)return {keys:[k],rejected:0,omitted:0}
+ if(M.builtIn.has(k)||asset?.sticker&&(asset.parent||asset.stickerReady))return {keys:[k],rejected:0,omitted:0}
  if(asset?.motion){if(asset.sticker)return {keys:[k],rejected:0,omitted:0};throw Error('该动图没有透明背景，暂不支持动态抠图；可用于照片模板')}
  const src=await loadSource(s,k),[w,h]=M.scale(src.width,src.height,768),c=M.canvas(w,h),x=c.getContext('2d')
  x.drawImage(src,0,0,w,h)
@@ -137,7 +147,7 @@ async function cutMany(s,k,limit=30,progress=()=>{},active=()=>true){
   if(keys.length>=limit){omitted+=tiles.length-i;break}
   progress(i+1,tiles.length)
   // Cache independent derived keys; keep original source and older drafts valid.
-  const prefix='cut3_'+k+'_'+i+'_',first=s.assets[prefix+'0']
+  const prefix='cut4_'+k+'_'+i+'_',first=Array.from({length:30},(_,j)=>s.assets[prefix+j]).find(Boolean)
   try{
    const room=limit-keys.length
    if(first&&Number.isInteger(first.cutTotal)&&Array.from({length:Math.min(room,first.cutTotal)},(_,j)=>s.assets[prefix+j]).every(Boolean)){
@@ -151,7 +161,8 @@ async function cutMany(s,k,limit=30,progress=()=>{},active=()=>true){
     if(!s.assets[key])s.assets[key]={key,parent:k,path,proxy:path,sticker:true,cutTotal:result.total,personalOrigin:require('../core/session').personal(s,k),sample:!require('../core/session').personal(s,k)}
     keys.push(key)
    })
-   omitted+=Math.max(0,result.total-result.paths.length)
+   rejected+=result.rejected||0;if(result.lastError)lastError=result.lastError
+   omitted+=Math.max(0,result.total-room)
   }catch(e){rejected++;lastError=e.message}
  }
  return {keys,rejected,omitted,lastError}

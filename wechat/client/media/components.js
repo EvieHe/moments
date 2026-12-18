@@ -51,10 +51,9 @@ function components(data,w,h){
  if(groups.length<2||groups.length>30)return null
  groups.sort((a,b)=>Math.abs(a.y-b.y)<margin*2?a.x-b.x:a.y-b.y)
  return groups.map(g=>{
-  const ids=new Set(g.ids),rgba=new Uint8ClampedArray(data.length)
-  for(let i=0;i<size;i++)if(ids.has(labels[i]))rgba[i*4+3]=data[i*4+3]
+  const ids=new Set(g.ids)
   const x=Math.max(0,g.x-2),y=Math.max(0,g.y-2)
-  return {data:rgba,x,y,w:Math.min(w,g.r+3)-x,h:Math.min(h,g.b+3)-y}
+  return {get data(){const rgba=new Uint8ClampedArray(data.length);for(let i=0;i<size;i++)if(ids.has(labels[i]))rgba[i*4+3]=data[i*4+3];return rgba},x,y,w:Math.min(w,g.r+3)-x,h:Math.min(h,g.b+3)-y}
  })
 }
 module.exports={components,cleanSpecks}

@@ -1,6 +1,6 @@
 const {tabs,templates,orderFor,copy,fresh,assignment}=require('./geometry')
 function empty(){
- return {v:2,cat:0,index:[0,0,0,0],pool:[],assets:{},drafts:{},undo:{},works:[],note:'',paused:false}
+ return {v:2,cat:0,index:[0,0,0,0],pool:[],assets:{},drafts:{},undo:{},restored:{},works:[],note:'',paused:false}
 }
 function current(s,d=0){
  const a=tabs[s.cat]
@@ -14,14 +14,22 @@ function focus(s,id){
 function work(s,id=current(s).id){
  return s.drafts[id]||{id,p:templates[id].keys.map(fresh)}
 }
+// Pure, inexpensive preview. Explicit reset suppresses automatic reuse for that
+// template until the user applies a new selection. Never persists a draft.
+function previewWork(s,id=current(s).id){
+ const w=work(s,id)
+ if(s.drafts[id]||s.restored?.[id])return w
+ const t=templates[id],keys=t.stick?stickers(s):s.pool.filter(k=>personal(s,k)&&!s.assets[k]?.parent)
+ return keys.length?assign(w,keys.slice(0,t.keys.length),-1,{clearSample:k=>!personal(s,k)}):w
+}
 function apply(s,w){
- s.undo[w.id]=copy(work(s,w.id));s.drafts[w.id]=copy(w)
+ s.undo[w.id]=copy(work(s,w.id));s.drafts[w.id]=copy(w);delete s.restored[w.id]
 }
 function reset(s,id){
- s.undo[id]=copy(work(s,id));delete s.drafts[id]
+ s.undo[id]=copy(work(s,id));delete s.drafts[id];s.restored[id]=true
 }
 function undo(s,id){
- if(s.undo[id]){s.drafts[id]=s.undo[id];delete s.undo[id]}
+ if(s.undo[id]){s.drafts[id]=s.undo[id];delete s.undo[id];delete s.restored[id]}
 }
 function append(s,assets){
  // Library membership is independent of the 1–30 slot limit per work.
@@ -72,4 +80,4 @@ function fit(p,b,st,asset,dx,dy,ratio,fx=0,fy=0){
  p.y=clamp(fy+(p.y-fy)*z/p.z+dy,st?b.h*.6:Math.max(0,(asset.height*scale-b.h)/2))
  p.z=z
 }
-module.exports={empty,current,focus,work,apply,reset,undo,append,removeFromPool,assign,personal,stickers,summary,saveWork,deleteWork,ticket,fit,copy,fresh,orderFor}
+module.exports={empty,current,focus,work,previewWork,apply,reset,undo,append,removeFromPool,assign,personal,stickers,summary,saveWork,deleteWork,ticket,fit,copy,fresh,orderFor}

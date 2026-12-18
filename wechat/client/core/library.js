@@ -39,6 +39,7 @@ function restore(clean=false){
   if(d.v!==2||!Array.isArray(d.pool)||!d.assets||!d.drafts||!d.undo)throw Error('version')
   const s={...S.empty(),...d},invalid=new Set()
   if(!Array.isArray(s.works))s.works=[]
+  if(!s.restored||typeof s.restored!=='object'||Array.isArray(s.restored))s.restored={}
   const G=require('./geometry')
   if(!Number.isInteger(s.cat)||!G.tabs[s.cat]||!Array.isArray(s.index)||G.tabs.some((tab,i)=>!Number.isInteger(s.index[i])||!tab[s.index[i]]))throw Error('invalid selection')
   for(const [k,a] of Object.entries(s.assets)){

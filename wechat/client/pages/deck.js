@@ -5,9 +5,9 @@ const M=require('../media/store')
 const bound=(x,l,h)=>Math.max(l,Math.min(h,x))
 function point(t){return [t.clientX,t.clientY]}
 function gesture(t){
- let [x,y]=point(t[0]),d=0
- if(t.length>1){const [a,b]=point(t[1]);d=Math.hypot(a-x,b-y);x=(x+a)/2;y=(y+b)/2}
- return {x,y,d}
+ let [x,y]=point(t[0]),d=0,angle=0
+ if(t.length>1){const [a,b]=point(t[1]);d=Math.hypot(a-x,b-y);angle=Math.atan2(b-y,a-x);x=(x+a)/2;y=(y+b)/2}
+ return {x,y,d,angle}
 }
 module.exports={
  measure(){
@@ -43,23 +43,24 @@ module.exports={
   const epoch=++this.epoch
   this.busy=true
   const s=this.s
-  this.sync()
   const center=this.center()
   async function prepare(page,r){
-   const w=S.work(s,S.current(s,r.d).id)
-   const media=await page.store.prepare(r.cv,s,w,false,!r.d)
+   const id=S.current(s,r.d).id,w=page.data.inbox||page.data.worksMode?S.work(s,id):S.previewWork(s,id)
+   const media=await page.store.prepare(r.cv,s,w,false,false)
    if(epoch!==page.epoch)return false
    page.paint({...r,w,media},0,!intro||!!r.d,!!intro&&!r.d)
-   r.w=w;r.media=media
+   r.w=w;r.media=r.d?null:media
    return true
   }
   try{
    if(!await prepare(this,center))return
+   this.sync()
    this.arrange(direction*.14)
    this.checkReady()
    this.play(intro)
    this.setData({loading:false,broken:false,issue:''})
-   if(direction)this.arrange(0,435)
+   if(direction)this.arrange(0,300)
+   this.refreshMotion(center,s,center.w,epoch)
   }catch(e){
    if(epoch===this.epoch){
     const code=e?.stage||'D1'
@@ -83,6 +84,16 @@ module.exports={
     if(epoch===this.epoch){r.media=r.w=null;if(!this.drag)this.arrange()}
    }
   }))
+ },
+ refreshMotion(r,s,w,epoch=this.epoch){
+  if(!w||!w.p.some(p=>s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat'))return
+  const valid=()=>!this.dead&&epoch===this.epoch&&r===this.center()&&r.w===w&&s===this.s
+  this.motionTask=this.store.prepare(r.cv,s,w,false,true).then(media=>{
+   if(!valid())return
+   r.media=media
+   if(media.issues?.length)this.toast(media.issues.length+' 个动态素材暂无法播放，显示封面；动态导出需重试')
+   if(!this.data.picker&&!this.data.editing)this.play()
+  }).catch(()=>{if(valid())this.toast('动态素材暂无法播放，显示封面')})
  },
  paint(r=this.center(),ms=0,still=true,reveal=false){
   if(!r.media)return
@@ -128,13 +139,14 @@ module.exports={
   if(this.busy)return
   if(!d)return this.arrange(0,260)
   const next=S.current(this.s,d)
-  if(!this.rows.some(r=>r.d===d&&r.cv&&r.w?.id===next.id)){
+  const intended=S.previewWork(this.s,next.id)
+  if(!this.rows.some(r=>r.d===d&&r.cv&&r.w?.id===next.id&&JSON.stringify(r.w)===JSON.stringify(intended))){
    S.focus(this.s,next.id)
    return this.build(false,d)
   }
   this.epoch++
   this.stop();this.busy=true;this.setData({readyShare:false});this.shareMenu(false)
-  this.arrange(-d,420)
+  this.arrange(-d,245)
   this.turnTimer=setTimeout(()=>{
    if(this.dead)return
    const t=S.current(this.s,d);S.focus(this.s,t.id)
@@ -144,7 +156,7 @@ module.exports={
    }
    this.arrange()
    this.build()
-  },425)
+  },250)
  },
  local(a){return [(a.x-this.width/2)*600/this.size+300,(a.y-this.cy)*600/this.size+400]},
  start(e){
@@ -152,7 +164,7 @@ module.exports={
   const a=gesture(e.touches)
   this.drag={...a,time:Date.now(),max:0}
   if(this.data.editing&&e.touches.length===1){
-   const j=G.hit(this.center().w,...this.local(a))
+   const j=G.hit(this.center().w,...this.local(a),k=>this.center().media?.sticker(k))
    if(j>=0){this.setData({active:j});this.paint()}
   }
  },
@@ -167,7 +179,9 @@ module.exports={
    const rotate=(x,y)=>[x*Math.cos(angle)-y*Math.sin(angle),x*Math.sin(angle)+y*Math.cos(angle)]
    if(!!a.d===!!start.d){
     const [x,y]=this.local(start)
-    S.fit(p,b,G.templates[r.w.id].stick||r.media.sticker(p.k),r.media.image(p.k),...rotate(dx*f,dy*f),start.d?a.d/start.d:1,...rotate(x-b.x,y-b.y))
+    const sticker=G.templates[r.w.id].stick||r.media.sticker(p.k)
+    S.fit(p,b,sticker,r.media.image(p.k),...rotate(dx*f,dy*f),start.d?a.d/start.d:1,...rotate(x-b.x,y-b.y))
+    if(sticker&&start.d>5&&a.d>5){const delta=Math.atan2(Math.sin(a.angle-start.angle),Math.cos(a.angle-start.angle));p.rotation=((p.rotation||0)+delta*180/Math.PI+540)%360-180}
     this.paint()
    }
    this.drag=a;return
@@ -194,7 +208,7 @@ module.exports={
   if(!this.data.full&&!this.data.inbox){
    const [u,v]=this.local({x,y})
    if(u<0||u>600)return this.turn(u<0?-1:1)
-   const j=G.hit(this.center().w,u,v)
+   const j=G.hit(this.center().w,u,v,k=>this.center().media?.sticker(k))
    if(j>=0)return this.openPicker(j)
   }
   this.expand()

@@ -46,6 +46,7 @@ test('page controllers: 9+9+9+9 imports into reusable library and 30-slot work, 
  assert.equal(p.s.pool.length,36);assert.equal(p.chosen.length,30)
  await p.accept();await p.build();assert.equal(S.summary(p.s,p.center().w).sample,0)
  S.focus(p.s,1);await p.build();p.pick()
+ assert.equal(p.chosen.length,3);p.clearPick()
  for(const i of [0,1,2])p.choose({currentTarget:{dataset:{i}}})
  await p.accept();await p.build()
  assert.deepEqual(p.center().w.p.map(o=>o.k),p.s.pool.slice(0,3).reverse())
@@ -143,4 +144,16 @@ test('save commits local work before native album permission; retry reuses gener
  await p.save('png');assert.equal(p.localState.works.length,1);assert.equal(p.exporting,false)
  await p.save('png');assert.equal(p.localState.works.length,1);assert.equal(generated,1);assert.equal(saved,2)
  assert.match(p.data.notice,/已保存到相册/)
+})
+
+test('failed preview motion is disclosed and keeps a real poster; dynamic export refuses fake motion',async t=>{
+ const p=require('../client/pages/createStudio')(),c=cv(360,640),s=S.empty()
+ const path='client'+require('../client/core/paths').x35
+ S.append(s,[{key:'u-video',path:'unavailable.mov',proxy:path,motion:'video',duration:2}])
+ const w=S.assign(S.work(s,0),['u-video'],-1)
+ const store=M.makeStore()
+ const media=await store.prepare(c,s,w,false,true)
+ assert.deepEqual(media.issues,['u-video']);assert.ok(media.image('u-video'))
+ assert.equal(media.sample('u-video',100).image,media.image('u-video'))
+ await assert.rejects(store.prepare(c,s,w,true,true),/动态素材|createVideoDecoder/)
 })

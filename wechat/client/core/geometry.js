@@ -32,15 +32,16 @@ function boxes(id){
  return B(300+(v%7-3)*w,(sea?.30:.459)*H-Y+Math.floor(v/7)*(sea?.082*H:w)+(sea?27.12:w/2),sea?54.24:w,sea?54.24:w)
  })
 }
-function hit(w,x,y){
+function hit(w,x,y,isSticker=()=>false){
  const t=templates[w.id],bs=boxes(t.id);let candidates=[];
  for(let i=0;i<bs.length;i++){
  let a=bs[i],p=w.p[i],r=-(a.angle||0)*Math.PI/180;
  let u=(x-a.x)*Math.cos(r)-(y-a.y)*Math.sin(r),v=(x-a.x)*Math.sin(r)+(y-a.y)*Math.cos(r);
- let dx=t.stick?u-p.x:u,dy=t.stick?v-p.y:v;
- let scale=t.stick?p.z:1,extra=t.id>=8?7:t.stick?4:1;
+ const st=t.stick||isSticker(p.k);let dx=st?u-p.x:u,dy=st?v-p.y:v;
+ if(st&&p.rotation){const a=-p.rotation*Math.PI/180;[dx,dy]=[dx*Math.cos(a)-dy*Math.sin(a),dx*Math.sin(a)+dy*Math.cos(a)]}
+ let scale=st?p.z:1,extra=t.id>=8?7:st?4:1;
  if(Math.abs(dx)>a.w*scale/2+extra||Math.abs(dy)>a.h*scale/2+extra)continue;
- if(a.points){
+ if(a.points&&!st){
  let inside=false,px=u/a.w+.5,py=v/a.h+.5;
  for(let n=0,m=a.points.length-1;n<a.points.length;m=n++){
  const [ax,ay]=a.points[n],[bx,by]=a.points[m];
@@ -60,7 +61,8 @@ function orderFor(t){
 function assignment(w,t,a,j,{repeat=false,clearSample}={}){
  const result=copy(w);
  if(!a.length)return result;
- if(j>=0){if(result.p[j].k!==a[0])result.p[j]=fresh(a[0]);}
+ if(j>=0){if(result.p[j].k!==a[0])result.p[j]=fresh(a[0]);
+  if(clearSample)result.p.forEach((p,i)=>{if(i!==j&&clearSample(p.k))result.p[i]=fresh(null)})}
  else orderFor(t).forEach((slot,i)=>{
   if(i<a.length||repeat&&t.stick){const key=a[i%a.length];if(result.p[slot].k!==key)result.p[slot]=fresh(key);}
   else if(clearSample?.(result.p[slot].k))result.p[slot]=fresh(null);

@@ -81,42 +81,58 @@ async function highPhoto(c,w,k,a){
  out.getContext('2d').drawImage(im,0,0,out.width,out.height)
  return out
 }
+function previewNeed(c,w,k){
+ const bs=require('../core/geometry').boxes(w.id)
+ let need=128
+ w.p.forEach((p,i)=>{if(p.k===k)need=Math.max(need,Math.max(bs[i].w,bs[i].h)*p.z*c.width/600)})
+ return Math.min(640,Math.ceil(need/64)*64)
+}
+async function previewPhoto(c,src,need){
+ const im=await load(c,src),max=Math.max(im.width,im.height),min=Math.min(im.width,im.height)
+ const limit=Math.min(640,Math.ceil(need*max/Math.max(1,min)))
+ if(max<=limit)return im
+ const out=canvas(...scale(im.width,im.height,limit))
+ out.getContext('2d').drawImage(im,0,0,out.width,out.height);return out
+}
 function makeStore(){
- let caches=new WeakMap();const tracks=new Map()
+ let caches=new WeakMap(),decodeQueue=Promise.resolve(),revision=0;const tracks=new Map()
  async function prepare(c,s,w,high=false,animated=false){
-  const ready={},line=motion.timeline(w,s),clips={}
+  const ready={},line=motion.timeline(w,s),clips={},issues=[]
   if(!caches.has(c))caches.set(c,new Map())
   const cache=caches.get(c)
   for(const k of needed(w)){
    const a=s.assets[k],stillOriginal=high&&a&&(!a.motion||!animated&&a.stillPath),src=stillOriginal?(a.stillPath||a.path):a?.proxy||paths[k]
    if(!src)throw Object.assign(Error('素材已过期，请重新选择'),{stage:'A0'})
-   let promise=cache.get(src)
+   const need=!high&&a?previewNeed(c,w,k):0,key=need?src+':'+need:src
+   let promise=cache.get(key)
    if(!promise){
-    promise=stillOriginal?highPhoto(c,w,k,{...a,path:src}):load(c,src)
-    if(!high||!a)cache.set(src,promise)
+    promise=stillOriginal?highPhoto(c,w,k,{...a,path:src}):need?previewPhoto(c,src,need):load(c,src)
+    if(!high||!a)cache.set(key,promise)
    }
-   try{ready[k]=await promise}catch(e){cache.delete(src);throw Object.assign(Error('图片读取失败'),{stage:a?'U1':'A'+(1+Object.keys(paths).indexOf(k))})}
-   if(cache.has(src)){cache.delete(src);cache.set(src,promise)}
-   while(cache.size>60)cache.delete(cache.keys().next().value)
+   try{ready[k]=await promise}catch(e){cache.delete(key);throw Object.assign(Error('图片读取失败'),{stage:a?'U1':'A'+(1+Object.keys(paths).indexOf(k))})}
+   if(cache.has(key)){cache.delete(key);cache.set(key,promise)}
+   while(cache.size>24)cache.delete(cache.keys().next().value)
   }
   if(animated){
+   const generation=++revision
    const trackId=k=>JSON.stringify([k,s.assets[k]?.path,line.order.length])
    const keys=new Set(line.order.map(trackId))
    if(!high)for(const key of tracks.keys())if(!keys.has(key))tracks.delete(key)
    for(const k of line.order){
+    if(!high&&generation!==revision)break
     const id=trackId(k)
-    const decode=()=>k==='frost'?packs.frost(c,load):motion.prepare(k==='cat'?{path:'art/sampleGif.gif',motion:'gif'}:s.assets[k],line.order.length,high)
+    const decode=()=>{const task=decodeQueue.then(()=>k==='frost'?packs.frost(c,load):motion.prepare(k==='cat'?{path:'art/sampleGif.gif',motion:'gif'}:s.assets[k],line.order.length,high));decodeQueue=task.catch(()=>{});return task}
     if(!high&&!tracks.has(id))tracks.set(id,decode())
-    try{clips[k]=await (high?decode():tracks.get(id))}catch(e){if(!high)tracks.delete(id);throw Object.assign(Error(e?.message||'动态素材无法载入'),{stage:'M1'})}
+    try{clips[k]=await (high?decode():tracks.get(id))}catch(e){if(!high){tracks.delete(id);issues.push(k);continue}throw Object.assign(Error(e?.message||'动态素材无法载入'),{stage:'M1'})}
    }
   }
-  return {glyphs,image:k=>ready[k],sticker:k=>builtIn.has(k)||s.assets[k]?.sticker,sample(k,ms){
+  return {glyphs,issues,image:k=>ready[k],sticker:k=>builtIn.has(k)||s.assets[k]?.sticker,sample(k,ms){
    const t=line.at(k,ms)
    if(clips[k]&&t!==null)return clips[k].sample(t)
    return {image:ready[k]}
   }}
  }
- return {prepare,clear:()=>{caches=new WeakMap();tracks.clear()}}
+ return {prepare,clear:()=>{caches=new WeakMap();revision++;tracks.clear()}}
 }
 async function privacy(){
  if(!wx.requirePrivacyAuthorize)return

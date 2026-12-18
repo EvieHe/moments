@@ -61,18 +61,17 @@
    <block wx:if="{{picker}}">
     <view wx:if="{{sheet==='pick'}}" class="row tools">
       <block wx:if="{{!review}}">
-       <button bindtap="album"><image src="/art/iphoto.png"/> 相册</button>
-       <button wx:if="{{!stick}}" bindtap="live">实况</button>
-       <button bindtap="files">文件</button>
+       <button wx:if="{{!sampleMode}}" bindtap="toggleSources">{{sourceMenu?'收起':'更多'}}</button>
        <button wx:if="{{stick}}" bindtap="toggleStickerBrowse">{{stickerBrowse?'照片':'贴纸'}}</button>
        <button bindtap="toggleSamples">{{sampleMode?'我的素材':'样片'}}</button>
       </block>
       <block wx:else><button bindtap="album">继续导入</button><button bindtap="retryPick">重选</button></block>
       <button wx:if="{{selected||review||(limit>1&&tiles.length)}}" class="last" bindtap="clearPick">{{selected?'清空':'全选'}}</button>
     </view>
+    <view wx:if="{{sourceMenu&&!review&&!sampleMode}}" class="row tools sources"><button bindtap="album">相册</button><button wx:if="{{!stick}}" bindtap="live">实况</button><button bindtap="files">文件</button></view>
     <scroll-view scroll-y enhanced class="scroll" style="height:{{gridH}}px">
-     <view wx:if="{{!tiles.length}}" class="empty-pool" bindtap="album">从相册导入素材</view>
      <view class="grid">
+      <view wx:if="{{addTile}}" class="tile add-tile" bindtap="album"><view><text>＋</text></view></view>
       <view wx:for="{{tiles}}" wx:key="key" class="tile {{item.order?'picked':''}}" data-i="{{index}}" bindtap="choose" bindlongpress="removePool">
         <image src="{{item.src}}" mode="{{review?'aspectFit':'aspectFill'}}" lazy-load/>
         <text wx:if="{{item.order}}">{{item.order}}</text><text wx:if="{{item.tag}}" class="tag">{{item.tag}}</text>

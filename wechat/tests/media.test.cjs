@@ -76,10 +76,10 @@ test('raw GIF ingest validates full timeline and keeps original; static image is
 })
 
 test('export atlas budget stays bounded for all 1..30 motion sources and improves single-media detail',()=>{
- const {profile,exportBytes}=require('../client/media/motion')
+ const {profile,exportBytes,previewBytes}=require('../client/media/motion')
  for(let n=1;n<=30;n++){
   const a=profile(n),b=profile(n,true)
-  assert(b.bytes<=exportBytes);assert(b.side>=a.side);assert.equal(b.count,a.count)
+  assert(a.bytes<=previewBytes);assert(b.bytes<=exportBytes);assert(b.side>=a.side);assert.equal(b.count,a.count)
  }
  assert(profile(1,true).side>=480)
 })

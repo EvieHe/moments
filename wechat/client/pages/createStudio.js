@@ -135,7 +135,7 @@ module.exports = function createStudio(){return {
  confirmSave(){return this.save(this.data.format)},
  async save(type){
   if(this.exporting||this.busy)return
-  if(type!=='publish'){try{this.commitWork(this.center().w)}catch(e){return this.toast(e.message)}}
+  if(type!=='publish'){try{const w=this.center().w;this.commitWork(w);if(!this.data.worksMode&&!this.s.drafts[w.id]){S.apply(this.s,w);this.checkpoint(w.id)}}catch(e){return this.toast(e.message)}}
   if(type==='publish'){const counts=S.summary(this.s,this.center().w);if(!require('../core/api').online||counts.sample||!counts.real)return this.toast('请完成个人作品后再发布')}
   const w=S.copy(this.center().w),tk=++this.ticket
   const cacheKey=JSON.stringify([type,w,this.s.note])
