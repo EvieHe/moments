@@ -635,6 +635,8 @@ struct PersonalRoot: View {
     @State private var immersivePetDemo = true
     @State private var immersiveHomeSelection = "pet-adventure"
     @State private var immersiveShelfOpen = false
+    // Keep the originating home across the asynchronous route observer.
+    @State private var immersivePaperOrigin: String?
     @State private var activeBook: NotebookRef?
     @State private var bookDensity = 1
     @State private var bookFocusRequest: NotebookFocusRequest?
@@ -1440,7 +1442,7 @@ struct PersonalRoot: View {
                         currentCover=targetBrowseBook==nil ? nil : day
                     }
                 }
-                if !fromImmersiveHome && !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
+                if immersivePaperOrigin != day && !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
                     activeBook = store.bookRef(day); currentCover = day
                 }
                 if paperViewDay != day { paperZoom = 1; paperViewDay = day; boardReserve = nil }
@@ -1459,6 +1461,7 @@ struct PersonalRoot: View {
                     }
                 }
             } else if next == .home {
+                immersivePaperOrigin = nil
                 // A drag can finish directly at home without passing through
                 // the editor Back button. Keep the draft during transient
                 // photo/target routes; release only its owned empty seed here.
@@ -12997,7 +13000,7 @@ struct PersonalRoot: View {
         if !continuingNotebookReader { notebookReaderViewport = nil }
         libraryImportTarget=nil;globalCaptureDay = nil
         if capture.route == .home && tab == .time && activeBook == nil { calendarScrollMemory.remember() }
-        if !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
+        if !fromImmersiveHome && !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
             activeBook = store.bookRef(day); currentCover = day
             if rememberImmediately && !continuingNotebookReader {perform { try store.rememberPage(day) }}
         }
@@ -13006,6 +13009,7 @@ struct PersonalRoot: View {
         photoBrowseDay = nil; photoBrowseKey = nil
         store.endHistory()
         capture.reset()
+        immersivePaperOrigin = fromImmersiveHome ? day : nil
         paperViewDay = day
         paperZoom = 1
         boardReserve = nil
