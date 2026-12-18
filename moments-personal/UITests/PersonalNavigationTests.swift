@@ -3294,8 +3294,8 @@ final class PersonalNavigationTests: XCTestCase {
         let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in confirm.exists && confirm.isEnabled},object:nil)
         XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
         confirm.tap()
-        XCTAssertTrue(replace.waitForExistence(timeout:25))
-        XCTAssertFalse(confirm.exists)
+        let returned=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in !confirm.exists && replace.exists},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[returned],timeout:25),.completed)
         XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
         XCTAssertEqual(r4MediaIDs(app),stickers)
     }
