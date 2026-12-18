@@ -6978,7 +6978,14 @@ struct PersonalRoot: View {
                 }
             }
             .allowsHitTesting(capture.held == nil && (editing || layer.isPhoto)))
-        let accessible = AnyView(observed.accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : layer.isDecoration ? (layer.decorationMotion?.systemPreset?.name ?? "Decoration \(layer.decoration?.kind.rawValue ?? "")") : (layer.content ?? "Text"))
+        // Decorative raster frames have no accessibility node of their own.
+        // Expose one stable editing target independently of animation frames.
+        // Detached selection controls remain siblings on the paper.
+        let target:AnyView
+        if detachedChrome && layer.isDecoration && layer.decorationMotion?.systemPreset != nil {
+            target=AnyView(observed.accessibilityElement(children:.ignore))
+        } else {target=observed}
+        let accessible = AnyView(target.accessibilityLabel(layer.isSticker ? "Placed sticker" : layer.isPhoto ? "Placed photo" : layer.isDecoration ? (layer.decorationMotion?.systemPreset?.name ?? "Decoration \(layer.decoration?.kind.rawValue ?? "")") : (layer.content ?? "Text"))
             .accessibilityIdentifier(layer.isPrimary ? "journal-text" : "paper-object-\(layer.id.uuidString)")
             .accessibilityValue(layer.isText ? (layer.content ?? "") : "")
             .accessibilityAddTraits(layer.isText ? (editing ? [] : .isStaticText) : .isButton))
