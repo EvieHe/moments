@@ -8437,7 +8437,7 @@ struct PersonalRoot: View {
                     editorDockButton("crop", layer.preservesStudioPhotoFrame ? "Reframe":"Crop", "Crop photo") { beginEditorCrop(layer, day: day) }.disabled(layer.isEmptyPhotoFrame)
                     if layer.supportsEraser {editorSectionButton(.stickerErase,icon:"eraser",label:studioText("橡皮擦","Eraser"),day:day)}
                     editorDockButton("photo.badge.plus", layer.isEmptyPhotoFrame ? "Fill":"Replace", "Replace photo") {
-                        beginPaperCapture(day,replacing:layer.id,fromLibrary:layer.isEmptyPhotoFrame)
+                        beginPaperCapture(day,replacing:layer.id)
                     }
                     editorSectionButton(.shape, icon: "square.on.circle", label: "Shape", day: day)
                     editorSectionButton(.frame, icon: "photo.artframe", label: "Frame", day: day)
@@ -13430,7 +13430,10 @@ struct PersonalRoot: View {
         libraryImportTarget=nil;globalCaptureDay=nil;picker=[]
         pickerDay=day;replacementID=replacing;typing=false
         editorPhotoImportIntent=replacing == nil ? intent:.choose
-        if fromLibrary {
+        // Fill/Replace is an album-first operation. The shared picker also
+        // exposes its camera action; only explicit additive camera entries
+        // may bypass the album.
+        if fromLibrary || replacing != nil {
             cameraContext=nil;pickerDay=nil;replacementID=nil
             beginLivePhotoImport(replacing:replacing,layoutDraftOnly:layoutDraftOnly,mixed:true,
                                  photosOnly:replacing != nil,extract:intent == .extract && replacing==nil)

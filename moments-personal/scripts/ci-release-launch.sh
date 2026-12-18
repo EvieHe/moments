@@ -52,7 +52,11 @@ if [[ "$(xcrun simctl list devices -j | jq -r --arg id "$UDID" '.devices[][] | s
 fi
 budget 120 xcrun simctl bootstatus "$UDID" -b
 budget 90 xcrun simctl install "$UDID" "$APP"
-DATA="$(budget 30 xcrun simctl get_app_container "$UDID" "$BUNDLE" data)"
+# On a cold runner the installed app's container may still be registering.
+# Bound this read independently of the three 30s launch checks below.
+echo "Resolving installed Release data container"
+DATA="$(budget 90 xcrun simctl get_app_container "$UDID" "$BUNDLE" data)"
+[[ -n "$DATA" && -d "$DATA" ]] || { echo "::error::Missing Release data container"; exit 1; }
 MARKER="$DATA/tmp/Moments-release-ready"
 for attempt in 1 2 3; do
   xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
