@@ -28,26 +28,35 @@ struct NotebookStickerMotion: Equatable {
     var displacement: CGFloat = 0
     static let zero = Self()
     static func movableTemplateSubject(_ layer:PersonalLayer)->Bool {
-        layer.isSticker && layer.studioSlotIndex != nil && layer.locked != true &&
+        layer.isSticker && templateMediaCanMove(layer)
+    }
+    private static func templateMediaCanMove(_ layer:PersonalLayer)->Bool {
+        layer.studioSlotIndex != nil && layer.locked != true && !layer.isEmptyPhotoFrame &&
         layer.studioOrnament == nil && layer.compositionGenerated != true &&
-        layer.calendarSlotDate == nil && layer.dailyPlacementEvent == nil &&
+        layer.calendarSlotDate == nil && layer.calendarLabelDate == nil && layer.dailyPlacementEvent == nil &&
         layer.directLayoutGroup == nil && layer.motionPaused != true
     }
     func weight(_ layer: PersonalLayer, order: Int) -> CGFloat {
-        if Self.movableTemplateSubject(layer) {return 0.32}
-        if layer.locked == true || layer.isPrimary || layer.isEmptyPhotoFrame || layer.compositionGenerated == true || layer.calendarSlotDate != nil || layer.calendarLabelDate != nil || layer.studioSlotIndex != nil || layer.studioInstanceMember == true { return 0 }
-        if layer.isText { return 0.12 }
-        if layer.isPhoto { return layer.photoMovie == nil ? 0.42 : 0.44 }
-        if layer.isDecoration { return layer.decorationMotion?.systemPreset != nil ? 0.52 : 0.28 }
-        return 0.68 + CGFloat(order % 4) * 0.06
+        // Template media are not ornaments. Include actual photo slots as
+        // well as cutout slots; never jiggle locked/calendar/fixed structure.
+        if Self.movableTemplateSubject(layer) { return 0.76 }
+        if layer.isPhoto && Self.templateMediaCanMove(layer) { return 0.42 }
+        if layer.locked == true || layer.motionPaused == true || layer.isPrimary || layer.isEmptyPhotoFrame ||
+            layer.compositionGenerated == true || layer.calendarSlotDate != nil || layer.calendarLabelDate != nil ||
+            layer.studioSlotIndex != nil || layer.studioInstanceMember == true { return 0 }
+        if layer.isText { return 0.10 }
+        if layer.isPhoto { return layer.photoMovie == nil ? 0.42 : 0.38 }
+        if layer.isSticker { return 0.82 + CGFloat(max(0,order) % 4) * 0.035 }
+        if layer.isDecoration { return layer.decorationMotion?.systemPreset != nil ? 0.35 : 0.22 }
+        return 0.3
     }
     func offset(_ layer: PersonalLayer, order: Int) -> CGSize {
-        let w = weight(layer, order: order)
-        return CGSize(width: displacement * w * 0.7, height: -abs(displacement) * w * 0.18)
+        NotebookStickerSpring.offset(displacement,weight:weight(layer,order:order))
     }
     func rotation(_ layer: PersonalLayer, order: Int) -> Double {
-        Double(displacement * weight(layer, order: order) * (order % 2 == 0 ? -0.39 : 0.5))
+        NotebookStickerSpring.rotation(displacement,weight:weight(layer,order:order),order:order)
     }
+
 }
 /// A separate signal for loose artwork: pure page translation must not
 /// invalidate every sticker when its local inertia is already zero.
@@ -299,8 +308,8 @@ final class NotebookPagerLayerDriver:ObservableObject {
     static func pose(_ sample:Sample,index:Int,weight:CGFloat,order:Int,reduced:Bool)->Pose {
         let distance=abs(CGFloat(index)-sample.position)
         let d=reduced ? 0:sample.displacement*max(0.18,1-distance*0.23)
-        return Pose(offset:CGSize(width:d*weight*0.7,height:-abs(d)*weight*0.18),
-                    angle:Double(d*weight*(order%2==0 ? -0.39:0.5)))
+        return Pose(offset:NotebookStickerSpring.offset(d,weight:weight),
+                    angle:NotebookStickerSpring.rotation(d,weight:weight,order:order))
     }
     func register(_ layer:CALayer,index:Int,weight:CGFloat,order:Int,reduced:Bool) {
         let key=ObjectIdentifier(layer)
@@ -406,6 +415,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
     func primeInitialPage(index: Int) {
         let position = CGFloat(max(0,index))
         initialFocus = (position, ProcessInfo.processInfo.systemUptime + 0.35)
+        spring = NotebookStickerSpring()
         sample = Sample(position:position)
         window.update(position,settled:false)
         layerDriver.update(position:position,displacement:0)
@@ -510,8 +520,12 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         let moving = scroll.isDragging || scroll.isDecelerating || abs(offset - previousOffset) > 0.05
         let speed = (offset - previousOffset) / CGFloat(dt)
         previousTime = display.timestamp; previousOffset = offset
-        if reduced || !moving { spring = NotebookStickerSpring() }
-        else { spring.step(scrollVelocity: speed, dt: CGFloat(dt)) }
+        if reduced { spring = NotebookStickerSpring() }
+        else if moving || !spring.settled {
+            // Native deceleration may finish before local inertia. Keep one
+            // existing display link alive for the damped release, not a new one per layer.
+            spring.step(scrollVelocity: moving ? speed : 0, dt: CGFloat(dt))
+        }
         let next = Sample(position: offset / stride, displacement: spring.displacement, moving: moving)
         if moving || spring.displacement != 0 || spring.velocity != 0 {
             lastScrollActivity=ProcessInfo.processInfo.systemUptime
@@ -520,7 +534,7 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         if next != sample { sample = next }
         let settled = !moving && !scroll.isTracking && stripStart==nil
         window.update(next.position,settled:settled)
-        if settled && spring.displacement == 0 && spring.velocity == 0 { display.isPaused = true }
+        if settled && spring.settled { display.isPaused = true }
     }
 }
 /// The native rail supplies real page targets and scroll physics; artwork

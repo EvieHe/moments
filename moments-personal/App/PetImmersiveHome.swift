@@ -256,15 +256,7 @@ struct PetImmersiveHome: View {
         GeometryReader { viewport in
             let bounds = viewport.size
             if let pet = frame.pet {
-                // Home compositions are authored at 9:19.5, not a 3:4 card
-                // surrounded by filler. Fill only crops the safe outer art margin.
-                ZStack {
-                    pet.paperColor.color
-                    if let image = UIImage(named: "moments-pet-home-" + pet.rawValue) ?? UIImage(named: pet.posterName) {
-                        Image(uiImage: image).resizable().interpolation(.high).scaledToFill()
-                            .frame(width: bounds.width, height: bounds.height).clipped()
-                    }
-                }.frame(width: bounds.width, height: bounds.height).clipped()
+                PetHomeMotionArtwork(pet: pet, size: bounds)
             } else if let key = frame.key, store.canOpen(key) {
                 ZStack {
                     NotebookImmersiveBackdrop(page: page, theme: store.notebook.theme, store: store, viewport: bounds)

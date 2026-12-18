@@ -138,18 +138,38 @@ enum NotebookBrowseGeometry {
 struct NotebookStickerSpring {
     var displacement: CGFloat = 0
     var velocity: CGFloat = 0
+
+    /// Bounded underdamped spring in screen points. Velocity is the native
+    /// scroll velocity, not page selection; zero input preserves the recoil.
     mutating func step(scrollVelocity: CGFloat, dt: CGFloat) {
-        let duration = min(max(dt, 0), 0.05)
+        guard scrollVelocity.isFinite, dt.isFinite, dt > 0 else { return }
+        let duration = min(dt, 0.05)
         let count = max(1, Int(ceil(duration / (1.0 / 120.0))))
         let h = duration / CGFloat(count)
-        let target = min(10, max(-10, -scrollVelocity * 0.022))
+        let target = 9 * tanh(-scrollVelocity / 750)
         for _ in 0..<count {
-            velocity += (320 * (target - displacement) - 18 * velocity) * h
-            displacement = min(10, max(-10, displacement + velocity * h))
+            velocity += (190 * (target - displacement) - 15 * velocity) * h
+            displacement += velocity * h
+            // At a physical limit discard only the outward velocity.
+            if abs(displacement) > 10 {
+                displacement = min(10, max(-10, displacement))
+                if displacement * velocity > 0 { velocity = 0 }
+            }
         }
-        if abs(target) < 0.01 && abs(displacement) < 0.035 && abs(velocity) < 0.5 {
+        if abs(target) < 0.01 && abs(displacement) < 0.045 && abs(velocity) < 0.55 {
             displacement = 0; velocity = 0
         }
+    }
+    var settled: Bool { displacement == 0 && velocity == 0 }
+
+    /// The same pose for CA's prepared layers and SwiftUI's live fallback.
+    /// Loose stickers lag more; a photo's lower weight gives a heavier feel.
+    static func offset(_ d: CGFloat, weight: CGFloat) -> CGSize {
+        CGSize(width: d * weight * 1.05, height: -abs(d) * weight * 0.10)
+    }
+    static func rotation(_ d: CGFloat, weight: CGFloat, order: Int) -> Double {
+        let variation = 0.46 + CGFloat(max(0,order) % 3) * 0.055
+        return Double(-d * weight * variation)
     }
 }
 

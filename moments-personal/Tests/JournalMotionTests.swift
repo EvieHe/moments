@@ -190,6 +190,24 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertEqual(spring.displacement,0)
         XCTAssertEqual(spring.velocity,0)
     }
+    func testNotebookSpringReleaseReboundsAndSleepsAcrossRefreshRates() {
+        for rate:CGFloat in [30,60,120] {
+            var spring=NotebookStickerSpring()
+            for _ in 0..<Int(rate*0.22) { spring.step(scrollVelocity:950,dt:1/rate) }
+            let released=spring.displacement
+            XCTAssertLessThan(released,-3)
+            spring.step(scrollVelocity:0,dt:1/rate)
+            XCTAssertLessThan(spring.displacement,-2)
+            var crossed=false
+            for _ in 0..<Int(rate*1.5) {
+                spring.step(scrollVelocity:0,dt:1/rate)
+                crossed = crossed || spring.displacement>0.1
+                XCTAssertLessThanOrEqual(abs(spring.displacement),10)
+            }
+            XCTAssertTrue(crossed)
+            XCTAssertTrue(spring.settled)
+        }
+    }
     func testNotebookMixedPaperSizesAndReaderReturnIntent() {
         for ratio: CGFloat in [0.75,9.0/16.0,1,0.3] {
             let size = NotebookBrowseGeometry.paperSize(in:CGSize(width:390,height:575),extent:CGSize(width:ratio*100,height:100))
@@ -430,7 +448,11 @@ final class JournalMotionTests: XCTestCase {
         XCTAssertEqual(NotebookStickerMotion.zero.weight(layer,order:0),0)
         XCTAssertFalse(NotebookArrivalPolicy.eligible(layer,authored:nil))
         layer.locked=nil;layer.kind = .photo
+        XCTAssertGreaterThan(NotebookStickerMotion.zero.weight(layer,order:0),0)
+        XCTAssertLessThan(NotebookStickerMotion.zero.weight(layer,order:0),weight)
+        layer.locked=true
         XCTAssertEqual(NotebookStickerMotion.zero.weight(layer,order:0),0)
+        layer.locked=nil
         XCTAssertFalse(NotebookArrivalPolicy.eligible(layer,authored:nil))
     }
 
