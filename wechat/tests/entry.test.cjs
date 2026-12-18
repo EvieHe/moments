@@ -94,6 +94,7 @@ test('album parameters bounded for iOS without SDK metadata; privacy/cancel dist
  await A.choose(M,30,false)
  assert.deepEqual(args,{count:9,mediaType:['image','video'],sourceType:['album'],sizeType:['original']})
  await A.choose(M,3,true);assert.equal(args.count,3);assert.deepEqual(args.mediaType,['image'])
+ await A.choose(M,3,false,true);assert.deepEqual(args.mediaType,['video']);assert.deepEqual(args.sourceType,['album'])
  assert(A.cancelled({errMsg:'chooseMedia:fail cancel'}))
  assert.match(A.message({errMsg:'privacy permission denied'}),/I1/)
  assert.match(A.message({errno:112}),/I5/)

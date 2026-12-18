@@ -253,25 +253,18 @@ test('gesture-driven full-screen work navigation previews adjacent saved snapsho
  await p.closeWorks();assert(!p.data.worksMode)
 })
 
-test('native picker with explicit Live metadata never silently commits a static image',async t=>{
+test('video-only native selector does not commit an image returned in place of a video',async t=>{
  storage.clear()
  const p=require('../client/pages/createStudio')()
  p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
  p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
- const previous={chooseMedia:wx.chooseMedia,chooseMessageFile:wx.chooseMessageFile,showModal:wx.showModal}
- t.after(()=>Object.assign(wx,previous))
+ const previous=wx.chooseMedia;t.after(()=>wx.chooseMedia=previous)
  await p.build()
- const image='client'+require('../client/core/paths').x35
- wx.chooseMedia=({success})=>success({tempFiles:[{tempFilePath:image,fileType:'image',isLivePhoto:true}]})
- let modal,calls=0
- wx.showModal=({success,confirmText,cancelText,...opts})=>{
-  assert(confirmText.length<=4);assert(cancelText.length<=4);modal=opts.title;success({confirm:true})
- }
- wx.chooseMessageFile=({success,extension})=>{
-  assert(extension.includes('livp'));calls++;success({tempFiles:[]})
- }
- p.pick();await p.album()
- assert.equal(modal,'动态素材未导入');assert.equal(calls,1);assert.equal(p.s.pool.length,0);assert.equal(p.processing,false)
+ const image='client'+require('../client/core/paths').x35,initial=S.copy(p.center().w)
+ wx.chooseMedia=({success,mediaType})=>{assert.deepEqual(mediaType,['video']);success({tempFiles:[{tempFilePath:image,fileType:'image'}]})}
+ p.pick();await p.videos()
+ assert.equal(p.s.pool.length,0);assert.deepEqual(p.center().w,initial);assert.equal(p.processing,false)
+ assert.match(p.data.notice,/未取得视频/)
 })
 
 test('GIF export starts at fully composed opacity and remains within the import decode budget',async()=>{
@@ -287,7 +280,7 @@ test('GIF export starts at fully composed opacity and remains within the import 
  assert(error/n<18,'first frame visually differs from the fully composed work')
 })
 
-test('unified dynamic action accepts a real GIF after flattened album; cancel keeps pool and draft intact',async t=>{
+test('original GIF file fallback after known album conversion; cancel keeps pool and draft intact',async t=>{
  storage.clear()
  const p=require('../client/pages/createStudio')()
  p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
@@ -296,19 +289,46 @@ test('unified dynamic action accepts a real GIF after flattened album; cancel ke
  t.after(()=>Object.assign(wx,previous))
  await p.build()
  const image='client'+require('../client/core/paths').x35,initial=S.copy(p.center().w)
- wx.chooseMedia=({success,mediaType})=>{assert.deepEqual(mediaType,['image','video']);success({tempFiles:[{tempFilePath:image,fileType:'image'}]})}
+ wx.chooseMedia=({success,mediaType})=>{assert.deepEqual(mediaType,['image','video']);success({tempFiles:[{tempFilePath:image,fileType:'image',name:'photo.gif'}]})}
  let confirm=false
  wx.showModal=({success,title,confirmText,cancelText})=>{
-  assert.equal(title,'动态素材未导入');assert(confirmText.length<=4);assert(cancelText.length<=4)
+  assert.equal(title,'未取得动图原件');assert(confirmText.length<=4);assert(cancelText.length<=4)
   success({confirm,cancel:!confirm})
  }
  wx.chooseMessageFile=({success,extension})=>{
-  assert(extension.includes('gif'));assert(extension.includes('mp4'));assert(extension.includes('livp'))
+  assert(extension.includes('gif'));assert(extension.includes('mp4'));assert(!extension.includes('livp'))
   success({tempFiles:[{path:'client/art/sampleGif.gif',name:'sampleGif.gif',size:95557}]})
  }
- p.pick();await p.dynamic();assert.equal(p.s.pool.length,0);assert.deepEqual(p.center().w,initial)
- confirm=true;await p.dynamic();await p.motionTask
+ p.pick();await p.album();assert.equal(p.s.pool.length,0);assert.deepEqual(p.center().w,initial)
+ confirm=true;await p.album();await p.motionTask
  assert.equal(p.s.pool.length,1)
  const k=p.s.pool[0];assert.equal(p.s.assets[k].motion,'gif')
  assert.notDeepEqual(p.center().media.sample(k,0).rect,p.center().media.sample(k,650).rect)
+})
+
+test('standard three-second video: picker → animated composition → fullscreen → persistent work → GIF export',async t=>{
+ storage.clear()
+ const p=require('../client/pages/createStudio')()
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
+ const previous={chooseMedia:wx.chooseMedia,createVideoDecoder:wx.createVideoDecoder,getVideoInfo:wx.getVideoInfo}
+ t.after(()=>Object.assign(wx,previous))
+ const file=dir+'/standard-short.mp4',exec=require('node:child_process').execFileSync
+ exec('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=size=64x96:rate=10','-t','3','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',file])
+ const pixels=exec('ffmpeg',['-v','error','-i',file,'-f','rawvideo','-pix_fmt','rgba','pipe:1'])
+ wx.chooseMedia=({success,mediaType})=>{assert.deepEqual(mediaType,['video']);success({tempFiles:[{tempFilePath:file,fileType:'video',size:fs.statSync(file).size}]})}
+ wx.getVideoInfo=({success})=>success({duration:3,width:64,height:96,orientation:'up'})
+ wx.createVideoDecoder=()=>{let i=0,ended;return {on(n,f){if(n==='ended')ended=f},start:async()=>{},stop:async()=>{},remove(){},getFrameData(){if(i===30){ended?.();return null};const size=64*96*4;const r={width:64,height:96,pkPts:i*100,data:Uint8Array.from(pixels.subarray(i*size,(i+1)*size)).buffer};i++;return r}}}
+ await p.build();p.pick();await p.videos();await p.motionTask
+ const r=p.center(),key=r.w.p[0].k
+ assert.equal(p.s.assets[key].motion,'video');assert.equal(p.s.assets[key].tag,'视频');assert.deepEqual(r.media.issues,[])
+ assert.notDeepEqual(r.media.sample(key,0).rect,r.media.sample(key,1400).rect)
+ p.expand();assert.equal(p.data.full,true)
+ p.paint(r,0,false);const before=r.cv.toBuffer('image/png')
+ p.paint(r,1400,false);assert.notDeepEqual(before,r.cv.toBuffer('image/png'))
+ p.expand();const saved=p.commitWork(r.w),state=require('../client/core/library').restore().state
+ assert.equal(state.works[0].id,saved.id);assert.equal(state.assets[key].motion,'video')
+ const exported=await output({...p,output:cv(1,1)},r.w,'gif',()=>{},()=>true)
+ const meta=await sharp(exported,{animated:true}).metadata()
+ assert.equal(meta.width,720);assert.equal(meta.pageHeight,1280);assert(meta.pages>=50)
 })

@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),test=require('node:test'),fs=require('fs')
 const sharp=require('sharp')
 const {reader,encoder}=require('../client/media/gif')
-const {timeline,embedded,detect}=require('../client/media/motion')
+const {timeline,detect}=require('../client/media/motion')
 const {mask,tensor}=require('../client/media/cut')
 test('real sample GIF frame count, timing, composite, round-trip through libvips',async()=>{
  const b=fs.readFileSync('client/art/sampleGif.gif')
@@ -33,14 +33,10 @@ test('all 30 distinct keys play, at most 5 in grouped mode',()=>{
  }
  assert.equal(seen.size,30)
 })
-test('Motion Photo rejects plain still and trailing ftyp without embedded movie',()=>{
- const buf=new ArrayBuffer(40),v=new DataView(buf)
- assert.equal(embedded(buf),-1)
- v.setUint32(16,8);v.setUint32(20,0x66747970)
- assert.equal(embedded(buf),-1)
- v.setUint32(24,8);v.setUint32(28,0x6d6f6f76);v.setUint32(32,8);v.setUint32(36,0x6d646174)
- assert.equal(embedded(buf),16)
+test('standard file signature identifies GIF, MP4 and HEIC without inspecting embedded content',()=>{
  assert.equal(detect(new Uint8Array([71,73,70,56,57,97])),'gif')
+ assert.equal(detect(Buffer.from('0000ftypmp42xxxx')),'video')
+ assert.equal(detect(Buffer.from('0000ftypheicxxxx')),'image')
 })
 test('soft mask keeps fractional edge and rejects empty output',()=>{
  const a=new Float32Array(102400)
@@ -69,11 +65,12 @@ test('raw GIF ingest validates full timeline and keeps original; static image is
   const b=o.filePath==='sample.gif'?raw:png
   o.success({data:Uint8Array.from(b.subarray(o.position,o.length?o.position+o.length:undefined)).buffer})
  }})}
- const result=await ingest({tempFilePath:'sample.gif',size:raw.length},'u1',false,{tmp:async()=> 'proxy.png',alpha:()=>true})
- await assert.rejects(ingest({tempFilePath:'photo.png',size:20},'u3',false,{},undefined,true),/未取得 GIF 原件/)
+ const result=await ingest({tempFilePath:'sample.gif',size:raw.length},'u1',{tmp:async()=> 'proxy.png',alpha:()=>true})
+ await assert.rejects(ingest({tempFilePath:'photo.png',size:20},'u3',{},undefined,true),/未取得视频/)
  assert.equal(result.path,'sample.gif');assert.equal(result.motion,'gif');assert.equal(result.duration,1.17);assert.equal(result.sticker,true)
- await assert.rejects(ingest({tempFilePath:'photo.png',size:20},'u2',true,{}),/未获取实况运动段/)
- await assert.rejects(ingest({tempFilePath:'photo.png',livePhotoVideoPath:'photo.png'},'u2',true,{}),/有效的实况/)
+ const image=await ingest({tempFilePath:'photo.png',size:20,get livePhotoVideoPath(){throw Error('must not access private fields')}},'u2',{still:async(path,key)=>({path,key,proxy:'photo.png'})})
+ assert.equal(image.motion,undefined);assert.equal(image.path,'photo.png')
+ await assert.rejects(ingest({tempFilePath:'photo.png',name:'photo.gif'},'u4',{}),/未取得 GIF 原件/)
 })
 
 test('export atlas budget stays bounded for all 1..30 motion sources and improves single-media detail',()=>{
@@ -96,9 +93,9 @@ test('GIF import chooses first visible poster; all-transparent file rejected',as
   const b=o.filePath==='visible'?visible:blank
   o.success({data:Uint8Array.from(b.subarray(o.position,o.length?o.position+o.length:undefined)).buffer})
  }})}
- const r=await ingest({tempFilePath:'visible'},'u',false,{tmp:async c=>{assert.equal(c.getContext('2d').getImageData(0,0,1,1).data[3],255);return 'poster'}})
+ const r=await ingest({tempFilePath:'visible'},'u',{tmp:async c=>{assert.equal(c.getContext('2d').getImageData(0,0,1,1).data[3],255);return 'poster'}})
  assert.equal(r.duration,.2)
- await assert.rejects(ingest({tempFilePath:'blank'},'u',false,{}),/无可见画面/)
+ await assert.rejects(ingest({tempFilePath:'blank'},'u',{}),/无可见画面/)
 })
 
 test('task cancellation and native non-settling decoder wait are bounded; late result is ignored',async()=>{
@@ -114,5 +111,5 @@ test('unified importer recognizes animated WebP without pretending it is a still
  const b=Buffer.alloc(32);b.write('RIFF',0);b.write('WEBP',8);b.write('VP8X',12);b[20]=2
  assert.equal(detect(b),'animated-webp');b[20]=0;assert.equal(detect(b),'image');b[20]=2
  global.wx={getFileSystemManager:()=>({readFile(o){o.success({data:Uint8Array.from(b).buffer})}})}
- await assert.rejects(ingest({tempFilePath:'native.webp',size:b.length},'u',false,{}),/暂不支持动态 WebP/)
+ await assert.rejects(ingest({tempFilePath:'native.webp',size:b.length},'u',{}),/暂不支持动态 WebP/)
 })

@@ -51,7 +51,7 @@ function alpha(c){
 }
 function source(s,k){return s.assets[k]?.proxy||art.thumbnails[k]||paths[k]}
 function originalSource(s,k){return s.assets[k]?.path||paths[k]}
-function ingest(entry,key,live,active,gifOnly=false,wantMotion=false){return motion.ingest(entry,key,live,module.exports,active,gifOnly,wantMotion)}
+function ingest(entry,key,active,videoOnly=false){return motion.ingest(entry,key,module.exports,active,videoOnly)}
 async function still(path,key){
  const info=await call('getImageInfo',{src:path})
  const c=canvas(...scale(info.width,info.height,640));let i
@@ -102,6 +102,7 @@ function makeStore(){
   const cache=caches.get(c)
   for(const k of needed(w)){
    T.check(active)
+   // Preserve the previously persisted stillPath on legacy assets only; no new pairs are created.
    const a=s.assets[k],stillOriginal=high&&a&&(!a.motion||!animated&&a.stillPath),src=stillOriginal?(a.stillPath||a.path):a?.proxy||paths[k]
    if(!src)throw Object.assign(Error('素材已过期，请重新选择'),{stage:'A0'})
    const need=!high&&a?previewNeed(c,w,k):0,key=need?src+':'+need:src

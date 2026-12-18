@@ -86,9 +86,9 @@ module.exports={
  clearPick(){this.chosen=this.chosen.length?[]:(this.review||this.keys||[]).slice(0,this.data.limit);this.grid()},
  examples(){const t=S.current(this.s);this.sampleMode=true;this.chosen=S.orderFor(t).map(i=>t.keys[i]);this.grid()},
  album(){return this.importFiles()},
- dynamic(){return this.importFiles({wantMotion:true})},
+ videos(){return this.importFiles({videoOnly:true})},
  files(){return this.importFiles({fromFiles:true})},
- async importFiles({fromFiles=false,wantMotion=false}={}){
+ async importFiles({fromFiles=false,videoOnly=false}={}){
   if(this.processing)return
   const room=30
   const previousReview=this.review?.slice(),previousChosen=this.chosen.slice(),previousStickerBrowse=this.stickerBrowse
@@ -100,37 +100,24 @@ module.exports={
    // chooser handles authorization; a separate simulated privacy call can
    // fail before the picker is even invoked and obscures the real API error.
    const A=require('../media/album')
-   const result=await (fromFiles?A.chooseFiles:A.choose)(M,room,this.data.stick)
+   const result=await (fromFiles?A.chooseFiles(M,room,this.data.stick):A.choose(M,room,this.data.stick,videoOnly))
    phase='import'
    if(tk!==this.ticket)return
-   let files=result.tempFiles||[]
-   const added=[],errors=[]
-   // The explicit dynamic-file path also accepts a deliberately selected
-   // same-name photo/MOV pair without introducing another visible entry.
-   if(fromFiles&&wantMotion&&files.length===2){
-    const P=require('../media/pair')
-    let matched=false
-    try{P.match(files);matched=true}catch{}
-    if(matched){
-     try{files=[await P.fromFiles(files,require('../media/motion').file)]}
-     catch(e){this.toast('实况配对失败 · '+(e.message||'请重选'));return}
-    }
-   }
+   const files=result.tempFiles||[],added=[],errors=[]
    this.setData({title:'导入中'})
    for(const [i,f] of files.entries()){
     if(tk!==this.ticket)return
     this.setData({title:'导入中 · '+(i+1)+'/'+files.length})
-    try{const a=await M.ingest(f,L.key(),false,()=>tk===this.ticket&&!this.dead,false,wantMotion);if(tk!==this.ticket)return;const saved=L.own(a);S.append(this.s,[saved]);added.push(saved);this.checkpoint?.()}
+    try{const a=await M.ingest(f,L.key(),()=>tk===this.ticket&&!this.dead,videoOnly);if(tk!==this.ticket)return;const saved=L.own(a);S.append(this.s,[saved]);added.push(saved);this.checkpoint?.()}
     catch(e){errors.push(e.message||'素材未读取')}
    }
    if(tk!==this.ticket)return
    if(errors.length)this.toast(errors.length+' 项失败 · '+errors[0])
-   const missingMotion=errors.some(e=>/未取得动态原件|未获取实况|未取得有效的实况|未取得配对实况|未返回GIF原件/.test(e))
-   if((wantMotion||missingMotion)&&!added.length&&errors.length&&!fromFiles){
+   if(!fromFiles&&!added.length&&errors.some(e=>e.includes('未取得 GIF 原件'))){
     this.grid()
-    const fallback=await M.call('showModal',{title:'动态素材未导入',content:missingMotion?'微信未提供可用的动态原件。实况照片可先在 iPhone 相册存储为视频，再通过＋导入；也可选择聊天中的原文件。':'未能读取动态素材：'+errors[0].slice(0,45)+'。可尝试选择原文件。',confirmText:'选文件',cancelText:'取消'})
+    const fallback=await M.call('showModal',{title:'未取得动图原件',content:'微信返回的不是 GIF 原件。可从聊天中选择原始 GIF 文件。',confirmText:'选文件',cancelText:'取消'})
     if(tk!==this.ticket)return
-    if(fallback.confirm){this.processing=false;return this.importFiles({fromFiles:true,wantMotion:true})}
+    if(fallback.confirm){this.processing=false;return this.importFiles({fromFiles:true})}
     return
    }
    if(added.length&&this.sampleMode){this.sampleMode=false;this.chosen=[]}
