@@ -108,3 +108,11 @@ test('task cancellation and native non-settling decoder wait are bounded; late r
  active=false;await assert.rejects(p,/已取消/);late(1)
  await assert.rejects(T.wait(new Promise(()=>{}),15,'模拟解码'),/模拟解码超时/)
 })
+
+test('unified importer recognizes animated WebP without pretending it is a still; ordinary GIF stays automatic',async()=>{
+ const {detect,ingest}=require('../client/media/motion')
+ const b=Buffer.alloc(32);b.write('RIFF',0);b.write('WEBP',8);b.write('VP8X',12);b[20]=2
+ assert.equal(detect(b),'animated-webp');b[20]=0;assert.equal(detect(b),'image');b[20]=2
+ global.wx={getFileSystemManager:()=>({readFile(o){o.success({data:Uint8Array.from(b).buffer})}})}
+ await assert.rejects(ingest({tempFilePath:'native.webp',size:b.length},'u',false,{}),/暂不支持动态 WebP/)
+})

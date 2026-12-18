@@ -57,3 +57,26 @@ test('deterministic native recorder orchestration with CPU pixel capture, real F
  assert.equal(atlas.frames.length,20);assert.notDeepEqual(atlas.sample(0).rect,atlas.sample(600).rect)
  if(process.env.REVIEW)fs.copyFileSync(file,process.env.REVIEW+'/render.mp4')
 })
+
+test('dynamic import accepts standalone real MP4 with async frame bridge, never labels it native Live Photo',async()=>{
+ const {ingest}=require('../client/media/motion'),file=dir+'/motion.mp4'
+ execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=size=96x64:rate=10','-t','1','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',file])
+ const pixels=execFileSync('ffmpeg',['-v','error','-i',file,'-f','rawvideo','-pix_fmt','rgba','pipe:1'])
+ global.wx={env:{USER_DATA_PATH:dir},createOffscreenCanvas:({width,height})=>createCanvas(width,height),
+  getFileSystemManager:()=>({writeFileSync:(p,b)=>fs.writeFileSync(p,Buffer.from(b)),readFile(o){const b=fs.readFileSync(o.filePath);o.success({data:Uint8Array.from(b.subarray(o.position,o.length?o.position+o.length:undefined)).buffer})}}),
+  createVideoDecoder:()=>{let i=0;return {start:async()=>{},stop:async()=>{},remove(){},async getFrameData(){if(i===10)return null;const size=96*64*4;const r={width:96,height:64,pkPts:i*100,data:Uint8Array.from(pixels.subarray(i*size,(i+1)*size)).buffer};i++;return r}}}}
+ const a=await ingest({tempFilePath:file,fileType:'video',size:fs.statSync(file).size},'u',false,{call:async()=>({duration:1,width:96,height:64}),tmp:async()=> 'poster.png'},undefined,false,true)
+ assert.equal(a.motion,'video');assert.equal(a.tag,'视频');assert.equal(a.liveSource,'')
+ const frames=await videoFrames(a,5,96)
+ assert.equal(frames.frames.length,5);assert.notDeepEqual(frames.sample(0).rect,frames.sample(400).rect)
+ // Genuine JPEG + XMP hint + bounded MP4 suffix, assembled test fixture
+ // (not an iPhone picker result). The default album route detects it.
+ const jpeg=createCanvas(96,64).toBuffer('image/jpeg'),xmp=Buffer.from('http://ns.adobe.com/xap/1.0/\0<x GCamera:MotionPhoto="1"/>')
+ const marker=Buffer.alloc(4);marker[0]=255;marker[1]=225;marker.writeUInt16BE(xmp.length+2,2)
+ const photo=dir+'/embedded.jpg'
+ fs.writeFileSync(photo,Buffer.concat([jpeg.subarray(0,2),marker,xmp,jpeg.subarray(2),fs.readFileSync(file)]))
+ const adapter={call:async()=>({duration:1,width:96,height:64}),tmp:async()=> 'poster.png',still:async()=>({proxy:'still.png'})}
+ const b=await ingest({tempFilePath:photo,fileType:'image',size:fs.statSync(photo).size},'embedded',false,adapter)
+ assert.equal(b.motion,'video');assert.equal(b.liveSource,'embedded-motion');assert.equal(b.stillPath,photo)
+ assert.deepEqual(fs.readFileSync(b.path),fs.readFileSync(file))
+})

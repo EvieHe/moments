@@ -48,7 +48,10 @@ function livp(buffer){
 }
 async function choose(M,read){
  const {tempFiles}=await M.call('chooseMessageFile',{type:'file',count:2,extension:['livp','jpg','jpeg','heic','heif','mov','mp4','MOV','HEIC','JPG']})
- if(tempFiles.reduce((n,f)=>n+f.size,0)>48*1024*1024)throw Error('实况文件过大')
+ return fromFiles(tempFiles,read)
+}
+async function fromFiles(tempFiles,read){
+ if(tempFiles.reduce((n,f)=>n+(Number(f.size)||0),0)>48*1024*1024)throw Error('实况文件过大')
  let photo,video,path,videoPath
  if(tempFiles.length===1&&/\.livp$/i.test(tempFiles[0].name)){
   ;({photo,video}=livp(await read(tempFiles[0].path)))
@@ -64,4 +67,4 @@ async function choose(M,read){
  }
  return {tempFilePath:path,videoTempFilePath:videoPath,fileType:'image',pairSource:'manual-pair'}
 }
-module.exports={validate,match,livp,choose}
+module.exports={validate,match,livp,choose,fromFiles}

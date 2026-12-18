@@ -44,7 +44,7 @@ async function details(M,e){
 async function chooseFiles(M,room,sticker,gifOnly=false){
  if(!wx.chooseMessageFile)throw Error('当前微信不支持聊天文件选择')
  const extension=['gif','png','jpg','jpeg','webp','heic','heif','GIF','PNG','JPG','JPEG','WEBP','HEIC','HEIF']
- if(!sticker&&!gifOnly)extension.push('mov','mp4','MOV','MP4')
+ if(!sticker&&!gifOnly)extension.push('mov','mp4','MOV','MP4','livp','LIVP')
  const result=await M.call('chooseMessageFile',{count:Math.min(9,room),type:'file',extension:gifOnly?['gif','GIF']:extension})
  return {tempFiles:(result.tempFiles||[]).map(f=>({...f,tempFilePath:f.path,fileType:/\.(mov|mp4)$/i.test(f.name)?'video':'image'}))}
 }

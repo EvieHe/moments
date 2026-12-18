@@ -9,6 +9,8 @@ function file(path,position=0,length){
 function detect(buf){
  const b=new Uint8Array(buf),s=String.fromCharCode(...b.subarray(0,16))
  if(/^GIF8[79]a/.test(s))return 'gif'
+ // VP8X animation bit: never flatten a known animated WebP silently.
+ if(s.slice(0,4)==='RIFF'&&s.slice(8,12)==='WEBP'&&s.slice(12,16)==='VP8X'&&(b[20]&2))return 'animated-webp'
  if(s.slice(4,8)==='ftyp'&&!/heic|heix|hevc|hevx|heim|heis|hevm|hevs|mif1|msf1|avif|avis/.test(s))return 'video'
  return 'image'
 }
@@ -35,16 +37,33 @@ function rgba(c,data){
  if(data.byteLength!==p.data.length)fail('视频像素格式暂不支持')
  p.data.set(new Uint8Array(data));x.putImageData(p,0,0)
 }
-async function ingest(entry,key,wantLive,M,active,gifOnly=false){
+async function ingest(entry,key,wantLive,M,active,gifOnly=false,wantMotion=false){
  T.check(active)
+ if(/\.livp$/i.test(entry.name||entry.tempFilePath||entry.path||'')){
+  entry=await require('./pair').fromFiles([{...entry,path:entry.tempFilePath||entry.path}],file)
+  T.check(active);wantLive=true
+ }
  let path=entry.tempFilePath||entry.path
- const kind=detect(await file(path,0,16));T.check(active)
+ const header=await file(path,0,32),kind=detect(header);T.check(active)
+ if(kind==='animated-webp')fail('暂不支持动态 WebP，请使用 GIF 或视频')
  if(gifOnly&&kind!=='gif')fail('未取得 GIF 原件，请从文件导入')
  if(kind!=='gif'&&(/\.gif$/i.test(entry.name||path)||entry.fileType==='gif'))fail('相册未返回GIF原件，请从文件导入')
  let still,live=false,liveSource=''
  wantLive=wantLive||entry.isLivePhoto===true||entry.fileType==='livePhoto'||entry.mediaType==='livePhoto'
  const paired=entry.videoTempFilePath||entry.livePhotoVideoPath
- if(kind==='image'&&(wantLive||paired)){
+ // Honor explicit motion intent or actual picker metadata. An ordinary JPEG
+ // without indicators is indistinguishable from a system-flattened Live Photo.
+ // The short XMP probe avoids reading every still photo in full.
+ let embeddedHint=false
+ const head=new Uint8Array(header),isJpeg=head[0]===255&&head[1]===216,isHeif=String.fromCharCode(...head.subarray(4,8))==='ftyp'
+ if(kind==='image'&&(isJpeg||isHeif)&&!wantLive&&!paired&&entry.size>=32&&entry.size<=48*1024*1024){
+  const b=new Uint8Array(await file(path,0,Math.min(entry.size,65536)))
+  let hint=''
+  for(let i=0;i<b.length;i+=4096)hint+=String.fromCharCode(...b.subarray(i,i+4096))
+  T.check(active)
+  embeddedHint=/(?:MicroVideo|MotionPhoto)\s*=\s*["']1["']|Item:Semantic=["']MotionPhoto["']/.test(hint)
+ }
+ if(kind==='image'&&entry.fileType!=='video'&&(wantLive||paired||embeddedHint||wantMotion&&!gifOnly)){
   if(paired){
    if(paired===path||detect(await file(paired,0,16))!=='video')fail('未取得有效的实况运动文件')
    still=path;path=paired;liveSource=entry.pairSource||'picker-pair'
@@ -52,12 +71,12 @@ async function ingest(entry,key,wantLive,M,active,gifOnly=false){
   else{
    if(entry.size>48*1024*1024)fail('实况文件过大')
    const bytes=await file(path),pos=embedded(bytes)
-   if(pos<0)fail('未获取实况运动段，可从相册另选短视频')
+   if(pos<0)fail(wantMotion&&!wantLive?'未取得动态原件（M2）':'未获取实况运动段，可从相册另选短视频')
    still=path;path=wx.env.USER_DATA_PATH+'/m33-pair-'+Date.now()+key+'.mp4'
    io().writeFileSync(path,bytes.slice(pos));liveSource='embedded-motion'
   }
   live=true
- }else if(wantLive)fail('未取得配对实况，视频可从相册导入')
+ }
  if(kind==='gif'){
   if(entry.size>32*1024*1024)fail('GIF 文件过大')
   const d=gif.reader(await file(path)),c=off(d.width,d.height)
@@ -71,9 +90,9 @@ async function ingest(entry,key,wantLive,M,active,gifOnly=false){
    if(++n%2===0)await sleep(0)
   }
   if(!poster)fail('GIF 无可见画面')
-  if(gifOnly&&n<2)fail('该 GIF 只有一帧，没有动态效果')
+  if((gifOnly||wantMotion)&&n<2)fail('该 GIF 只有一帧，没有动态效果')
   const proxy=await T.wait(M.tmp(c,sticker?'png':'jpg'),8000,'生成封面',active)
-  return {key,path,proxy,sticker,motion:'gif',tag:'GIF',duration:duration/1000}
+  return n<2?{key,path,proxy,sticker}:{key,path,proxy,sticker,motion:'gif',tag:'GIF',duration:duration/1000}
  }
  if(kind==='video'||entry.fileType==='video'||live){
   if(!wx.createVideoDecoder)fail('当前微信不支持视频解码')
@@ -135,7 +154,8 @@ async function videoFrames(a,budget,limit,active){
   let frames,c,next=0,origin=null,deadline=Date.now()+12000
   const rot=({right:90,left:-90,down:180})[a.rotation]||Number(a.rotation)||0
   while(Date.now()<deadline){
-   T.check(active);const f=decoder.getFrameData()
+   T.check(active);let f=decoder.getFrameData()
+   if(f&&typeof f.then==='function')f=await T.wait(f,1500,'读取视频帧',active)
    if(!f){
     if(ended||frames&&next>=end-step*.75)break
     await sleep(12);continue
