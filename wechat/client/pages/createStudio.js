@@ -1,4 +1,4 @@
-const S=require('../core/session'),G=require('../core/geometry'),M=require('../media/store'),L=require('../core/library')
+const S=require('../core/session'),G=require('../core/geometry'),M=require('../media/store'),L=require('../core/library'),T=require('../media/task')
 module.exports = function createStudio(){return {
  ...require('./deck'),...require('./pick'),...require('./works'),
  data:{loading:true,cat:0,groups:G.groups,cards:[0,1,2].map(key=>({key})),wall:0,walls:[M.source({assets:{}},'wall0'),M.source({assets:{}},'wall1')],sheet:'',picker:false,full:false,editing:false,active:0,flakes:Array.from({length:36},(_,i)=>'left:'+(i*73%99)+'%;width:'+(1+i%3)+'px;height:'+(1+i%3)+'px;animation-duration:'+(10+i%10)+'s;animation-delay:-'+(i*13%19)+'s')},
@@ -51,11 +51,16 @@ module.exports = function createStudio(){return {
  },
  close(){
   if(this.exporting&&this.exportCommitted)return
-  const wasPicker=this.data.picker,cancelledExport=this.exporting&&this.data.sheet==='progress'
+  const wasPicker=this.data.picker,cancelledExport=this.exporting&&this.data.sheet==='progress',wasPublishing=this.publishing
   this.ticket++;this.previewId++;this.processing=false;this.chosen=[];this.review=null;clearTimeout(this.previewTimer)
+  if(cancelledExport){
+   this.exportJob=null;this.exporting=false;this.publishing=false;this.exportCommitted=false
+   this.output=this.encoder=null
+   this.setData({renderOutput:false,renderVideo:false,exportCommitted:false})
+  }
   this.setData({sheet:'',picker:false,mark:'',hint:'',tiles:[]})
   this.arrange(0,310);if(wasPicker&&!this.exporting&&this.center()?.media)this.paint();this.play()
-  if(cancelledExport&&!this.publishing)this.toast('已保存到我的作品 · 已取消导出')
+  if(cancelledExport){const r=this.center();this.refreshMotion(r,this.s,r?.w);if(!wasPublishing)this.toast('已保存到我的作品 · 已取消导出')}
  },
  menu(title,items,hint=''){
   this.setData({sheet:'menu',title,actions:items.filter(Boolean).map(([id,text,sub=''])=>({id,text,sub})),hint})
@@ -141,21 +146,24 @@ module.exports = function createStudio(){return {
   if(this.exporting||this.busy||this.data.inbox||this.data.worksEmpty||!['png','gif','mp4','publish'].includes(type))return
   if(type!=='publish'){try{const w=this.center().w;this.commitWork(w);if(!this.data.worksMode&&!this.s.drafts[w.id]){S.apply(this.s,w);this.checkpoint(w.id)}}catch(e){return this.toast(e.message)}}
   if(type==='publish'){const counts=S.summary(this.s,this.center().w);if(!require('../core/api').online||counts.sample||!counts.real)return this.toast('请完成个人作品后再发布')}
-  const w=S.copy(this.center().w),tk=++this.ticket
+  const w=S.copy(this.center().w),tk=++this.ticket,job={},session={...this.s,assets:{...this.s.assets}}
+  this.exportJob=job
+  const active=()=>!this.dead&&this.exportJob===job&&tk===this.ticket
   const cacheKey=JSON.stringify([type,w,this.s.note])
   let cached=type!=='publish'&&this.exportCache?.key===cacheKey?this.exportCache.path:null
   if(cached)try{wx.getFileSystemManager().accessSync(cached)}catch{cached=null}
   if(!cached&&this.lastGif){try{wx.getFileSystemManager().unlinkSync(this.lastGif)}catch{};this.lastGif=null}
   let failed=false
-  this.stop();this.exporting=true;this.publishing=type==='publish';this.exportCommitted=false
+  this.stop();this.store.cancelMotion?.();this.exporting=true;this.publishing=type==='publish';this.exportCommitted=false
   this.setData({sheet:'progress',title:type==='publish'?'生成中':'导出作品',exportCommitted:false,percent:0,phase:'准备素材'})
   try{
-   if(type==='mp4'||type==='png')await M.privacy()
+   if(type==='mp4'||type==='png')await T.wait(M.privacy(),60000,'相册授权',active)
    let filePath=cached
    if(!filePath){
-    await this.mountExport(type==='mp4'||type==='publish')
-    if(tk!==this.ticket)return
-    filePath=await require('../media/output').output(this,w,type==='publish'?'mp4':type,(percent,phase)=>{if(tk===this.ticket)this.setData({percent,phase})},()=>this.ticket===tk)
+    await this.mountExport(type==='mp4'||type==='publish',active)
+    if(!active())return
+    const context={output:this.output,encoder:this.encoder,store:this.store,s:session}
+    filePath=await require('../media/output').output(context,w,type==='publish'?'mp4':type,(percent,phase)=>{if(active())this.setData({percent,phase})},active)
     if(tk!==this.ticket)return
     if(type!=='publish')this.exportCache={key:cacheKey,path:filePath}
    }
@@ -165,11 +173,11 @@ module.exports = function createStudio(){return {
    if(type==='gif'){
     this.lastGif=filePath
     this.setData({sheet:'',title:'',phase:'',percent:100})
-    await M.call('showShareImageMenu',{path:filePath});
+    await T.wait(M.call('showShareImageMenu',{path:filePath}),60000,'系统分享',active);
     if(tk===this.ticket)this.toast('作品已保存在本机 · 动图请通过系统菜单保存');return
    }
    this.setData({sheet:'',title:'',phase:'',percent:100})
-   await M.call(type==='mp4'?'saveVideoToPhotosAlbum':'saveImageToPhotosAlbum',{filePath})
+   await T.wait(M.call(type==='mp4'?'saveVideoToPhotosAlbum':'saveImageToPhotosAlbum',{filePath}),60000,'相册写入',active)
    if(tk===this.ticket){this.setData({percent:100,phase:'保存完成'});this.toast('已保存到我的作品和相册')}
   }catch(e){
    if(tk===this.ticket){
@@ -177,12 +185,14 @@ module.exports = function createStudio(){return {
     this.toast(type==='publish'?(e.message||'发布失败'):'作品已保存在本机 · '+(e.message||e.errMsg||'导出未完成，可重试'))
    }
   }finally{
-   this.output=this.encoder=null;this.exporting=false;this.publishing=false;this.exportCommitted=false
+   if(this.exportJob!==job)return
+   this.exportJob=null;this.output=this.encoder=null;this.exporting=false;this.publishing=false;this.exportCommitted=false
    if(!this.dead){
     this.setData({renderOutput:false,renderVideo:false,exportCommitted:false})
     if(tk===this.ticket&&failed&&type!=='publish'){
      this.setData({sheet:'export',title:'保存作品',format:type,hint:'作品已存入我的作品，导出未完成，可重试。',percent:0,phase:''});this.play()
     }else if(tk===this.ticket)this.close();else this.play()
+    const r=this.center();if(r?.w&&!this.data.picker)this.refreshMotion(r,this.s,r.w)
    }
   }
  }

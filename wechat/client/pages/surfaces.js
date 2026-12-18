@@ -74,11 +74,12 @@ module.exports={
   this.store.clear()
   return this.onReady()
  },
- async mountExport(video){
+ async mountExport(video,active=()=>true){
   if(video&&!wx.createMediaRecorder)throw Error('当前微信暂不支持视频录制')
   await layout(this,{renderOutput:true,renderVideo:video})
+  if(!active())return
   const [output,encoder]=await bind(this,video?['output','encoder']:['output'])
-  if(this.dead)return
+  if(this.dead||!active())return
   this.output=output||wx.createOffscreenCanvas?.({type:'2d',width:1,height:1})
   this.encoder=encoder
   if(!this.output)throw Error('导出画布未就绪 · E1')

@@ -1,5 +1,5 @@
 // GIF89a streaming decoder. Keep a canvas and one restore rectangle, not N full RGBA frames.
-function reader(buffer){
+function reader(buffer,metadataOnly=false){
  const a=new Uint8Array(buffer)
  let p=0,delay=100,transparent=-1,dispose=0,frames=0,pixels=0
  function part(n){if(n<0||p+n>a.length)throw Error('GIF 数据不完整');p+=n;return a.subarray(p-n,p)}
@@ -8,7 +8,7 @@ function reader(buffer){
  const width=word(),height=word(),flags=byte()
  if(!width||!height||width*height>4000000)throw Error('GIF 尺寸过大')
  part(2)
- const palette=f=>f&128?part(6<<(f&7)):null,global=palette(flags),rgba=new Uint8ClampedArray(width*height*4)
+ const palette=f=>f&128?part(6<<(f&7)):null,global=palette(flags),rgba=metadataOnly?null:new Uint8ClampedArray(width*height*4)
  let prev=null
  function blocks(){
   let n,b=[],len=0
@@ -32,6 +32,7 @@ function reader(buffer){
    if(op!==44)throw Error('GIF 帧错误')
    const x=word(),y=word(),w=word(),h=word(),f=byte(),colors=palette(f)||global
    if(!w||!h||x+w>width||y+h>height||!colors||++frames>400||(pixels+=width*height)>65000000)throw Error('GIF 超出处理范围')
+   if(metadataOnly){byte();blocks();const frame={delay};dispose=0;transparent=-1;delay=100;return frame}
    if(prev?.mode===2)for(let j=0;j<prev.h;j++){const i=((prev.y+j)*width+prev.x)*4;rgba.fill(0,i,i+prev.w*4)}
    if(prev?.mode===3)rgba.set(prev.old)
    prev={mode:dispose,x,y,w,h,old:dispose===3?rgba.slice():null}

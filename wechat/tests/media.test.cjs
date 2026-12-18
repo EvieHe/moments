@@ -99,3 +99,11 @@ test('GIF import chooses first visible poster; all-transparent file rejected',as
  assert.equal(r.duration,.2)
  await assert.rejects(ingest({tempFilePath:'blank'},'u',false,{}),/无可见画面/)
 })
+
+test('task cancellation and native non-settling decoder wait are bounded; late result is ignored',async()=>{
+ const T=require('../client/media/task')
+ let active=true,late
+ const p=T.wait(new Promise(r=>late=r),1000,'读取素材',()=>active)
+ active=false;await assert.rejects(p,/已取消/);late(1)
+ await assert.rejects(T.wait(new Promise(()=>{}),15,'模拟解码'),/模拟解码超时/)
+})

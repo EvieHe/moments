@@ -23,7 +23,7 @@ module.exports={
  turnWork(d){
   if(this.busy||this.data.worksEmpty||!d)return
   const next=this.workIndex+d
-  if(next>=0&&next<this.localState.works.length)return this.showWork(next,d)
+  if(next>=0&&next<this.localState.works.length)return this.promoteWork(d)
   this.arrange(0,180)
  },
  closeWorks(){

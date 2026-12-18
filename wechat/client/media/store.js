@@ -1,4 +1,4 @@
-const motion=require('./motion')
+const motion=require('./motion'),T=require('./task')
 const packs=require('./packs')
 const paths=require('../core/paths')
 const art=require('./art')
@@ -51,7 +51,7 @@ function alpha(c){
 }
 function source(s,k){return s.assets[k]?.proxy||art.thumbnails[k]||paths[k]}
 function originalSource(s,k){return s.assets[k]?.path||paths[k]}
-function ingest(entry,key,live){return motion.ingest(entry,key,live,module.exports)}
+function ingest(entry,key,live,active){return motion.ingest(entry,key,live,module.exports,active)}
 async function still(path,key){
  const info=await call('getImageInfo',{src:path})
  const c=canvas(...scale(info.width,info.height,640));let i
@@ -96,11 +96,12 @@ async function previewPhoto(c,src,need){
 }
 function makeStore(){
  let caches=new WeakMap(),decodeQueue=Promise.resolve(),revision=0;const tracks=new Map()
- async function prepare(c,s,w,high=false,animated=false){
+ async function prepare(c,s,w,high=false,animated=false,active){
   const ready={},line=motion.timeline(w,s),clips={},issues=[]
   if(!caches.has(c))caches.set(c,new Map())
   const cache=caches.get(c)
   for(const k of needed(w)){
+   T.check(active)
    const a=s.assets[k],stillOriginal=high&&a&&(!a.motion||!animated&&a.stillPath),src=stillOriginal?(a.stillPath||a.path):a?.proxy||paths[k]
    if(!src)throw Object.assign(Error('素材已过期，请重新选择'),{stage:'A0'})
    const need=!high&&a?previewNeed(c,w,k):0,key=need?src+':'+need:src
@@ -109,21 +110,30 @@ function makeStore(){
     promise=stillOriginal?highPhoto(c,w,k,{...a,path:src}):need?previewPhoto(c,src,need):load(c,src)
     if(!high||!a)cache.set(key,promise)
    }
-   try{ready[k]=await promise}catch(e){cache.delete(key);throw Object.assign(Error('图片读取失败'),{stage:a?'U1':'A'+(1+Object.keys(paths).indexOf(k))})}
+   try{ready[k]=await T.wait(promise,18000,'准备图片',active)}catch(e){cache.delete(key);throw Object.assign(Error('图片读取失败'),{stage:a?'U1':'A'+(1+Object.keys(paths).indexOf(k))})}
    if(cache.has(key)){cache.delete(key);cache.set(key,promise)}
    while(cache.size>24)cache.delete(cache.keys().next().value)
   }
   if(animated){
    const generation=++revision
+   const alive=()=>high?(!active||active()):generation===revision&&(!active||active())
    const trackId=k=>JSON.stringify([k,s.assets[k]?.path,line.order.length])
    const keys=new Set(line.order.map(trackId))
    if(!high)for(const key of tracks.keys())if(!keys.has(key))tracks.delete(key)
    for(const k of line.order){
-    if(!high&&generation!==revision)break
+    T.check(alive)
     const id=trackId(k)
-    const decode=()=>{const task=decodeQueue.then(()=>k==='frost'?packs.frost(c,load):motion.prepare(k==='cat'?{path:'art/sampleGif.gif',motion:'gif'}:s.assets[k],line.order.length,high));decodeQueue=task.catch(()=>{});return task}
-    if(!high&&!tracks.has(id))tracks.set(id,decode())
-    try{clips[k]=await (high?decode():tracks.get(id))}catch(e){if(!high){tracks.delete(id);issues.push(k);continue}throw Object.assign(Error(e?.message||'动态素材无法载入'),{stage:'M1'})}
+    // Only completed atlases enter the reusable cache. Pending work belongs to the
+    // requesting generation and must not block or leak into a later one.
+    const decode=()=>{const task=decodeQueue.then(async()=>{
+     T.check(alive)
+     return k==='frost'?T.wait(packs.frost(c,load),12000,'准备特效',alive):motion.prepare(k==='cat'?{path:'art/sampleGif.gif',motion:'gif'}:s.assets[k],line.order.length,high,alive)
+    });decodeQueue=task.catch(()=>{});return task}
+    try{
+     clips[k]=!high&&tracks.has(id)?tracks.get(id):await T.wait(decode(),22000,'准备动态素材',alive)
+     T.check(alive)
+     if(!high)tracks.set(id,clips[k])
+    }catch(e){T.check(alive);if(!high){tracks.delete(id);issues.push(k);continue}throw Object.assign(Error(e?.message||'动态素材无法载入'),{stage:'M1'})}
    }
   }
   return {glyphs,issues,image:k=>ready[k],sticker:k=>builtIn.has(k)||s.assets[k]?.sticker,sample(k,ms){
@@ -132,7 +142,7 @@ function makeStore(){
    return {image:ready[k]}
   }}
  }
- return {prepare,clear:()=>{caches=new WeakMap();revision++;tracks.clear()}}
+ return {prepare,cancelMotion:()=>{revision++},clear:()=>{caches=new WeakMap();revision++;tracks.clear()}}
 }
 async function privacy(){
  if(!wx.requirePrivacyAuthorize)return

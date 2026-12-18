@@ -95,7 +95,7 @@ module.exports={
   try{
    const entry=await require('../media/pair').choose(M,require('../media/motion').file)
    if(tk!==this.ticket)return
-   const a=await M.ingest(entry,L.key(),true)
+   const a=await M.ingest(entry,L.key(),true,()=>tk===this.ticket&&!this.dead)
    if(tk!==this.ticket)return
    S.append(this.s,[L.own(a)]);this.checkpoint?.();if(this.sampleMode)this.chosen=[];this.sampleMode=false;this.chosen=[...this.chosen,a.key].slice(-this.data.limit)
    this.processing=false
@@ -119,14 +119,15 @@ module.exports={
    if(tk!==this.ticket)return
    const files=result.tempFiles,added=[],errors=[]
    this.setData({title:'导入中'})
-   for(const f of files){
+   for(const [i,f] of files.entries()){
     if(tk!==this.ticket)return
-    try{const a=await M.ingest(f,L.key(),live);if(tk!==this.ticket)return;const saved=L.own(a);S.append(this.s,[saved]);added.push(saved);this.checkpoint?.()}
+    this.setData({title:'导入中 · '+(i+1)+'/'+files.length})
+    try{const a=await M.ingest(f,L.key(),live,()=>tk===this.ticket&&!this.dead);if(tk!==this.ticket)return;const saved=L.own(a);S.append(this.s,[saved]);added.push(saved);this.checkpoint?.()}
     catch(e){errors.push(e.message||'素材未读取')}
    }
    if(tk!==this.ticket)return
    if(errors.length)this.toast(errors.length+' 项失败 · '+errors[0])
-   if(live&&!added.length&&errors.length){
+   if((live||errors.some(e=>/未获取实况|未取得有效的实况|未取得配对实况/.test(e)))&&!added.length&&errors.length){
     this.grid()
     const fallback=await M.call('showModal',{title:'没有取得可播放的实况',content:'选择配对文件保留运动，或明确作为静态照片导入（不会标记为实况）。',confirmText:'选配对文件',cancelText:'用静态照片'})
     if(tk!==this.ticket)return
@@ -158,7 +159,7 @@ module.exports={
     try{await M.call('showModal',{title:fromFiles?'无法打开文件':'无法打开相册',content:diagnostic,showCancel:false,confirmText:'知道了'})}catch{}
    }
   }
-  finally{if(tk===this.ticket)this.processing=false}
+  finally{if(tk===this.ticket){this.processing=false;if(this.data.picker&&String(this.data.title).startsWith('导入中'))this.grid()}}
  },
  async extract(batch=this.chosen.slice(),incremental=false){
   const tk=++this.ticket,keys=incremental?this.review.slice():[],initial=keys.length,previousChosen=incremental?this.chosen.slice():[],session=this.s

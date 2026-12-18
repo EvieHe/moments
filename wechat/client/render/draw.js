@@ -23,7 +23,7 @@ function weekday(c,t,x,y,color){
  c.save();c.translate(x-8,y-8);c.strokeStyle=color;c.lineWidth=1.4;c.lineCap='round';c.lineJoin='round'
  c.beginPath();for(const path of weekdays[t]){c.moveTo(...path[0]);for(const p of path.slice(1))c.lineTo(...p)}c.stroke();c.restore()
 }
-function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels,screen=false){
+function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels,screen=false,sway=0){
  const img=media.image;const v=screen?F.viewport(el.width,el.height):null
  let id=w.id,bs=boxes(id),q=v?v.q:el.width/600,c=el.getContext('2d'),s=still?0:ms/1000;
  c.save();try{
@@ -62,7 +62,7 @@ function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels,screen=fa
  }
  function group(a,j,f,tilt=0){
  let k=still||!reveal?1:1-Math.pow(1-Math.min(1,Math.max(0,(s-j*Math.min(.055,.98/bs.length))/.48)),3);
- c.save();c.translate(a.x,a.y+(1-k)*16);c.rotate(((a.angle||0)+tilt)*Math.PI/180);c.globalAlpha=.17+.83*k;f();c.restore()
+ c.save();c.translate(a.x,a.y+(1-k)*16);c.rotate(((a.angle||0)+tilt+(bs.includes(a)&&a.w<590?sway*(j%2?.8:1):0))*Math.PI/180);c.globalAlpha=.17+.83*k;f();c.restore()
  }
  function slot(j,a,shape='rect',background=false){
  let p=w.p[j],k=p?.k;if(!k)return;

@@ -1,10 +1,10 @@
-const gif=require('./gif')
+const gif=require('./gif'),T=require('./task')
 const sleep=ms=>new Promise(r=>setTimeout(r,ms))
 const io=()=>wx.getFileSystemManager()
 const off=(width,height)=>wx.createOffscreenCanvas({type:'2d',width,height})
 const fail=m=>{throw Error(m)}
 function file(path,position=0,length){
- return new Promise((ok,no)=>io().readFile({filePath:path,position,...(length?{length}:{}),success:r=>ok(r.data),fail:no}))
+ return T.wait(new Promise((ok,no)=>io().readFile({filePath:path,position,...(length?{length}:{}),success:r=>ok(r.data),fail:no})),8000,'读取素材')
 }
 function detect(buf){
  const b=new Uint8Array(buf),s=String.fromCharCode(...b.subarray(0,16))
@@ -35,10 +35,13 @@ function rgba(c,data){
  if(data.byteLength!==p.data.length)fail('视频像素格式暂不支持')
  p.data.set(new Uint8Array(data));x.putImageData(p,0,0)
 }
-async function ingest(entry,key,wantLive,M){
+async function ingest(entry,key,wantLive,M,active){
+ T.check(active)
  let path=entry.tempFilePath
- const kind=detect(await file(path,0,16))
+ const kind=detect(await file(path,0,16));T.check(active)
+ if(kind!=='gif'&&(/\.gif$/i.test(entry.name||path)||entry.fileType==='gif'))fail('相册未返回GIF原件，请从文件导入')
  let still,live=false,liveSource=''
+ wantLive=wantLive||entry.isLivePhoto===true||entry.fileType==='livePhoto'||entry.mediaType==='livePhoto'
  const paired=entry.videoTempFilePath||entry.livePhotoVideoPath
  if(kind==='image'&&(wantLive||paired)){
   if(paired){
@@ -55,32 +58,32 @@ async function ingest(entry,key,wantLive,M){
   live=true
  }else if(wantLive)fail('未取得配对实况，视频可从相册导入')
  if(kind==='gif'){
-  if(entry.size>16*1024*1024)fail('GIF 文件过大')
+  if(entry.size>32*1024*1024)fail('GIF 文件过大')
   const d=gif.reader(await file(path)),c=off(d.width,d.height)
   let sticker=false,duration=0,f,n=0,poster=false
   while((f=d.next())){
-   duration+=f.delay
+   T.check(active);duration+=f.delay
    let visible=0,clear=0
    for(let i=3;i<f.data.length;i+=4){if(f.data[i]>=24)visible++;if(f.data[i]<24)clear++}
    // A transparent opening frame is legitimate animation, not a usable poster.
    if(visible){if(clear)sticker=true;if(!poster){rgba(c,f.data);poster=true}}
-   if(++n%6===0)await sleep(0)
+   if(++n%2===0)await sleep(0)
   }
   if(!poster)fail('GIF 无可见画面')
-  const proxy=await M.tmp(c,sticker?'png':'jpg')
+  const proxy=await T.wait(M.tmp(c,sticker?'png':'jpg'),8000,'生成封面',active)
   return {key,path,proxy,sticker,motion:'gif',tag:'GIF',duration:duration/1000}
  }
  if(kind==='video'||entry.fileType==='video'||live){
   if(!wx.createVideoDecoder)fail('当前微信不支持视频解码')
-  const info=await M.call('getVideoInfo',{src:path})
+  const info=await T.wait(M.call('getVideoInfo',{src:path}),8000,'识别视频',active)
   if(!info.duration||!info.width||info.duration>120)fail('请选择两分钟内的短片')
   const clip={key,path,video:true,motion:'video',duration:info.duration,tag:live?'实况':'视频',rotation:info.orientation,liveSource}
-  const first=await videoFrames(clip,1,640)
-  clip.proxy=await M.tmp(first.surface,'jpg')
+  const first=await videoFrames(clip,1,640,active)
+  clip.proxy=await T.wait(M.tmp(first.surface,'jpg'),8000,'生成封面',active)
   if(still)try{clip.proxy=(await M.still(still,key)).proxy;clip.stillPath=still}catch{}
   return clip
  }
- return M.still(path,key)
+ return T.wait(M.still(path,key),15000,'读取照片',active)
 }
 function atlas(w,h,count,limit){
  const f=Math.min(1,limit/Math.max(w,h)),width=Math.max(1,Math.round(w*f)),height=Math.max(1,Math.round(h*f))
@@ -98,38 +101,39 @@ function atlas(w,h,count,limit){
   return {image:surface,width,height,rect:(frames.find(f=>t<f.end)||frames[0]).rect}
  }}
 }
-async function gifFrames(a,budget,limit){
- const buf=await file(a.path),d=gif.reader(buf),c=off(d.width,d.height)
+async function gifFrames(a,budget,limit,active){
+ const buf=await T.wait(file(a.path),8000,'读取动图',active),d=gif.reader(buf,true),c=off(d.width,d.height)
  const frames=atlas(d.width,d.height,budget,limit)
  let next=0,time=0,n=0,f
  // Uniformly bound stored samples even for long, variable-delay inputs.
  const delays=[]
- while((f=d.next())){delays.push(f.delay);time+=f.delay;if(delays.length%6===0)await sleep(0)}
+ while((f=d.next())){T.check(active);delays.push(f.delay);time+=f.delay;if(delays.length%12===0)await sleep(0)}
  if(!delays.length)fail('GIF 无画面')
  const replay=gif.reader(buf),step=time/budget
  let end=0
  while((f=replay.next())){
-  end+=f.delay
+  T.check(active);end+=f.delay
   if(next<end&&frames.frames.length<budget){
    rgba(c,f.data);frames.add(c,end)
    next=delays.length<=budget?end:Math.ceil(end/step)*step
   }
-  if(++n%4===0)await sleep(0)
+  if(++n%2===0)await sleep(0)
  }
  frames.frames[frames.frames.length-1].end=time
  return frames
 }
-async function videoFrames(a,budget,limit){
+async function videoFrames(a,budget,limit,active){
+ T.check(active)
  const decoder=wx.createVideoDecoder()
  try{
   let ended=false
   decoder.on?.('ended',()=>{ended=true})
-  await decoder.start({source:a.path,mode:1,abortAudio:true})
+  await T.wait(decoder.start({source:a.path,mode:1,abortAudio:true}),5000,'启动视频解码',active)
   const end=Math.min(a.duration*1000,5200),step=end/budget
   let frames,c,next=0,origin=null,deadline=Date.now()+12000
   const rot=({right:90,left:-90,down:180})[a.rotation]||Number(a.rotation)||0
   while(Date.now()<deadline){
-   const f=decoder.getFrameData()
+   T.check(active);const f=decoder.getFrameData()
    if(!f){
     if(ended||frames&&next>=end-step*.75)break
     await sleep(12);continue
@@ -137,9 +141,9 @@ async function videoFrames(a,budget,limit){
    if(!Number.isFinite(f.pkPts))fail('视频时间戳不可用')
    if(origin===null)origin=f.pkPts
    const t=f.pkPts-origin
-   if(t<0)continue
+   if(t<0){await sleep(0);continue}
    if(t>=end)break
-   if(t<next)continue
+   if(t<next){await sleep(0);continue}
    if(!frames){
     if(f.width*f.height>9000000)fail('视频尺寸过大')
     c=off(f.width,f.height)
@@ -152,7 +156,7 @@ async function videoFrames(a,budget,limit){
   if(!frames||budget>1&&frames.frames.length<2)fail('无法解码运动片段')
   if(budget>1)frames.frames[frames.frames.length-1].end=Math.min(end,Math.max(next,frames.frames[frames.frames.length-1].end))
   return frames
- }finally{try{await decoder.stop()}catch{}try{decoder.remove()}catch{}}
+ }finally{try{await T.wait(decoder.stop(),800,'停止解码')}catch{}try{decoder.remove()}catch{}}
 }
 function timeline(w,s){
  const order=[...new Set(w.p.filter(p=>s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat').map(p=>p.k))]
@@ -175,8 +179,8 @@ function profile(n,high=false){
  const side=Math.min(high?640:previewSide,Math.floor(Math.sqrt((high?exportBytes:previewBytes)/(4*n*cells))))
  return {count,side,cells,bytes:4*n*cells*side*side}
 }
-async function prepare(a,n,high=false){
+async function prepare(a,n,high=false,active){
  const {count,side}=profile(n,high)
- return a.motion==='gif'?gifFrames(a,count,side):videoFrames(a,count,side)
+ return a.motion==='gif'?gifFrames(a,count,side,active):videoFrames(a,count,side,active)
 }
 module.exports={file,detect,embedded,ingest,prepare,profile,exportBytes,previewBytes,timeline,videoFrames}

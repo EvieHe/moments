@@ -187,3 +187,68 @@ test('my works persists independent snapshots, deleting final work clears visibl
  await p.closeWorks();assert.deepEqual(p.center().w,w);assert.equal(p.localState.works.length,0);assert.equal(p.center().cv.height/p.center().cv.width,16/9)
  assert.equal(require('../client/core/library').restore().state.works.length,0)
 })
+
+test('first-use loop: authentic Moments GIF export → native chooser adapter → persistent asset → distinct preview pixels and re-export',async t=>{
+ storage.clear()
+ const p=require('../client/pages/createStudio')()
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
+ const choose=wx.chooseMedia;t.after(()=>wx.chooseMedia=choose)
+ await p.build()
+ const effect=S.assign(S.work(p.s,5),['frost'],0)
+ const gifPath=await output({...p,output:cv(1,1)},effect,'gif',()=>{},()=>true)
+ wx.chooseMedia=({success})=>success({tempFiles:[{tempFilePath:gifPath,fileType:'image',size:fs.statSync(gifPath).size}]})
+ p.pick();await p.album();await p.motionTask
+ const key=p.center().w.p[0].k,a=p.s.assets[key]
+ assert.equal(a.motion,'gif');assert(a.duration>=5)
+ assert.equal(p.data.picker,false)
+ const r=p.center(),m=r.media
+ assert.deepEqual(m.issues,[])
+ assert.notDeepEqual(m.sample(key,0).rect,m.sample(key,1100).rect)
+ p.paint(r,0,false);const first=r.cv.toBuffer('image/png')
+ p.paint(r,1100,false);assert.notDeepEqual(r.cv.toBuffer('image/png'),first)
+ const saved=p.commitWork(r.w)
+ const state=require('../client/core/library').restore().state;assert.equal(state.assets[key].motion,'gif');assert.equal(state.works[0].id,saved.id)
+ const reexport=await output({...p,output:cv(1,1)},r.w,'gif',()=>{},()=>true)
+ const meta=await sharp(reexport,{animated:true}).metadata();assert(meta.pages>40)
+})
+
+test('cancel while preparing dynamic export immediately unlocks navigation; stale task cannot change current UI',async t=>{
+ storage.clear()
+ const p=require('../client/pages/createStudio')()
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
+ await p.build();p.pick();await p.album();await p.build()
+ const prepare=p.store.prepare.bind(p.store)
+ let entered,late;const started=new Promise(r=>entered=r)
+ p.store.prepare=(c,s,w,high,...rest)=>high?new Promise(r=>{late=r;entered()}):prepare(c,s,w,high,...rest)
+ p.mountExport=async()=>{p.output=cv(1,1)}
+ const pending=p.save('gif');await started
+ assert.equal(p.exporting,true);assert.equal(p.data.percent,5)
+ p.close()
+ assert.equal(p.exporting,false);assert.equal(p.data.sheet,'')
+ await p.openWorks();assert(p.data.worksMode);assert(p.data.full)
+ await pending;late({})
+ assert(p.data.worksMode);assert.equal(p.data.sheet,'');assert.equal(p.exporting,false)
+ await p.closeWorks();assert(!p.data.worksMode)
+})
+
+test('gesture-driven full-screen work navigation previews adjacent saved snapshot, cancels and commits without template overwrite',async t=>{
+ storage.clear()
+ const p=require('../client/pages/createStudio')()
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
+ await p.build();p.pick();await p.album();await p.build()
+ const w=S.copy(p.center().w),a=p.commitWork(w);w.p[0].z=1.6;const b=p.commitWork(w)
+ await p.openWorks();await p.previews;assert.equal(p.workId,b.id);assert(p.sideReady(1))
+ const touch=x=>({clientX:x,clientY:400})
+ p.start({touches:[touch(260)]});p.lastDrag=0;p.move({touches:[touch(120)]})
+ const next=p.rows.find(r=>r.d===1)
+ assert(!p.data.cards[next.key].style.includes('opacity:0;'));assert.notEqual(next.key,p.center().key)
+ p.cancelTouch();assert.equal(p.workId,b.id);assert(p.data.cards[next.key].style.includes('opacity:0;'))
+ p.start({touches:[touch(260)]});p.lastDrag=0;p.move({touches:[touch(120)]})
+ await p.end({changedTouches:[touch(120)]})
+ assert.equal(p.workId,a.id);assert.equal(p.center().key,next.key);assert.equal(p.center().w.p[0].z,1)
+ assert.match(p.data.cards.find(r=>r.main).style,/translate3d\(0px,0px,0px\) scale\(1\)/)
+ await p.closeWorks();assert(!p.data.worksMode)
+})

@@ -1,5 +1,5 @@
 // Deterministic frame clock for GIF, native WebGL recording and share derivatives.
-const draw=require('../render/draw')
+const draw=require('../render/draw'),T=require('./task')
 const {encoder}=require('./gif')
 const {timeline}=require('./motion')
 const {tmp,call}=require('./store')
@@ -46,10 +46,10 @@ async function output(page,w,type,progress,active){
  const width=gif?450:video?720:1080,height=width*16/9
  c.width=width;c.height=height
  progress(5,'准备素材')
- const media=await page.store.prepare(c,page.s,w,true,video||gif)
+ const media=await T.wait(page.store.prepare(c,page.s,w,true,video||gif,active),60000,'准备素材',active)
  const check=()=>{if(!active())throw Error('已取消')}
  check()
- if(!video&&!gif){progress(35,'高清渲染');draw(c,w,media,0,true);check();progress(85,'生成图片');return tmp(c)}
+ if(!video&&!gif){progress(35,'高清渲染');draw(c,w,media,0,true);check();progress(85,'生成图片');return T.wait(tmp(c),12000,'生成图片',active)}
  const line=timeline(w,page.s),fps=video?20:12.5
  const duration=line.groups>1?line.groups*1400:Math.max(4000,...w.p.map(p=>p.k==='frost'?5200:Math.min(5200,1000*(page.s.assets[p.k]?.duration||0))))
  const total=Math.ceil(duration*fps/1000)
@@ -60,14 +60,14 @@ async function output(page,w,type,progress,active){
    page.encoder.width=width;page.encoder.height=height
    gl=blit(page.encoder)
    rec=wx.createMediaRecorder(page.encoder,{fps,videoBitsPerSecond:5400000,duration:120})
-   await event(rec,'start',()=>rec.start());started=true
+   await T.wait(event(rec,'start',()=>rec.start()),12000,'启动录制',active);started=true
   }else g=encoder(width,height)
   for(let i=0;i<total;i++){
    check()
    draw(c,w,media,i*1000/fps,false,-1,true)
    const pixels=c.getContext('2d').getImageData(0,0,width,height).data
    if(gif)g.add(pixels,80)
-   else{gl.frame(pixels);await timed(ok=>rec.requestFrame(ok))}
+   else{gl.frame(pixels);await T.wait(timed(ok=>rec.requestFrame(ok)),12000,'写入视频帧',active)}
    progress(10+Math.round((i+1)/total*75),'逐帧渲染')
    await new Promise(r=>setTimeout(r,0))
   }
@@ -77,9 +77,9 @@ async function output(page,w,type,progress,active){
    const path=wx.env.USER_DATA_PATH+'/m33-gif-'+Date.now()+'.gif'
    wx.getFileSystemManager().writeFileSync(path,g.finish());return path
   }
-  const result=await event(rec,'stop',()=>rec.stop());started=false
+  const result=await T.wait(event(rec,'stop',()=>rec.stop()),12000,'编码视频',active);started=false
   if(!result.tempFilePath)throw Error('视频文件未生成')
-  const info=await call('getVideoInfo',{src:result.tempFilePath})
+  const info=await T.wait(call('getVideoInfo',{src:result.tempFilePath}),8000,'校验视频',active)
   if(info.width!==width||info.height!==height||Math.abs(info.duration-total/fps)>.6)throw Error('视频尺寸或时长不符')
   return result.tempFilePath
  }finally{

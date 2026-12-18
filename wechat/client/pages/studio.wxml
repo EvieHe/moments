@@ -49,7 +49,7 @@
   </block>
   <block wx:else>
    <view aria-role="button" class="round" bindtap="edit"><image src="/art/iedit.png"/></view>
-   <view aria-role="button" class="pill" bindtap="pick"><image src="{{stick?'/art/isticker.png':'/art/iphoto.png'}}"/>{{stick?'选贴纸':count===1?'选照片':'批量填充'}}<text wx:if="{{count>1}}"> · {{count}}</text></view>
+   <view aria-role="button" class="pill" bindtap="pick"><image src="{{stick?'/art/isticker.png':'/art/iphoto.png'}}"/>做同款<text wx:if="{{count>1}}"> · {{count}}</text></view>
    <view aria-role="button" class="round" bindtap="downloads"><image src="/art/isave.png"/></view>
   </block>
  </view>
