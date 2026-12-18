@@ -632,6 +632,7 @@ struct PersonalRoot: View {
     @EditorHeapState private var cornerAlignmentGuides:PaperAlignment.Guides? = nil
     @EditorHeapState private var activeCropResizeHandle:PhotoCrop.Handle? = nil
     @State private var tab: Tab = .time
+    @State private var immersivePetDemo = true
     @State private var activeBook: NotebookRef?
     @State private var bookDensity = 1
     @State private var bookFocusRequest: NotebookFocusRequest?
@@ -1112,7 +1113,14 @@ struct PersonalRoot: View {
     }
 
     private var startupHomeColumn: AnyView {
-        AnyView(ZStack(alignment:.bottom) {
+        if immersivePetDemo && store.openingError == nil && activeBook == nil {
+            return AnyView(PetImmersiveHome(store:store,
+                calendar:{ calendar(target:false) },stickers:{ home },
+                selectCalendar:{ tab = .time },selectStickers:{ tab = .library },
+                create:{ beginGlobalCapture() },settings:{ settings = true },
+                legacyHome:{ tab = .time; immersivePetDemo = false }))
+        }
+        return AnyView(ZStack(alignment:.bottom) {
             StartupDeferredView { home }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 // Both browse routes share the full-height background and
                 // scroll behind the floating dock. Reserve space only for
