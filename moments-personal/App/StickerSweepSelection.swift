@@ -18,38 +18,54 @@ enum StickerLibraryScope {
 
 /// A sweep is a transaction over selection only. Its first tile fixes the
 /// add/remove intent; crossing a tile twice never toggles it back.
+enum StickerSweepIntent: Equatable {
+    case undecided, scrolling, selecting
+    static func classify(from start:CGPoint,to point:CGPoint)->Self {
+        let dx=abs(point.x-start.x),dy=abs(point.y-start.y)
+        guard hypot(dx,dy)>=9 else {return .undecided}
+        if dx>dy*1.20 {return .selecting}
+        if dy>dx*1.05 || hypot(dx,dy)>=18 {return .scrolling}
+        return .undecided
+    }
+}
+
 struct StickerSweepSession {
     let initial:Set<String>
     let adding:Bool
     private(set) var selected:Set<String>
     private var visited=Set<String>()
+    private(set) var visitOrder:[String]=[]
     init(initial:Set<String>,start:String) {
         self.initial=initial;selected=initial;adding = !initial.contains(start)
         visit(start)
     }
     mutating func visit(_ key:String) {
         guard visited.insert(key).inserted else { return }
+        visitOrder.append(key)
         if adding { selected.insert(key) } else { selected.remove(key) }
     }
     mutating func traverse(from a:CGPoint,to b:CGPoint,frames:[String:CGRect],viewport:CGRect) {
         // Liang–Barsky clipping: exact intersection of a segment and a
         // visible tile, including large pointer jumps across multiple rows.
+        var hits:[(String,CGFloat)]=[]
         for (key,frame) in frames where !visited.contains(key) {
             let rect=frame.intersection(viewport)
-            guard !rect.isNull,!rect.isEmpty else { continue }
-            if Self.intersects(a,b,rect) { visit(key) }
+            guard !rect.isNull,!rect.isEmpty,let entry=Self.entry(a,b,rect) else {continue}
+            hits.append((key,entry))
         }
+        for hit in hits.sorted(by:{$0.1 == $1.1 ? $0.0 < $1.0 : $0.1 < $1.1}) {visit(hit.0)}
     }
-    static func intersects(_ a:CGPoint,_ b:CGPoint,_ rect:CGRect)->Bool {
+    static func intersects(_ a:CGPoint,_ b:CGPoint,_ rect:CGRect)->Bool {entry(a,b,rect) != nil}
+    private static func entry(_ a:CGPoint,_ b:CGPoint,_ rect:CGRect)->CGFloat? {
         let dx=b.x-a.x,dy=b.y-a.y
         var low:CGFloat=0,high:CGFloat=1
         for (p,q) in [(-dx,a.x-rect.minX),(dx,rect.maxX-a.x),(-dy,a.y-rect.minY),(dy,rect.maxY-a.y)] {
-            if abs(p)<0.0001 { if q<0 { return false };continue }
+            if abs(p)<0.0001 { if q<0 { return nil };continue }
             let r=q/p
             if p<0 { low=max(low,r) } else { high=min(high,r) }
-            if low>high { return false }
+            if low>high { return nil }
         }
-        return true
+        return low
     }
 }
 
@@ -61,6 +77,7 @@ final class StickerSweepController {
     var viewport:CGRect = .zero
     private(set) var suppressTap=false
     var active:Bool { session != nil }
+    var visitOrder:[String] {session?.visitOrder ?? []}
 
     func freshTouch() { suppressTap=false }
     func key(at point:CGPoint)->String? {
@@ -113,13 +130,14 @@ struct StickerSweepFrame:View {
 }
 
 /// Installed on the actual enclosing UIScrollView (like CalendarHorizontalPan).
-/// In explicit selection mode, a gesture starting on a tile owns either
-/// direction. A gap starts native scrolling. A second finger cancels
+/// In explicit selection mode, a horizontal-first gesture starting on a tile
+/// owns selection; vertical-first or gap gestures belong to native scrolling. A second finger cancels
 /// the provisional sweep; the independent IX01 observer still sees it.
 struct StickerSweepProbe:UIViewRepresentable {
     let controller:StickerSweepController
     @Binding var selection:Set<String>
     var enabled:Bool
+    var reservedLeadingEdge:CGFloat=0
 
     final class Probe:UIView {
         weak var coordinator:Coordinator?
@@ -165,7 +183,7 @@ struct StickerSweepProbe:UIViewRepresentable {
         }
         func startKey(_ p:CGPoint)->String? {
             owner.controller.freshTouch()
-            return owner.enabled ? owner.controller.key(at:p) : nil
+            return owner.enabled && p.x>=owner.reservedLeadingEdge ? owner.controller.key(at:p) : nil
         }
         func begin(_ p:CGPoint,key:String)->Bool {
             guard owner.enabled,let selected=owner.controller.begin(p,selected:owner.selection,startKey:key) else { return false }
@@ -216,7 +234,7 @@ struct StickerSweepProbe:UIViewRepresentable {
         private var start=CGPoint.zero
         private var started=false
         private var startKey:String?
-        // Explicit selection owns a tile-originating single-finger drag.
+        // Only a horizontal-first tile-originating single-finger drag owns selection.
         // The independent touch observer remains simultaneous and can
         // revoke this transaction when a second finger arrives.
         override func canBePrevented(by preventingGestureRecognizer:UIGestureRecognizer)->Bool {
@@ -237,7 +255,11 @@ struct StickerSweepProbe:UIViewRepresentable {
         override func touchesMoved(_ touches:Set<UITouch>,with event:UIEvent) {
             guard let coordinator,let primary,touches.contains(primary),let p=coordinator.point(primary) else { return }
             if !started {
-                guard hypot(p.x-start.x,p.y-start.y)>=7 else { return }
+                switch StickerSweepIntent.classify(from:start,to:p) {
+                case .undecided:return
+                case .scrolling:state = .failed;return
+                case .selecting:break
+                }
                 guard let startKey,coordinator.begin(start,key:startKey) else { state = .failed;return }
                 started=true;state = .began
             } else { state = .changed }
@@ -248,7 +270,7 @@ struct StickerSweepProbe:UIViewRepresentable {
             // A quick reverse swipe may coalesce its final movement into
             // touch-up. Do not turn a real drag into a failed tap.
             if !started,let coordinator,let key=startKey,let p=coordinator.point(primary),
-               hypot(p.x-start.x,p.y-start.y)>=7,coordinator.begin(start,key:key) {
+               StickerSweepIntent.classify(from:start,to:p) == .selecting,coordinator.begin(start,key:key) {
                 started=true;state = .began
             }
             if started {

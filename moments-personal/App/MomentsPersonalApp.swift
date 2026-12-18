@@ -13,15 +13,27 @@ struct MomentsPersonalApp: App {
         let files = FileManager.default
         let base = files.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? files.temporaryDirectory
         var root = base.appendingPathComponent("MomentsPersonal", isDirectory: true)
-        #if DEBUG
+        #if DEBUG || (targetEnvironment(simulator) && MOMENTS_RELEASE_UI_FIXTURES)
         let environment = ProcessInfo.processInfo.environment
         if let run = environment["MOMENTS_UI_RUN"], let id = UUID(uuidString: run) {
             root = files.temporaryDirectory.appendingPathComponent("MomentsUITest-" + id.uuidString)
             let needsFixture = !files.fileExists(atPath: root.appendingPathComponent("Notebook.json").path)
             let testStore = PersonalStore(root: root)
-            if needsFixture, let encoded = environment["MOMENTS_UI_BACKUP"],
-               let backup = Data(base64Encoded: encoded) {
-                try? testStore.restore(backup)
+            if needsFixture {
+                if environment["MOMENTS_UI_PERFORMANCE_FIXTURE"] == "1" {
+                    do { try JournalPerformanceFixture.seed(testStore,arrivalFixture:environment["MOMENTS_UI_ARRIVAL_FIXTURE"]=="1") }
+                    catch { preconditionFailure("Performance fixture failed: \(error)") }
+                } else if environment["MOMENTS_UI_DENSE_PHOTOS"] == "1" {
+                    // Never transport multi-megabyte JPEG fixtures through a
+                    // launch environment. Seed the isolated test store using
+                    // the production import transaction instead.
+                    do { try Self.seedDensePhotos(testStore) }
+                    catch { preconditionFailure("Dense photo fixture failed: \(error)") }
+                } else if let encoded = environment["MOMENTS_UI_BACKUP"],
+                          let backup = Data(base64Encoded: encoded) {
+                    do { try testStore.restore(backup) }
+                    catch { preconditionFailure("Journal UI fixture restore failed: \(error)") }
+                }
             }
             _store = StateObject(wrappedValue: testStore)
             return
@@ -30,11 +42,44 @@ struct MomentsPersonalApp: App {
         _store = StateObject(wrappedValue: PersonalStore(root: root))
     }
 
+    #if DEBUG || (targetEnvironment(simulator) && MOMENTS_RELEASE_UI_FIXTURES)
+    private static func seedDensePhotos(_ store:PersonalStore)throws {
+        let format=UIGraphicsImageRendererFormat()
+        format.scale=1;format.opaque=true
+        var photos:[Data]=[]
+        for index in 0..<12 {
+            let bytes = try autoreleasepool { () -> Data in
+                let renderer = UIGraphicsImageRenderer(size: CGSize(width: 1600, height: 1200), format: format)
+                let image = renderer.image { context in
+                    let hue = CGFloat(index) / 12
+                    UIColor(hue: hue, saturation: 0.42, brightness: 0.88, alpha: 1).setFill()
+                    context.cgContext.fill(CGRect(x: 0, y: 0, width: 1600, height: 1200))
+                    UIColor.white.withAlphaComponent(0.7).setFill()
+                    context.cgContext.fillEllipse(in: CGRect(x: 180 + CGFloat(index) * 35, y: 160, width: 520, height: 520))
+                    UIColor.black.withAlphaComponent(0.18).setStroke()
+                    context.cgContext.setLineWidth(18)
+                    context.cgContext.move(to: CGPoint(x: 80, y: 900))
+                    context.cgContext.addLine(to: CGPoint(x: 1500, y: 300 + CGFloat(index) * 20))
+                    context.cgContext.strokePath()
+                }
+                guard let data=image.jpegData(compressionQuality:0.72) else {throw PersonalStorageError.invalid}
+                return data
+            }
+            photos.append(bytes)
+        }
+        let inserted=try store.keepPhotos(photos,day:PersonalDay.today)
+        guard inserted.count==12,store.page(PersonalDay.today).photos.count==12 else {throw PersonalStorageError.invalid}
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             PersonalRoot(store: store)
                 .environment(\.locale, MomentL10n.locale)
                 .preferredColorScheme(.light)
+                #if DEBUG || (targetEnvironment(simulator) && MOMENTS_RELEASE_UI_FIXTURES)
+                .modifier(JournalPerformanceProbeModifier())
+                #endif
         }
     }
 }
@@ -74,6 +119,7 @@ struct PersonalCamera: UIViewControllerRepresentable {
         let overlay=CaptureControls(frame:picker.view.bounds)
         overlay.backgroundColor = .clear
         overlay.autoresizingMask=[.flexibleWidth,.flexibleHeight]
+        overlay.picker=picker
         func control(_ symbol:String,_ label:String,_ id:String,action:@escaping ()->Void)->UIButton {
             let button=UIButton(type:.system)
             button.setImage(UIImage(systemName:symbol,withConfiguration:UIImage.SymbolConfiguration(pointSize:23,weight:.medium)),for:.normal)
@@ -115,7 +161,7 @@ struct PersonalCamera: UIViewControllerRepresentable {
             close.leadingAnchor.constraint(equalTo:safe.leadingAnchor,constant:16),
             close.topAnchor.constraint(equalTo:safe.topAnchor,constant:14),
             shutter.centerXAnchor.constraint(equalTo:safe.centerXAnchor),
-            shutter.bottomAnchor.constraint(equalTo:safe.bottomAnchor,constant:-18),
+            shutter.bottomAnchor.constraint(equalTo:safe.bottomAnchor,constant:-24),
             shutter.widthAnchor.constraint(equalToConstant:64),shutter.heightAnchor.constraint(equalToConstant:64),
             gallery.leadingAnchor.constraint(equalTo:safe.leadingAnchor,constant:26),
             gallery.centerYAnchor.constraint(equalTo:shutter.centerYAnchor),
@@ -127,6 +173,19 @@ struct PersonalCamera: UIViewControllerRepresentable {
 
     // Transparent preview space must not swallow native focus/exposure taps.
     private final class CaptureControls:UIView {
+        weak var picker:UIImagePickerController?
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            // The native 4:3 image is still delivered unmodified. Enlarge only
+            // the preview, bounded so framing is not excessively cropped.
+            let portrait = bounds.height >= bounds.width
+            let naturalHeight = portrait ? bounds.width*4/3 : bounds.width*3/4
+            guard naturalHeight>1, bounds.height>1 else{return}
+            let available=max(1,bounds.height-safeAreaInsets.bottom-96)
+            let scale=min(1.18,max(1,available/naturalHeight))
+            let transform=CGAffineTransform(scaleX:scale,y:scale)
+            if picker?.cameraViewTransform != transform {picker?.cameraViewTransform=transform}
+        }
         override func hitTest(_ point:CGPoint,with event:UIEvent?)->UIView? {
             let hit=super.hitTest(point,with:event)
             return hit === self ? nil : hit
@@ -191,6 +250,14 @@ struct PersonalPaper: View {
     }
 }
 
+/// List display shadows reuse the same alpha-shape renderer; existing paper
+/// and exported sticker styles keep their original default parameters.
+struct StickerDisplayShadow {
+    let color: Color
+    let radius: CGFloat
+    let offset: CGSize
+}
+
 struct PersonalCutout: View {
     let image: UIImage
     var whiteEdge = true
@@ -203,6 +270,11 @@ struct PersonalCutout: View {
     var outlinePattern: JournalStrokePattern? = nil
     var outlineGap: Double = 0
     var outlineUnit: CGFloat = 1
+    var material:JournalMaterial?=nil
+    var materialUnit:CGFloat=1
+    var displayShadow:StickerDisplayShadow?=nil
+    var outerContourTint:Color?=nil
+    @Environment(\.interactiveStickerOutlines) private var asynchronousOutlines
     private var style: StickerEdge { edge ?? (whiteEdge ? .white : .original) }
     private var tint: Color {
         if let customTint { return customTint }
@@ -214,12 +286,9 @@ struct PersonalCutout: View {
     }
     var body: some View {
         GeometryReader { proxy in
-            let inset = outlinePattern != nil ? 0 : (style == .original ? 0.0 : width)
-            let available = CGSize(width: max(1, proxy.size.width - 2 * inset), height: max(1, proxy.size.height - 2 * inset))
-            let ratio = min(available.width / max(1, image.size.width), available.height / max(1, image.size.height))
-            let fitted = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
-            let rect = CGRect(x: (proxy.size.width - fitted.width) / 2, y: (proxy.size.height - fitted.height) / 2,
-                              width: fitted.width, height: fitted.height)
+            let inset = outlinePattern != nil ? 0 : (style == .original ? 0.0 : width+(outerContourTint == nil ? 0:0.5))
+            let rect=StickerContourRequest.fittedRect(image:image,size:proxy.size,inset:inset)
+            let fitted=rect.size
             ZStack {
                 if let backingTint {
                     RoundedRectangle(cornerRadius: 4).fill(backingTint)
@@ -231,7 +300,12 @@ struct PersonalCutout: View {
                         let gap=max(0,outlineGap*outlineUnit)
                         let pad=gap+stroke+3
                         let expanded=CGSize(width:proxy.size.width+2*pad,height:proxy.size.height+2*pad)
-                        if let contour=StickerContourCache.shared.contour(image:image,size:expanded,fitted:rect.offsetBy(dx:pad,dy:pad),radius:gap+stroke/2) {
+                        if asynchronousOutlines {
+                            InteractiveStickerOutline(request:.init(image:image,size:expanded,
+                                fitted:rect.offsetBy(dx:pad,dy:pad),radius:gap+stroke/2,path:true),tint:tint,
+                                stroke:StrokeStyle(lineWidth:stroke,lineCap:.round,lineJoin:.round,dash:pattern.dashArray(width:stroke)))
+                                .position(x:proxy.size.width/2,y:proxy.size.height/2)
+                        } else if let contour=StickerContourCache.shared.contour(image:image,size:expanded,fitted:rect.offsetBy(dx:pad,dy:pad),radius:gap+stroke/2) {
                             Path(contour).stroke(tint,style:StrokeStyle(lineWidth:stroke,lineCap:.round,lineJoin:.round,dash:pattern.dashArray(width:stroke)))
                                 .frame(width:expanded.width,height:expanded.height)
                                 .position(x:proxy.size.width/2,y:proxy.size.height/2)
@@ -241,10 +315,18 @@ struct PersonalCutout: View {
                 } else if style == .card {
                     RoundedRectangle(cornerRadius: 4).fill(backingTint ?? .white)
                         .frame(width: fitted.width + 2 * inset, height: fitted.height + 2 * inset)
+                } else if style != .original && asynchronousOutlines {
+                    if let outerContourTint {
+                        InteractiveStickerOutline(request:.init(image:image,size:proxy.size,fitted:rect,radius:inset,path:false),tint:outerContourTint)
+                    }
+                    InteractiveStickerOutline(request:.init(image:image,size:proxy.size,fitted:rect,radius:width,path:false),tint:tint)
                 } else if style != .original {
                     // Use the padded, cached alpha dilation. Keep the previous
                     // ring renderer as a fallback if Core Image cannot render.
-                    if let mask = StickerContourCache.shared.mask(image: image, size: proxy.size, fitted: rect, radius: inset) {
+                    if let outerContourTint,let outer=StickerContourCache.shared.mask(image:image,size:proxy.size,fitted:rect,radius:inset) {
+                        outerContourTint.mask {Image(uiImage:outer).resizable()}
+                    }
+                    if let mask = StickerContourCache.shared.mask(image: image, size: proxy.size, fitted: rect, radius: width) {
                         tint.mask { Image(uiImage: mask).resizable() }
                     } else {
                     tint.mask {
@@ -264,10 +346,13 @@ struct PersonalCutout: View {
                     }
                 }
                 Image(uiImage: image).resizable().scaledToFit().frame(width: fitted.width, height: fitted.height)
+                    .journalMaterial(material,unit:materialUnit)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .shadow(color: hasShadow ? .black.opacity(raised ? 0.23 : 0.15) : .clear, radius: raised ? 4 : 1, y: raised ? 4 : 2)
+        .shadow(color: hasShadow ? (displayShadow?.color ?? .black.opacity(raised ? 0.23 : 0.15)) : .clear,
+                radius: displayShadow?.radius ?? (raised ? 4 : 1),
+                x: displayShadow?.offset.width ?? 0, y: displayShadow?.offset.height ?? (raised ? 4 : 2))
     }
 }
 

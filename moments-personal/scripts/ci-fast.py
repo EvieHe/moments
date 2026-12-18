@@ -13,7 +13,12 @@ WORKFLOW = ".github/workflows/moments-personal.yml"
 SUITES = {
     "art-stroke-bounds": ("verify-art-stroke-bounds.sh", {
         "App/StickerArtStrokeBounds.swift", "App/StickerArtRenderer.swift", "App/StickerArtKernel.swift",
+        "App/ArtStudioNative.swift",
         "scripts/art-stroke-bounds-check.swift", "scripts/art-kernel-check.swift", "scripts/verify-art-stroke-bounds.sh",
+    }),
+    "art-studio-native": ("verify-art-studio-native.sh", {
+        "App/ArtStudioNative.swift", "App/StickerArtKernel.swift", "App/StickerArtRenderer.swift",
+        "scripts/art-studio-native-check.swift", "scripts/verify-art-studio-native.sh",
     }),
     "vector-kit": ("verify-vector-kit-contract.sh", {
         "App/EditorV3Geometry.swift", "App/VectorKitPlanner.swift", "App/VectorKitBundle.swift",
@@ -22,6 +27,8 @@ SUITES = {
         "App/JournalTemplateComposition.swift", "App/KitPhotoLayoutReview.swift", "App/VectorKitResources/asset-manifest.json",
         "App/VectorKitResources/compression.json", "App/VectorKitResources/objects.json", "App/VectorKitResources/food-notes.json",
         "scripts/vector-kit-contract-check.swift", "scripts/verify-vector-kit-contract.sh",
+        "App/SupplementalDecorSearch.swift", "App/VectorKitResources/decoration-supplement.json",
+        "scripts/verify-decoration-supplement.py",
     }),
     "editor-geometry": ("verify-editor-v3-geometry.sh", {
         "App/EditorV3Geometry.swift", "App/EditorV3CropArtwork.swift",
@@ -57,6 +64,8 @@ def selection(paths, full=False):
     if full or control or relative & SHARED:
         return sorted(SUITES)
     selected = {key for key, (_, deps) in SUITES.items() if relative & deps}
+    if any(x.startswith("App/MomentsVectorKit.xcassets/moments-decoration-ds2-") for x in relative):
+        selected.add("vector-kit")
     # New/unknown app code has no known dependency edges. Exercise all portable
     # contracts, and explicitly report the unclassified native behavior.
     mapped = set().union(*(deps for _, deps in SUITES.values()))
@@ -76,8 +85,10 @@ def self_check():
     assert selection({P+"UITests/PersonalNavigationTests.swift"}) == []
     assert selection({WORKFLOW}) == sorted(SUITES)
     assert selection(set(), full=True) == sorted(SUITES)
-    assert selection({P+"App/StickerArtRenderer.swift"}) == ["art-stroke-bounds"]
-    print("Selection policy: 12 contract checks passed.", flush=True)
+    assert selection({P+"App/StickerArtRenderer.swift"}) == ["art-stroke-bounds","art-studio-native"]
+    assert selection({P+"App/ArtStudioNative.swift"}) == ["art-stroke-bounds","art-studio-native"]
+    assert selection({P+"scripts/art-studio-native-check.swift"}) == ["art-studio-native"]
+    print("Selection policy: 14 contract checks passed.", flush=True)
 
 def all_paths():
     return set(run(["git","ls-files","-z","--",P,WORKFLOW],
@@ -120,6 +131,9 @@ def main():
     run(["python3", P+"scripts/verify-copy.py"])
     run(["python3", P+"scripts/ci-result-report.py", "--self-check"])
     run(["python3", P+"scripts/ci-cache-fingerprint.py", "--self-check"])
+    run(["python3", P+"scripts/ci-compile-profile.py", "--self-check"])
+    run(["python3", P+"scripts/ci-phase-budget.py", "--self-check"])
+    run(["python3", P+"scripts/asc-reuse-upload.py", "--self-check"])
     paths, full = changes()
     selected = selection(paths,full)
     # Checking all sources on control changes catches accidental syntax damage
@@ -132,7 +146,7 @@ def main():
         list(pool.map(check_file,files))
     def suite(name):
         print("Running "+name,flush=True)
-        run(["bash",P+"scripts/"+SUITES[name][0]], timeout=55)
+        run(["bash",P+"scripts/"+SUITES[name][0]], timeout=90 if name == "art-studio-native" else 55)
     with ThreadPoolExecutor(max_workers=3) as pool:
         list(pool.map(suite,selected))
     # Native discovery is not native execution; verify inventory shape on test or CI edits.
@@ -149,6 +163,14 @@ def main():
             def ids(name):
                 return [t for group in json.loads(Path(tmp+"/"+name+".json").read_text()) for t in group]
             full_ids, iteration_ids, checkpoint_ids = ids("ui"), ids("iteration"), ids("checkpoint")
+            # Repair-only must select exactly the failed UI methods, no smoke or unit plan.
+            repair_only_names = ["testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal", "testGlobalCapturePickerSelectionUsesExistingTodayJournal"]
+            run(["python3",planner,"plan-focus",ui,tmp+"/repair-only.json",",".join(repair_only_names)])
+            assert set(ids("repair-only")) == {t for t in full_ids if t.rsplit("/",1)[-1] in repair_only_names}
+            assert len(ids("repair-only")) == len(repair_only_names)
+            for bad in ("", "not-a-test", repair_only_names[0]+","+repair_only_names[0]):
+                rejected = subprocess.run(["python3",planner,"plan-focus",ui,tmp+"/bad-focus.json",bad],cwd=ROOT)
+                assert rejected.returncode != 0
             assert len(full_ids) == len(set(full_ids))
             assert len(iteration_ids) == 1 and len(checkpoint_ids) == 2
             assert set(iteration_ids) < set(checkpoint_ids) < set(full_ids)
@@ -169,15 +191,30 @@ def main():
             spec = importlib.util.spec_from_file_location("ci_shards", ROOT/planner)
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
-            tiny = [f"MomentsPersonalUITests/Fake/testTiny{i}" for i in range(4)]
-            for i in range(4):
+            # Exercise the same per-index lookup used on the Mac runners,
+            # including the last shard. A valid plan must be consumable in full.
+            def verify_assignments(name, expected):
+                plan = tmp+"/"+name+".json"
+                groups = module.read_plan(plan)
+                assert len(groups) == module.SHARDS
+                assigned = []
+                for index, group in enumerate(groups):
+                    output = run(["python3",planner,"list",plan,str(index)],stdout=subprocess.PIPE)
+                    actual = output.stdout.decode().splitlines()
+                    assert actual == group and actual
+                    assigned.extend(actual)
+                assert sorted(assigned) == sorted(expected)
+                assert len(assigned) == len(set(assigned))
+            verify_assignments("ui",module.discover(ROOT/ui,module.UI_TARGET))
+            tiny = [f"MomentsPersonalUITests/Fake/testTiny{i}" for i in range(module.SHARDS)]
+            for i in range(len(tiny)):
                 module.WEIGHTS[f"testTiny{i}"] = 1
-            for count in range(1,5):
+            for count in range(1,len(tiny)+1):
                 for reserve in (0,120,10000):
                     plan, loads = module.partition(tiny,count,unit_reserve=reserve)
                     assert len(plan)==count and all(plan)
                     assert sorted(t for shard in plan for t in shard)==sorted(tiny)
-                    assert sum(loads)==4+reserve
+                    assert sum(loads)==len(tiny)+reserve
             unit = "MomentsPersonalTests/Fake/testUnit"
             ui_case = tiny[0]
             log = ("Test Case '-[MomentsPersonalTests.Fake testUnit]' passed (0.1 seconds).\n"
@@ -201,6 +238,7 @@ def main():
             assert set(priority) == set(iteration_ids) | {t for t in full_ids if t.rsplit("/",1)[-1] in names}
             assert not set(priority) & set(remaining)
             assert sorted(priority+remaining) == sorted(full_ids)
+            verify_assignments("remaining",set(full_ids)-set(priority))
             for bad in ("","not-a-test",names[0]+","+names[0]):
                 rejected = subprocess.run(["python3",planner,"plan-repair",ui,tmp+"/bad1.json",tmp+"/bad2.json",bad],cwd=ROOT)
                 assert rejected.returncode != 0
@@ -213,7 +251,7 @@ def main():
         f"- Validation elapsed: {elapsed:.1f}s (120s target; excludes runner queue)",
         "- Native SwiftUI/UIKit type checking, app build, XCTest and real-device acceptance NOT covered.",
         "- Native UI/storage failures from prior commits remain open until rerun successfully.",
-        "- Ordinary pushes require both SDK builds, all native units and startup UI smoke. Explicit checkpoint adds feature UI; release: [ci:full].",
+        "- Ordinary integration pushes are local acceptance only. For native iteration use [ci:build], for targeted checks [ci:focus] with CI-Tests, for full regression [ci:full].",
     ]
     print("\n".join(lines),flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

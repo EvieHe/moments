@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Structured xcresult pilot; exact identities, no test failure waiver."""
+"""Structured xcresult proof with exact identities and no failure waiver."""
 import json
 import re
 import subprocess
@@ -72,6 +72,6 @@ def main():
     Path(output).write_text(json.dumps(evidence,indent=2)+"\n")
     print(json.dumps({k:v for k,v in evidence.items() if k!="tests"}))
     if not evidence["exact_pass"]:
-        raise SystemExit("Structured proof mismatch (pilot; existing strict verifier remains authoritative)")
+        raise SystemExit("Structured proof mismatch")
 if __name__=="__main__":
     main()
