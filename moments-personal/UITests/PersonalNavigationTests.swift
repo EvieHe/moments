@@ -2607,6 +2607,34 @@ final class PersonalNavigationTests: XCTestCase {
     }
 
     @MainActor
+    func testPhotoOnlyTemplateRetainsIncompatibleStickersOnShelf() throws {
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap()
+        openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        r4FitLegacyPaperIfNeeded(app)
+        let photos=r4MediaIDs(app,label:"Placed photo"),stickers=r4MediaIDs(app)
+        XCTAssertEqual(photos.count,1);XCTAssertEqual(stickers.count,2)
+        app.buttons["editor-template-menu"].tap()
+        let life=app.buttons["Life"]
+        XCTAssertTrue(life.waitForExistence(timeout:5));life.tap()
+        let winter=app.buttons["quiet days"]
+        XCTAssertTrue(winter.waitForExistence(timeout:5));winter.tap()
+        XCTAssertTrue(app.buttons["studio-unplaced-preview"].waitForExistence(timeout:5))
+        app.buttons["studio-apply-preview"].tap()
+        let drawer=app.buttons["editor-content-drawer"]
+        XCTAssertTrue(drawer.waitForExistence(timeout:8))
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        XCTAssertTrue(r4MediaIDs(app).isEmpty)
+        drawer.tap()
+        for id in stickers {
+            let restore="studio-restore-"+String(id.dropFirst("paper-object-".count))
+            XCTAssertTrue(app.buttons[restore].waitForExistence(timeout:5),restore)
+        }
+    }
+
+    @MainActor
     func testAppliedStudioTemplateFirstTapRestoresIndependentEditing() throws {
         continueAfterFailure=false
         let fixture=try mixedJournalBackup()
@@ -2619,10 +2647,12 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertEqual(photos.count,1);XCTAssertEqual(stickers.count,2)
         let presets=app.buttons["editor-template-menu"]
         XCTAssertTrue(presets.waitForExistence(timeout:5));presets.tap()
-        let life=app.buttons["Life"]
-        XCTAssertTrue(life.waitForExistence(timeout:5));life.tap()
-        let winter=app.buttons["quiet days"]
-        XCTAssertTrue(winter.waitForExistence(timeout:5));winter.tap()
+        // The Life gallery is photo-only. Nine moments accepts both
+        // media types, so all three original IDs must stay on the paper.
+        let time=app.buttons["Time"]
+        XCTAssertTrue(time.waitForExistence(timeout:5));time.tap()
+        let mixed=app.buttons["Nine moments"]
+        XCTAssertTrue(mixed.waitForExistence(timeout:5));mixed.tap()
         let apply=app.buttons["studio-apply-preview"]
         XCTAssertTrue(apply.waitForExistence(timeout:5));apply.tap()
         XCTAssertFalse(app.buttons["studio-choose-media"].exists,
