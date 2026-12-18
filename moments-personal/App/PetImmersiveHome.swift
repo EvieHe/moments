@@ -15,8 +15,10 @@ struct PetImmersiveHome: View {
     let legacyHome: () -> Void
     @AppStorage("moments.home.demo.notebook") private var pinned = ""
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
     @State private var selection = "pet-adventure"
+    @State private var pagerMotion = NotebookPagerMotion()
+    @State private var pagerShelfMotion = NotebookReaderMotion()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var controls = true
     @State private var drawer: Drawer?
     @State private var pickingBook = false
@@ -49,19 +51,8 @@ struct PetImmersiveHome: View {
         }()
         GeometryReader { geo in
             ZStack {
-                TabView(selection: $selection) {
-                    ForEach(frames) { frame in
-                        artwork(frame, active: frame.id == selection)
-                            .contentShape(Rectangle())
-                            .onTapGesture { withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.22)) { controls.toggle() } }
-                            .accessibilityAction(named: Text(controls ? "Hide controls" : "Show controls")) {
-                                controls.toggle()
-                            }
-                            .tag(frame.id)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .ignoresSafeArea()
+                fullScreenRail(frames)
+                    .ignoresSafeArea()
                 if controls {
                     VStack {
                         HStack {
@@ -74,8 +65,8 @@ struct PetImmersiveHome: View {
                                 Button(action: settings) { Label("设置", systemImage: "gearshape") }
                                 Button(action: legacyHome) { Label("原首页", systemImage: "rectangle.grid.2x2") }
                             } label: {
-                                Image(systemName: "ellipsis").font(.system(size: 22, weight: .semibold))
-                                    .frame(width: 48, height: 48)
+                                Image(systemName: "ellipsis").font(.system(size: 19, weight: .medium))
+                                    .frame(width: 44, height: 44)
                                     .foregroundStyle(dark ? Color.white : Color.black.opacity(0.8))
                                     .modifier(PetGlass())
                             }
@@ -91,12 +82,12 @@ struct PetImmersiveHome: View {
                                 }
                             }.accessibilityLabel("第 \(index+1) 页，共 \(frames.count) 页")
                         }
-                        HStack(spacing: 11) {
+                        HStack(spacing: 10) {
                             control("calendar", title: "日历", dark: dark) { selectCalendar(); open(.calendar) }
                             control("plus", title: "创作", dark: dark, primary: true) { selectCalendar(); create() }
                             control("square.on.square", title: "素材", dark: dark) { selectStickers(); open(.stickers) }
                         }
-                        .padding(.top, 10)
+                        .padding(.top, 7)
                     }
                     .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 10)
                     .transition(.opacity.combined(with: .offset(y: reducedMotion ? 0 : 8)))
@@ -146,6 +137,86 @@ struct PetImmersiveHome: View {
         }
     }
 
+    /// Same native rail, windowed artwork, snap behavior and retreat projection
+    /// as PersonalRoot.bookPages. The only difference is explicit homepage tap intent.
+    private func fullScreenRail(_ frames: [Frame]) -> some View {
+        GeometryReader { geometry in
+            let keys = frames.map(\.id)
+            let byID = Dictionary(uniqueKeysWithValues: frames.map { ($0.id, $0) })
+            let stride = NotebookBrowseGeometry.stride(geometry.size.width,
+                reduced: reducedMotion, presentation: .fullScreen)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(keys, id: \.self) { id in
+                        Color.clear.frame(width: stride, height: max(1, geometry.size.height))
+                            .accessibilityHidden(true).id(id)
+                    }
+                }
+                .scrollTargetLayout()
+                .overlay(alignment: .topLeading) {
+                    NotebookPagerArtwork(motion: pagerMotion, keys: keys, viewport: geometry.size,
+                        reduced: reducedMotion, presentation: .fullScreen,
+                        playbackEnabled: !reducedMotion && scenePhase == .active && drawer == nil && !pickingBook,
+                        arrivalKey: selection, revision: store.contentRevision, shelfMotion: pagerShelfMotion,
+                        shelfFlightActive: false, prepare: { id in
+                            let frame = byID[id]
+                            let page: PersonalPage
+                            let title: String
+                            if let key = frame?.key {
+                                page = store.displayPage(key)
+                                title = store.pageLabel(key)
+                            } else {
+                                page = PersonalPage()
+                                title = frame?.pet?.title ?? ""
+                            }
+                            let count = page.items.filter {
+                                JournalPlaybackBudget.playsInReader($0) || JournalPlaybackBudget.playsAuthoredEffect($0)
+                            }.count + (page.paperBackground?.movie != nil ? 1 : 0)
+                            // Presets are authored screen-sized, saved diary paper remains unchanged.
+                            return NotebookPagerPagePlan(page: page, size: geometry.size, motionCount: count,
+                                accessibilityTitle: title)
+                        }) { id, index, plan in
+                            if let frame = byID[id] {
+                                artwork(frame, page: plan.page, active: id == selection)
+                                    .frame(width: geometry.size.width, height: geometry.size.height)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        guard !pagerMotion.isScrolling,
+                                            abs(pagerMotion.sample.position - CGFloat(index)) < 0.12 else { return }
+                                        withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.22)) {
+                                            controls.toggle()
+                                        }
+                                    }
+                                    .accessibilityLabel(plan.accessibilityTitle)
+                                    .accessibilityAction(named: Text(controls ? "Hide controls" : "Show controls")) {
+                                        controls.toggle()
+                                    }
+                            }
+                        }
+                }
+                .background {
+                    CaptureScrollProbe(tracksLayout: true) { scroll in
+                        pagerMotion.connect(scroll, stride: stride, reduced: reducedMotion)
+                    }
+                }
+            }
+            .modifier(NotebookBrowseSnap(presentation: .fullScreen))
+            .scrollPosition(id: Binding<String?>(get: { selection }, set: {
+                if let value = $0, keys.contains(value) { selection = value }
+            }), anchor: .center)
+            .scrollIndicators(.hidden)
+            .background(Color(red: 0.10, green: 0.14, blue: 0.15))
+            .onAppear {
+                pagerMotion.primeInitialPage(index: keys.firstIndex(of: selection) ?? 0)
+            }
+            .onChange(of: keys) { _, next in
+                normalizeSelection()
+                pagerMotion.primeInitialPage(index: next.firstIndex(of: selection) ?? 0)
+            }
+            .onDisappear { pagerMotion.stop() }
+        }
+    }
+
     private func bookRow(_ ref: NotebookRef, id: String) -> some View {
         let keys = store.pageKeys(ref).filter { store.canOpen($0) }
         return Button {
@@ -174,40 +245,36 @@ struct PetImmersiveHome: View {
     }
     private func control(_ symbol: String, title: String, dark: Bool, primary: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: primary ? 28 : 22, weight: .medium))
-                .frame(width: primary ? 67 : 56,height: primary ? 67 : 56)
+            Image(systemName: symbol).font(.system(size: primary ? 25 : 19, weight: .medium))
+                .frame(width: primary ? 56 : 46,height: primary ? 56 : 46)
                 .foregroundStyle(dark ? Color.white : Color.black.opacity(0.82))
                 .modifier(PetGlass())
         }.buttonStyle(.plain).accessibilityLabel(title)
     }
 
-    private func artwork(_ frame: Frame, active: Bool) -> some View {
+    private func artwork(_ frame: Frame, page: PersonalPage, active: Bool) -> some View {
         GeometryReader { viewport in
             let bounds = viewport.size
             if let pet = frame.pet {
+                // Home compositions are authored at 9:19.5, not a 3:4 card
+                // surrounded by filler. Fill only crops the safe outer art margin.
                 ZStack {
                     pet.paperColor.color
-                    if let image = UIImage(named: pet.posterName) {
-                        // Full-bleed ambient extension; never crop the actual composition.
-                        if !reducedTransparency && pet == .issue {
-                            Image(uiImage: image).resizable().scaledToFill()
-                                .frame(width: bounds.width,height: bounds.height)
-                                .blur(radius: 65).clipped()
-                        }
-                        Image(uiImage: image).resizable().interpolation(.high).scaledToFit()
-                            .frame(width: bounds.width,height: bounds.height)
+                    if let image = UIImage(named: "moments-pet-home-" + pet.rawValue) ?? UIImage(named: pet.posterName) {
+                        Image(uiImage: image).resizable().interpolation(.high).scaledToFill()
+                            .frame(width: bounds.width, height: bounds.height).clipped()
                     }
-                }.frame(width: bounds.width,height: bounds.height).clipped()
+                }.frame(width: bounds.width, height: bounds.height).clipped()
             } else if let key = frame.key, store.canOpen(key) {
-                let page = store.displayPage(key)
                 ZStack {
-                    NotebookImmersiveBackdrop(page: page,theme: store.notebook.theme,store: store,viewport: bounds)
-                    JournalCoverPreview(day:key,page:page,theme:store.notebook.theme,store:store,
-                        fullPage:true,playBackground:active && !reducedMotion,playForeground:active && !reducedMotion)
-                }.frame(width: bounds.width,height: bounds.height).clipped()
-            } else { Color(white:0.92) }
+                    NotebookImmersiveBackdrop(page: page, theme: store.notebook.theme, store: store, viewport: bounds)
+                    JournalCoverPreview(day: key, page: page, theme: store.notebook.theme, store: store,
+                        fullPage: true, playBackground: active && !reducedMotion, playForeground: active && !reducedMotion)
+                }.frame(width: bounds.width, height: bounds.height).clipped()
+            } else { Color(white: 0.92) }
         }
     }
+
 }
 
 private struct PetGlass: ViewModifier {
