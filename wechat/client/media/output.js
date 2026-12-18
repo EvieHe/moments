@@ -43,7 +43,7 @@ function timed(start,ms=12000){
 function event(rec,name,fn){return timed((ok,no)=>{rec.on(name,ok);rec.on('error',()=>no(Error('系统录制失败')));fn()})}
 async function output(page,w,type,progress,active){
  const c=page.output,video=type==='mp4',gif=type==='gif'
- const width=gif?450:video?720:1080,height=width*16/9
+ const width=gif||video?720:1080,height=width*16/9
  c.width=width;c.height=height
  progress(5,'准备素材')
  const media=await T.wait(page.store.prepare(c,page.s,w,true,video||gif,active),60000,'准备素材',active)
@@ -52,7 +52,10 @@ async function output(page,w,type,progress,active){
  if(!video&&!gif){progress(35,'高清渲染');draw(c,w,media,0,true);check();progress(85,'生成图片');return T.wait(tmp(c),12000,'生成图片',active)}
  const line=timeline(w,page.s),fps=video?20:12.5
  const duration=line.groups>1?line.groups*1400:Math.max(4000,...w.p.map(p=>p.k==='frost'?5200:Math.min(5200,1000*(page.s.assets[p.k]?.duration||0))))
- const total=Math.ceil(duration*fps/1000)
+ // Keep GIFs within our own decode budget so exported files can be imported again.
+ const maxFrames=Math.floor(65000000/(width*height))
+ const delay=gif?Math.max(80,Math.ceil(duration/maxFrames/10)*10):1000/fps
+ const total=Math.ceil(duration/delay)
  let rec,gl,g,started=false
  try{
   if(video){
@@ -64,9 +67,9 @@ async function output(page,w,type,progress,active){
   }else g=encoder(width,height)
   for(let i=0;i<total;i++){
    check()
-   draw(c,w,media,i*1000/fps,false,-1,true)
+   draw(c,w,media,i*delay,false,-1,false)
    const pixels=c.getContext('2d').getImageData(0,0,width,height).data
-   if(gif)g.add(pixels,80)
+   if(gif)g.add(pixels,delay)
    else{gl.frame(pixels);await T.wait(timed(ok=>rec.requestFrame(ok)),12000,'写入视频帧',active)}
    progress(10+Math.round((i+1)/total*75),'逐帧渲染')
    await new Promise(r=>setTimeout(r,0))

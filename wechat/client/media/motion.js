@@ -35,10 +35,11 @@ function rgba(c,data){
  if(data.byteLength!==p.data.length)fail('视频像素格式暂不支持')
  p.data.set(new Uint8Array(data));x.putImageData(p,0,0)
 }
-async function ingest(entry,key,wantLive,M,active){
+async function ingest(entry,key,wantLive,M,active,gifOnly=false){
  T.check(active)
- let path=entry.tempFilePath
+ let path=entry.tempFilePath||entry.path
  const kind=detect(await file(path,0,16));T.check(active)
+ if(gifOnly&&kind!=='gif')fail('未取得 GIF 原件，请从文件导入')
  if(kind!=='gif'&&(/\.gif$/i.test(entry.name||path)||entry.fileType==='gif'))fail('相册未返回GIF原件，请从文件导入')
  let still,live=false,liveSource=''
  wantLive=wantLive||entry.isLivePhoto===true||entry.fileType==='livePhoto'||entry.mediaType==='livePhoto'
@@ -70,6 +71,7 @@ async function ingest(entry,key,wantLive,M,active){
    if(++n%2===0)await sleep(0)
   }
   if(!poster)fail('GIF 无可见画面')
+  if(gifOnly&&n<2)fail('该 GIF 只有一帧，没有动态效果')
   const proxy=await T.wait(M.tmp(c,sticker?'png':'jpg'),8000,'生成封面',active)
   return {key,path,proxy,sticker,motion:'gif',tag:'GIF',duration:duration/1000}
  }

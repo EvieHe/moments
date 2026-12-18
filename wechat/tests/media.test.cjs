@@ -70,6 +70,7 @@ test('raw GIF ingest validates full timeline and keeps original; static image is
   o.success({data:Uint8Array.from(b.subarray(o.position,o.length?o.position+o.length:undefined)).buffer})
  }})}
  const result=await ingest({tempFilePath:'sample.gif',size:raw.length},'u1',false,{tmp:async()=> 'proxy.png',alpha:()=>true})
+ await assert.rejects(ingest({tempFilePath:'photo.png',size:20},'u3',false,{},undefined,true),/未取得 GIF 原件/)
  assert.equal(result.path,'sample.gif');assert.equal(result.motion,'gif');assert.equal(result.duration,1.17);assert.equal(result.sticker,true)
  await assert.rejects(ingest({tempFilePath:'photo.png',size:20},'u2',true,{}),/未获取实况运动段/)
  await assert.rejects(ingest({tempFilePath:'photo.png',livePhotoVideoPath:'photo.png'},'u2',true,{}),/有效的实况/)

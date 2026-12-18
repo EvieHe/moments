@@ -51,7 +51,7 @@ function alpha(c){
 }
 function source(s,k){return s.assets[k]?.proxy||art.thumbnails[k]||paths[k]}
 function originalSource(s,k){return s.assets[k]?.path||paths[k]}
-function ingest(entry,key,live,active){return motion.ingest(entry,key,live,module.exports,active)}
+function ingest(entry,key,live,active,gifOnly=false){return motion.ingest(entry,key,live,module.exports,active,gifOnly)}
 async function still(path,key){
  const info=await call('getImageInfo',{src:path})
  const c=canvas(...scale(info.width,info.height,640));let i

@@ -63,7 +63,7 @@ test('page controllers: 9+9+9+9 imports into reusable library and 30-slot work, 
  const w=S.assign(S.work(p.s,5),['frost'],0)
  const file=await output(p,w,'gif',()=>{},()=>true)
  const meta=await sharp(file,{animated:true}).metadata()
- assert.equal(meta.pages,65);assert.equal(meta.width,450);assert.equal(meta.pageHeight,800)
+ assert.equal(meta.pages,65);assert.equal(meta.width,720);assert.equal(meta.pageHeight,1280)
  if(process.env.REVIEW)fs.copyFileSync(file,process.env.REVIEW+'/frost.gif')
 })
 test('cold Page.onReady paints real default assets and exports with no side or encoder nodes',async t=>{
@@ -251,4 +251,47 @@ test('gesture-driven full-screen work navigation previews adjacent saved snapsho
  assert.equal(p.workId,a.id);assert.equal(p.center().key,next.key);assert.equal(p.center().w.p[0].z,1)
  assert.match(p.data.cards.find(r=>r.main).style,/translate3d\(0px,0px,0px\) scale\(1\)/)
  await p.closeWorks();assert(!p.data.worksMode)
+})
+
+test('actual picker fallbacks: native modal limits, explicit GIF original, no fake Live Photo',async t=>{
+ storage.clear()
+ const p=require('../client/pages/createStudio')()
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
+ const previous={chooseMedia:wx.chooseMedia,chooseMessageFile:wx.chooseMessageFile,showModal:wx.showModal}
+ t.after(()=>Object.assign(wx,previous))
+ await p.build()
+ const image='client'+require('../client/core/paths').x35
+ wx.chooseMedia=({success})=>success({tempFiles:[{tempFilePath:image,fileType:'image'}]})
+ let modal,pairs=0
+ wx.showModal=({success,confirmText,cancelText,...opts})=>{
+  assert(confirmText.length<=4);assert(!cancelText||cancelText.length<=4);modal=opts.title;success({confirm:true})
+ }
+ wx.chooseMessageFile=({success,extension})=>{
+  assert(extension.includes('livp'));pairs++;success({tempFiles:[]})
+ }
+ p.pick();await p.live()
+ assert.equal(modal,'未取得实况运动');assert.equal(pairs,1);assert.equal(p.s.pool.length,0);assert.equal(p.processing,false)
+ wx.chooseMessageFile=({success,extension})=>{
+  assert.deepEqual(extension,['gif','GIF'])
+  success({tempFiles:[{path:'client/art/sampleGif.gif',name:'sampleGif.gif',size:95557}]})
+ }
+ await p.gif();await p.motionTask
+ assert.equal(modal,'未取得可播放动图');assert.equal(p.s.pool.length,1)
+ const k=p.s.pool[0];assert.equal(p.s.assets[k].motion,'gif')
+ assert.equal(p.center().w.p[0].k,k)
+ assert.notDeepEqual(p.center().media.sample(k,0).rect,p.center().media.sample(k,650).rect)
+})
+
+test('GIF export starts at fully composed opacity and remains within the import decode budget',async()=>{
+ const s=S.empty(),w=S.work(s,0),c=cv(720,1280),store=M.makeStore(),media=await store.prepare(c,s,w,true,true)
+ require('../client/render/draw')(c,w,media,0,false,-1,false)
+ const expected=Buffer.from(c.getContext('2d').getImageData(0,0,720,1280).data)
+ const file=await output({output:c,store,s},w,'gif',()=>{},()=>true)
+ const meta=await sharp(file,{animated:true}).metadata()
+ assert.equal(meta.width,720);assert.equal(meta.pageHeight,1280);assert(meta.pages*720*1280<=65000000)
+ const first=await sharp(file,{pages:1}).ensureAlpha().raw().toBuffer()
+ let error=0,n=0
+ for(let i=0;i<first.length;i+=64){for(let j=0;j<3;j++){error+=Math.abs(first[i+j]-expected[i+j]);n++}}
+ assert(error/n<18,'first frame visually differs from the fully composed work')
 })

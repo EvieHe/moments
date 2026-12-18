@@ -9,7 +9,7 @@ function message(e){
  const n=e?.errCode??e?.errno
  return '相册读取失败 · I4'+(Number.isInteger(n)?'-'+n:'')
 }
-async function choose(M,room,sticker){
+async function choose(M,room,sticker,gifOnly=false){
  // iOS implementations can reject count > 9. Keep batches portable;
  // the session pool accepts up to 30 through repeated ordered imports.
  const count=Math.min(9,room)
@@ -17,7 +17,7 @@ async function choose(M,room,sticker){
   const r=await M.call('chooseImage',{count,sourceType:['album'],sizeType:['original']})
   return {tempFiles:r.tempFilePaths.map((tempFilePath,i)=>({tempFilePath,fileType:'image',size:r.tempFiles?.[i]?.size}))}
  }
- return M.call('chooseMedia',{count,mediaType:sticker?['image']:['image','video'],sourceType:['album'],sizeType:['original']})
+ return M.call('chooseMedia',{count,mediaType:sticker||gifOnly?['image']:['image','video'],sourceType:['album'],sizeType:['original']})
 }
 // wx.chooseMedia/chooseImage are privacy-protected APIs themselves. With no
 // custom authorization callback registered, WeChat owns the consent dialog.
@@ -41,11 +41,11 @@ async function details(M,e){
  const code=e?.errno??e?.errCode
  return [message(e),safe,code!=null?'微信错误码：'+code:'','隐私状态：'+privacy,version].filter(Boolean).join('\n')
 }
-async function chooseFiles(M,room,sticker){
+async function chooseFiles(M,room,sticker,gifOnly=false){
  if(!wx.chooseMessageFile)throw Error('当前微信不支持聊天文件选择')
  const extension=['gif','png','jpg','jpeg','webp','heic','heif','GIF','PNG','JPG','JPEG','WEBP','HEIC','HEIF']
- if(!sticker)extension.push('mov','mp4','MOV','MP4')
- const result=await M.call('chooseMessageFile',{count:Math.min(9,room),type:'file',extension})
+ if(!sticker&&!gifOnly)extension.push('mov','mp4','MOV','MP4')
+ const result=await M.call('chooseMessageFile',{count:Math.min(9,room),type:'file',extension:gifOnly?['gif','GIF']:extension})
  return {tempFiles:(result.tempFiles||[]).map(f=>({...f,tempFilePath:f.path,fileType:/\.(mov|mp4)$/i.test(f.name)?'video':'image'}))}
 }
 module.exports={choose,chooseFiles,cancelled,message,details}

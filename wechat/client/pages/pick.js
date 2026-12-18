@@ -87,6 +87,7 @@ module.exports={
  examples(){const t=S.current(this.s);this.sampleMode=true;this.chosen=S.orderFor(t).map(i=>t.keys[i]);this.grid()},
  album(){return this.importFiles(false)},
  live(){return this.importFiles(true)},
+ gif(){return this.importFiles(false,false,true)},
  files(){return this.importFiles(false,true)},
  async pair(){
   if(this.processing)return
@@ -104,32 +105,41 @@ module.exports={
   }catch(e){if(tk===this.ticket&&!/cancel/.test(e.errMsg||''))this.toast(e.message||'配对文件读取失败')}
   finally{if(tk===this.ticket)this.processing=false}
  },
- async importFiles(live,fromFiles=false){
+ async importFiles(live,fromFiles=false,gifOnly=false){
   if(this.processing)return
   const room=30
   const previousReview=this.review?.slice(),previousChosen=this.chosen.slice(),previousStickerBrowse=this.stickerBrowse
   this.processing=true
   const tk=++this.ticket
+  let phase='choose'
   try{
    // Access must begin inside this tap. The actual privacy-protected native
    // chooser handles authorization; a separate simulated privacy call can
    // fail before the picker is even invoked and obscures the real API error.
    const A=require('../media/album')
-   const result=await (fromFiles?A.chooseFiles:A.choose)(M,room,this.data.stick)
+   const result=await (fromFiles?A.chooseFiles:A.choose)(M,room,this.data.stick,gifOnly)
+   phase='import'
    if(tk!==this.ticket)return
    const files=result.tempFiles,added=[],errors=[]
    this.setData({title:'导入中'})
    for(const [i,f] of files.entries()){
     if(tk!==this.ticket)return
     this.setData({title:'导入中 · '+(i+1)+'/'+files.length})
-    try{const a=await M.ingest(f,L.key(),live,()=>tk===this.ticket&&!this.dead);if(tk!==this.ticket)return;const saved=L.own(a);S.append(this.s,[saved]);added.push(saved);this.checkpoint?.()}
+    try{const a=await M.ingest(f,L.key(),live,()=>tk===this.ticket&&!this.dead,gifOnly);if(tk!==this.ticket)return;const saved=L.own(a);S.append(this.s,[saved]);added.push(saved);this.checkpoint?.()}
     catch(e){errors.push(e.message||'素材未读取')}
    }
    if(tk!==this.ticket)return
    if(errors.length)this.toast(errors.length+' 项失败 · '+errors[0])
+   if(gifOnly&&!added.length&&errors.length&&!fromFiles){
+    this.grid()
+    const fallback=await M.call('showModal',{title:'未取得可播放动图',content:'微信未返回原始动态图。请将 GIF 原文件发送到微信聊天，再从文件选择；静态图无法恢复运动。',confirmText:'选文件',cancelText:'取消'})
+    if(tk!==this.ticket)return
+    if(fallback.confirm){this.processing=false;return this.importFiles(false,true,true)}
+    return
+   }
    if((live||errors.some(e=>/未获取实况|未取得有效的实况|未取得配对实况/.test(e)))&&!added.length&&errors.length){
     this.grid()
-    const fallback=await M.call('showModal',{title:'没有取得可播放的实况',content:'选择配对文件保留运动，或明确作为静态照片导入（不会标记为实况）。',confirmText:'选配对文件',cancelText:'用静态照片'})
+    const fallback=await M.call('showModal',{title:'未取得实况运动',content:'微信未返回可播放的实况。可在 iPhone 相册将实况存储为视频后从相册导入；或选择照片与 MOV 配对文件。仅静图不会保留运动。',confirmText:'选文件',cancelText:'仅静图'})
     if(tk!==this.ticket)return
     if(fallback.confirm){this.processing=false;return this.pair()}
     if(!fallback.cancel)return
@@ -152,6 +162,10 @@ module.exports={
   }catch(e){
    const A=require('../media/album')
    if(!A.cancelled(e)&&tk===this.ticket){
+    if(phase!=='choose'){
+     this.toast('素材导入未完成 · '+(e.errMsg||e.message||'请重试').slice(0,70))
+     return
+    }
     const diagnostic=await A.details(M,e)
     if(tk!==this.ticket)return
     this.toast(A.message(e))
