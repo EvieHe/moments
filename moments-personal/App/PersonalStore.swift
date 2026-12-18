@@ -1713,8 +1713,8 @@ final class PersonalStore: ObservableObject {
     }
 
     func beginCreationDraft(in ref:NotebookRef,day:String,newBook:JournalBook?=nil,
-                            template:MomentTemplate?=nil)throws->String {
-        guard newPageDraft==nil,openingError==nil,PersonalDay.date(day) != nil,day<=PersonalDay.today else {
+                            template:MomentTemplate?=nil, copying source:String?=nil)throws->String {
+        guard (template == nil || source == nil),newPageDraft==nil,openingError==nil,PersonalDay.date(day) != nil,day<=PersonalDay.today else {
             throw PersonalStorageError.invalid
         }
         let book:JournalBook
@@ -1731,6 +1731,10 @@ final class PersonalStore: ObservableObject {
         if template==nil {Self.applyCreationColor(&page,in:notebook)}
         page.paperRatio=book.fixedPaperRatio
         if let template {page=try studioProposal(template,source:page)}
+        if let source {
+            guard canOpen(source), bookRef(source) == ref else { throw PersonalStorageError.invalid }
+            page = Self.independentPageCopy(displayPage(source))
+        }
         let draft=NewPageDraft(key:key,ref:ref,day:day,newBook:newBook,page:page)
         _=try seededNotebook(for:draft)
         newPageDraft=draft
@@ -1963,6 +1967,31 @@ final class PersonalStore: ObservableObject {
         return key
     }
 
+    private static func independentPageCopy(_ original: PersonalPage) -> PersonalPage {
+        var page = original
+        var ids:[UUID:UUID]=[:]
+        page.remapDirectLayoutGroups()
+        // Generated foreground IDs are semantic, scoped to a page.
+        // Changing them on copy breaks period rebasing and tombstones.
+        let generatedIDs=page.studioSemanticForegroundIDs
+        for i in page.items.indices {
+            let old=page.items[i].id
+            let new=generatedIDs.contains(old) ? old:UUID()
+            ids[old]=new;page.items[i].id=new
+        }
+        for i in page.offPaperMedia.indices {
+            let old=page.offPaperMedia[i].id,new=UUID()
+            ids[old]=new;page.offPaperMedia[i].id=new
+        }
+        page.representative=page.representative.flatMap{ids[$0]}
+        page.studioMediaOrder=page.studioMediaOrder?.compactMap{ids[$0]}
+        if let layout=page.frozenLayout {
+            let copied=JournalFrozenLayout(settings:layout.settings,members:layout.members.compactMap{ids[$0]})
+            page.frozenLayout=copied.valid ? copied:nil
+        }
+        return page
+    }
+
     func appendBookPage(_ ref: NotebookRef, copying source: String? = nil) throws -> String {
         if ref == .diary {
             guard source == nil else { throw PersonalStorageError.invalid }
@@ -2000,28 +2029,7 @@ final class PersonalStore: ObservableObject {
             $0.books?[index].updated = .now
             var page = sourcePage ?? PersonalPage(finish: book.finish)
             if source == nil { page.paperRatio = book.fixedPaperRatio;Self.applyCreationColor(&page,in:$0) }
-            if source != nil {
-                var ids:[UUID:UUID]=[:]
-                page.remapDirectLayoutGroups()
-                // Generated foreground IDs are semantic, scoped to a page.
-                // Changing them on copy breaks period rebasing and tombstones.
-                let generatedIDs=page.studioSemanticForegroundIDs
-                for i in page.items.indices {
-                    let old=page.items[i].id
-                    let new=generatedIDs.contains(old) ? old:UUID()
-                    ids[old]=new;page.items[i].id=new
-                }
-                for i in page.offPaperMedia.indices {
-                    let old=page.offPaperMedia[i].id,new=UUID()
-                    ids[old]=new;page.offPaperMedia[i].id=new
-                }
-                page.representative=page.representative.flatMap{ids[$0]}
-                page.studioMediaOrder=page.studioMediaOrder?.compactMap{ids[$0]}
-                if let layout=page.frozenLayout {
-                    let copied=JournalFrozenLayout(settings:layout.settings,members:layout.members.compactMap{ids[$0]})
-                    page.frozenLayout=copied.valid ? copied:nil
-                }
-            }
+            if source != nil { page = Self.independentPageCopy(page) }
             $0.pages[key] = page
             if let source, let title = $0.pageNames?[source] {
                 var names = $0.pageNames ?? [:]; names[key] = title; $0.pageNames = names

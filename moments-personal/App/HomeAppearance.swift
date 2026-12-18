@@ -674,16 +674,22 @@ struct MomentGlassSelectionIndicator:View {
     var darkSurface=false
     @Environment(\.accessibilityReduceTransparency) private var reducedTransparency
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    var body:some View {
-        // Move the whole luminous selection lens, not a detached outline.
-        // Both glyph states use dark ink so intermediate positions stay legible.
-        Capsule().fill(MomentGlassChrome.selection(darkSurface:darkSurface,reduced:reducedTransparency))
-            .overlay {Capsule().strokeBorder(Color.white.opacity(0.8),lineWidth:0.7)}
-            .shadow(color:.black.opacity(reducedTransparency ? 0:0.045),radius:3,y:1)
-            .matchedGeometryEffect(id:"moment-selection",in:namespace)
-            .transaction {if reducedMotion {$0.animation=nil}}
-            .transition(.identity)
-            .allowsHitTesting(false)
+    @ViewBuilder var body:some View {
+        if #available(iOS 26.0, *), nativeGlass, !reducedTransparency {
+            Capsule().fill(.clear)
+                .glassEffect(.regular.tint(tint.opacity(0.16)), in: .capsule)
+                .glassEffectID("moment-selection", in: namespace)
+                .transaction { if reducedMotion { $0.animation = nil } }
+                .allowsHitTesting(false)
+        } else {
+            Capsule().fill(MomentGlassChrome.selection(darkSurface:darkSurface,reduced:reducedTransparency))
+                .overlay {Capsule().strokeBorder(Color.white.opacity(0.8),lineWidth:0.7)}
+                .shadow(color:.black.opacity(reducedTransparency ? 0:0.045),radius:3,y:1)
+                .matchedGeometryEffect(id:"moment-selection",in:namespace)
+                .transaction {if reducedMotion {$0.animation=nil}}
+                .transition(.identity)
+                .allowsHitTesting(false)
+        }
     }
 }
 

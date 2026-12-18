@@ -421,6 +421,14 @@ final class NotebookPagerMotion: NSObject, ObservableObject {
         layerDriver.update(position:position,displacement:0)
         if let link { previousTime=0;link.isPaused=false }
     }
+    /// Only the homepage uses duplicate seam targets. Move to the identical
+    /// logical page without feeding a large artificial velocity into the spring.
+    func recenterLoopPage(index: Int) {
+        guard let scroll, !scroll.isTracking, !scroll.isDragging, !scroll.isDecelerating else { return }
+        primeInitialPage(index: index)
+        let x = CGFloat(index) * stride - scroll.adjustedContentInset.left
+        scroll.setContentOffset(CGPoint(x: x, y: scroll.contentOffset.y), animated: false)
+    }
     private var preparationQuietUntil:TimeInterval=0
     func deferPreparation(until deadline:TimeInterval) {
         preparationQuietUntil=max(preparationQuietUntil,deadline)

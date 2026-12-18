@@ -12,17 +12,21 @@ struct PetImmersiveHome: View {
     let selectStickers: () -> Void
     let create: (PetLifeTemplate?) -> Void
     let edit: (String) -> Void
+    let remake: (String) -> Void
+    let finishDrawer: () -> Void
     let newNotebook: () -> Void
     let openNotebook: (NotebookRef) -> Void
     let explicitCover: (NotebookRef) -> AnyView?
     let changeCover: (NotebookRef) -> Void
     @Binding var selection: String
     @Binding var shelfOpen: Bool
+    let shelfMemory: PetHomeShelfMemory
     let externalPresentation: Bool
     let settings: () -> Void
     let legacyHome: () -> Void
     @AppStorage("moments.home.demo.notebook") private var pinned = ""
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage("moments.home.demo.page") private var pinnedPage = ""
     @State private var heroVisible = true
     @State private var pagerMotion = NotebookPagerMotion()
@@ -31,6 +35,9 @@ struct PetImmersiveHome: View {
     @State private var controls = true
     @State private var drawer: Drawer?
     @State private var pickingBook = false
+    @State private var railSelection = ""
+    @State private var drawerExpanded = false
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.32, dampingFraction: 0.9))) private var drawerDrag: CGFloat = 0
 
     private enum Drawer { case calendar, stickers }
     private struct Frame: Identifiable {
@@ -58,6 +65,7 @@ struct PetImmersiveHome: View {
 
     var body: some View {
         let frames = pages
+        let reduce = reducedMotion
         let current = frames.first(where: { $0.id == selection }) ?? frames.first
         GeometryReader { geo in
             let height = max(1, geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
@@ -72,36 +80,57 @@ struct PetImmersiveHome: View {
                         VStack(spacing: 0) {
                             hero(frames, current: current, insets: geo.safeAreaInsets)
                                 .frame(width: size.width, height: height)
+                                .visualEffect { content, geometry in
+                                    let travel = max(0, -geometry.frame(in: .named("pet-home-scroll")).minY)
+                                    let progress = min(1, travel / max(1, height))
+                                    return content
+                                        .offset(y: reduce ? 0 : travel * 0.58)
+                                        .scaleEffect(reduce ? 1 : 1 - progress * 0.12)
+                                        .opacity(1 - min(1, progress * 1.55))
+                                }
                                 .id("home-artwork")
                                 .background {
                                     GeometryReader { g in
-                                        Color.clear.preference(key: PetHomeHeroVisible.self,
-                                            value: g.frame(in: .named("pet-home-scroll")).maxY > height * 0.48)
+                                        Color.clear.preference(key: PetHomeHeroOffset.self,
+                                            value: g.frame(in: .named("pet-home-scroll")).minY)
                                     }
                                 }
                             shelf(size: size, top: geo.safeAreaInsets.top, bottom: geo.safeAreaInsets.bottom) {
-                                withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.35)) {
+                                withAnimation(reducedMotion ? nil : .spring(response: 0.48, dampingFraction: 0.91)) {
                                     proxy.scrollTo("home-artwork", anchor: .top)
                                 }
                             }
                             .id("home-shelf")
                         }
+                        .background {
+                            CaptureScrollProbe(tracksLayout: true) { scroll in
+                                shelfMemory.connect(scroll, heroHeight: height, restoreShelf: shelfOpen)
+                            }
+                        }
                     }
                     .coordinateSpace(name: "pet-home-scroll")
                     .scrollIndicators(.hidden)
                     .scrollTargetBehavior(PetHomeVerticalSnap(heroHeight: height))
-                    .onPreferenceChange(PetHomeHeroVisible.self) { visible in
-                        heroVisible = visible
-                        shelfOpen = !visible
+                    .onPreferenceChange(PetHomeHeroOffset.self) { offset in
+                        let visible = offset > -height * 0.48
+                        if heroVisible != visible { heroVisible = visible }
+                        if shelfOpen != !visible && !shelfMemory.restoring { shelfOpen = !visible }
                     }
-                    .onAppear {
-                        if shelfOpen {
-                            proxy.scrollTo("home-shelf", anchor: .top)
-                            heroVisible = false
+                    .overlayPreferenceValue(PetHomeHeroOffset.self) { offset in
+                        if controls || offset < -height * 0.18 {
+                            let y = max(geo.safeAreaInsets.top + 32,
+                                        height - geo.safeAreaInsets.bottom - 38 + min(0, offset))
+                            let dark = offset < -height * 0.55 || heroUsesLightInk(current)
+                            dock(dark: dark)
+                                .position(x: size.width / 2, y: y)
                         }
                     }
+                    .onAppear {
+                        heroVisible = !shelfOpen
+                        if shelfOpen && !shelfMemory.restoring { shelfMemory.requestRestore() }
+                    }
                     .accessibilityAction(named: Text("我的空间")) {
-                        withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.35)) {
+                        withAnimation(reducedMotion ? nil : .spring(response: 0.48, dampingFraction: 0.91)) {
                             proxy.scrollTo("home-shelf", anchor: .top)
                         }
                     }
@@ -115,6 +144,10 @@ struct PetImmersiveHome: View {
             }
         }
         .onAppear { normalizeSelection() }
+        .onDisappear {
+            if shelfOpen { shelfMemory.remember(); shelfMemory.requestRestore() }
+            if drawer != nil { finishDrawer() }
+        }
         .onChange(of: frames.map(\.id)) { _, _ in normalizeSelection() }
         .sheet(isPresented: $pickingBook) {
             VStack(spacing: 18) {
@@ -137,8 +170,20 @@ struct PetImmersiveHome: View {
         }
     }
 
+    private func heroUsesLightInk(_ current: Frame?) -> Bool {
+        current?.pet.map { ![PetLifeTemplate.trouble, .darling, .chaos, .smallLove].contains($0) } ?? false
+    }
+
+    private func dock(dark: Bool) -> some View {
+        HStack(spacing: 10) {
+            control("calendar", title: "日历", dark: dark) { selectCalendar(); open(.calendar) }
+            control("plus", title: "创作", dark: dark, primary: true) { create(nil) }
+            control("square.on.square", title: "素材", dark: dark) { selectStickers(); open(.stickers) }
+        }
+    }
+
     private func hero(_ frames: [Frame], current: Frame?, insets: EdgeInsets) -> some View {
-        let dark = current?.pet.map { ![PetLifeTemplate.trouble, .darling, .chaos, .smallLove].contains($0) } ?? false
+        let dark = heroUsesLightInk(current)
         return ZStack {
             fullScreenRail(frames)
             if controls {
@@ -176,11 +221,7 @@ struct PetImmersiveHome: View {
                             }
                         }.accessibilityLabel("第 \(index+1) 页，共 \(frames.count) 页")
                     }
-                    HStack(spacing: 10) {
-                        control("calendar", title: "日历", dark: dark) { selectCalendar(); open(.calendar) }
-                        control("plus", title: "创作", dark: dark, primary: true) { selectCalendar(); create(nil) }
-                        control("square.on.square", title: "素材", dark: dark) { selectStickers(); open(.stickers) }
-                    }.padding(.top, 7)
+                    Color.clear.frame(height: 63).accessibilityHidden(true)
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, insets.top + 6).padding(.bottom, insets.bottom + 10)
@@ -191,13 +232,6 @@ struct PetImmersiveHome: View {
     }
 
     private var notebookRefs: [NotebookRef] { [.diary] + store.books.map { .custom($0.id) } }
-    private var recentWorks: [String] {
-        // The shelf is a view of existing pages, not a parallel work database.
-        Array(notebookRefs.flatMap { ref in
-            store.pageKeys(ref).filter { store.canOpen($0) && store.hasVisibleContent($0) }.prefix(6)
-        }.prefix(12))
-    }
-
     private func shelf(size: CGSize, top: CGFloat, bottom: CGFloat, back: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 30) {
             HStack {
@@ -217,21 +251,15 @@ struct PetImmersiveHome: View {
                         .frame(width: 44, height: 44).modifier(PetGlass())
                 }.accessibilityLabel("新建手账")
             }.padding(.bottom, -15)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 24), GridItem(.flexible(), spacing: 24)], spacing: 28) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 26), GridItem(.flexible(), spacing: 26)], spacing: 32) {
                 ForEach(notebookRefs, id: \.id) { ref in
                     notebookCard(ref)
-                }
-            }
-            if !recentWorks.isEmpty {
-                Text("作品").font(.title3.weight(.medium))
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 24), GridItem(.flexible(), spacing: 24)], spacing: 28) {
-                    ForEach(recentWorks, id: \.self) { key in workCard(key) }
                 }
             }
             Spacer(minLength: 10)
         }
         .padding(.horizontal, 25)
-        .padding(.top, top + 18)
+        .padding(.top, top + 78)
         .padding(.bottom, bottom + 32)
         .frame(minHeight: size.height, alignment: .topLeading)
         .foregroundStyle(.white)
@@ -239,44 +267,46 @@ struct PetImmersiveHome: View {
     }
 
     private func notebookCard(_ ref: NotebookRef) -> some View {
-        let count = store.pageKeys(ref).count
-        return Button { openNotebook(ref) } label: {
-            VStack(alignment: .leading, spacing: 9) {
-                if let cover = explicitCover(ref) {
-                    cover.frame(height: 92).frame(maxWidth: .infinity).clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                }
-                Spacer(minLength: 4)
-                Text(store.bookName(ref)).font(.system(.title2, design: .default).weight(.medium))
-                    .lineLimit(2).minimumScaleFactor(0.75)
-                Text("\(count) 页").font(.caption).foregroundStyle(.white.opacity(0.67))
+        let keys = store.pageKeys(ref)
+        let representative = (ref == pinnedRef ? keys.first(where: { $0 == pinnedPage && store.hasVisibleContent($0) }) : nil)
+            ?? keys.reversed().first(where: { store.canOpen($0) && store.hasVisibleContent($0) })
+        let cover = explicitCover(ref)
+        return Button {
+            shelfMemory.remember()
+            openNotebook(ref)
+        } label: {
+            ZStack(alignment: .bottomLeading) {
+                GeometryReader { geo in
+                    if let cover {
+                        cover.frame(width: geo.size.width, height: geo.size.height)
+                            .scaleEffect(1.14).blur(radius: 10)
+                    } else if let key = representative {
+                        JournalCoverPreview(day: key, page: store.displayPage(key), theme: store.notebook.theme, store: store,
+                            fullPage: true, playBackground: false, playForeground: false, miniature: true)
+                            .frame(width: geo.size.width, height: geo.size.height * 1.32)
+                            .scaleEffect(1.16).blur(radius: 8)
+                    }
+                }.clipped().accessibilityHidden(true)
+                if !reduceTransparency { Rectangle().fill(.ultraThinMaterial).opacity(0.24) }
+                LinearGradient(colors: [.white.opacity(0.08), .black.opacity(0.04), .black.opacity(0.42)],
+                    startPoint: .top, endPoint: .bottom)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(store.bookName(ref)).font(.system(size: 26, weight: .regular))
+                        .tracking(-0.5).lineLimit(2).minimumScaleFactor(0.70)
+                    Text("\(keys.count) 页").font(.system(size: 14, weight: .regular, design: .monospaced))
+                        .tracking(1.2).foregroundStyle(.white.opacity(0.82))
+                }.padding(18)
             }
-            .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 184)
+            .frame(maxWidth: .infinity).frame(height: 190)
+            .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
             .modifier(PetHomeGlassSurface(radius: 30, dark: true))
         }.buttonStyle(.plain)
             .contextMenu {
                 Button { pinNotebook(ref) } label: { Label("设为首页", systemImage: "house") }
-                    .disabled(store.pageKeys(ref).filter { store.canOpen($0) }.isEmpty)
+                    .disabled(keys.filter { store.canOpen($0) }.isEmpty)
                 Button { changeCover(ref) } label: { Label("更换封面", systemImage: "photo") }
             }
             .accessibilityIdentifier("pet-home-book-"+ref.id)
-    }
-
-    private func workCard(_ key: String) -> some View {
-        Button { edit(key) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                JournalCoverPreview(day: key, page: store.displayPage(key), theme: store.notebook.theme, store: store,
-                    fullPage: false, playBackground: false, playForeground: false)
-                    .frame(height: 118).frame(maxWidth: .infinity).clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: 17))
-                Text(store.pageLabel(key)).font(.subheadline.weight(.medium)).lineLimit(2)
-            }.padding(11).frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 184)
-                .modifier(PetHomeGlassSurface(radius: 30, dark: true))
-        }.buttonStyle(.plain).contextMenu {
-            Button { pinWork(key) } label: { Label("设为首页", systemImage: "house") }
-        }
     }
 
     private func pinNotebook(_ ref: NotebookRef) {
@@ -294,7 +324,23 @@ struct PetImmersiveHome: View {
             Color.black.opacity(0.12).ignoresSafeArea()
                 .onTapGesture { closeDrawer() }.accessibilityHidden(true)
             VStack(spacing: 8) {
-                Capsule().fill(Color.secondary.opacity(0.4)).frame(width: 32,height: 4).padding(.top, 10)
+                Capsule().fill(Color.secondary.opacity(0.4)).frame(width: 32,height: 4)
+                    .frame(maxWidth: .infinity).frame(height: 28)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 3)
+                        .updating($drawerDrag) { value, state, _ in state = value.translation.height }
+                        .onEnded { value in
+                            let delta = value.predictedEndTranslation.height
+                            if delta > 75 {
+                                if drawerExpanded { withAnimation(reducedMotion ? nil : .spring(response: 0.38, dampingFraction: 0.9)) { drawerExpanded = false } }
+                                else { closeDrawer() }
+                            } else if delta < -55 {
+                                withAnimation(reducedMotion ? nil : .spring(response: 0.38, dampingFraction: 0.9)) { drawerExpanded = true }
+                            }
+                        })
+                    .accessibilityLabel("调整抽屉高度")
+                    .accessibilityAction(named: Text("展开")) { drawerExpanded = true }
+                    .accessibilityAction(named: Text("收起")) { if drawerExpanded { drawerExpanded = false } else { closeDrawer() } }
                 HStack {
                     Text(drawer == .calendar ? "日历" : "素材").font(.title3.weight(.medium))
                     Spacer()
@@ -307,7 +353,8 @@ struct PetImmersiveHome: View {
                     if drawer == .calendar { calendar() } else { stickers() }
                 }.frame(maxWidth: .infinity,maxHeight: .infinity)
             }
-            .frame(height: max(220,height * 0.82))
+            .frame(height: max(220, height * (drawerExpanded ? 0.96 : 0.77)))
+            .offset(y: drawerDrag >= 0 ? drawerDrag * 0.82 : max(-18, drawerDrag * 0.20))
             .modifier(PetHomeGlassSurface(radius: 34, dark: false))
             .clipShape(RoundedRectangle(cornerRadius: 34))
             .environment(\.colorScheme,.light)
@@ -321,7 +368,8 @@ struct PetImmersiveHome: View {
     /// as PersonalRoot.bookPages. The only difference is explicit homepage tap intent.
     private func fullScreenRail(_ frames: [Frame]) -> some View {
         GeometryReader { geometry in
-            let keys = frames.map(\.id)
+            let logicalKeys = frames.map(\.id)
+            let keys = logicalKeys.count > 1 ? ["loop-before"] + logicalKeys + ["loop-after"] : logicalKeys
             let byID = Dictionary(uniqueKeysWithValues: frames.map { ($0.id, $0) })
             let stride = NotebookBrowseGeometry.stride(geometry.size.width,
                 reduced: reducedMotion, presentation: .fullScreen)
@@ -337,9 +385,9 @@ struct PetImmersiveHome: View {
                     NotebookPagerArtwork(motion: pagerMotion, keys: keys, viewport: geometry.size,
                         reduced: reducedMotion, presentation: .fullScreen,
                         playbackEnabled: !reducedMotion && scenePhase == .active && heroVisible && !externalPresentation && drawer == nil && !pickingBook,
-                        arrivalKey: selection, revision: store.contentRevision, shelfMotion: pagerShelfMotion,
+                        arrivalKey: railSelection.isEmpty ? selection : railSelection, revision: store.contentRevision, shelfMotion: pagerShelfMotion,
                         shelfFlightActive: false, prepare: { id in
-                            let frame = byID[id]
+                            let frame = byID[logicalID(id, keys: logicalKeys)]
                             let page: PersonalPage
                             let title: String
                             if let key = frame?.key {
@@ -356,8 +404,8 @@ struct PetImmersiveHome: View {
                             return NotebookPagerPagePlan(page: page, size: geometry.size, motionCount: count,
                                 accessibilityTitle: title)
                         }) { id, index, plan in
-                            if let frame = byID[id] {
-                                artwork(frame, page: plan.page, active: id == selection)
+                            if let frame = byID[logicalID(id, keys: logicalKeys)] {
+                                artwork(frame, page: plan.page, active: id == (railSelection.isEmpty ? selection : railSelection))
                                     .frame(width: geometry.size.width, height: geometry.size.height)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
@@ -366,6 +414,21 @@ struct PetImmersiveHome: View {
                                         withAnimation(reducedMotion ? nil : .easeInOut(duration: 0.22)) {
                                             controls.toggle()
                                         }
+                                    }
+                                    .contextMenu {
+                                        if let key = frame.key {
+                                            Button { edit(key) } label: { Label("编辑", systemImage: "pencil") }
+                                            Button { remake(key) } label: { Label("做同款", systemImage: "wand.and.stars") }
+                                            Button { openNotebook(store.bookRef(key)) } label: { Label("前往手账", systemImage: "book") }
+                                            Button { pinWork(key) } label: { Label("设为首页", systemImage: "house") }
+                                        } else if let pet = frame.pet {
+                                            Button { create(pet) } label: { Label("编辑", systemImage: "pencil") }
+                                            Button { create(pet) } label: { Label("做同款", systemImage: "wand.and.stars") }
+                                        }
+                                    } preview: {
+                                        staticPreview(frame, page: plan.page)
+                                            .frame(width: 216, height: 384)
+                                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                                     }
                                     .accessibilityLabel(plan.accessibilityTitle)
                                     .accessibilityAction(named: Text(controls ? "Hide controls" : "Show controls")) {
@@ -381,20 +444,58 @@ struct PetImmersiveHome: View {
                 }
             }
             .modifier(NotebookBrowseSnap(presentation: .fullScreen))
-            .scrollPosition(id: Binding<String?>(get: { selection }, set: {
-                if let value = $0, keys.contains(value) { selection = value }
+            .scrollPosition(id: Binding<String?>(get: {
+                railSelection.isEmpty ? selection : railSelection
+            }, set: { value in
+                guard let value, keys.contains(value) else { return }
+                railSelection = value
+                let logical = logicalID(value, keys: logicalKeys)
+                if selection != logical { selection = logical }
             }), anchor: .center)
             .scrollIndicators(.hidden)
             .background(Color(red: 0.10, green: 0.14, blue: 0.15))
             .onAppear {
-                pagerMotion.primeInitialPage(index: keys.firstIndex(of: selection) ?? 0)
+                let initial = logicalKeys.contains(selection) ? selection : (logicalKeys.first ?? "")
+                railSelection = initial
+                pagerMotion.primeInitialPage(index: keys.firstIndex(of: initial) ?? 0)
             }
             .onChange(of: keys) { _, next in
                 normalizeSelection()
+                railSelection = selection
                 pagerMotion.primeInitialPage(index: next.firstIndex(of: selection) ?? 0)
+            }
+            .onChange(of: selection) { _, value in
+                if logicalID(railSelection, keys: logicalKeys) != value {
+                    railSelection = value
+                    pagerMotion.primeInitialPage(index: keys.firstIndex(of: value) ?? 0)
+                }
+            }
+            .task(id: railSelection) {
+                let edge = railSelection
+                guard edge == "loop-before" || edge == "loop-after" else { return }
+                // Wait for the native rail and local spring to finish before
+                // recentering the identical page; no animated reverse sweep.
+                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                while pagerMotion.isScrolling || abs(pagerMotion.sample.displacement) > 0.001 {
+                    do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+                }
+                guard !Task.isCancelled, railSelection == edge,
+                      let index = keys.firstIndex(of: logicalID(edge, keys: logicalKeys)) else { return }
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    railSelection = keys[index]
+                    pagerMotion.recenterLoopPage(index: index)
+                }
             }
             .onDisappear { pagerMotion.stop() }
         }
+    }
+
+    private func logicalID(_ id: String, keys: [String]) -> String {
+        if id == "loop-before" { return keys.last ?? id }
+        if id == "loop-after" { return keys.first ?? id }
+        return id
     }
 
     private func bookRow(_ ref: NotebookRef, id: String) -> some View {
@@ -420,11 +521,12 @@ struct PetImmersiveHome: View {
         if !pages.contains(where: { $0.id == selection }) { selection = pages.first?.id ?? "pet-adventure" }
     }
     private func open(_ target: Drawer) {
+        drawerExpanded = false
         withAnimation(reducedMotion ? nil : .spring(response: 0.36,dampingFraction: 0.88)) { drawer = target }
     }
     private func closeDrawer() {
         withAnimation(reducedMotion ? nil : .spring(response: 0.32,dampingFraction: 0.90)) { drawer = nil }
-        selectCalendar()
+        finishDrawer()
     }
     private func control(_ symbol: String, title: String, dark: Bool, primary: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -435,11 +537,28 @@ struct PetImmersiveHome: View {
         }.buttonStyle(.plain).accessibilityLabel(title)
     }
 
+    @ViewBuilder private func staticPreview(_ frame: Frame, page: PersonalPage) -> some View {
+        if let pet = frame.pet {
+            if let image = UIImage(named: "moments-pet-home-" + pet.rawValue) ?? UIImage(named: pet.posterName) {
+                Image(uiImage: image).resizable().scaledToFill().clipped()
+            } else { pet.paperColor.color }
+        } else if let key = frame.key {
+            JournalCoverPreview(day: key, page: page, theme: store.notebook.theme, store: store,
+                fullPage: true, playBackground: false, playForeground: false, miniature: true)
+                .environment(\.notebookPagePlayback, nil)
+                .environment(\.notebookPagerLayerContext, nil)
+        }
+    }
+
     private func artwork(_ frame: Frame, page: PersonalPage, active: Bool) -> some View {
         GeometryReader { viewport in
             let bounds = viewport.size
             if let pet = frame.pet {
-                PetHomeMotionArtwork(pet: pet, size: bounds)
+                if heroVisible && !externalPresentation && drawer == nil && !pickingBook {
+                    PetHomeMotionArtwork(pet: pet, size: bounds)
+                } else {
+                    staticPreview(frame, page: page).frame(width: bounds.width, height: bounds.height).clipped()
+                }
             } else if let key = frame.key, store.canOpen(key) {
                 ZStack {
                     NotebookImmersiveBackdrop(page: page, theme: store.notebook.theme, store: store, viewport: bounds)
@@ -473,15 +592,46 @@ private struct PetGlass: ViewModifier {
 private struct PetHomeVerticalSnap: ScrollTargetBehavior {
     let heroHeight: CGFloat
     func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-        let y = target.rect.minY
-        guard heroHeight > 0, y > 0, y < heroHeight else { return }
-        target.rect.origin.y = y > heroHeight * 0.40 ? heroHeight : 0
+        guard heroHeight > 0 else { return }
+        let start = context.originalTarget.rect.minY
+        let proposed = target.rect.minY
+        let threshold = min(90, heroHeight * 0.12)
+        if start < heroHeight * 0.45 {
+            target.rect.origin.y = proposed > threshold ? heroHeight : 0
+        } else if proposed < heroHeight {
+            target.rect.origin.y = proposed < heroHeight - threshold ? 0 : heroHeight
+        }
     }
 }
 
-private struct PetHomeHeroVisible: PreferenceKey {
-    static let defaultValue = true
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = nextValue() }
+private struct PetHomeHeroOffset: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = min(value, nextValue()) }
+}
+
+/// A single native scroll offset, remembered before navigation. No content
+/// snapshots, synthetic scroll gestures, or persisted UI state.
+@MainActor
+final class PetHomeShelfMemory {
+    private weak var scroll: UIScrollView?
+    private var relativeOffset: CGFloat = 0
+    private var heroHeight: CGFloat = 0
+    private(set) var restoring = false
+    func remember() {
+        guard let scroll else { return }
+        let y = scroll.contentOffset.y + scroll.adjustedContentInset.top
+        guard y >= heroHeight * 0.48 else { return }
+        relativeOffset = max(0, y - heroHeight)
+    }
+    func requestRestore() { restoring = true }
+    func connect(_ view: UIScrollView, heroHeight: CGFloat, restoreShelf: Bool) {
+        self.heroHeight = heroHeight
+        scroll = view
+        guard restoring, restoreShelf, view.contentSize.height >= heroHeight + view.bounds.height - 4 else { return }
+        let limit = max(-view.adjustedContentInset.top, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
+        view.setContentOffset(CGPoint(x: view.contentOffset.x, y: min(limit, heroHeight + relativeOffset - view.adjustedContentInset.top)), animated: false)
+        restoring = false
+    }
 }
 
 /// One fixed, non-interactive atmosphere; never recreate an image per scroll frame.
@@ -493,6 +643,7 @@ private struct PetHomeAtmosphere: View {
     let size: CGSize
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var smallImage: UIImage?
+    private static let thumbnails = NSCache<NSString, UIImage>()
     var body: some View {
         ZStack {
             Color(red: 0.22, green: 0.30, blue: 0.32)
@@ -502,7 +653,7 @@ private struct PetHomeAtmosphere: View {
                     if let smallImage {
                         Image(uiImage: smallImage).resizable().scaledToFill()
                             .frame(width: size.width + 100, height: size.height + 100)
-                            .blur(radius: 38).clipped()
+                            .blur(radius: 22).clipped()
                     }
                 } else if let key, store.canOpen(key) {
                     NotebookImmersiveBackdrop(page: store.displayPage(key), theme: store.notebook.theme, store: store, viewport: size)
@@ -510,21 +661,25 @@ private struct PetHomeAtmosphere: View {
                         fullPage: true, playBackground: false, playForeground: false)
                         .frame(width: 180, height: 180 * size.height / max(1, size.width))
                         .scaleEffect(size.width / 180 + 0.30)
-                        .blur(radius: 36)
+                        .blur(radius: 20)
                 }
-                LinearGradient(colors: [.black.opacity(0.11), .black.opacity(0.48)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(colors: [.black.opacity(0.13), .black.opacity(0.30)], startPoint: .top, endPoint: .bottom)
             }
         }.frame(width: size.width, height: size.height).clipped()
             .allowsHitTesting(false)
             .task(id: pet?.rawValue) {
-                guard let pet, !reduceTransparency,
-                      let image = UIImage(named: "moments-pet-home-" + pet.rawValue) ?? UIImage(named: pet.posterName) else { return }
+                guard let pet, !reduceTransparency else { return }
+                let cacheKey = pet.rawValue as NSString
+                if let hit = Self.thumbnails.object(forKey: cacheKey) { smallImage = hit; return }
+                guard let image = UIImage(named: "moments-pet-home-" + pet.rawValue) ?? UIImage(named: pet.posterName) else { return }
                 let scale = min(1, 240 / max(1, image.size.width))
                 let thumbnailSize = CGSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale))
                 let format = UIGraphicsImageRendererFormat(); format.scale = 1
-                smallImage = UIGraphicsImageRenderer(size: thumbnailSize, format: format).image { _ in
+                let thumbnail = UIGraphicsImageRenderer(size: thumbnailSize, format: format).image { _ in
                     image.draw(in: CGRect(origin: .zero, size: thumbnailSize))
                 }
+                Self.thumbnails.setObject(thumbnail, forKey: cacheKey)
+                smallImage = thumbnail
             }
     }
 }
@@ -541,14 +696,38 @@ struct PetHomeGlassSurface: ViewModifier {
             if reduced {
                 shape.fill(dark ? Color(red: 0.20, green: 0.26, blue: 0.29) : Color(uiColor: .systemBackground))
             } else {
-                shape.fill(dark ? Material.ultraThin : Material.thin)
-                    .overlay { shape.fill(dark ? Color.black.opacity(0.08) : Color.white.opacity(0.08)) }
+                shape.fill(.ultraThinMaterial)
+                    .overlay { shape.fill(dark ? Color.white.opacity(0.025) : Color.white.opacity(0.04)) }
                     .overlay {
                         shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.51), .white.opacity(0.10), .white.opacity(0.22)],
-                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.8)
+                            startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.1)
                     }
+                    .overlay { shape.strokeBorder(.white.opacity(0.08), lineWidth: 4).blur(radius: 1.5).clipShape(shape) }
                     .shadow(color: .black.opacity(0.09), radius: 13, x: 0, y: 7)
             }
         }
+    }
+}
+
+/// Ambient colors are derived from the current paper, not the global home theme.
+/// Static decorative layer; the page and all editable state remain unchanged.
+@MainActor
+struct PetNotebookAmbient: View {
+    let page: PersonalPage
+    let theme: PaperTheme
+    let store: PersonalStore
+    let size: CGSize
+    @Environment(\.accessibilityReduceTransparency) private var reduced
+    var body: some View {
+        ZStack {
+            if reduced { Color(white: 0.19) }
+            else {
+                NotebookImmersiveBackdrop(page: page, theme: theme, store: store, viewport: size)
+                    .scaleEffect(1.20).blur(radius: 22)
+                LinearGradient(colors: [.black.opacity(0.18), .black.opacity(0.48)],
+                    startPoint: .top, endPoint: .bottom)
+            }
+        }.frame(width: size.width, height: size.height).clipped()
+            .allowsHitTesting(false).accessibilityHidden(true)
     }
 }
