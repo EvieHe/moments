@@ -633,6 +633,8 @@ struct PersonalRoot: View {
     @EditorHeapState private var activeCropResizeHandle:PhotoCrop.Handle? = nil
     @State private var tab: Tab = .time
     @State private var immersivePetDemo = true
+    @State private var immersiveHomeSelection = "pet-adventure"
+    @State private var immersiveShelfOpen = false
     @State private var activeBook: NotebookRef?
     @State private var bookDensity = 1
     @State private var bookFocusRequest: NotebookFocusRequest?
@@ -1115,9 +1117,24 @@ struct PersonalRoot: View {
     private var startupHomeColumn: AnyView {
         if immersivePetDemo && store.openingError == nil && activeBook == nil {
             return AnyView(PetImmersiveHome(store:store,
-                calendar:{ calendar(target:false) },stickers:{ home },
+                calendar:{ immersiveCalendarPanel },stickers:{ home },
                 selectCalendar:{ tab = .time },selectStickers:{ tab = .library },
-                create:{ beginGlobalCapture() },settings:{ settings = true },
+                create:{ pet in beginCreation(.global,day:PersonalDay.today,initialPet:pet) },
+                edit:{ key in
+                    tab = .time
+                    open(key,edit:true,fromImmersiveHome:true)
+                },
+                newNotebook:{ requestNewNotebook() },
+                openNotebook:{ ref in enterBook(ref) },
+                explicitCover:{ ref in
+                    guard let appearance=store.notebook.notebookCoverAppearances?[ref.id],
+                          appearance.source != .automatic else { return nil }
+                    return AnyView(NotebookMaterialCover(appearance:appearance,name:store.bookName(ref),store:store))
+                },
+                changeCover:{ ref in coverAppearanceRef=ref },
+                selection:$immersiveHomeSelection,shelfOpen:$immersiveShelfOpen,
+                externalPresentation:newPageImport != nil || bookCreation || settings || coverAppearanceRef != nil,
+                settings:{ settings = true },
                 legacyHome:{ tab = .time; immersivePetDemo = false }))
         }
         return AnyView(ZStack(alignment:.bottom) {
@@ -1131,6 +1148,17 @@ struct PersonalRoot: View {
                 .modifier(HomeDirectionalDock(motion:homeScrollMotion,enabled:tab == .time && homeMotionEnabled && capture.held == nil))
                 .modifier(NotebookShelfPresentation(motion:shelfMotion,active:homeNotebookFlight != nil,settled:notebookEnvironmentProgress,role:.dock))
         }.frame(maxWidth:.infinity,maxHeight:.infinity))
+    }
+
+    private var immersiveCalendarPanel: AnyView {
+        AnyView(ScrollView {
+            VStack(spacing: 20) {
+                StartupDeferredView { calendarMonthPager }
+                    .padding(12).modifier(PetHomeGlassSurface(radius: 25, dark: false))
+                StartupDeferredView { AnyView(dailyBanner) }
+                    .padding(12).modifier(PetHomeGlassSurface(radius: 25, dark: false))
+            }.padding(.horizontal, 12).padding(.bottom, 20)
+        }.scrollIndicators(.hidden))
     }
 
     private var startupHomeRoute: AnyView {
@@ -1412,7 +1440,7 @@ struct PersonalRoot: View {
                         currentCover=targetBrowseBook==nil ? nil : day
                     }
                 }
-                if !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
+                if !fromImmersiveHome && !returnToSearch && (activeBook != nil || (PageRef.isCustom(day) && tab == .time)) {
                     activeBook = store.bookRef(day); currentCover = day
                 }
                 if paperViewDay != day { paperZoom = 1; paperViewDay = day; boardReserve = nil }
@@ -3324,6 +3352,10 @@ struct PersonalRoot: View {
 
     private func homeDateCellFill(_ day: String, target: Bool, hovering: Bool, appearance: HomeAppearance, palette:SpacePalette?) -> Color {
         if target { return hovering ? theme.tint.opacity(0.65) : calendarTile }
+        if immersivePetDemo && activeBook == nil && capture.route == .home {
+            if reduceTransparency { return dailyDay == day ? theme.tint.opacity(0.75) : .white }
+            return .white.opacity(dailyDay == day ? 0.64 : 0.19)
+        }
         if dailyDay == day {
             if appearance.source == .original && palette == nil { return .white.opacity(reduceTransparency ? 1:0.65) }
             return (palette?.tint.color ?? theme.tint).opacity(0.75)
@@ -4083,7 +4115,8 @@ struct PersonalRoot: View {
                 Picker("Paper", selection: $newBookFinish) {
                     ForEach(PaperFinish.allCases, id: \.self) { Text(MomentL10n.text($0.rawValue)).tag($0) }
                 }
-            }.navigationTitle("New notebook").navigationBarTitleDisplayMode(.inline)
+            }.scrollContentBackground(immersivePetDemo && activeBook == nil ? .hidden : .automatic)
+                .navigationTitle("New notebook").navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { bookCreation = false } }
                     ToolbarItem(placement: .confirmationAction) {
@@ -4098,6 +4131,11 @@ struct PersonalRoot: View {
                     }
                 }
         }.presentationDetents([.large])
+            .presentationBackground {
+                if immersivePetDemo && activeBook == nil {
+                    Rectangle().fill(.regularMaterial).ignoresSafeArea()
+                } else { Color(uiColor:.systemBackground).ignoresSafeArea() }
+            }
     }
 
     private var bookJumpSheet: some View {
@@ -12940,7 +12978,7 @@ struct PersonalRoot: View {
         if let flight=coverFlight {animateCoverFlight(flight.id,to:1)}
     }
 
-    private func open(_ day: String, edit: Bool = true, rememberImmediately:Bool=true) {
+    private func open(_ day: String, edit: Bool = true, rememberImmediately:Bool=true, fromImmersiveHome:Bool=false) {
         guard store.canOpen(day) else { show(MomentL10n.text("This page is unavailable.")); return }
         resetReaderTurn()
         let continuingNotebookReader = !edit && notebookReaderSession && activeBook == store.bookRef(day)
@@ -13169,14 +13207,14 @@ struct PersonalRoot: View {
     }
 
     private func beginCreation(_ entry:JournalCreationEntry,day:String,preferred:NotebookRef?=nil,scope:UUID?=nil,reuse:[String]=[],
-                               dailyRecords:[DailyStickerRecord]=[],month:JournalCreationMonth?=nil) {
+                               dailyRecords:[DailyStickerRecord]=[],month:JournalCreationMonth?=nil,initialPet:PetLifeTemplate?=nil) {
         guard capture.route == .home,canBeginCreation,
               !camera,!gallery,!cameraPermissionInFlight,!loadingPhoto,batchTask==nil,dailyDraft==nil,
               PersonalDay.date(day) != nil,day<=PersonalDay.today || entry == .dailyWork else{return}
         closeLibraryMenu();librarySearchFocused=false
         libraryImportTarget=nil;replacementID=nil;picker=[];pickerDay=nil;globalCaptureDay=nil
         batchImportMessage=nil
-        newPageImport=JournalImportRequest(day:day,preferred:preferred,collectionScope:scope,creation:entry,reuseIDs:reuse,dailyRecords:dailyRecords,month:month)
+        newPageImport=JournalImportRequest(day:day,preferred:preferred,collectionScope:scope,creation:entry,reuseIDs:reuse,dailyRecords:dailyRecords,month:month,initialPet:initialPet,immersiveGlass:immersivePetDemo && activeBook == nil)
     }
 
     private func beginDailyStickerCapture(_ day:String) {

@@ -98,6 +98,8 @@ struct JournalImportRequest:Identifiable {
     var reuseIDs:[String]=[]
     var dailyRecords:[DailyStickerRecord]=[]
     var month:JournalCreationMonth?=nil
+    var initialPet:PetLifeTemplate?=nil
+    var immersiveGlass=false
 }
 
 struct JournalImportedPage {
@@ -429,7 +431,7 @@ struct JournalNewPageImportFlow:View {
         if inCreation && !reduceTransparency {
             let tone=store.notebook.spacePalette?.control.color ?? store.notebook.theme.tint
             Rectangle().fill(.ultraThinMaterial)
-                .overlay(tone.opacity(0.07))
+                .overlay(tone.opacity(request.immersiveGlass ? 0.035 : 0.07))
                 .overlay(alignment:.top) {
                     LinearGradient(colors:[Color.white.opacity(0.32),.clear],startPoint:.top,endPoint:.bottom)
                         .frame(height:1).allowsHitTesting(false)
@@ -752,6 +754,11 @@ struct JournalNewPageImportFlow:View {
                 freezeTargetRatio()
                 if request.creation == .reuse {stickerIDs=request.reuseIDs}
                 freezeReferencesIfNeeded()
+                if let pet=request.initialPet, let preset=MomentTemplate.gallery().first(where:{$0.petLife == pet}) {
+                    recipe=preset;purpose = .template
+                    creationScreens=[.entry,.journal,.templatePreview]
+                    return
+                }
                 switch request.creation {
                 case .journal:creationScreens=[.entry]
                 case .reuse:creationScreens=[.styles];stickerIDs=request.reuseIDs;syncTemplatePickOrder();refreshStylePreview()
