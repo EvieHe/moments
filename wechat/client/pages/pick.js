@@ -87,8 +87,9 @@ module.exports={
  examples(){const t=S.current(this.s);this.sampleMode=true;this.chosen=S.orderFor(t).map(i=>t.keys[i]);this.grid()},
  album(){return this.importFiles()},
  videos(){return this.importFiles({videoOnly:true})},
+ gifs(){return this.importFiles({gifOnly:true})},
  files(){return this.importFiles({fromFiles:true})},
- async importFiles({fromFiles=false,videoOnly=false}={}){
+ async importFiles({fromFiles=false,videoOnly=false,gifOnly=false}={}){
   if(this.processing)return
   const room=30
   const previousReview=this.review?.slice(),previousChosen=this.chosen.slice(),previousStickerBrowse=this.stickerBrowse
@@ -100,7 +101,7 @@ module.exports={
    // chooser handles authorization; a separate simulated privacy call can
    // fail before the picker is even invoked and obscures the real API error.
    const A=require('../media/album')
-   const result=await (fromFiles?A.chooseFiles(M,room,this.data.stick):A.choose(M,room,this.data.stick,videoOnly))
+   const result=await (fromFiles?A.chooseFiles(M,room,this.data.stick):A.choose(M,room,this.data.stick,videoOnly,gifOnly))
    phase='import'
    if(tk!==this.ticket)return
    const files=result.tempFiles||[],added=[],errors=[]
@@ -108,7 +109,7 @@ module.exports={
    for(const [i,f] of files.entries()){
     if(tk!==this.ticket)return
     this.setData({title:'导入中 · '+(i+1)+'/'+files.length})
-    try{const a=await M.ingest(f,L.key(),()=>tk===this.ticket&&!this.dead,videoOnly);if(tk!==this.ticket)return;const saved=L.own(a);S.append(this.s,[saved]);added.push(saved);this.checkpoint?.()}
+    try{const a=await M.ingest(f,L.key(),()=>tk===this.ticket&&!this.dead,videoOnly,gifOnly);if(tk!==this.ticket)return;const saved=L.own(a);S.append(this.s,[saved]);added.push(saved);this.checkpoint?.()}
     catch(e){errors.push(e.message||'素材未读取')}
    }
    if(tk!==this.ticket)return
@@ -117,9 +118,10 @@ module.exports={
     this.grid()
     const fallback=await M.call('showModal',{title:'未取得动图原件',content:'微信返回的不是 GIF 原件。可从聊天中选择原始 GIF 文件。',confirmText:'选文件',cancelText:'取消'})
     if(tk!==this.ticket)return
-    if(fallback.confirm){this.processing=false;return this.importFiles({fromFiles:true})}
+    if(fallback.confirm){this.processing=false;return this.importFiles({fromFiles:true,gifOnly})}
     return
    }
+   const clipped=added.some(a=>a.motion==='video'&&a.duration>5.2)
    if(added.length&&this.sampleMode){this.sampleMode=false;this.chosen=[]}
    if(added.length&&this.data.stick){
     this.processing=false;this.stickerBrowse=false;this.sampleMode=false
@@ -127,8 +129,8 @@ module.exports={
     this.review=null;this.chosen=this.chosen.filter(k=>this.s.assets[k]);
    }
    this.chosen=[...new Set([...this.chosen,...added.map(x=>x.key)])].slice(0,this.data.limit)
-   if(added.length&&this.data.limit===1){this.chosen=[added[0].key];this.processing=false;return this.accept()}
-   this.grid()
+   if(added.length&&this.data.limit===1){this.chosen=[added[0].key];this.processing=false;await this.accept();if(clipped&&this.ticket===tk+2)this.toast('长视频取前约 5 秒 · 静音循环');return}
+   this.grid();if(clipped)this.toast('长视频取前约 5 秒 · 静音循环')
   }catch(e){
    const A=require('../media/album')
    if(!A.cancelled(e)&&tk===this.ticket){
@@ -179,7 +181,6 @@ module.exports={
    if(!this.data.editing){S.apply(this.s,w);this.checkpoint?.(w.id)}
    r.w=w;r.media=media
    this.close()
-   this.refreshMotion?.(r,this.s,w)
    if(!this.data.editing){this.checkReady();this.toast('已填充',true)}
   }catch(e){if(tk===this.ticket)this.toast(e.message)}
   finally{if(tk===this.ticket)this.processing=false}

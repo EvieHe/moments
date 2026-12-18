@@ -51,7 +51,7 @@ function alpha(c){
 }
 function source(s,k){return s.assets[k]?.proxy||art.thumbnails[k]||paths[k]}
 function originalSource(s,k){return s.assets[k]?.path||paths[k]}
-function ingest(entry,key,active,videoOnly=false){return motion.ingest(entry,key,module.exports,active,videoOnly)}
+function ingest(entry,key,active,videoOnly=false,gifOnly=false){return motion.ingest(entry,key,module.exports,active,videoOnly,gifOnly)}
 async function still(path,key){
  const info=await call('getImageInfo',{src:path})
  const c=canvas(...scale(info.width,info.height,640));let i
@@ -138,6 +138,7 @@ function makeStore(){
    }
   }
   return {glyphs,issues,image:k=>ready[k],sticker:k=>builtIn.has(k)||s.assets[k]?.sticker,sample(k,ms){
+   if(ms===null)return {image:ready[k]}
    const t=line.at(k,ms)
    if(clips[k]&&t!==null)return clips[k].sample(t)
    return {image:ready[k]}

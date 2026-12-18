@@ -34,8 +34,8 @@ module.exports = function createStudio(){return {
   try{L.save(own)}catch{this.toast('草稿未保存，请检查微信存储空间')}
  },
  ...require('./surfaces'),
- onHide(){this.checkpoint();this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
- onShow(){this.hidden=false;if(this.rows){if(this.incoming&&this.data.inbox)this.refreshRemote();else this.play();this.poll(0)}},
+ onHide(){this.checkpoint();this.drag=null;this.hidden=true;this.stop();this.store.cancelMotion?.();if(this.data.inbox&&this.incoming)this.clearRemote()},
+ onShow(){this.hidden=false;if(this.rows){if(this.incoming&&this.data.inbox)this.refreshRemote();else {this.play();const r=this.center();if(r?.w&&this.motionReady!==r.w&&!this.data.picker&&!this.data.editing)this.refreshMotion(r,this.s,r.w)}this.poll(0)}},
  onUnload(){this.checkpoint();this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);clearTimeout(this.previewTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
  onResize(){if(this.rows){this.measure();if(this.screenViewport()&&!this.data.worksEmpty)this.paint();this.arrange();if(this.screenViewport()&&!this.data.worksEmpty&&!this.data.editing)this.refreshSides()}},
  sync(){
@@ -60,6 +60,7 @@ module.exports = function createStudio(){return {
   }
   this.setData({sheet:'',picker:false,mark:'',hint:'',tiles:[]})
   this.arrange(0,310);if(wasPicker&&!this.exporting&&this.center()?.media)this.paint();this.play()
+  if(wasPicker&&!cancelledExport&&!this.exporting){const r=this.center();if(r?.w&&this.motionReady!==r.w&&!this.data.editing)this.refreshMotion(r,this.s,r.w)}
   if(cancelledExport){const r=this.center();this.refreshMotion(r,this.s,r?.w);if(!wasPublishing)this.toast('已保存到我的作品 · 已取消导出')}
  },
  menu(title,items,hint=''){

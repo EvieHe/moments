@@ -56,7 +56,7 @@ module.exports={
  },
  center(){return this.rows.find(r=>!r.d)},
  async build(intro=false,direction=0){
-  this.stop();this.sway=0;this.store.cancelMotion?.()
+  this.stop();this.sway=0;this.motionMs=0;this.store.cancelMotion?.()
   const epoch=++this.epoch
   this.busy=true
   const s=this.s
@@ -113,10 +113,13 @@ module.exports={
  },
  refreshMotion(r,s,w,epoch=this.epoch){
   if(!w||!w.p.some(p=>s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat'))return
-  const valid=()=>!this.dead&&epoch===this.epoch&&r===this.center()&&r.w===w&&s===this.s
+  const valid=()=>!this.dead&&!this.hidden&&epoch===this.epoch&&r===this.center()&&r.w===w&&s===this.s
+  if(this.hidden||this.exporting)return
+  this.motionReady=null
   this.motionTask=this.store.prepare(r.cv,s,w,false,true,()=>valid()&&!this.exporting).then(media=>{
    if(!valid())return
    r.media=media
+   this.motionReady=media.issues?.length?null:w
    if(media.issues?.length)this.toast(media.issues.length+' 个动态素材暂无法播放，显示封面；动态导出需重试')
    if(!this.data.picker&&!this.data.editing)this.play()
   }).catch(()=>{if(valid()&&!this.exporting)this.toast('动态素材暂无法播放，显示封面')})
@@ -140,14 +143,14 @@ module.exports={
   const r=this.center()
   if(!r?.media||this.data.worksEmpty||this.data.remoteMode||this.hidden||this.data.picker||this.data.remote||this.exporting)return
   if(this.s.paused||this.data.editing){this.paint();return}
-  const begin=Date.now(),loop=r.w.id<6||r.w.id===7||r.w.p.some(p=>this.s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat')
+  const begin=Date.now()-(intro?0:this.motionMs||0),loop=r.w.id<6||r.w.id===7||r.w.p.some(p=>this.s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat')
   let previous=-100
   this.rafCanvas=r.cv.requestAnimationFrame&&r.cv.cancelAnimationFrame?r.cv:null
   const tick=()=>{
    if(this.hidden||this.dead||this.exporting||this.data.broken)return
    const t=Date.now()-begin
    if(!this.drag&&t-previous>=38){this.sway=(this.sway||0)*.72;if(Math.abs(this.sway)<.05)this.sway=0;this.motionMs=t;this.paint(r,t,false,intro);previous=t}
-   if(t<1950||loop)this.raf=this.rafCanvas?r.cv.requestAnimationFrame(tick):setTimeout(tick,40)
+   if(intro&&t<1950||loop)this.raf=this.rafCanvas?r.cv.requestAnimationFrame(tick):setTimeout(tick,40)
   }
   tick()
  },

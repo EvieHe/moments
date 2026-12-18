@@ -9,7 +9,7 @@ function message(e){
  const n=e?.errCode??e?.errno
  return '相册读取失败 · I4'+(Number.isInteger(n)?'-'+n:'')
 }
-async function choose(M,room,sticker,videoOnly=false){
+async function choose(M,room,sticker,videoOnly=false,gifOnly=false){
  // iOS implementations can reject count > 9. Keep batches portable;
  // the session pool accepts up to 30 through repeated ordered imports.
  const count=Math.min(9,room)
@@ -18,7 +18,7 @@ async function choose(M,room,sticker,videoOnly=false){
   const r=await M.call('chooseImage',{count,sourceType:['album'],sizeType:['original']})
   return {tempFiles:r.tempFilePaths.map((tempFilePath,i)=>({tempFilePath,fileType:'image',size:r.tempFiles?.[i]?.size}))}
  }
- return M.call('chooseMedia',{count,mediaType:sticker?['image']:videoOnly?['video']:['image','video'],sourceType:['album'],sizeType:['original']})
+ return M.call('chooseMedia',{count,mediaType:sticker||gifOnly?['image']:videoOnly?['video']:['image','video'],sourceType:['album'],sizeType:['original']})
 }
 // wx.chooseMedia/chooseImage are privacy-protected APIs themselves. With no
 // custom authorization callback registered, WeChat owns the consent dialog.

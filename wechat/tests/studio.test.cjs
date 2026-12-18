@@ -332,3 +332,70 @@ test('standard three-second video: picker → animated composition → fullscree
  const meta=await sharp(exported,{animated:true}).metadata()
  assert.equal(meta.width,720);assert.equal(meta.pageHeight,1280);assert(meta.pages>=50)
 })
+
+test('explicit GIF chooser catches anonymous flattened photo, then imports authentic file; fullscreen and reopen keep the animation',async t=>{
+ storage.clear()
+ const p=require('../client/pages/createStudio')()
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
+ const previous={chooseMedia:wx.chooseMedia,chooseMessageFile:wx.chooseMessageFile,showModal:wx.showModal}
+ t.after(()=>Object.assign(wx,previous))
+ const image='client'+require('../client/core/paths').x35
+ wx.chooseMedia=({success,mediaType})=>{assert.deepEqual(mediaType,['image']);success({tempFiles:[{tempFilePath:image,fileType:'image'}]})}
+ wx.showModal=({success,title})=>{assert.equal(title,'未取得动图原件');success({confirm:true})}
+ wx.chooseMessageFile=({success})=>success({tempFiles:[{path:'client/art/sampleGif.gif',name:'sampleGif.gif',size:95557}]})
+ await p.build();p.pick();await p.gifs();await p.motionTask
+ const r=p.center(),k=r.w.p[0].k,m=r.media
+ assert.equal(p.s.assets[k].motion,'gif');assert.equal(p.s.pool.length,1)
+ assert.deepEqual(m.issues,[]);assert.notDeepEqual(m.sample(k,0).rect,m.sample(k,650).rect)
+ p.motionMs=650;p.expand();assert(p.data.full);assert(p.motionMs>=650)
+ p.onHide();assert.equal(p.raf,null);p.onShow();assert(p.motionMs>=650)
+ p.expand()
+ const share=wx.showShareImageMenu;t.after(()=>wx.showShareImageMenu=share)
+ let sent
+ wx.showShareImageMenu=({path,success})=>{sent=path;success()}
+ p.mountExport=async()=>{p.output=cv(1,1)}
+ await p.save('gif');assert(sent);assert.equal(p.data.sheet,'');assert.equal(p.exporting,false)
+ const meta=await sharp(sent,{animated:true}).metadata()
+ assert.equal(meta.width,720);assert.equal(meta.pageHeight,1280);assert(meta.pages>1)
+ await p.openWorks();await p.motionTask;assert(p.data.full);assert(p.data.worksMode)
+ assert.notDeepEqual(p.center().media.sample(k,0).rect,p.center().media.sample(k,650).rect)
+})
+
+test('mixed GIF and real MP4 → independent sample pixels → fullscreen → save MP4 via native recorder callback and album adapter',async t=>{
+ storage.clear()
+ const p=require('../client/pages/createStudio')()
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
+ const names=['chooseMedia','createVideoDecoder','getVideoInfo','createMediaRecorder','requirePrivacyAuthorize','saveVideoToPhotosAlbum']
+ const previous=Object.fromEntries(names.map(n=>[n,wx[n]]));t.after(()=>Object.assign(wx,previous))
+ const file=dir+'/mixed-input.mp4',out=dir+'/mixed-result.mp4',exec=require('node:child_process').execFileSync
+ exec('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=size=96x64:rate=15','-t','2','-c:v','libx264','-threads','1','-pix_fmt','yuv420p',file])
+ const pixels=exec('ffmpeg',['-v','error','-i',file,'-f','rawvideo','-pix_fmt','rgba','pipe:1'])
+ wx.chooseMedia=({success})=>success({tempFiles:[{tempFilePath:'client/art/sampleGif.gif',fileType:'image',size:95557},{tempFilePath:file,fileType:'video',size:fs.statSync(file).size}]})
+ wx.getVideoInfo=({src,success})=>success(src===out?JSON.parse(exec('ffprobe',['-v','error','-show_streams','-of','json',src])).streams[0]:{duration:2,width:96,height:64,orientation:'up'})
+ wx.createVideoDecoder=()=>{let i=0,ended;return {on(n,f){if(n==='ended')ended=f},start:async()=>{},stop:async()=>{},remove(){},getFrameData(){if(i===30){ended?.();return null};const size=96*64*4;const r={width:96,height:64,pkPts:i*1000/15,data:Uint8Array.from(pixels.subarray(i*size,(i+1)*size)).buffer};i++;return r}}}
+ await p.build();S.focus(p.s,1);await p.build();p.pick();await p.album();await p.accept();await p.motionTask
+ const r=p.center(),[g,v]=p.s.pool
+ assert.equal(p.s.assets[g].motion,'gif');assert.equal(p.s.assets[v].motion,'video');assert.deepEqual(r.media.issues,[])
+ function sample(k,ms){const f=r.media.sample(k,ms);return Buffer.from(f.image.getContext('2d').getImageData(...f.rect).data)}
+ assert.notDeepEqual(sample(g,0),sample(g,700));assert.notDeepEqual(sample(v,0),sample(v,700))
+ p.expand();assert(p.data.full);p.paint(r,700,false);p.expand()
+ let pending,worker,count=0,saved
+ const gl=new Proxy({NO_ERROR:0,getError:()=>0,texImage2D(...a){pending=Buffer.from(a.at(-1))}},{get:(o,k)=>o[k]??(()=>true)})
+ p.mountExport=async()=>{p.output=cv(1,1);p.encoder={getContext:()=>gl}}
+ wx.createMediaRecorder=(canvas,conf)=>{
+  assert.equal(conf.videoBitsPerSecond,3000);assert.equal(conf.width,720);assert.equal(conf.height,1280)
+  const events={}
+  return {on(k,f){events[k]=f},start(){worker=require('node:child_process').spawn('ffmpeg',['-v','error','-f','rawvideo','-pix_fmt','rgba','-s','720x1280','-r',String(conf.fps),'-i','pipe:0','-c:v','libx264','-threads','2','-preset','veryfast','-pix_fmt','yuv420p',out]);events.start();return Promise.resolve()},
+   requestFrame(cb){return new Promise((resolve,reject)=>{pending=null;cb();assert.equal(pending.length,720*1280*4);count++;worker.stdin.write(pending,e=>e?reject(e):resolve())})},
+   async stop(){worker.stdin.end();const [code]=await require('node:events').once(worker,'close');if(code)events.error();else events.stop({tempFilePath:out})}}
+ }
+ wx.requirePrivacyAuthorize=({success})=>success()
+ wx.saveVideoToPhotosAlbum=({filePath,success})=>{saved=filePath;success()}
+ p.downloads();assert.equal(p.data.format,'mp4');await p.confirmSave()
+ assert.equal(saved,out);assert.equal(count,80);assert.equal(p.data.sheet,'');assert(!p.exporting)
+ const frames=exec('ffmpeg',['-v','error','-i',out,'-vf','scale=72:128','-pix_fmt','rgba','-f','rawvideo','pipe:1'],{maxBuffer:5e6})
+ const size=72*128*4;assert.equal(frames.length,size*80);assert.notDeepEqual(frames.subarray(0,size),frames.subarray(14*size,15*size))
+ const stored=require('../client/core/library').restore().state;assert.equal(stored.works.length,1);assert.equal(stored.assets[g].motion,'gif');assert.equal(stored.assets[v].motion,'video')
+})

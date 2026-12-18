@@ -66,7 +66,7 @@ function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels,screen=fa
  }
  function slot(j,a,shape='rect',background=false){
  let p=w.p[j],k=p?.k;if(!k)return;
- const frame=media.sample(k,still?0:ms,j,w)
+ const frame=media.sample(k,still?null:ms,j,w)
  const asset=frame.image
  let W=frame.width||asset?.videoWidth||asset?.naturalWidth||asset?.width,L=frame.height||asset?.videoHeight||asset?.naturalHeight||asset?.height;
  if(!W)return;

@@ -40,7 +40,25 @@ function timed(start,ms=12000){
   start(x=>{clearTimeout(timer);ok(x)},e=>{clearTimeout(timer);no(e)})
  })
 }
-function event(rec,name,fn){return timed((ok,no)=>{rec.on(name,ok);rec.on('error',()=>no(Error('系统录制失败')));fn()})}
+function event(rec,name,fn){return timed((ok,no)=>{
+ rec.on(name,ok)
+ try{rec.on('error',()=>no(Error('系统录制失败')))}catch{}
+ try{const result=fn();result?.then?.(v=>{if(name==='start'||v?.tempFilePath)ok(v)},no)}catch(e){no(e)}
+})}
+// Native requestFrame calls back when it is ready for drawing, then encodes
+// that frame. Await its Promise as well, not merely the callback invocation.
+function requestFrame(rec,render){
+ return timed((ok,no)=>{
+  let result,called=false,finished=false,returned=false
+  const complete=()=>{if(called&&returned&&finished)ok()}
+  try{
+   result=rec.requestFrame(()=>{try{render();called=true;complete()}catch(e){no(e)}})
+   returned=true
+   if(result&&typeof result.then==='function')result.then(()=>{finished=true;complete()},no)
+   else{finished=true;complete()}
+  }catch(e){no(e)}
+ })
+}
 async function output(page,w,type,progress,active){
  const c=page.output,video=type==='mp4',gif=type==='gif'
  const width=gif||video?720:1080,height=width*16/9
@@ -62,15 +80,20 @@ async function output(page,w,type,progress,active){
    if(!wx.createMediaRecorder||!page.encoder)throw Error('当前微信暂不支持视频录制')
    page.encoder.width=width;page.encoder.height=height
    gl=blit(page.encoder)
-   rec=wx.createMediaRecorder(page.encoder,{fps,videoBitsPerSecond:5400000,duration:120})
+   rec=wx.createMediaRecorder(page.encoder,{fps,width,height,videoBitsPerSecond:3000,duration:120})
    await T.wait(event(rec,'start',()=>rec.start()),12000,'启动录制',active);started=true
   }else g=encoder(width,height)
   for(let i=0;i<total;i++){
    check()
-   draw(c,w,media,i*delay,false,-1,false)
-   const pixels=c.getContext('2d').getImageData(0,0,width,height).data
-   if(gif)g.add(pixels,delay)
-   else{gl.frame(pixels);await T.wait(timed(ok=>rec.requestFrame(ok)),12000,'写入视频帧',active)}
+   const render=()=>{
+    check()
+    draw(c,w,media,i*delay,false,-1,false)
+    const pixels=c.getContext('2d').getImageData(0,0,width,height).data
+    if(gif)g.add(pixels,delay)
+    else gl.frame(pixels)
+   }
+   if(gif)render()
+   else await T.wait(requestFrame(rec,render),12000,'写入视频帧',active)
    progress(10+Math.round((i+1)/total*75),'逐帧渲染')
    await new Promise(r=>setTimeout(r,0))
   }
@@ -86,8 +109,8 @@ async function output(page,w,type,progress,active){
   if(info.width!==width||info.height!==height||Math.abs(info.duration-total/fps)>.6)throw Error('视频尺寸或时长不符')
   return result.tempFilePath
  }finally{
-  if(started)try{rec.stop()}catch{}
-  try{rec?.destroy?.()}catch{}
+  if(started)try{await T.wait(Promise.resolve(rec.stop()),1000,'停止录制')}catch{}
+  try{await T.wait(Promise.resolve(rec?.destroy?.()),1000,'释放录制')}catch{}
   gl?.close()
  }
 }

@@ -21,12 +21,12 @@ function rgba(c,data){
 }
 // Only the public media-selector fields and the supplied file itself matter.
 // Never try to find a hidden movie inside an ordinary photo or match files.
-async function ingest(entry,key,M,active,videoOnly=false){
+async function ingest(entry,key,M,active,videoOnly=false,gifOnly=false){
  T.check(active)
  const path=entry.tempFilePath||entry.path
  const kind=detect(await file(path,0,32));T.check(active)
  if(kind==='animated-webp')fail('暂不支持动态 WebP，请使用 GIF 或视频')
- if(kind!=='gif'&&(/\.gif$/i.test(entry.name||path)||entry.fileType==='gif'))fail('未取得 GIF 原件，请从文件导入')
+ if(kind!=='gif'&&(gifOnly||/\.gif$/i.test(entry.name||path)||entry.fileType==='gif'))fail('未取得 GIF 原件，请从文件导入')
  const isVideo=kind==='video'||entry.fileType==='video'
  if(videoOnly&&(!isVideo||kind==='gif'))fail('未取得视频，可将实况照片先存储为视频')
  if(kind==='gif'){
@@ -42,7 +42,10 @@ async function ingest(entry,key,M,active,videoOnly=false){
    if(++n%2===0)await sleep(0)
   }
   if(!poster)fail('GIF 无可见画面')
-  const proxy=await T.wait(M.tmp(c,sticker?'png':'jpg'),8000,'生成封面',active)
+  if(gifOnly&&n<2)fail('所选 GIF 没有运动帧')
+  const fScale=Math.min(1,640/Math.max(c.width,c.height)),posterCanvas=fScale===1?c:off(Math.max(1,Math.round(c.width*fScale)),Math.max(1,Math.round(c.height*fScale)))
+  if(posterCanvas!==c)posterCanvas.getContext('2d').drawImage(c,0,0,posterCanvas.width,posterCanvas.height)
+  const proxy=await T.wait(M.tmp(posterCanvas,sticker?'png':'jpg'),8000,'生成封面',active)
   return n<2?{key,path,proxy,sticker}:{key,path,proxy,sticker,motion:'gif',tag:'GIF',duration:duration/1000}
  }
  if(isVideo){
@@ -56,9 +59,13 @@ async function ingest(entry,key,M,active,videoOnly=false){
  }
  return T.wait(M.still(path,key),15000,'读取照片',active)
 }
-function atlas(w,h,count,limit){
- const f=Math.min(1,limit/Math.max(w,h)),width=Math.max(1,Math.round(w*f)),height=Math.max(1,Math.round(h*f))
- const cols=Math.ceil(Math.sqrt(count)),surface=off(width*cols,height*Math.ceil(count/cols))
+function atlas(w,h,count,limit,pixels=0){
+ const cols=Math.ceil(Math.sqrt(count)),rows=Math.ceil(count/cols)
+ // High-quality export can use the same pixel budget more effectively for
+ // short or non-square clips. Keep each atlas inside a 4096px dimension.
+ const f=Math.min(1,limit/Math.max(w,h),4096/(w*cols),4096/(h*rows),pixels?Math.sqrt(pixels/(w*h*cols*rows)):1)
+ const width=Math.max(1,Math.floor(w*f)),height=Math.max(1,Math.floor(h*f))
+ const surface=off(width*cols,height*rows)
  const x=surface.getContext('2d'),frames=[]
  function add(c,end,rot=0){
   const a=frames.length%cols*width,b=Math.floor(frames.length/cols)*height
@@ -72,19 +79,19 @@ function atlas(w,h,count,limit){
   return {image:surface,width,height,rect:(frames.find(f=>t<f.end)||frames[0]).rect}
  }}
 }
-async function gifFrames(a,budget,limit,active){
+async function gifFrames(a,budget,limit,active,pixels=0){
  const buf=await T.wait(file(a.path),8000,'读取动图',active),d=gif.reader(buf,true),c=off(d.width,d.height)
- const frames=atlas(d.width,d.height,budget,limit)
  let next=0,time=0,n=0,f
  // Uniformly bound stored samples even for long, variable-delay inputs.
  const delays=[]
  while((f=d.next())){T.check(active);delays.push(f.delay);time+=f.delay;if(delays.length%12===0)await sleep(0)}
  if(!delays.length)fail('GIF 无画面')
- const replay=gif.reader(buf),step=time/budget
+ const count=Math.min(budget,delays.length),frames=atlas(d.width,d.height,count,limit,pixels)
+ const replay=gif.reader(buf),step=time/count
  let end=0
  while((f=replay.next())){
   T.check(active);end+=f.delay
-  if(next<end&&frames.frames.length<budget){
+  if(next<end&&frames.frames.length<count){
    rgba(c,f.data);frames.add(c,end)
    next=delays.length<=budget?end:Math.ceil(end/step)*step
   }
@@ -93,7 +100,7 @@ async function gifFrames(a,budget,limit,active){
  frames.frames[frames.frames.length-1].end=time
  return frames
 }
-async function videoFrames(a,budget,limit,active){
+async function videoFrames(a,budget,limit,active,pixels=0){
  T.check(active)
  const decoder=wx.createVideoDecoder()
  try{
@@ -107,7 +114,7 @@ async function videoFrames(a,budget,limit,active){
    T.check(active);let f=decoder.getFrameData()
    if(f&&typeof f.then==='function')f=await T.wait(f,1500,'读取视频帧',active)
    if(!f){
-    if(ended||frames&&next>=end-step*.75)break
+    if(ended||frames&&next>=end)break
     await sleep(12);continue
    }
    if(!Number.isFinite(f.pkPts))fail('视频时间戳不可用')
@@ -119,13 +126,13 @@ async function videoFrames(a,budget,limit,active){
    if(!frames){
     if(f.width*f.height>9000000)fail('视频尺寸过大')
     c=off(f.width,f.height)
-    frames=atlas(...(Math.abs(rot)%180?[f.height,f.width]:[f.width,f.height]),budget,limit)
+    frames=atlas(...(Math.abs(rot)%180?[f.height,f.width]:[f.width,f.height]),budget,limit,pixels)
    }
    rgba(c,f.data);next=Math.min(end,(Math.floor(t/step)+1)*step);frames.add(c,next,rot)
    if(frames.frames.length>=budget)break
    await sleep(0)
   }
-  if(!frames||budget>1&&frames.frames.length<2)fail('无法解码运动片段')
+  if(!frames||budget>1&&(frames.frames.length<2||!ended&&next<end&&Date.now()>=deadline))fail('无法完整解码运动片段')
   if(budget>1)frames.frames[frames.frames.length-1].end=Math.min(end,Math.max(next,frames.frames[frames.frames.length-1].end))
   return frames
  }finally{try{await T.wait(decoder.stop(),800,'停止解码')}catch{}try{decoder.remove()}catch{}}
@@ -152,7 +159,8 @@ function profile(n,high=false){
  return {count,side,cells,bytes:4*n*cells*side*side}
 }
 async function prepare(a,n,high=false,active){
- const {count,side}=profile(n,high)
- return a.motion==='gif'?gifFrames(a,count,side,active):videoFrames(a,count,side,active)
+ const {count,side,cells}=profile(n,high)
+ const pixels=high?cells*side*side:0,limit=high?1080:side
+ return a.motion==='gif'?gifFrames(a,count,limit,active,pixels):videoFrames(a,count,limit,active,pixels)
 }
 module.exports={file,detect,ingest,prepare,profile,exportBytes,previewBytes,timeline,videoFrames}

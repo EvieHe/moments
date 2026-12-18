@@ -68,7 +68,7 @@
       <block wx:else><button bindtap="album">继续导入</button><button bindtap="retryPick">重选</button></block>
       <button wx:if="{{selected||review||(limit>1&&tiles.length)}}" class="last" bindtap="clearPick">{{selected?'清空':'全选'}}</button>
     </view>
-    <view wx:if="{{sourceMenu&&!review&&!sampleMode}}" class="row tools sources"><button bindtap="album">相册</button><button wx:if="{{!stick}}" bindtap="videos">视频</button><button bindtap="files">原文件</button></view>
+    <view wx:if="{{sourceMenu&&!review&&!sampleMode}}" class="row tools sources"><button bindtap="gifs">动图</button><button wx:if="{{!stick}}" bindtap="videos">视频</button><button bindtap="files">原文件</button></view>
     <scroll-view scroll-y enhanced class="scroll" style="height:{{gridH}}px">
      <view class="grid">
       <view wx:if="{{addTile}}" class="tile add-tile" bindtap="album"><view><text>＋</text></view></view>

@@ -20,15 +20,15 @@ test('deterministic native recorder orchestration with CPU pixel capture, real F
  const events={}
  global.wx={
   createOffscreenCanvas:({width,height})=>createCanvas(width,height),
-  createMediaRecorder:(canvas,conf)=>({
+  createMediaRecorder:(canvas,conf)=>{assert.equal(conf.videoBitsPerSecond,3000);assert.equal(conf.width,720);assert.equal(conf.height,1280);return ({
    on:(k,f)=>events[k]=f,
    start(){
     worker=spawn('ffmpeg',['-v','error','-f','rawvideo','-pix_fmt','rgba','-s','720x1280','-r',String(conf.fps),'-i','pipe:0','-c:v','libx264','-threads','2','-preset','veryfast','-pix_fmt','yuv420p',file])
     events.start()
    },
-   requestFrame(cb){assert.equal(pending.length,720*1280*4);num++;worker.stdin.write(pending,cb)},
+   requestFrame(cb){return new Promise((resolve,reject)=>{pending=null;cb();assert.equal(pending.length,720*1280*4);num++;worker.stdin.write(pending,e=>e?reject(e):resolve())})},
    async stop(){worker.stdin.end();const [code]=await once(worker,'close');if(code)events.error();else events.stop({tempFilePath:file})}
-  }),
+  })},
   getVideoInfo(o){
    const stream=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-of','json',o.src])).streams[0]
    o.success(stream)
