@@ -46,7 +46,7 @@ test('page controllers: 9+9+9+9 imports into reusable library and 30-slot work, 
  assert.equal(p.s.pool.length,36);assert.equal(p.chosen.length,30)
  await p.accept();await p.build();assert.equal(S.summary(p.s,p.center().w).sample,0)
  S.focus(p.s,1);await p.build();p.pick()
- assert.equal(p.chosen.length,3);p.clearPick()
+ assert.equal(p.chosen.length,0);assert.deepEqual(p.center().w.p.map(x=>x.k),require('../client/core/geometry').templates[1].keys)
  for(const i of [0,1,2])p.choose({currentTarget:{dataset:{i}}})
  await p.accept();await p.build()
  assert.deepEqual(p.center().w.p.map(o=>o.k),p.s.pool.slice(0,3).reverse())
@@ -116,8 +116,10 @@ test('completed work navigation, tap controls and editing do not overwrite templ
  p.start({touches:[{clientX:180,clientY:400}]})
  p.end({changedTouches:[{clientX:180,clientY:400}]})
  assert(p.data.workControls)
+ p.start({touches:[{clientX:180,clientY:400}]});p.end({changedTouches:[{clientX:180,clientY:400}]});assert(!p.data.workControls)
  assert.equal(p.center().w.p[0].z,1.6)
  await p.turnWork(1);assert.equal(p.center().w.p[0].z,1)
+ p.edit();p.center().w.p[0].z=3;p.cancelEdit();await p.build();assert.equal(p.center().w.p[0].z,1)
  p.edit();p.center().w.p[0].z=2;p.doneEdit();await p.build()
  assert.equal(p.localState.works.find(e=>e.id===first.id).work.p[0].z,2)
  await p.closeWorks();assert.deepEqual(S.work(p.s),draft)
@@ -141,9 +143,9 @@ test('save commits local work before native album permission; retry reuses gener
   assert.equal(p.data.sheet,'');assert.equal(p.localState.works.length,1);assert.ok(fs.existsSync(filePath))
   if(++saved===1)fail({errMsg:'auth deny'});else success({})
  }
- await p.save('png');assert.equal(p.localState.works.length,1);assert.equal(p.exporting,false)
+ await p.save('png');assert.equal(p.localState.works.length,1);assert.equal(p.exporting,false);assert.equal(p.data.sheet,'export');assert.match(p.data.hint,/可重试/)
  await p.save('png');assert.equal(p.localState.works.length,1);assert.equal(generated,1);assert.equal(saved,2)
- assert.match(p.data.notice,/已保存到相册/)
+ assert.match(p.data.notice,/已保存到我的作品和相册/)
 })
 
 test('failed preview motion is disclosed and keeps a real poster; dynamic export refuses fake motion',async t=>{
@@ -156,4 +158,25 @@ test('failed preview motion is disclosed and keeps a real poster; dynamic export
  assert.deepEqual(media.issues,['u-video']);assert.ok(media.image('u-video'))
  assert.equal(media.sample('u-video',100).image,media.image('u-video'))
  await assert.rejects(store.prepare(c,s,w,true,true),/动态素材|createVideoDecoder/)
+})
+
+test('my works persists independent snapshots, deleting final work clears visible cards; library is untouched',async t=>{
+ storage.clear()
+ const p=require('../client/pages/createStudio')()
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
+ await p.build()
+ p.downloads();assert.equal(p.data.sheet,'');assert.match(p.data.notice,/个人素材/)
+ p.pick();await p.album();await p.build()
+ const w=S.copy(p.center().w),entry=p.commitWork(w),count=p.localState.pool.length
+ const restored=require('../client/core/library').restore().state
+ assert.equal(restored.works[0].id,entry.id);assert.deepEqual(restored.works[0].work,w)
+ await p.openWorks()
+ await p.extendFull(p.center());assert.ok(p.data.fullBackdrop);assert.ok(fs.existsSync(p.data.fullBackdrop))
+ const old=wx.showModal;wx.showModal=({success})=>success({confirm:true});t.after(()=>wx.showModal=old)
+ await p.deleteLocalWork()
+ assert.equal(p.data.worksEmpty,true);assert.equal(p.data.fullBackdrop,'');assert.equal(p.localState.pool.length,count)
+ assert.ok(p.data.cards.every(c=>c.style.includes('opacity:0;')))
+ await p.closeWorks();assert.deepEqual(p.center().w,w);assert.equal(p.localState.works.length,0)
+ assert.equal(require('../client/core/library').restore().state.works.length,0)
 })

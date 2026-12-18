@@ -1,6 +1,7 @@
 <view class="studio {{full?'full':''}} {{picker?'picking':''}} {{inbox?'inbox':''}} {{timelineEntry?'timeline':''}} {{(workControls||inbox&&expired)?'controls':''}} {{worksMode?'works':''}}" catchtouchmove="noop">
  <image class="wall" mode="aspectFill" style="opacity:{{wall===0?1:0}}" src="{{walls[0]}}"/>
  <image class="wall" mode="aspectFill" style="opacity:{{wall===1?1:0}}" src="{{walls[1]}}"/>
+ <image wx:if="{{full&&fullBackdrop}}" class="full-backdrop" mode="aspectFill" src="{{fullBackdrop}}"/>
  <view class="shade"/>
  <view wx:if="{{cat===0&&!paused&&!full}}" class="snow">
   <view wx:for="{{flakes}}" wx:key="*this" style="{{item}}"/>
@@ -14,7 +15,7 @@
    <button bindtap="expand"><image src="/art/iexpand.png"/></button>
   </view>
  </view>
- <view class="tabs" wx:if="{{!editing&&!inbox&&!worksMode}}" style="top:{{top+51}}px">
+ <view class="tabs" wx:if="{{!full&&!editing&&!inbox&&!worksMode}}" style="top:{{top+51}}px">
   <view class="{{cat===index?'active':''}}" wx:for="{{groups}}" wx:key="*this" bindtap="category" data-i="{{index}}">{{item}}</view>
   <view class="line" style="left:{{12.5+cat*25}}%"/>
  </view>
@@ -27,12 +28,12 @@
   </view>
  </view>
  <view wx:if="{{full&&!timelineEntry&&!worksEmpty&&(!worksMode&&!inbox||workControls||expired)}}" class="round exit" style="top:{{top+46}}px" bindtap="exitFullscreen"><image src="/art/iclose.png"/></view>
- <view wx:if="{{!worksMode}}" class="dots" style="bottom:{{bottom+64}}px">
+ <view wx:if="{{!full&&!worksMode}}" class="dots" style="bottom:{{bottom+64}}px">
   <text wx:if="{{inbox}}" class="note">{{note}}</text>
   <text wx:elif="{{editing}}">{{active+1}} / {{count}}</text>
   <block wx:else><view wx:for="{{dots}}" wx:key="*this" class="{{index===idx?'on':''}}"/></block>
  </view>
- <view wx:if="{{!timelineEntry&&!worksEmpty}}" class="footer" style="bottom:{{bottom}}px">
+ <view wx:if="{{!timelineEntry&&!worksEmpty&&(!full||(worksMode||inbox)&&(workControls||expired))}}" class="footer" style="bottom:{{bottom}}px">
   <block wx:if="{{inbox}}">
     <view aria-role="button" class="round all" bindtap="browse">全部模板</view>
     <button class="pill" bindtap="same" disabled="{{expired}}">做同款</button>
@@ -40,7 +41,7 @@
   <block wx:elif="{{editing}}">
    <view aria-role="button" class="round" bindtap="cancelEdit">取消</view>
    <view class="pill"><view class="edit-item" aria-role="button" bindtap="replace">替换</view><view class="edit-item" aria-role="button" bindtap="resetOne">复位</view><view class="edit-item" aria-role="button" wx:if="{{count>1}}" bindtap="swap">换位</view></view>
-   <view aria-role="button" class="round" bindtap="doneEdit">完成</view>
+   <view aria-role="button" class="round" bindtap="doneEdit">{{worksMode?'保存':'完成'}}</view>
   </block>
   <block wx:elif="{{worksMode}}">
    <view class="round" aria-role="button" bindtap="workOptions">更多</view>
@@ -90,7 +91,7 @@
      <button class="{{format==='mp4'?'selected-format':''}}" data-id="mp4" bindtap="chooseFormat">视频</button>
     </view>
     <view wx:if="{{hint}}" class="hint">{{hint}}</view>
-    <button class="primary" bindtap="confirmSave">{{format==='gif'?'保存动图':'保存到相册'}}</button>
+    <button class="primary" bindtap="confirmSave">{{format==='gif'?'保存动图':'保存作品'}}</button>
    </block>
    <block wx:elif="{{sheet==='progress'}}"><progress percent="{{percent}}" activeColor="#3c5041"/><view class="hint">{{phase}} · {{percent}}%</view></block>
    <block wx:else>

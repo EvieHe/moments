@@ -7,9 +7,10 @@ module.exports={
   if(!this.localState.works.length){
    this.stop();this.setData({worksMode:true,worksEmpty:true,full:true,workControls:false});return this.arrange()
   }
+  this.localState.works.sort((a,b)=>(b.updated||b.created)-(a.updated||a.created))
   return this.showWork(0)
  },
- showWork(index){
+ showWork(index,direction=0){
   const entry=this.localState.works[index]
   if(!entry)return
   this.workIndex=index;this.workId=entry.id
@@ -17,21 +18,22 @@ module.exports={
   s.drafts[entry.work.id]=S.copy(entry.work);s.note=entry.note||''
   this.s=s;this.lastGoodId=undefined
   this.setData({worksMode:true,worksEmpty:false,full:true,workControls:false,editing:false})
-  return this.build()
+  return this.build(false,direction)
  },
  turnWork(d){
   if(this.busy||this.data.worksEmpty||!d)return
   const next=this.workIndex+d
-  if(next>=0&&next<this.localState.works.length)return this.showWork(next)
+  if(next>=0&&next<this.localState.works.length)return this.showWork(next,d)
+  this.arrange(0,180)
  },
  closeWorks(){
   if(this.busy||this.exporting||this.data.editing)return
-  this.s=this.templateState||this.localState;this.templateState=null;this.workId=null
+  this.clearFull();this.s=this.templateState||this.localState;this.templateState=null;this.workId=null
   this.lastGoodId=undefined
   this.setData({worksMode:false,worksEmpty:false,full:false,workControls:false})
   return this.build()
  },
- toggleWorkControls(){this.setData({workControls:!this.data.workControls})},
+ toggleWorkControls(){if(!this.data.sheet&&!this.busy&&!this.exporting)this.setData({workControls:!this.data.workControls})},
  workOptions(){
   if(this.busy||this.exporting)return
   this.menu('作品',[require('../core/api').online&&['shareLocalWork','分享作品'],['deleteLocalWork','删除作品']])
@@ -43,7 +45,7 @@ module.exports={
   const own=this.localState,before=own.works.slice()
   S.deleteWork(own,id)
   try{L.save(own)}catch{own.works=before;return this.toast('删除未完成，请重试')}
-  if(!own.works.length){this.workId=null;this.stop();this.setData({worksEmpty:true,workControls:false});return}
+  if(!own.works.length){this.workId=null;this.stop();this.clearFull();this.setData({worksEmpty:true,workControls:false});return this.arrange()}
   return this.showWork(Math.min(this.workIndex,own.works.length-1))
  },
  commitWork(w){

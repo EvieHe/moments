@@ -56,6 +56,7 @@ module.exports={
    if(!await prepare(this,center))return
    this.sync()
    this.arrange(direction*.14)
+   if(this.data.full)this.extendFull(center)
    this.checkReady()
    this.play(intro)
    this.setData({loading:false,broken:false,issue:''})
@@ -84,6 +85,27 @@ module.exports={
     if(epoch===this.epoch){r.media=r.w=null;if(!this.drag)this.arrange()}
    }
   }))
+ },
+ // One low-resolution still from the actual composed work; never blur a live
+ // surface or allocate an additional full-size canvas. Stale files are discarded.
+ clearFull(){
+  this.fullRevision=(this.fullRevision||0)+1
+  const old=this.fullPath;this.fullPath=null
+  if(!this.dead)this.setData({fullBackdrop:''})
+  if(old)try{wx.getFileSystemManager().unlinkSync(old)}catch{}
+ },
+ async extendFull(r){
+  this.clearFull()
+  if(!r?.cv||this.data.remoteMode||this.data.worksEmpty||Math.abs(this.height/this.width-16/9)<.02)return
+  const revision=this.fullRevision
+  try{
+   const tiny=M.canvas(12,21);tiny.getContext('2d').drawImage(r.cv,0,0,12,21)
+   const blurred=M.canvas(72,128),ctx=blurred.getContext('2d')
+   ctx.imageSmoothingEnabled=true;ctx.drawImage(tiny,0,0,72,128)
+   const path=await M.tmp(blurred,'jpg')
+   if(this.dead||!this.data.full||revision!==this.fullRevision){try{wx.getFileSystemManager().unlinkSync(path)}catch{};return}
+   this.fullPath=path;this.setData({fullBackdrop:path})
+  }catch{/* Existing static template wall is a bounded fallback. */}
  },
  refreshMotion(r,s,w,epoch=this.epoch){
   if(!w||!w.p.some(p=>s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat'))return
@@ -125,6 +147,7 @@ module.exports={
   if(this.data.editing||this.busy||this.data.expired)return
   if(this.data.worksMode||this.data.inbox)return this.toggleWorkControls()
   this.setData({full:!this.data.full})
+  if(this.data.full)this.extendFull(this.center());else this.clearFull()
   if(!this.data.remoteMode)this.rows.forEach(r=>this.paint(r))
   this.arrange(0,500);this.play()
  },
@@ -187,8 +210,8 @@ module.exports={
    this.drag=a;return
   }
   start.max=Math.max(start.max,Math.abs(dx)+Math.abs(dy))
-  if(!this.data.inbox&&!this.data.worksMode&&Math.abs(dx)>6&&Date.now()-(this.lastDrag||0)>14){
-   this.lastDrag=Date.now();this.arrange(bound(dx/this.gap,-.99,.99))
+  if(!this.data.inbox&&Math.abs(dx)>6&&Date.now()-(this.lastDrag||0)>14){
+   this.lastDrag=Date.now();this.arrange(this.data.worksMode?bound(dx/this.gap,-.28,.28):bound(dx/this.gap,-.99,.99))
   }
  },
  end(e){
@@ -199,6 +222,7 @@ module.exports={
   const [x,y]=point(e.changedTouches[0]),dx=x-start.x,dy=y-start.y
   if(this.data.worksMode||this.data.inbox){
    if(this.data.worksMode&&Math.abs(dx)>Math.abs(dy)&&Math.abs(dx)>45)return this.turnWork(dx>0?-1:1)
+   if(this.data.worksMode)this.arrange(0,180)
    if(start.max<12&&Math.abs(dx)+Math.abs(dy)<12)return this.toggleWorkControls()
    return
   }

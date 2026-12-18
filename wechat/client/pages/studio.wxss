@@ -92,3 +92,9 @@ input{padding:12px;background:#eeebe3;border-radius:12px;margin:12px 0}
 .add-tile{background:#efede7}.add-tile>view{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center}
 .add-tile>view text{position:static;background:none;color:#6c756a;font-size:30px;font-weight:300;padding:0}
 .sources{border-top:1px solid #e7e4dc;margin-bottom:4px;height:34px}
+
+/* Static, work-derived background only in the extra screen area. */
+.full-backdrop{position:absolute;left:0;top:0;width:100%;height:100%}
+.full .shade{background:#181b191c}
+.full .card{will-change:auto}
+.full .footer .pill{backdrop-filter:none}

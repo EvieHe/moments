@@ -36,8 +36,8 @@ module.exports = function createStudio(){return {
  ...require('./surfaces'),
  onHide(){this.checkpoint();this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
  onShow(){this.hidden=false;if(this.rows){if(this.incoming&&this.data.inbox)this.refreshRemote();else this.play();this.poll(0)}},
- onUnload(){this.checkpoint();this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);clearTimeout(this.previewTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
- onResize(){if(this.rows){this.measure();this.arrange()}},
+ onUnload(){this.checkpoint();this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.clearFull();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);clearTimeout(this.previewTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
+ onResize(){if(this.rows){this.measure();this.arrange();if(this.data.full)this.extendFull(this.center())}},
  sync(){
   const s=this.s,t=S.current(s),idx=s.index[s.cat],wall=1-this.data.wall
   const changes={cat:s.cat,idx,dots:G.tabs[s.cat].map(i=>i.id),count:t.keys.length,stick:t.stick,paused:s.paused,note:s.note,readyShare:false}
@@ -51,10 +51,11 @@ module.exports = function createStudio(){return {
  },
  close(){
   if(this.exporting&&this.exportCommitted)return
-  const wasPicker=this.data.picker
+  const wasPicker=this.data.picker,cancelledExport=this.exporting&&this.data.sheet==='progress'
   this.ticket++;this.previewId++;this.processing=false;this.chosen=[];this.review=null;clearTimeout(this.previewTimer)
   this.setData({sheet:'',picker:false,mark:'',hint:'',tiles:[]})
   this.arrange(0,310);if(wasPicker&&!this.exporting&&this.center()?.media)this.paint();this.play()
+  if(cancelledExport&&!this.publishing)this.toast('已保存到我的作品 · 已取消导出')
  },
  menu(title,items,hint=''){
   this.setData({sheet:'menu',title,actions:items.filter(Boolean).map(([id,text,sub=''])=>({id,text,sub})),hint})
@@ -88,7 +89,7 @@ module.exports = function createStudio(){return {
   if(this.busy||this.exporting)return
   this.shareMenu(false)
   this.stop()
-  this.center().w=S.copy(this.center().w)
+  this.clearFull();this.center().w=S.copy(this.center().w)
   this.setData({editing:true,active:0,notice:'',readyShare:false,full:false});this.arrange(0,320);this.paint()
  },
  resetOne(){const w=this.center().w,j=this.data.active;w.p[j]=S.fresh(w.p[j].k);this.paint()},
@@ -96,11 +97,12 @@ module.exports = function createStudio(){return {
  doneEdit(){
   if(this.data.worksMode)try{this.commitWork(this.center().w)}catch(e){return this.toast(e.message)}
   S.apply(this.s,this.center().w);this.checkpoint(this.center().w.id);this.cancelEdit()
+  if(this.data.worksMode)this.toast('作品已更新')
  },
  cancelEdit(){this.setData({editing:false,full:!!this.data.worksMode,workControls:false});this.arrange(0,300);this.build()},
  receive(){if(this.data.guest)return this.back();this.original=this.s;this.guestState=null;this.setData({inbox:true,guest:false,full:true,workControls:false});this.build(true)},
  visit(direct){
-  if(this.incoming)this.clearRemote()
+  this.clearFull();if(this.incoming)this.clearRemote()
   const incoming=S.current(this.s)
   this.s=this.guestState||(this.incoming?this.newCreation():S.empty())
   if(!this.guestState||direct)S.focus(this.s,incoming.id)
@@ -126,15 +128,17 @@ module.exports = function createStudio(){return {
  },
  ...require('./share'),
  downloads(){
-  if(this.busy||this.exporting)return
+  if(this.busy||this.exporting||this.data.worksEmpty||this.data.inbox)return
   const w=this.center().w
+  const counts=S.summary(this.s,w)
+  if(!counts.real||counts.sample)return this.toast(this.data.worksMode?'作品素材已失效，请编辑替换后再导出':'请先选择个人素材再保存')
   const dynamic=w.id<6||w.id===7||w.p.some(p=>this.s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat')
   this.setData({sheet:'export',title:'保存作品',format:dynamic?'mp4':'png',hint:this.warning()})
  },
  chooseFormat(e){this.setData({format:e.currentTarget.dataset.id})},
  confirmSave(){return this.save(this.data.format)},
  async save(type){
-  if(this.exporting||this.busy)return
+  if(this.exporting||this.busy||this.data.inbox||this.data.worksEmpty||!['png','gif','mp4','publish'].includes(type))return
   if(type!=='publish'){try{const w=this.center().w;this.commitWork(w);if(!this.data.worksMode&&!this.s.drafts[w.id]){S.apply(this.s,w);this.checkpoint(w.id)}}catch(e){return this.toast(e.message)}}
   if(type==='publish'){const counts=S.summary(this.s,this.center().w);if(!require('../core/api').online||counts.sample||!counts.real)return this.toast('请完成个人作品后再发布')}
   const w=S.copy(this.center().w),tk=++this.ticket
@@ -142,8 +146,9 @@ module.exports = function createStudio(){return {
   let cached=type!=='publish'&&this.exportCache?.key===cacheKey?this.exportCache.path:null
   if(cached)try{wx.getFileSystemManager().accessSync(cached)}catch{cached=null}
   if(!cached&&this.lastGif){try{wx.getFileSystemManager().unlinkSync(this.lastGif)}catch{};this.lastGif=null}
-  this.stop();this.exporting=true;this.exportCommitted=false
-  this.setData({sheet:'progress',title:'生成中',exportCommitted:false,percent:0,phase:'准备素材'})
+  let failed=false
+  this.stop();this.exporting=true;this.publishing=type==='publish';this.exportCommitted=false
+  this.setData({sheet:'progress',title:type==='publish'?'生成中':'导出作品',exportCommitted:false,percent:0,phase:'准备素材'})
   try{
    if(type==='mp4'||type==='png')await M.privacy()
    let filePath=cached
@@ -160,21 +165,24 @@ module.exports = function createStudio(){return {
    if(type==='gif'){
     this.lastGif=filePath
     this.setData({sheet:'',title:'',phase:'',percent:100})
-    await M.call('showShareImageMenu',{path:filePath});return
+    await M.call('showShareImageMenu',{path:filePath});
+    if(tk===this.ticket)this.toast('作品已保存在本机 · 动图请通过系统菜单保存');return
    }
    this.setData({sheet:'',title:'',phase:'',percent:100})
    await M.call(type==='mp4'?'saveVideoToPhotosAlbum':'saveImageToPhotosAlbum',{filePath})
-   if(tk===this.ticket){this.setData({percent:100,phase:'保存完成'});this.toast('已保存到相册')}
+   if(tk===this.ticket){this.setData({percent:100,phase:'保存完成'});this.toast('已保存到我的作品和相册')}
   }catch(e){
    if(tk===this.ticket){
-    if(type==='gif'&&this.lastGif)wx.previewImage({urls:[this.lastGif]})
-    else this.toast(type==='publish'?(e.message||'发布失败'):'作品已保存在本机 · '+(e.message||'相册保存失败'))
+    failed=true
+    this.toast(type==='publish'?(e.message||'发布失败'):'作品已保存在本机 · '+(e.message||e.errMsg||'导出未完成，可重试'))
    }
   }finally{
-   this.output=this.encoder=null;this.exporting=false;this.exportCommitted=false
+   this.output=this.encoder=null;this.exporting=false;this.publishing=false;this.exportCommitted=false
    if(!this.dead){
     this.setData({renderOutput:false,renderVideo:false,exportCommitted:false})
-    if(tk===this.ticket)this.close();else this.play()
+    if(tk===this.ticket&&failed&&type!=='publish'){
+     this.setData({sheet:'export',title:'保存作品',format:type,hint:'作品已存入我的作品，导出未完成，可重试。',percent:0,phase:''});this.play()
+    }else if(tk===this.ticket)this.close();else this.play()
    }
   }
  }

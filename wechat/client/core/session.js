@@ -14,14 +14,9 @@ function focus(s,id){
 function work(s,id=current(s).id){
  return s.drafts[id]||{id,p:templates[id].keys.map(fresh)}
 }
-// Pure, inexpensive preview. Explicit reset suppresses automatic reuse for that
-// template until the user applies a new selection. Never persists a draft.
-function previewWork(s,id=current(s).id){
- const w=work(s,id)
- if(s.drafts[id]||s.restored?.[id])return w
- const t=templates[id],keys=t.stick?stickers(s):s.pool.filter(k=>personal(s,k)&&!s.assets[k]?.parent)
- return keys.length?assign(w,keys.slice(0,t.keys.length),-1,{clearSample:k=>!personal(s,k)}):w
-}
+// Browsing a recipe is not an act of creation. Only an explicitly applied
+// draft may replace the original sample. Library membership is never consent.
+function previewWork(s,id=current(s).id){return work(s,id)}
 function apply(s,w){
  s.undo[w.id]=copy(work(s,w.id));s.drafts[w.id]=copy(w);delete s.restored[w.id]
 }
