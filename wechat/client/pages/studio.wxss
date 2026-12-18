@@ -76,3 +76,15 @@ input{padding:12px;background:#eeebe3;border-radius:12px;margin:12px 0}
 
 .timeline .stage{top:0!important;bottom:48px!important}
 .timeline .dots{bottom:10px!important}
+
+/* Completed works and received works: no custom controls until a tap. */
+.header .icons .works-link{width:auto!important;white-space:nowrap;font-size:12px;padding:0 4px!important}
+.header .logo .word{width:86px;height:32px}
+.full.controls .footer{opacity:1;pointer-events:auto}
+.full.controls.picking .footer{opacity:0;pointer-events:none}
+.full.works .footer .round,.full.inbox .footer .round,.full .exit{background:#202820c9;backdrop-filter:none}
+.works-empty{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;z-index:8}
+.works-empty button{padding:14px 26px;background:#f8f6ef;color:#26352c;border-radius:28px}
+.format-row{display:flex;gap:8px;margin:10px 0 16px}
+.format-row button{flex:1;height:54px;background:#eeebe4;border-radius:12px}
+.format-row .selected-format{background:#dce6db;color:#293f31;box-shadow:inset 0 0 0 1px #67806b}

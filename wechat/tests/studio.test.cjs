@@ -99,3 +99,48 @@ test('full view keeps preview/export logical geometry on tall and wide screens',
   assert.ok(Math.abs(h/w-16/9)<1e-9);assert(w<=width&&h<=height+1e-7)
  }
 })
+
+test('completed work navigation, tap controls and editing do not overwrite template draft',async t=>{
+ storage.clear()
+ const p=require('../client/pages/createStudio')()
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
+ await p.build();await p.openWorks();assert.equal(p.data.worksEmpty,true);await p.closeWorks()
+ p.pick();await p.album();await p.build()
+ const w=S.copy(p.center().w)
+ const first=p.commitWork(w);w.p[0].z=1.6;const second=p.commitWork(w)
+ assert.notEqual(first.id,second.id)
+ const draft=S.copy(S.work(p.s))
+ await p.openWorks();assert(p.data.full);assert(!p.data.workControls)
+ p.start({touches:[{clientX:180,clientY:400}]})
+ p.end({changedTouches:[{clientX:180,clientY:400}]})
+ assert(p.data.workControls)
+ assert.equal(p.center().w.p[0].z,1.6)
+ await p.turnWork(1);assert.equal(p.center().w.p[0].z,1)
+ p.edit();p.center().w.p[0].z=2;p.doneEdit();await p.build()
+ assert.equal(p.localState.works.find(e=>e.id===first.id).work.p[0].z,2)
+ await p.closeWorks();assert.deepEqual(S.work(p.s),draft)
+ assert(!p.data.worksMode)
+ p.downloads();assert.equal(p.data.sheet,'export');p.close()
+ p.receive();await p.build();assert.equal(p.data.full,true);assert.equal(p.data.workControls,false)
+})
+
+test('save commits local work before native album permission; retry reuses generated image and clears progress',async t=>{
+ storage.clear()
+ const p=require('../client/pages/createStudio')()
+ p.setData=(patch,done)=>{Object.assign(p.data,patch);done?.()}
+ p.onLoad({});p.rows=[0,1,2].map(key=>({key,d:key-1,cv:cv(360,640)}));t.after(()=>p.onUnload())
+ const privacy=wx.requirePrivacyAuthorize,album=wx.saveImageToPhotosAlbum
+ t.after(()=>{wx.requirePrivacyAuthorize=privacy;wx.saveImageToPhotosAlbum=album})
+ await p.build();p.pick();await p.album();await p.build()
+ let generated=0,saved=0
+ p.mountExport=async()=>{generated++;p.output=cv(1,1)}
+ wx.requirePrivacyAuthorize=({success})=>success({})
+ wx.saveImageToPhotosAlbum=({success,fail,filePath})=>{
+  assert.equal(p.data.sheet,'');assert.equal(p.localState.works.length,1);assert.ok(fs.existsSync(filePath))
+  if(++saved===1)fail({errMsg:'auth deny'});else success({})
+ }
+ await p.save('png');assert.equal(p.localState.works.length,1);assert.equal(p.exporting,false)
+ await p.save('png');assert.equal(p.localState.works.length,1);assert.equal(generated,1);assert.equal(saved,2)
+ assert.match(p.data.notice,/已保存到相册/)
+})

@@ -1,6 +1,6 @@
 const {tabs,templates,orderFor,copy,fresh,assignment}=require('./geometry')
 function empty(){
- return {v:2,cat:0,index:[0,0,0,0],pool:[],assets:{},drafts:{},undo:{},note:'',paused:false}
+ return {v:2,cat:0,index:[0,0,0,0],pool:[],assets:{},drafts:{},undo:{},works:[],note:'',paused:false}
 }
 function current(s,d=0){
  const a=tabs[s.cat]
@@ -44,6 +44,22 @@ function summary(s,w){
  const empty=keys.filter(k=>!k).length
  return {sample:keys.length-real.length-empty,empty,real:real.length,repeat:real.length-new Set(real).size,unused:s.pool.filter(k=>!s.assets[k]?.parent&&!used.has(k)&&!real.includes(k)).length}
 }
+// Completed works are snapshots, not aliases of template drafts.
+function saveWork(s,w,note='',id=null,now=Date.now()){
+ if(!templates[w.id]||w.p.length!==templates[w.id].keys.length)throw Error('作品模板无效')
+ const info=summary(s,w)
+ if(!info.real||info.sample)throw Error('请选择个人素材，移除示例后再保存')
+ const snapshot=copy(w),sig=JSON.stringify([snapshot,note])
+ const previous=id?s.works.find(x=>x.id===id):s.works.find(x=>JSON.stringify([x.work,x.note])===sig)
+ if(id&&!previous)throw Error('作品不存在')
+ if(previous){
+  if(JSON.stringify([previous.work,previous.note])!==sig){previous.work=snapshot;previous.note=note;previous.updated=now}
+  return previous
+ }
+ const entry={id:'w'+now.toString(36)+'_'+Math.random().toString(36).slice(2),work:snapshot,note,created:now,updated:now}
+ s.works.unshift(entry);return entry
+}
+function deleteWork(s,id){const i=s.works.findIndex(x=>x.id===id);if(i<0)return false;s.works.splice(i,1);return true}
 function ticket(){
  let id=0
  return {next:()=>++id,active:x=>x===id}
@@ -56,4 +72,4 @@ function fit(p,b,st,asset,dx,dy,ratio,fx=0,fy=0){
  p.y=clamp(fy+(p.y-fy)*z/p.z+dy,st?b.h*.6:Math.max(0,(asset.height*scale-b.h)/2))
  p.z=z
 }
-module.exports={empty,current,focus,work,apply,reset,undo,append,removeFromPool,assign,personal,stickers,summary,ticket,fit,copy,fresh,orderFor}
+module.exports={empty,current,focus,work,apply,reset,undo,append,removeFromPool,assign,personal,stickers,summary,saveWork,deleteWork,ticket,fit,copy,fresh,orderFor}

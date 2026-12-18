@@ -33,7 +33,7 @@ module.exports={
   this.arrange()
   // The Timeline single-page surface is read-only; do not depend on Canvas APIs.
   if(this.data.timelineEntry&&this.incoming){
-   this.original=this.s;this.setData({inbox:true,remoteMode:true,expired:true});this.binding=false
+   this.original=this.s;this.setData({inbox:true,remoteMode:true,expired:true,full:!this.data.timelineEntry,workControls:false});this.binding=false
    return this.refreshRemote()
   }
   try{
@@ -50,7 +50,7 @@ module.exports={
    }
    if(!this.center().cv)return this.failLoad(main?'C2':'C1')
    if(this.incoming&& !this.data.guest){
-    this.original=this.s;this.setData({inbox:true,remoteMode:true,expired:true})
+    this.original=this.s;this.setData({inbox:true,remoteMode:true,expired:true,full:!this.data.timelineEntry,workControls:false})
     return this.refreshRemote()
    }
    await this.build(true)

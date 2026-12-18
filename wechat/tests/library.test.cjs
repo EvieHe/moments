@@ -42,3 +42,26 @@ test('remote view cannot overwrite local library; making same starts fresh and o
  S.apply(page.s,S.assign(S.work(page.s),['u1'],-1));page.checkpoint(1)
  const r=L.restore().state;assert.ok(r.drafts[0]);assert.ok(r.drafts[1]);assert.equal(r.drafts[1].p.filter(p=>p.k==='u1').length,1)
 })
+
+test('completed works are independent of drafts, library removal, each other and process restart',()=>{
+ const {paths}=device();paths.set('/tmp/user.png','private')
+ const s=S.empty(),a=L.own({key:'u1',path:'/tmp/user.png',proxy:'/tmp/user.png'})
+ S.append(s,[a]);const w=S.assign(S.work(s,0),['u1'],-1)
+ S.apply(s,w);const first=S.saveWork(s,w,'',null,1)
+ assert.equal(S.saveWork(s,w,'',null,2).id,first.id)
+ const next=S.copy(w);next.p[0].z=1.7
+ const second=S.saveWork(s,next,'',null,3)
+ assert.notEqual(first.id,second.id)
+ S.reset(s,0);assert.equal(S.work(s,0).p[0].k,'x35');assert.equal(s.works.length,2)
+ S.undo(s,0);assert.equal(S.work(s,0).p[0].k,'u1')
+ S.removeFromPool(s,'u1');S.reset(s,0);delete s.undo[0];L.save(s)
+ const r=L.restore().state
+ assert.equal(r.works.length,2);assert.ok(r.assets.u1)
+ assert.equal(r.works[0].work.p[0].z,1.7)
+ assert.equal(r.works[1].work.p[0].z,1)
+ const updated=S.copy(r.works[1].work);updated.p[0].z=2
+ S.saveWork(r,updated,'',first.id);assert.equal(r.works[1].work.p[0].z,2)
+ S.deleteWork(r,second.id);L.save(r)
+ assert.equal(L.restore().state.works.length,1)
+ assert.throws(()=>S.saveWork(r,S.work(r,0)),/个人素材/)
+})

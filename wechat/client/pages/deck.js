@@ -20,7 +20,7 @@ module.exports={
   this.setData({top:this.top,right:cap.left>0?this.width-cap.left+6:102,bottom:this.bottom})
  },
  arrange(v=0,ms=0){
-  const {full,picker,editing,inbox,timelineEntry}=this.data
+  const {full,picker,editing,inbox,timelineEntry,worksMode,worksEmpty}=this.data
   // Fullscreen uses the same 9:16 frame as preview/export. The existing wall
   // fills any remaining device area instead of stretching the actual work.
   const w=full?Math.min(this.width,this.height*9/16):this.size,h=w*16/9
@@ -30,9 +30,9 @@ module.exports={
   const cards=this.rows.map(({key,d})=>{
    const r=d+v,u=Math.min(1,Math.abs(r)),far=Math.max(0,Math.abs(r)-1)
    const valid=!d||this.rows[key].w?.id===S.current(this.s,d).id
-   const alpha=!valid?0:editing||picker||inbox?Number(!d):full?1-far:Math.max(0,1-.4*u-.61*far)
+   const alpha=worksEmpty||!valid?0:editing||picker||inbox||worksMode?Number(!d):full?1-far:Math.max(0,1-.4*u-.61*far)
    const x=r*this.gap,y=full?0:u*w*.044
-   const style='width:'+w+'px;height:'+h+'px;left:'+((this.width-w)/2)+'px;top:'+(this.cy-h/2-(full||timelineEntry?0:this.top+45))+'px;opacity:'+alpha+';z-index:'+Math.round(20-10*Math.abs(r))+';border-radius:'+(full?0:w*.09)+'px;transition:'+(ms?'all '+ms+'ms cubic-bezier(.2,.79,.15,1)':'none')+';transform:translate3d('+x+'px,'+y+'px,'+(full?0:-u*88)+'px) rotateY('+(full?0:-Math.sign(r)*17*u)+'deg) rotateZ('+(full?0:r*1.5)+'deg) scale('+scale*(1-(full?0:.12*u))+')'
+   const style='width:'+w+'px;height:'+h+'px;left:'+((this.width-w)/2)+'px;top:'+(this.cy-h/2-(full||timelineEntry?0:this.top+45))+'px;opacity:'+alpha+';z-index:'+Math.round(20-10*Math.abs(r))+';border-radius:'+(full?0:w*.09)+'px;transition:'+(ms?'transform '+ms+'ms ease-out,opacity '+ms+'ms ease-out':'none')+';transform:translate3d('+x+'px,'+y+'px,0px) scale('+scale*(1-(full?0:.08*u))+')'
    return {key,main:!d,style}
   })
   this.setData({cards})
@@ -74,7 +74,7 @@ module.exports={
   }finally{if(epoch===this.epoch)this.busy=false}
   this.lastGoodId=center.w.id
   this.checkpoint?.()
-  if(this.data.inbox)return
+  if(this.data.inbox||this.data.worksMode)return
   // Never hold the interaction lock while decoding off-centre previews.
   this.previews=Promise.all(this.rows.filter(r=>r.d&&r.cv).map(async r=>{
    try{
@@ -97,7 +97,7 @@ module.exports={
  play(intro=false){
   this.stop()
   const r=this.center()
-  if(!r?.media||this.data.remoteMode||this.hidden||this.data.picker||this.data.remote||this.exporting)return
+  if(!r?.media||this.data.worksEmpty||this.data.remoteMode||this.hidden||this.data.picker||this.data.remote||this.exporting)return
   if(this.s.paused||this.data.editing){this.paint();return}
   const begin=Date.now(),loop=r.w.id<6||r.w.id===7||r.w.p.some(p=>this.s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat')
   let previous=-100
@@ -112,6 +112,7 @@ module.exports={
  },
  expand(){
   if(this.data.editing||this.busy||this.data.expired)return
+  if(this.data.worksMode||this.data.inbox)return this.toggleWorkControls()
   this.setData({full:!this.data.full})
   if(!this.data.remoteMode)this.rows.forEach(r=>this.paint(r))
   this.arrange(0,500);this.play()
@@ -147,7 +148,7 @@ module.exports={
  },
  local(a){return [(a.x-this.width/2)*600/this.size+300,(a.y-this.cy)*600/this.size+400]},
  start(e){
-  if(this.busy||this.data.timelineEntry||this.data.sheet||this.exporting||!e.touches.length||this.data.expired)return
+  if(this.busy||this.data.worksEmpty||this.data.timelineEntry||this.data.sheet||this.exporting||!e.touches.length||this.data.expired)return
   const a=gesture(e.touches)
   this.drag={...a,time:Date.now(),max:0}
   if(this.data.editing&&e.touches.length===1){
@@ -172,7 +173,7 @@ module.exports={
    this.drag=a;return
   }
   start.max=Math.max(start.max,Math.abs(dx)+Math.abs(dy))
-  if(!this.data.inbox&&Math.abs(dx)>6&&Date.now()-(this.lastDrag||0)>14){
+  if(!this.data.inbox&&!this.data.worksMode&&Math.abs(dx)>6&&Date.now()-(this.lastDrag||0)>14){
    this.lastDrag=Date.now();this.arrange(bound(dx/this.gap,-.99,.99))
   }
  },
@@ -182,6 +183,11 @@ module.exports={
   this.drag=null
   if(this.data.editing){if(e.touches.length)this.drag=gesture(e.touches);return}
   const [x,y]=point(e.changedTouches[0]),dx=x-start.x,dy=y-start.y
+  if(this.data.worksMode||this.data.inbox){
+   if(this.data.worksMode&&Math.abs(dx)>Math.abs(dy)&&Math.abs(dx)>45)return this.turnWork(dx>0?-1:1)
+   if(start.max<12&&Math.abs(dx)+Math.abs(dy)<12)return this.toggleWorkControls()
+   return
+  }
   if(this.data.full&&Math.abs(dy)>55&&Math.abs(dy)>Math.abs(dx))return this.expand()
   if(!this.data.inbox&&Math.abs(dx)>Math.abs(dy)&&(Math.abs(dx)>this.size*.18||Math.abs(dx)>15&&Math.abs(dx)/Math.max(1,Date.now()-start.time)>.4))return this.turn(dx>0?-1:1)
   if(start.max>=12||Math.abs(dx)+Math.abs(dy)>=12)return this.turn(0)
@@ -193,5 +199,6 @@ module.exports={
   }
   this.expand()
  },
+ exitFullscreen(){if(this.data.worksMode)return this.closeWorks();if(this.data.inbox)return this.back();return this.expand()},
  cancelTouch(){this.drag=null;this.arrange(0,220)}
 }

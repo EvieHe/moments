@@ -8,7 +8,7 @@ module.exports={
   const msg=this.warning()
   const counts=S.summary(this.s,this.center().w)
   const enabled=api.online&&!counts.sample&&counts.real>0
-  this.menu('分享',[enabled&&['publish','发布动态作品','静音视频'],['sendTemplate','分享模板','不含个人内容'],['receive','好友预览','仅本机'],['download','导出作品'],api.online&&['manage','已发布作品']],
+  this.menu('分享',[enabled&&['publish','发布动态作品','静音视频'],['sendTemplate','分享模板','不含个人内容'],['download','导出作品'],api.online&&['manage','已发布作品']],
    [msg,enabled?'仅上传合成后的静音视频和寄语供审核。持链接者可查看和转发，有效期 7 天，可提前撤回，已保存副本无法追回。':api.online?'请使用个人素材并替换全部示例后发布。':'当前仅限本地体验，未连接作品托管服务。'].filter(Boolean).join('。'))
  },
  async upload(file,w){

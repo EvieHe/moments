@@ -1,19 +1,20 @@
-<view class="studio {{full?'full':''}} {{picker?'picking':''}} {{inbox?'inbox':''}} {{timelineEntry?'timeline':''}}" catchtouchmove="noop">
+<view class="studio {{full?'full':''}} {{picker?'picking':''}} {{inbox?'inbox':''}} {{timelineEntry?'timeline':''}} {{(workControls||inbox&&expired)?'controls':''}} {{worksMode?'works':''}}" catchtouchmove="noop">
  <image class="wall" mode="aspectFill" style="opacity:{{wall===0?1:0}}" src="{{walls[0]}}"/>
  <image class="wall" mode="aspectFill" style="opacity:{{wall===1?1:0}}" src="{{walls[1]}}"/>
  <view class="shade"/>
  <view wx:if="{{cat===0&&!paused&&!full}}" class="snow">
   <view wx:for="{{flakes}}" wx:key="*this" style="{{item}}"/>
  </view>
- <view wx:if="{{!timelineEntry}}" class="header" style="top:{{top}}px;padding-right:{{right}}px">
+ <view wx:if="{{!timelineEntry&&!worksMode&&!full}}" class="header" style="top:{{top}}px;padding-right:{{right}}px">
   <view class="logo" bindtap="options"><image wx:if="{{guest||inbox}}" src="/art/iback.png"/><image class="word" src="/art/brand.png"/></view>
   <view class="icons" wx:if="{{!editing}}">
+   <button wx:if="{{!guest&&!inbox}}" class="works-link" bindtap="openWorks">我的作品</button>
    <button wx:if="{{!inbox&&readyShare}}" open-type="share"><image src="/art/ishare.png"/></button>
    <button wx:elif="{{!inbox}}" bindtap="share"><image src="/art/ishare.png"/></button>
    <button bindtap="expand"><image src="/art/iexpand.png"/></button>
   </view>
  </view>
- <view class="tabs" wx:if="{{!editing&&!inbox}}" style="top:{{top+51}}px">
+ <view class="tabs" wx:if="{{!editing&&!inbox&&!worksMode}}" style="top:{{top+51}}px">
   <view class="{{cat===index?'active':''}}" wx:for="{{groups}}" wx:key="*this" bindtap="category" data-i="{{index}}">{{item}}</view>
   <view class="line" style="left:{{12.5+cat*25}}%"/>
  </view>
@@ -25,13 +26,13 @@
     <view wx:if="{{item.main&&mark}}" class="mark" style="{{mark}}"/>
   </view>
  </view>
- <view wx:if="{{full}}" class="round exit" style="top:{{top+46}}px" bindtap="expand"><image src="/art/iclose.png"/></view>
- <view class="dots" style="bottom:{{bottom+64}}px">
+ <view wx:if="{{full&&!timelineEntry&&!worksEmpty&&(!worksMode&&!inbox||workControls||expired)}}" class="round exit" style="top:{{top+46}}px" bindtap="exitFullscreen"><image src="/art/iclose.png"/></view>
+ <view wx:if="{{!worksMode}}" class="dots" style="bottom:{{bottom+64}}px">
   <text wx:if="{{inbox}}" class="note">{{note}}</text>
   <text wx:elif="{{editing}}">{{active+1}} / {{count}}</text>
   <block wx:else><view wx:for="{{dots}}" wx:key="*this" class="{{index===idx?'on':''}}"/></block>
  </view>
- <view wx:if="{{!timelineEntry}}" class="footer" style="bottom:{{bottom}}px">
+ <view wx:if="{{!timelineEntry&&!worksEmpty}}" class="footer" style="bottom:{{bottom}}px">
   <block wx:if="{{inbox}}">
     <view aria-role="button" class="round all" bindtap="browse">全部模板</view>
     <button class="pill" bindtap="same" disabled="{{expired}}">做同款</button>
@@ -41,12 +42,18 @@
    <view class="pill"><view class="edit-item" aria-role="button" bindtap="replace">替换</view><view class="edit-item" aria-role="button" bindtap="resetOne">复位</view><view class="edit-item" aria-role="button" wx:if="{{count>1}}" bindtap="swap">换位</view></view>
    <view aria-role="button" class="round" bindtap="doneEdit">完成</view>
   </block>
+  <block wx:elif="{{worksMode}}">
+   <view class="round" aria-role="button" bindtap="workOptions">更多</view>
+   <button class="pill" bindtap="edit">编辑作品</button>
+   <view class="round" aria-role="button" bindtap="downloads"><image src="/art/isave.png"/></view>
+  </block>
   <block wx:else>
    <view aria-role="button" class="round" bindtap="edit"><image src="/art/iedit.png"/></view>
    <view aria-role="button" class="pill" bindtap="pick"><image src="{{stick?'/art/isticker.png':'/art/iphoto.png'}}"/>{{stick?'选贴纸':count===1?'选照片':'批量填充'}}<text wx:if="{{count>1}}"> · {{count}}</text></view>
    <view aria-role="button" class="round" bindtap="downloads"><image src="/art/isave.png"/></view>
   </block>
  </view>
+ <view wx:if="{{worksEmpty}}" class="works-empty"><text>还没有作品</text><button bindtap="closeWorks">去创作</button></view>
  <view wx:if="{{sheet}}" class="veil" bindtap="close">
   <view class="sheet" style="padding-bottom:{{bottom}}px" catchtap="noop" catchtouchmove="noop">
    <view class="grip"/>
@@ -77,6 +84,15 @@
     <button class="primary" wx:if="{{sheet==='pick'&&(limit>1||review)}}" disabled="{{!selected}}" bindtap="accept">{{review||stick&&stickerBrowse?'使用贴纸':stick?'抠图':'填充'}}　{{selected}} / {{limit}}</button>
    </block>
    <block wx:elif="{{sheet==='note'}}"><input maxlength="16" value="{{note}}" focus bindinput="noteInput"/><button class="primary" bindtap="saveNote">完成</button></block>
+   <block wx:elif="{{sheet==='export'}}">
+    <view class="format-row">
+     <button class="{{format==='png'?'selected-format':''}}" data-id="png" bindtap="chooseFormat">图片</button>
+     <button class="{{format==='gif'?'selected-format':''}}" data-id="gif" bindtap="chooseFormat">动图</button>
+     <button class="{{format==='mp4'?'selected-format':''}}" data-id="mp4" bindtap="chooseFormat">视频</button>
+    </view>
+    <view wx:if="{{hint}}" class="hint">{{hint}}</view>
+    <button class="primary" bindtap="confirmSave">{{format==='gif'?'保存动图':'保存到相册'}}</button>
+   </block>
    <block wx:elif="{{sheet==='progress'}}"><progress percent="{{percent}}" activeColor="#3c5041"/><view class="hint">{{phase}} · {{percent}}%</view></block>
    <block wx:else>
     <view class="hint" wx:if="{{hint}}">{{hint}}</view>

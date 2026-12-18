@@ -26,6 +26,7 @@ function save(s){
  // Copy before storing: no page mutations or remote preview objects enter the DB.
  const refs=new Set(s.pool)
  for(const works of [s.drafts,s.undo])for(const w of Object.values(works))for(const p of w.p)if(p.k)refs.add(p.k)
+ for(const entry of s.works||[])for(const p of entry.work.p)if(p.k)refs.add(p.k)
  const assets=Object.fromEntries(Object.entries(s.assets).filter(([k])=>refs.has(k)))
  wx.setStorageSync(KEY,JSON.stringify({...s,assets,v:2}))
 }
@@ -37,6 +38,7 @@ function restore(clean=false){
   const d=typeof raw==='string'?JSON.parse(raw):raw
   if(d.v!==2||!Array.isArray(d.pool)||!d.assets||!d.drafts||!d.undo)throw Error('version')
   const s={...S.empty(),...d},invalid=new Set()
+  if(!Array.isArray(s.works))s.works=[]
   const G=require('./geometry')
   if(!Number.isInteger(s.cat)||!G.tabs[s.cat]||!Array.isArray(s.index)||G.tabs.some((tab,i)=>!Number.isInteger(s.index[i])||!tab[s.index[i]]))throw Error('invalid selection')
   for(const [k,a] of Object.entries(s.assets)){
@@ -48,6 +50,10 @@ function restore(clean=false){
    if(!Array.isArray(w?.p))throw Error('invalid draft')
    for(const p of w.p)if(invalid.has(p.k)||p.k&&/^(?:u[0-9]|cut[0-9_])/.test(p.k)&&!s.assets[p.k])p.k=null
   }
+  // Validate each saved snapshot independently; a damaged entry cannot wipe the library.
+  const seen=new Set()
+  s.works=s.works.filter(e=>e&&typeof e.id==='string'&&!seen.has(e.id)&&G.templates[e.work?.id]&&Array.isArray(e.work.p)&&e.work.p.length===G.templates[e.work.id].keys.length&&e.work.p.every(p=>p&&typeof p==='object')&&seen.add(e.id))
+  for(const e of s.works)for(const p of e.work.p)if(invalid.has(p.k)||p.k&&!s.assets[p.k])p.k=null
   if(clean){
    const kept=new Set(Object.values(s.assets).flatMap(a=>fields.map(n=>a[n])).filter(Boolean))
    try{for(const name of fs().readdirSync(ROOT())){const p=ROOT()+'/'+name;if(!kept.has(p))try{fs().unlinkSync(p)}catch{}}}catch{}
