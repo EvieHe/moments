@@ -5430,6 +5430,7 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:10),.completed)
         }
         func mode(_ id:String) {
+            if !app.buttons["Page layout"].exists {app.buttons["Notebook options"].tap()}
             app.buttons["Page layout"].tap()
             let option=app.buttons[id]
             XCTAssertTrue(option.waitForExistence(timeout:5));option.tap()
@@ -5450,7 +5451,6 @@ final class PersonalNavigationTests: XCTestCase {
         enterNotebookEditor(app)
         app.buttons["journal-done"].tap()
         assertNotebookPager(app);center(3)
-        app.buttons["Notebook options"].tap()
         mode("notebook-presentation-cards");center(3)
         app.buttons["Back to journal"].tap()
         openLibrary(app,section:"Journals");center(3)
