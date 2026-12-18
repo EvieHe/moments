@@ -28,7 +28,7 @@ module.exports={
  },
  closeWorks(){
   if(this.busy||this.exporting||this.data.editing)return
-  this.clearFull();this.s=this.templateState||this.localState;this.templateState=null;this.workId=null
+  this.s=this.templateState||this.localState;this.templateState=null;this.workId=null
   this.lastGoodId=undefined
   this.setData({worksMode:false,worksEmpty:false,full:false,workControls:false})
   return this.build()
@@ -45,7 +45,7 @@ module.exports={
   const own=this.localState,before=own.works.slice()
   S.deleteWork(own,id)
   try{L.save(own)}catch{own.works=before;return this.toast('删除未完成，请重试')}
-  if(!own.works.length){this.workId=null;this.stop();this.clearFull();this.setData({worksEmpty:true,workControls:false});return this.arrange()}
+  if(!own.works.length){this.workId=null;this.stop();this.setData({worksEmpty:true,workControls:false});return this.arrange()}
   return this.showWork(Math.min(this.workIndex,own.works.length-1))
  },
  commitWork(w){

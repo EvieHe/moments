@@ -36,8 +36,8 @@ module.exports = function createStudio(){return {
  ...require('./surfaces'),
  onHide(){this.checkpoint();this.drag=null;this.hidden=true;this.stop();if(this.data.inbox&&this.incoming)this.clearRemote()},
  onShow(){this.hidden=false;if(this.rows){if(this.incoming&&this.data.inbox)this.refreshRemote();else this.play();this.poll(0)}},
- onUnload(){this.checkpoint();this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.clearFull();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);clearTimeout(this.previewTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
- onResize(){if(this.rows){this.measure();this.arrange();if(this.data.full)this.extendFull(this.center())}},
+ onUnload(){this.checkpoint();this.dead=true;this.remoteEpoch++;clearTimeout(this.renewTimer);clearTimeout(this.pollTimer);this.stop();this.ticket++;this.epoch++;this.previewId++;clearTimeout(this.turnTimer);clearTimeout(this.noticeTimer);clearTimeout(this.previewTimer);wx.offMemoryWarning?.(this.pressure);this.store.clear()},
+ onResize(){if(this.rows){this.measure();if(this.screenViewport()&&!this.data.worksEmpty)this.paint();this.arrange();if(this.screenViewport()&&!this.data.worksEmpty&&!this.data.editing)this.refreshSides()}},
  sync(){
   const s=this.s,t=S.current(s),idx=s.index[s.cat],wall=1-this.data.wall
   const changes={cat:s.cat,idx,dots:G.tabs[s.cat].map(i=>i.id),count:t.keys.length,stick:t.stick,paused:s.paused,note:s.note,readyShare:false}
@@ -89,7 +89,7 @@ module.exports = function createStudio(){return {
   if(this.busy||this.exporting)return
   this.shareMenu(false)
   this.stop()
-  this.clearFull();this.center().w=S.copy(this.center().w)
+  this.center().w=S.copy(this.center().w)
   this.setData({editing:true,active:0,notice:'',readyShare:false,full:false});this.arrange(0,320);this.paint()
  },
  resetOne(){const w=this.center().w,j=this.data.active;w.p[j]=S.fresh(w.p[j].k);this.paint()},
@@ -102,7 +102,7 @@ module.exports = function createStudio(){return {
  cancelEdit(){this.setData({editing:false,full:!!this.data.worksMode,workControls:false});this.arrange(0,300);this.build()},
  receive(){if(this.data.guest)return this.back();this.original=this.s;this.guestState=null;this.setData({inbox:true,guest:false,full:true,workControls:false});this.build(true)},
  visit(direct){
-  this.clearFull();if(this.incoming)this.clearRemote()
+  if(this.incoming)this.clearRemote()
   const incoming=S.current(this.s)
   this.s=this.guestState||(this.incoming?this.newCreation():S.empty())
   if(!this.guestState||direct)S.focus(this.s,incoming.id)

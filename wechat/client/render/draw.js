@@ -1,6 +1,7 @@
 // Port of the approved V3.3 canvas recipes, no DOM or browser runtime.
 const {B,Y,H,boxes,numbers,templates}=require('../core/geometry')
 const D={styles:require('../core/styles')}
+const F=require('./frame')
 function rounded(c,w,h,r){
  const x=w/2,y=h/2
  c.moveTo(-x+r,-y);c.arcTo(x,-y,x,y,r);c.arcTo(x,y,-x,y,r)
@@ -22,14 +23,27 @@ function weekday(c,t,x,y,color){
  c.save();c.translate(x-8,y-8);c.strokeStyle=color;c.lineWidth=1.4;c.lineCap='round';c.lineJoin='round'
  c.beginPath();for(const path of weekdays[t]){c.moveTo(...path[0]);for(const p of path.slice(1))c.lineTo(...p)}c.stroke();c.restore()
 }
-function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels){
- const img=media.image;let id=w.id,bs=boxes(id),q=el.width/600,c=el.getContext('2d'),s=still?0:ms/1000;
+function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels,screen=false){
+ const img=media.image;const v=screen?F.viewport(el.width,el.height):null
+ let id=w.id,bs=boxes(id),q=v?v.q:el.width/600,c=el.getContext('2d'),s=still?0:ms/1000;
  c.save();try{
- c.scale(q,q);const actualH=el.height/q,ext=(actualH-H)/2;
- c.clearRect(0,0,600,actualH);
+ c.clearRect(0,0,el.width,el.height);c.scale(q,q);
+ const actualH=v?H:el.height/q,ext=(actualH-H)/2,ex=v?v.x:0,ey=v?v.y:0;
+ if(v)c.translate(ex,ey);
  if(id!==6){
  let base=img('base'+id);
- if(id===5&&ext>0){
+ // base9 has translucent paper edges; use its actual neutral paper tone.
+ if(v&&id===9){c.fillStyle='#d4d2ce';c.fillRect(-ex,-ey,v.w,v.h)}
+ if(v&&id===11&&(ex>.001||ey>.001)){
+ // A photographic ocean backdrop can safely cover independently of the
+ // calendar. Reflecting the shoreline creates an artificial V-shaped wave.
+ const scale=Math.max(v.w/base.width,v.h/base.height),bw=base.width*scale,bh=base.height*scale
+ c.drawImage(base,(600-bw)/2,(H-bh)/2,bw,bh)
+ }else if(v&&(ex>.001||ey>.001)){
+ // Opaque backing also covers subpixel raster joins on fractional screens.
+ c.drawImage(base,-ex,-ey,v.w,v.h)
+ F.extend(c,base,[0,0,base.width,base.height],[0,0,600,H],[-ex,-ey,v.w,v.h])
+ }else if(id===5&&ext>0){
  let h=133.3333;
  c.drawImage(base,0,0,base.width,base.height/8,0,0,600,h+ext+.5);
  c.drawImage(base,0,base.height/8,base.width,base.height*.75,0,h+ext,600,800);
@@ -50,7 +64,7 @@ function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels){
  let k=still||!reveal?1:1-Math.pow(1-Math.min(1,Math.max(0,(s-j*Math.min(.055,.98/bs.length))/.48)),3);
  c.save();c.translate(a.x,a.y+(1-k)*16);c.rotate(((a.angle||0)+tilt)*Math.PI/180);c.globalAlpha=.17+.83*k;f();c.restore()
  }
- function slot(j,a,shape='rect'){
+ function slot(j,a,shape='rect',background=false){
  let p=w.p[j],k=p?.k;if(!k)return;
  const frame=media.sample(k,still?0:ms,j,w)
  const asset=frame.image
@@ -58,35 +72,36 @@ function draw(el,w,media,ms=0,still=false,focus=-1,reveal=false,labels){
  if(!W)return;
  let ww=a.w,hh=a.h,st=media.sticker(k)||templates[id].stick;
  c.save();
- if(!st){
+ if(!st&&!(v&&background)){
  c.beginPath();if(a.points)a.points.forEach(([x,y])=>c.lineTo((x-.5)*ww,(y-.5)*hh));else if(shape==='circle')c.arc(0,0,ww/2,0,7);else if(shape==='round')rounded(c,ww,hh,15);else c.rect(-ww/2,-hh/2,ww,hh);c.closePath();c.clip()
  }
  let scale=(st?Math.min:Math.max)(ww/W,hh/L)*p.z,dx=st?ww*.6:Math.max(0,(W*scale-ww)/2),dy=st?hh*.6:Math.max(0,(L*scale-hh)/2),x=Math.min(dx,Math.max(-dx,p.x)),y=Math.min(dy,Math.max(-dy,p.y));
  
  if(st){c.translate(x,y);c.rotate((p.rotation||0)*Math.PI/180);x=0;y=0;c.shadowColor='#17090355';c.shadowBlur=4*q;c.shadowOffsetY=3*q}
- if(frame.rect)c.drawImage(asset,...frame.rect,x-W*scale/2,y-L*scale/2,W*scale,L*scale)
+ if(v&&background&&!st)F.extend(c,asset,frame.rect||[0,0,W,L],[x-W*scale/2,y-L*scale/2,W*scale,L*scale],[-300-ex,-H/2-ey,v.w,v.h])
+ else if(frame.rect)c.drawImage(asset,...frame.rect,x-W*scale/2,y-L*scale/2,W*scale,L*scale)
  else c.drawImage(asset,x-W*scale/2,y-L*scale/2,W*scale,L*scale)
  if(!st&&id>=8){c.fillStyle=id===12?'#201c1635':'#1f18100b';c.fillRect(-ww/2,-hh/2,ww,hh)}
  c.restore()
  }
- function shade(){let g=c.createLinearGradient(0,-Y-ext,0,H-Y+ext);g.addColorStop(0,'#150b0a6b');g.addColorStop(.5,'#12080011');g.addColorStop(1,'#18070785');c.fillStyle=g;c.fillRect(0,-Y-ext,600,actualH)}
+ function shade(){let g=c.createLinearGradient(0,-Y-ext,0,H-Y+ext);g.addColorStop(0,'#150b0a6b');g.addColorStop(.5,'#12080011');g.addColorStop(1,'#18070785');c.fillStyle=g;c.fillRect(-ex,-Y-ext-ey,600+2*ex,actualH+2*ey)}
  if(id<5){
  let j=0;D.styles[id].nodes.forEach((n,i)=>{
  let isSlot=['sticker','photo'].includes(n.type),a=isSlot?bs[j]:n.passive?B(300,400,600,H):n,phase=Math.sin(s*2.1+i);
  group(a,i,()=>{
  if(n.loop==='glow')c.globalAlpha*=.8+.2*phase;
- if(isSlot)slot(j++,a);
+ if(isSlot)slot(j++,a,'rect',!!n.background);
  else if(n.type==='text')text(n.value,0,0,n.size+'px '+(n.font.includes('Pinyon')?'Pinyon':n.font.includes('Mono')?'Mono':n.font.includes('Caveat')?'Hand':'Sans'),n.color,n.spacing||0);
  else if(n.asset){
  if(n.shadow){c.shadowColor='#12030060';c.shadowBlur=16*q;c.shadowOffsetY=6*q}
- c.drawImage(img(n.asset),-a.w/2,-a.h/2,a.w,a.h);
+ const im=img(n.asset);if(v&&n.passive)F.extend(c,im,[0,0,im.width,im.height],[-a.w/2,-a.h/2,a.w,a.h],[-300-ex,-H/2-ey,v.w,v.h]);else c.drawImage(im,-a.w/2,-a.h/2,a.w,a.h);
  if(n.loop==='trace'){c.globalCompositeOperation='screen';c.globalAlpha=.52+.38*phase;c.drawImage(img(n.asset),-a.w/2,-a.h/2,a.w,a.h)}
  }
  },n.loop==='tilt'?phase*3.6:n.loop==='rock'?phase*5:n.loop==='swing'?phase*6:0);
  if(n.background)shade()
  })
  }else if(id===6){
- c.fillStyle='#4D86AF';c.fillRect(0,-Y-ext,600,actualH);group(bs[0],0,()=>slot(0,bs[0]));shade();
+ c.fillStyle='#4D86AF';c.fillRect(-ex,-Y-ext-ey,600+2*ex,actualH+2*ey);group(bs[0],0,()=>slot(0,bs[0],'rect',true));shade();
  text('A JOURNAL OF SMALL COMPANIONS',300,H*.064-Y,'16px "Avenir Next",Sans',white,2);
  text('ねこの日々',300,H*.15-Y,'91px "Hiragino Sans","Noto Sans CJK JP",sans-serif');
  text('猫のいる暮らし',300,H*.824-Y,'42px "Hiragino Mincho ProN","Noto Serif CJK JP",serif',white,3);

@@ -2,6 +2,7 @@ const S=require('../core/session')
 const G=require('../core/geometry')
 const draw=require('../render/draw')
 const M=require('../media/store')
+const F=require('../render/frame')
 const bound=(x,l,h)=>Math.max(l,Math.min(h,x))
 function point(t){return [t.clientX,t.clientY]}
 function gesture(t){
@@ -19,17 +20,19 @@ module.exports={
   this.size=Math.max(100,Math.min(this.width*.755,(this.height-this.top-this.bottom-198)*.537,490))
   this.setData({top:this.top,right:cap.left>0?this.width-cap.left+6:102,bottom:this.bottom})
  },
+ screenViewport(){return !!(this.data.full&&!this.data.remoteMode&&!this.data.timelineEntry)},
+ frameKey(){return this.screenViewport()?this.width+'x'+this.height:'card'},
  arrange(v=0,ms=0){
   const {full,picker,editing,inbox,timelineEntry,worksMode,worksEmpty}=this.data
-  // Fullscreen uses the same 9:16 frame as preview/export. The existing wall
-  // fills any remaining device area instead of stretching the actual work.
-  const w=full?Math.min(this.width,this.height*9/16):this.size,h=w*16/9
+  // Local fullscreen is a real screen-size surface. A received encoded video
+  // still uses contain; it has no independently editable background layer.
+  const viewport=this.screenViewport(),w=viewport?this.width:full?Math.min(this.width,this.height*9/16):this.size,h=viewport?this.height:w*16/9
   this.cy=timelineEntry?(this.height-48)/2:full?this.height/2:picker?(this.height-this.sheetH+this.top)/2:inbox?(this.height+this.top-this.bottom-66)/2:(this.height+this.top-this.bottom+11)/2
   const scale=picker?Math.max(.22,Math.min(.94,(this.height-this.sheetH-this.top-14)/h)):1
   this.gap=w*(full?1:1.03)
   const cards=this.rows.map(({key,d})=>{
    const r=d+v,u=Math.min(1,Math.abs(r)),far=Math.max(0,Math.abs(r)-1)
-   const valid=!d||this.rows[key].w?.id===S.current(this.s,d).id
+   const valid=!d||this.rows[key].w?.id===S.current(this.s,d).id&&this.rows[key].frameKey===this.frameKey()
    const alpha=worksEmpty||!valid?0:editing||picker||inbox||worksMode?Number(!d):full?1-far:Math.max(0,1-.4*u-.61*far)
    const x=r*this.gap,y=full?0:u*w*.044
    const style='width:'+w+'px;height:'+h+'px;left:'+((this.width-w)/2)+'px;top:'+(this.cy-h/2-(full||timelineEntry?0:this.top+45))+'px;opacity:'+alpha+';z-index:'+Math.round(20-10*Math.abs(r))+';border-radius:'+(full?0:w*.09)+'px;transition:'+(ms?'transform '+ms+'ms ease-out,opacity '+ms+'ms ease-out':'none')+';transform:translate3d('+x+'px,'+y+'px,0px) scale('+scale*(1-(full?0:.08*u))+')'
@@ -48,15 +51,14 @@ module.exports={
    const id=S.current(s,r.d).id,w=page.data.inbox||page.data.worksMode?S.work(s,id):S.previewWork(s,id)
    const media=await page.store.prepare(r.cv,s,w,false,false)
    if(epoch!==page.epoch)return false
-   page.paint({...r,w,media},0,!intro||!!r.d,!!intro&&!r.d)
-   r.w=w;r.media=r.d?null:media
+   const frame=page.paint({...r,w,media},0,!intro||!!r.d,!!intro&&!r.d)
+   r.w=w;r.frameKey=frame;r.media=r.d?null:media
    return true
   }
   try{
    if(!await prepare(this,center))return
    this.sync()
    this.arrange(direction*.14)
-   if(this.data.full)this.extendFull(center)
    this.checkReady()
    this.play(intro)
    this.setData({loading:false,broken:false,issue:''})
@@ -77,35 +79,22 @@ module.exports={
   this.lastGoodId=center.w.id
   this.checkpoint?.()
   if(this.data.inbox||this.data.worksMode)return
-  // Never hold the interaction lock while decoding off-centre previews.
+  this.refreshSides(direction)
+ },
+ refreshSides(direction=0){
+  if(this.data.inbox||this.data.worksMode||this.data.remoteMode)return
+  const epoch=this.epoch,s=this.s
   this.previews=Promise.all(this.rows.filter(r=>r.d&&r.cv).map(async r=>{
+   const id=S.current(s,r.d).id,w=S.previewWork(s,id)
    try{
-    if(await prepare(this,r)&&!this.drag&&!this.data.picker&&!this.data.editing)this.arrange(0,direction?435:260)
+    const media=await this.store.prepare(r.cv,s,w,false,false)
+    if(epoch!==this.epoch||s!==this.s)return
+    r.frameKey=this.paint({...r,w,media});r.w=w;r.media=null
+    if(!this.drag&&!this.data.picker&&!this.data.editing)this.arrange(0,direction?435:260)
    }catch{
     if(epoch===this.epoch){r.media=r.w=null;if(!this.drag)this.arrange()}
    }
   }))
- },
- // One low-resolution still from the actual composed work; never blur a live
- // surface or allocate an additional full-size canvas. Stale files are discarded.
- clearFull(){
-  this.fullRevision=(this.fullRevision||0)+1
-  const old=this.fullPath;this.fullPath=null
-  if(!this.dead)this.setData({fullBackdrop:''})
-  if(old)try{wx.getFileSystemManager().unlinkSync(old)}catch{}
- },
- async extendFull(r){
-  this.clearFull()
-  if(!r?.cv||this.data.remoteMode||this.data.worksEmpty||Math.abs(this.height/this.width-16/9)<.02)return
-  const revision=this.fullRevision
-  try{
-   const tiny=M.canvas(12,21);tiny.getContext('2d').drawImage(r.cv,0,0,12,21)
-   const blurred=M.canvas(72,128),ctx=blurred.getContext('2d')
-   ctx.imageSmoothingEnabled=true;ctx.drawImage(tiny,0,0,72,128)
-   const path=await M.tmp(blurred,'jpg')
-   if(this.dead||!this.data.full||revision!==this.fullRevision){try{wx.getFileSystemManager().unlinkSync(path)}catch{};return}
-   this.fullPath=path;this.setData({fullBackdrop:path})
-  }catch{/* Existing static template wall is a bounded fallback. */}
  },
  refreshMotion(r,s,w,epoch=this.epoch){
   if(!w||!w.p.some(p=>s.assets[p.k]?.motion||p.k==='frost'||p.k==='cat'))return
@@ -119,9 +108,13 @@ module.exports={
  },
  paint(r=this.center(),ms=0,still=true,reveal=false){
   if(!r.media)return
-  const h=Math.round(r.cv.width*16/9)
-  if(r.cv.height!==h)r.cv.height=h
-  draw(r.cv,r.w,r.media,ms,still,this.data.editing&&!r.d?this.data.active:-1,reveal)
+  // Retain the original canvas resolution even when a card is repurposed.
+  const owner=this.rows?.find(row=>row.key===r.key)||r,base=owner.baseWidth||(owner.baseWidth=r.cv.width)
+  const screen=this.screenViewport(),size=screen?F.surfaceSize(this.width,this.height,base):{width:base,height:Math.round(base*16/9)}
+  if(r.cv.width!==size.width)r.cv.width=size.width
+  if(r.cv.height!==size.height)r.cv.height=size.height
+  draw(r.cv,r.w,r.media,ms,still,this.data.editing&&!r.d?this.data.active:-1,reveal,undefined,screen)
+  r.frameKey=this.frameKey();return r.frameKey
  },
  stop(){
   if(this.raf!=null){if(this.rafCanvas?.cancelAnimationFrame)this.rafCanvas.cancelAnimationFrame(this.raf);else clearTimeout(this.raf)}
@@ -147,9 +140,8 @@ module.exports={
   if(this.data.editing||this.busy||this.data.expired)return
   if(this.data.worksMode||this.data.inbox)return this.toggleWorkControls()
   this.setData({full:!this.data.full})
-  if(this.data.full)this.extendFull(this.center());else this.clearFull()
-  if(!this.data.remoteMode)this.rows.forEach(r=>this.paint(r))
-  this.arrange(0,500);this.play()
+  if(!this.data.remoteMode)this.paint()
+  this.arrange(0,220);this.play();this.refreshSides()
  },
  category(e){
   const next=+e.currentTarget.dataset.i
@@ -163,7 +155,7 @@ module.exports={
   if(!d)return this.arrange(0,260)
   const next=S.current(this.s,d)
   const intended=S.previewWork(this.s,next.id)
-  if(!this.rows.some(r=>r.d===d&&r.cv&&r.w?.id===next.id&&JSON.stringify(r.w)===JSON.stringify(intended))){
+  if(!this.rows.some(r=>r.d===d&&r.cv&&r.w?.id===next.id&&r.frameKey===this.frameKey()&&JSON.stringify(r.w)===JSON.stringify(intended))){
    S.focus(this.s,next.id)
    return this.build(false,d)
   }

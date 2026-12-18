@@ -90,13 +90,20 @@ test('cold Page.onReady paints real default assets and exports with no side or e
 
 test.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
 
-test('full view keeps preview/export logical geometry on tall and wide screens',()=>{
- const deck=require('../client/pages/deck')
- for(const [width,height] of [[390,844],[800,600]]){
-  const page={width,height,size:250,top:60,bottom:20,data:{full:true},rows:[{key:0,d:0}],setData(v){Object.assign(this.data,v)}}
-  deck.arrange.call(page)
-  const style=page.data.cards[0].style
-  const w=Number(style.match(/width:([\d.]+)px/)[1]),h=Number(style.match(/height:([\d.]+)px/)[1])
+test('fullscreen fills screen for local works; flattened received video preserves frame',()=>{
+ const deck=require('../client/pages/deck'),F=require('../client/render/frame')
+ for(const [width,height] of [[390,844],[430,932],[360,640],[800,600]]){
+  const page={...deck,width,height,size:250,top:60,bottom:20,data:{full:true},rows:[{key:0,d:0}],setData(v){Object.assign(this.data,v)}}
+  const dimensions=()=>{
+   const style=page.data.cards[0].style
+   return [Number(style.match(/width:([\d.]+)px/)[1]),Number(style.match(/height:([\d.]+)px/)[1])]
+  }
+  page.arrange();assert.deepEqual(dimensions(),[width,height]);assert.match(page.data.cards[0].style,/left:0px;top:0px;/)
+  const size=F.surfaceSize(width,height,720)
+  assert.ok(size.width*size.height<=720*1280+1280)
+  const v=F.viewport(width,height)
+  assert.ok(v.w>=600-1e-8&&v.h>=3200/3-1e-8)
+  page.data.remoteMode=true;page.arrange();const [w,h]=dimensions()
   assert.ok(Math.abs(h/w-16/9)<1e-9);assert(w<=width&&h<=height+1e-7)
  }
 })
@@ -172,11 +179,11 @@ test('my works persists independent snapshots, deleting final work clears visibl
  const restored=require('../client/core/library').restore().state
  assert.equal(restored.works[0].id,entry.id);assert.deepEqual(restored.works[0].work,w)
  await p.openWorks()
- await p.extendFull(p.center());assert.ok(p.data.fullBackdrop);assert.ok(fs.existsSync(p.data.fullBackdrop))
+ assert.equal(p.center().frameKey,'390x844');assert.ok(Math.abs(p.center().cv.height/p.center().cv.width-844/390)<.02)
  const old=wx.showModal;wx.showModal=({success})=>success({confirm:true});t.after(()=>wx.showModal=old)
  await p.deleteLocalWork()
- assert.equal(p.data.worksEmpty,true);assert.equal(p.data.fullBackdrop,'');assert.equal(p.localState.pool.length,count)
+ assert.equal(p.data.worksEmpty,true);assert.equal(p.localState.pool.length,count)
  assert.ok(p.data.cards.every(c=>c.style.includes('opacity:0;')))
- await p.closeWorks();assert.deepEqual(p.center().w,w);assert.equal(p.localState.works.length,0)
+ await p.closeWorks();assert.deepEqual(p.center().w,w);assert.equal(p.localState.works.length,0);assert.equal(p.center().cv.height/p.center().cv.width,16/9)
  assert.equal(require('../client/core/library').restore().state.works.length,0)
 })
