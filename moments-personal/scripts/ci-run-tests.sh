@@ -36,6 +36,7 @@ echo "Simulator boot wait begins $(date -u +%FT%TZ)"
 xcrun simctl bootstatus "$MOMENTS_CI_UDID" -b
 echo "Simulator ready $(date -u +%FT%TZ)"
 bash scripts/ci-seed-capture-photo.sh "$INPUTS/assigned.txt"
+python3 scripts/ci-enable-benchmarks.py "${RUNS[0]}" "$INPUTS/assigned.txt"
 TEST_STATUS=0
 RECORD_PID=""
 if grep -q 'testSelectedCalendarDayShowsFivePhotosBelowCalendar' "$INPUTS/assigned.txt"; then
