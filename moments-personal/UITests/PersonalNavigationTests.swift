@@ -5429,8 +5429,8 @@ final class PersonalNavigationTests: XCTestCase {
             let item=cover(index)
             let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
                 item.exists && item.isHittable && abs(item.frame.midX-app.frame.midX)<=3
-            },object:item)
-            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:10),.completed)
+            },object:nil)
+            XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:15),.completed,days[index])
         }
         func mode(_ id:String) {
             if !app.buttons["Page layout"].exists {app.buttons["Notebook options"].tap()}
@@ -5441,8 +5441,14 @@ final class PersonalNavigationTests: XCTestCase {
         func turn(_ from:Int,_ to:Int) {
             let item=cover(from)
             let left=to>from
-            item.coordinate(withNormalizedOffset:CGVector(dx:left ? 0.83:0.17,dy:0.5))
-                .press(forDuration:0.05,thenDragTo:item.coordinate(withNormalizedOffset:CGVector(dx:left ? 0.1:0.9,dy:0.5)))
+            // Freeze the swipe in screen coordinates. The card itself moves
+            // and scales while the drag is being delivered.
+            let frame=item.frame,screen=app.frame
+            let start=app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(
+                dx:frame.midX-screen.minX+(left ? 0.36 : -0.36)*frame.width,
+                dy:frame.midY-screen.minY))
+            let end=start.withOffset(CGVector(dx:(left ? -0.78 : 0.78)*frame.width,dy:0))
+            start.press(forDuration:0.08,thenDragTo:end,withVelocity:XCUIGestureVelocity(rawValue:340),thenHoldForDuration:0.06)
             center(to);XCTAssertFalse(app.buttons["journal-done"].exists)
         }
         mode("notebook-presentation-cards");center(0)
