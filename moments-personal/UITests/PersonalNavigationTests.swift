@@ -4524,6 +4524,17 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertTrue(copy.exists)
         app.buttons["Redo edit"].tap()
         XCTAssertEqual(target.count,2)
+        // Redo replaces the selected object. The copy and original have
+        // identically labelled controls, so wait for one settled hit target.
+        let handles=app.buttons.matching(identifier:"text-delete-handle")
+        var lastDeleteFrame=CGRect.null
+        let readyToDelete=XCTNSPredicateExpectation(predicate:NSPredicate { _,_ in
+            guard handles.count==1,delete.isHittable else {lastDeleteFrame = .null;return false}
+            let frame=delete.frame
+            defer {lastDeleteFrame=frame}
+            return !frame.isEmpty && !frame.isInfinite && frame==lastDeleteFrame
+        },object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[readyToDelete],timeout:5),.completed)
         delete.tap()
         let removed=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
             target.count==1 && !transform.exists
