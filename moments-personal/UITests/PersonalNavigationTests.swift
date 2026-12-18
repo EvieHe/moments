@@ -1932,7 +1932,10 @@ final class PersonalNavigationTests: XCTestCase {
             let frame=date.frame,appFrame=app.frame
             let origin=app.coordinate(withNormalizedOffset:.zero)
             let start=origin.withOffset(CGVector(dx:frame.midX-appFrame.minX,dy:frame.midY-appFrame.minY))
-            start.press(forDuration:0.06,thenDragTo:start.withOffset(CGVector(dx:dx,dy:0)))
+            // Deliver sustained horizontal samples even on a loaded simulator.
+            // Keep both physical distances and the short-drag rejection check.
+            start.press(forDuration:0.06,thenDragTo:start.withOffset(CGVector(dx:dx,dy:0)),
+                        withVelocity:XCUIGestureVelocity(rawValue:180),thenHoldForDuration:0.08)
             XCTAssertTrue(header.exists)
             XCTAssertFalse(app.buttons["journal-done"].exists)
         }
@@ -5430,6 +5433,7 @@ final class PersonalNavigationTests: XCTestCase {
             XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:10),.completed)
         }
         func mode(_ id:String) {
+            if !app.buttons["Page layout"].exists {app.buttons["Notebook options"].tap()}
             app.buttons["Page layout"].tap()
             let option=app.buttons[id]
             XCTAssertTrue(option.waitForExistence(timeout:5));option.tap()
@@ -5450,7 +5454,6 @@ final class PersonalNavigationTests: XCTestCase {
         enterNotebookEditor(app)
         app.buttons["journal-done"].tap()
         assertNotebookPager(app);center(3)
-        app.buttons["Notebook options"].tap()
         mode("notebook-presentation-cards");center(3)
         app.buttons["Back to journal"].tap()
         openLibrary(app,section:"Journals");center(3)
