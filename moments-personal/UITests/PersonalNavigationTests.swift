@@ -5521,6 +5521,10 @@ final class PersonalNavigationTests: XCTestCase {
         let flightSeconds=ProcessInfo.processInfo.systemUptime-flightStart
         cover.tap();enterNotebookEditor(app)
         let objects=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@","paper-object-"))
+        // Toolbar visibility precedes completion of the paper transition.
+        // Require the full workload before taking any drag measurements.
+        let mounted=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in objects.count>=20},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[mounted],timeout:12),.completed,app.debugDescription)
         XCTAssertGreaterThanOrEqual(objects.count,20)
         let sticker=try XCTUnwrap(objects.allElementsBoundByIndex.filter{$0.label=="Placed sticker" && $0.isHittable}
             .max(by:{$0.frame.midY<$1.frame.midY}))

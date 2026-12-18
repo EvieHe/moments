@@ -46,7 +46,9 @@ enum JournalPerformanceFixture {
                     layer.sticker="";layer.kind = .decoration
                     layer.decoration=preset.placement(day:day)
                     layer.decorationMotion=JournalDecorationMotion(systemPreset:preset)
-                    layer.scale=0.45*(arrivalFixture ? sizing:1)
+                    // The 8-column workload otherwise produces 0.233, below
+                    // the 0.25 minimum enforced on restore by PersonalStore.
+                    layer.scale=max(0.25,0.45*(arrivalFixture ? sizing:1))
                 } else if slot%3==0 {
                     layer.kind = .photo;layer.photoAspect=1
                     layer.photoFrameWidth=62*(arrivalFixture ? sizing:1);layer.photoFrameHeight=62*(arrivalFixture ? sizing:1)
