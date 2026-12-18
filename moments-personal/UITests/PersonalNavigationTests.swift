@@ -2645,8 +2645,21 @@ final class PersonalNavigationTests: XCTestCase {
         XCTAssertFalse(app.buttons["studio-group-position"].exists)
         XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
         XCTAssertEqual(r4MediaIDs(app),stickers)
-        // Exercise the original photo-library route. The dock's Replace
-        // action stays capture-first for an already filled frame.
+        // The primary Replace action must open the same single-item
+        // album picker as the original object-menu photo route.
+        replace.tap()
+        let directCancel=app.buttons["import-cancel"]
+        XCTAssertTrue(directCancel.waitForExistence(timeout:10))
+        XCTAssertTrue(app.buttons["import-camera"].exists)
+        XCTAssertTrue(app.buttons["import-next"].exists)
+        XCTAssertFalse(app.buttons["import-next"].isEnabled)
+        XCTAssertFalse(app.buttons["layout-import-photos"].exists)
+        directCancel.tap()
+        XCTAssertTrue(replace.waitForExistence(timeout:8))
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        XCTAssertEqual(r4MediaIDs(app),stickers)
+
+        // The existing object-menu route remains available.
         let more=app.buttons["paper-object-more-actions"]
         XCTAssertTrue(more.waitForExistence(timeout:5));more.tap()
         let library=app.buttons["Photo"].firstMatch
@@ -3247,6 +3260,44 @@ final class PersonalNavigationTests: XCTestCase {
             returned.exists && abs(returned.frame.midX - app.frame.midX) <= 2
         }, object: returned)
         XCTAssertEqual(XCTWaiter.wait(for: [aligned], timeout: 5), .completed)
+    }
+
+    @MainActor
+    func testPaperPhotoReplaceUsesSharedPickerAndKeepsPlacement() throws {
+        let fixture=try mixedJournalBackup()
+        let app=app(run:UUID().uuidString,backup:fixture.data)
+        app.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(app)
+        XCTAssertTrue(app.buttons["journal-done"].waitForExistence(timeout:8))
+        r4FitLegacyPaperIfNeeded(app)
+        let photos=r4MediaIDs(app,label:"Placed photo"),stickers=r4MediaIDs(app)
+        XCTAssertEqual(photos.count,1)
+        let id=try XCTUnwrap(photos.first)
+        let placement=app.descendants(matching:.any)[id].firstMatch
+        XCTAssertTrue(placement.isHittable);placement.tap()
+        let replace=app.buttons["Replace photo"]
+        XCTAssertTrue(replace.waitForExistence(timeout:5));replace.tap()
+        XCTAssertTrue(app.buttons["import-camera"].waitForExistence(timeout:10))
+        let confirm=app.buttons["import-next"]
+        XCTAssertTrue(confirm.exists)
+        XCTAssertFalse(confirm.isEnabled)
+        XCTAssertFalse(app.buttons["layout-import-photos"].exists)
+        let grid=app.scrollViews["photosView_content_scroll_view"].firstMatch
+        XCTAssertTrue(grid.waitForExistence(timeout:10))
+        let tile=grid.images.matching(NSPredicate(format:"label BEGINSWITH[c] %@ OR label BEGINSWITH[c] %@","Photo,","Image,")).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout:10))
+        let frame=tile.frame,center=CGPoint(x:frame.midX,y:frame.midY)
+        guard !frame.isEmpty,!frame.isInfinite,grid.frame.intersection(app.frame).contains(center) else {
+            XCTFail("Seeded photo is not visible");return
+        }
+        if tile.isHittable {tile.tap()}
+        else {app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:center.x-app.frame.minX,dy:center.y-app.frame.minY)).tap()}
+        let ready=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in confirm.exists && confirm.isEnabled},object:nil)
+        XCTAssertEqual(XCTWaiter.wait(for:[ready],timeout:8),.completed)
+        confirm.tap()
+        XCTAssertTrue(replace.waitForExistence(timeout:25))
+        XCTAssertFalse(confirm.exists)
+        XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
+        XCTAssertEqual(r4MediaIDs(app),stickers)
     }
 
     @MainActor
