@@ -75,6 +75,7 @@ struct PersonalRoot: View {
     @State private var libraryTouches=InteractionTouchGate()
     @State private var trayTouches=InteractionTouchGate()
     @State private var librarySweep=StickerSweepController()
+    @State private var traySweep=StickerSweepController()
     @State private var libraryTouchScope:String?
     @State private var libraryTouchSelectingSnapshot=false
     @State private var libraryTouchSelectionSnapshot:Set<String>=[]
@@ -1019,7 +1020,7 @@ struct PersonalRoot: View {
         .momentsTypeBoundary()
         .onChange(of: scenePhase) { _, phase in
             if phase != .active {flushMediaGesture()}
-            if phase != .active,let restored=librarySweep.cancel() { librarySelection=restored }
+            if phase != .active,let restored=(capture.route == .home ? librarySweep:traySweep).cancel() { setLibrarySelection(restored) }
             if phase == .background && privacyEnabled {
                 if capture.held != nil { capture.cancel() }
                 unlocked = false
@@ -4435,7 +4436,7 @@ struct PersonalRoot: View {
                     collectionTabs(inTray: true)
                         .frame(maxWidth: .infinity)
                     Button {
-                        librarySweep.abandon()
+                        traySweep.abandon()
                         selectingLibrary.toggle()
                         librarySelection.removeAll()
                     } label: {
@@ -4654,10 +4655,10 @@ struct PersonalRoot: View {
             }
         }
         .onChange(of: items.map(\.id)) { _, visible in
-            librarySweep.abandon()
+            (inTray ? traySweep:librarySweep).abandon()
             librarySelection.formIntersection(Set(visible))
         }
-        .onDisappear { librarySweep.abandon();selectingLibrary = false; librarySelection.removeAll() }
+        .onDisappear { (inTray ? traySweep:librarySweep).abandon();selectingLibrary = false; librarySelection.removeAll() }
     }
 
     private func beginTrayCapture(camera: Bool,intent:EditorPhotoImportIntent = .choose) {
@@ -8798,7 +8799,7 @@ struct PersonalRoot: View {
         return VStack(spacing: 8) {
             EditorV3Panel(title: editorSession.cropKeepsFrame ? studioText("取景","Reframe"):"Crop", surface: surface, close: { _ = commitEditorCrop(day) }) {
                 HStack(spacing: 3) {
-                    if !editorSession.cropKeepsFrame && layer.displayPhotoShape == .original && !layer.explicitPhotoFrame && layer.photoContour==nil {
+                    if !editorSession.cropKeepsFrame && layer.displayPhotoShape == .original && layer.photoContour==nil {
                         Text("Free").font(.caption.weight(.semibold)).frame(minHeight:44)
                         ForEach([("1:1", 1.0), ("4:3", 4.0/3), ("3:4", 3.0/4), ("16:9", 16.0/9)], id: \.0) { item in
                             Button(item.0) {
@@ -8807,6 +8808,14 @@ struct PersonalRoot: View {
                                 let rect = CGRect(x:c.x,y:c.y,width:c.width,height:c.height)
                                 if let target = EditorV3Geometry.presetWindow(rect, sourceAspect: next.photoAspect ?? 1, targetAspect: item.1) {
                                     next.crop = PhotoCrop(x:target.minX,y:target.minY,width:target.width,height:target.height)
+                                    // A free crop sets an explicit size; presets still change its ratio.
+                                    // Fixed template slots are excluded by cropKeepsFrame.
+                                    if next.explicitPhotoFrame {
+                                        let w=min(next.photoContentWidth,next.photoContentHeight*item.1)
+                                        let h=w/item.1
+                                        guard w>=12,h>=12,w<=680,h<=680 else {show(MomentL10n.text("This ratio is unavailable for the original photo."));return}
+                                        next.photoFrameWidth=w;next.photoFrameHeight=h
+                                    }
                                     editorSession.cropDraft = next
                                     editorSession.cropDisplayWindow = EditorV3Geometry.cropDisplayWindow(next.normalizedCrop,sourceAspect:next.photoAspect ?? 1)
                                     _=commitEditorCrop(day,close:false)
@@ -12060,7 +12069,9 @@ struct PersonalRoot: View {
 
     private func stickerGrid(_ items: [PersonalSticker], columns: Int, inTray: Bool,target:Bool=false,
                              pick: @escaping (PersonalSticker) -> Void) -> some View {
-        ScrollView {
+        let sweep=inTray ? traySweep:librarySweep
+        let ordered=Binding(get:{librarySelection},set:{setLibrarySelection($0,ordered:sweep.visitOrder)})
+        return ScrollView {
             LazyVGrid(columns: StickerGridMetrics.columns(columns), spacing: StickerGridMetrics.rowGap) {
                 if !inTray && !target {
                     libraryImportTile().id(StickerLibraryScope.importKey)
@@ -12094,19 +12105,19 @@ struct PersonalRoot: View {
                     if target { CaptureScrollProbe(tracksLayout:true) { targetListScroll.connect($0) } }
                     else {
                         if !inTray { CaptureScrollProbe(tracksLayout:true) { libraryDensityScroll.connect($0) } }
-                        StickerSweepProbe(controller:librarySweep,selection:libraryOrderedBinding,
-                            enabled:selectingLibrary && !libraryMorphing && capture.held == nil)
+                        StickerSweepProbe(controller:sweep,selection:ordered,
+                            enabled:selectingLibrary && (inTray || !libraryMorphing) && capture.held == nil)
                     }
                 }
         }
         .coordinateSpace(name:StickerSweepFrame.space)
         .onPreferenceChange(StickerSweepFrames.self) { frames in
-            if !target,let changed=librarySweep.updateFrames(frames) { setLibrarySelection(changed,ordered:librarySweep.visitOrder) }
+            if !target,let changed=sweep.updateFrames(frames) { setLibrarySelection(changed,ordered:sweep.visitOrder) }
         }
         .background {
             if inTray && !target {
                 InteractionTouchProbe(gate:trayTouches,enabled:capture.held==nil,begin:{ _ in
-                    if let restored=librarySweep.cancel() { librarySelection=restored }
+                    if let restored=traySweep.cancel() { setLibrarySelection(restored) }
                 })
             }
         }
@@ -12145,7 +12156,7 @@ struct PersonalRoot: View {
         let tier: JournalPreviewTier = columns <= 3 ? .medium : .small
         return Button {
             guard (inTray ? !trayTouches.blocked : (!libraryTouches.blocked && !libraryMorphing && detail==nil)),
-                  !selectingLibrary || !librarySweep.suppressTap else { return }
+                  !selectingLibrary || !(inTray ? traySweep:librarySweep).suppressTap else { return }
             if selectingLibrary {
                 var next=librarySelection
                 if next.contains(item.id) {next.remove(item.id)} else {next.insert(item.id)}

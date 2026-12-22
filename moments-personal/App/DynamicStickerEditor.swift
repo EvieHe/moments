@@ -887,7 +887,7 @@ struct DynamicStickerBatchEditor:View {
             reviewStatus
             if selection.selected.contains(where:{sessions[$0.source] != nil}) {
                 JournalSubjectReviewModePicker(motion:motionChoice.batch ?? true,change:{changeMode(batch:$0)})
-                    .disabled(task != nil)
+                    .disabled((task != nil && !loadingSubjects) || tracking)
                 let dynamicCount=selection.ordered.filter{sessions[$0.source] != nil && wantsMotion($0)}.count
                 if dynamicCount>0 && dynamicCount<selection.selected.count {
                     Text(studioText("静态 \(selection.selected.count-dynamicCount) · 动态 \(dynamicCount)","Still \(selection.selected.count-dynamicCount) · Dynamic \(dynamicCount)"))
@@ -920,7 +920,7 @@ struct DynamicStickerBatchEditor:View {
     private var readyIDs:[JournalSubjectReviewID] {selection.ordered.filter{ready($0) != nil}}
     private var canUseReady:Bool {task==nil && !failedTracks.isDisjoint(with:selection.selected) && !readyIDs.isEmpty}
     private func changeMode(_ id:JournalSubjectReviewID?=nil,batch:Bool?=nil) {
-        guard task==nil else{return}
+        guard (task==nil || loadingSubjects),!tracking else{return}
         if let id {motionChoice.toggle(id,defaultMotion:true);failedTracks.remove(id)}
         else if let batch {motionChoice.setBatch(batch);failedTracks.removeAll()}
         results=results.filter {id,media in
@@ -930,7 +930,7 @@ struct DynamicStickerBatchEditor:View {
     private var displayTiles:[JournalSubjectReviewTile] {
         tiles.sorted{$0.id<$1.id}.map {tile in
             let selectable=sessions[tile.id.source] != nil
-            return JournalSubjectReviewTile(id:tile.id,preview:tile.preview,motion:selectable ? wantsMotion(tile.id):tile.motion,original:false,failed:failedTracks.contains(tile.id),motionSelectable:selectable && task==nil)
+            return JournalSubjectReviewTile(id:tile.id,preview:tile.preview,motion:selectable ? wantsMotion(tile.id):tile.motion,original:false,failed:failedTracks.contains(tile.id),motionSelectable:selectable && (task==nil || loadingSubjects) && !tracking)
         }
     }
     private func useStatic(_ id:JournalSubjectReviewID) {

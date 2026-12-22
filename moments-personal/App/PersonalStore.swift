@@ -1229,7 +1229,7 @@ final class PersonalStore: ObservableObject {
     }
 
     private func scheduleDeferredMotion() {
-        guard deferredMotionEnabled,deferredMotionTask==nil,openingError==nil,
+        guard deferredMotionEnabled,deferredMotionTask==nil,openingError==nil,pendingPlacement==nil,!stagingPlacement,
               nextDeferredMotion != nil || (canPublishDeferredMotion && !(notebook.deferredMotionCheckpoints ?? []).isEmpty) else{return}
         let epoch=UUID()
         deferredMotionEpoch=epoch
@@ -1241,7 +1241,7 @@ final class PersonalStore: ObservableObject {
                     do {try self.publishDeferredCheckpoints()}
                     catch {return} // keep durable ready frames until another safe activation
                 }
-                guard let job=self.nextDeferredMotion else{return}
+                guard self.pendingPlacement==nil,!self.stagingPlacement,let job=self.nextDeferredMotion else{return}
                 var generated:DynamicStickerResult?
                 do {
                     guard let posterURL=self.thumbnailURL(job.poster),let sourceURL=self.thumbnailURL(job.original),
@@ -1266,6 +1266,9 @@ final class PersonalStore: ObservableObject {
                 // Publish the checkpoints at the next safe interaction boundary.
                 guard !Task.isCancelled,self.deferredMotionEpoch==epoch,self.deferredMotionEnabled else{return}
                 guard self.deferredStickerJobs().contains(job) else{continue}
+                // A live placement has its own durable transaction. Do not misclassify
+                // its temporary ownership as disk failure or permanently block this job.
+                guard self.pendingPlacement==nil,!self.stagingPlacement else{return}
                 do {
                     try self.checkpointDeferredMotion(job,result:generated)
                 } catch {
@@ -1421,7 +1424,7 @@ final class PersonalStore: ObservableObject {
         if key != nil { return try preparePending(id: id, data: nil, original: nil, key: key, day: day, point: point) }
         guard let bitmap else { throw PersonalStorageError.invalid }
         stagingPlacement = true
-        defer { stagingPlacement = false }
+        defer { stagingPlacement = false; scheduleDeferredMotion() }
         let directory = mediaDirectory
         let staged = try await Task.detached(priority: .userInitiated) {
             let span = JournalTrace.begin("StagePlacementMedia")
@@ -1526,12 +1529,14 @@ final class PersonalStore: ObservableObject {
         // sidecar is interrupted. Reload recognizes the committed ID.
         try? FileManager.default.removeItem(at: pendingURL)
         pendingPlacement = nil
+        scheduleDeferredMotion()
         return result
     }
 
     func discardPending() throws {
         if FileManager.default.fileExists(atPath: pendingURL.path) { try FileManager.default.removeItem(at: pendingURL) }
         pendingPlacement = nil
+        scheduleDeferredMotion()
     }
 
     private func loadPending() {
@@ -6633,7 +6638,7 @@ final class PersonalStore: ObservableObject {
               collection==nil || collections.contains(where:{$0.id==collection})
         else { throw PersonalStorageError.invalid }
         stagingPlacement=true
-        defer { stagingPlacement=false }
+        defer { stagingPlacement=false; scheduleDeferredMotion() }
         let media:String
         let source:String?
         if let key {
@@ -7157,7 +7162,7 @@ final class PersonalStore: ObservableObject {
               validDestination() else { throw PersonalStorageError.unavailable }
         guard !sources.isEmpty else { return BatchReceipt(layers: [], collected: 0) }
         stagingPlacement = true
-        defer { stagingPlacement = false }
+        defer { stagingPlacement = false; scheduleDeferredMotion() }
         let staging = workspace.appendingPathComponent("hashed", isDirectory: true)
         let worker = Task.detached(priority: .userInitiated) { () throws -> [BatchMedia] in
             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)

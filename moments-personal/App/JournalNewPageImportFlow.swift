@@ -907,7 +907,7 @@ struct JournalNewPageImportFlow:View {
         !busy && !failedMotion.isDisjoint(with:subjectSelection.selected) && !readySubjectIDs.isEmpty
     }
     private func changeSubjectMode(_ id:JournalSubjectReviewID?=nil,batch:Bool?=nil) {
-        guard !busy else{return}
+        guard (!busy || preparingSubjects),!committing,!trackingSubjects else{return}
         if let id {
             motionChoice.toggle(id,defaultMotion:preferDynamicSticker)
             failedMotion.remove(id)
@@ -947,7 +947,7 @@ struct JournalNewPageImportFlow:View {
     private var subjectTiles:[JournalSubjectReviewTile] {
         let tiles:[JournalSubjectReviewTile]=subjectSelection.available.sorted().compactMap {id in
             if dynamicSubjects[id.source] != nil {
-                return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:wantsMotion(id),original:false,failed:failedMotion.contains(id),motionSelectable:!busy)
+                return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:wantsMotion(id),original:false,failed:failedMotion.contains(id),motionSelectable:(!busy || preparingSubjects) && !committing && !trackingSubjects)
             }
             guard let items=preparedSubjects[id.source],items.indices.contains(id.ordinal) else{return nil}
             let item=items[id.ordinal]
@@ -2668,7 +2668,7 @@ struct JournalNewPageImportFlow:View {
             subjectReviewStatus
             if hasSelectedMotionSource {
                 JournalSubjectReviewModePicker(motion:motionChoice.batch ?? preferDynamicSticker,change:{changeSubjectMode(batch:$0)})
-                    .disabled(busy)
+                    .disabled((busy && !preparingSubjects) || committing || trackingSubjects)
                 let dynamicCount=selectedSubjectIDs.filter{dynamicSubjects[$0.source] != nil && wantsMotion($0)}.count
                 if dynamicCount>0 && dynamicCount<selectedSubjectIDs.count {
                     Text(studioText("静态 \(selectedSubjectIDs.count-dynamicCount) · 动态 \(dynamicCount)","Still \(selectedSubjectIDs.count-dynamicCount) · Dynamic \(dynamicCount)"))
