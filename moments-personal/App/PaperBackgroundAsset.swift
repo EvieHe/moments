@@ -243,7 +243,7 @@ enum PaperBackgroundLoader {
     /// path for limited, denied and not-determined authorization.
     static func loadSweepAsset(_ identifier:String,photosOnly:Bool,mixed:Bool) async throws -> PickedPaperBackground {
         try await JournalImportDeadline.run {
-            guard PHPhotoLibrary.authorizationStatus(for:.readWrite)==.authorized,
+            guard PHPhotoLibrary.authorizationStatus(for:.readWrite) == .authorized,
                   let asset=PHAsset.fetchAssets(withLocalIdentifiers:[identifier],options:nil).firstObject else{throw PersonalStorageError.unavailable}
             try Task.checkCancellation()
             if !photosOnly,asset.mediaSubtypes.contains(.photoLive) {

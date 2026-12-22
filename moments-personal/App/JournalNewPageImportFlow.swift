@@ -107,7 +107,7 @@ struct JournalInlinePhotoPicker:View {
     init(limit:Int,mixed:Bool,photosOnly:Bool=false,preselected:[JournalImportSelection]=[],changed:@escaping([JournalImportSelection])->Void) {
         self.limit=limit;self.mixed=mixed;self.photosOnly=photosOnly;self.preselected=preselected;self.changed=changed
         _current=State(initialValue:preselected)
-        _authorized=State(initialValue:PHPhotoLibrary.authorizationStatus(for:.readWrite)==.authorized)
+        _authorized=State(initialValue:PHPhotoLibrary.authorizationStatus(for:.readWrite) == .authorized)
     }
     private var canSweep:Bool {authorized && limit>1 && current.allSatisfy{$0.assetID != nil}}
 
@@ -145,7 +145,7 @@ struct JournalInlinePhotoPicker:View {
     }
 
     private func refreshAuthorization() {
-        let allowed=PHPhotoLibrary.authorizationStatus(for:.readWrite)==.authorized
+        let allowed=PHPhotoLibrary.authorizationStatus(for:.readWrite) == .authorized
         if authorized != allowed {authorized=allowed;systemEpoch=UUID()}
         if !allowed {system=true}
         else if current.isEmpty {system=false}
@@ -187,7 +187,7 @@ private struct JournalSweepPhotoGrid:View {
         UISelectionFeedbackGenerator().selectionChanged()
     }
     private func fetch() {
-        guard PHPhotoLibrary.authorizationStatus(for:.readWrite)==.authorized else{assets=nil;return}
+        guard PHPhotoLibrary.authorizationStatus(for:.readWrite) == .authorized else{assets=nil;return}
         let options=PHFetchOptions()
         options.sortDescriptors=[NSSortDescriptor(key:"creationDate",ascending:false)]
         if photosOnly {options.predicate=NSPredicate(format:"mediaType == %d",PHAssetMediaType.image.rawValue)}
