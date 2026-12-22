@@ -977,8 +977,14 @@
       "verification_run": 48990487846,
       "test": "testSelectedCalendarDayShowsFivePhotosBelowCalendar",
       "last_action": "Old test entered the collection and therefore hid the home strip. Corrected regression to scroll the home surface without navigating.",
-      "next": "Prior focus cancelled; read exact native UI and arm64 from replacement focus. 45.1 predates this repair.",
-      "prior_verification_run": 48986702260
+      "next": "Check recurrence in next complete repair-first regression. No calendar code changed by dynamic sticker repair.",
+      "prior_verification_run": 48986702260,
+      "latest_live_verification": {
+        "source": "315b5b49baf4378db453c4bb7e1d2861d5495557",
+        "run": 50967873063,
+        "job": 157354697392,
+        "result": "testSelectedCalendarDayShowsFivePhotosBelowCalendar waiter timed out at line 539"
+      }
     },
     {
       "id": "fb-20261212-template-implicit-import",
@@ -1726,19 +1732,31 @@
       "priority": "P0",
       "status": "repair_committed_verification_pending",
       "observed": "50966218049 Native build job 157340754859 failed with Swift postfix unary operator error in JournalNewPageImportFlow.swift lines 110/148/190; strict TestFlight 50966284135 canceled before upload",
-      "repair_source": "6662aa7ca93fbba9c5fdf83c9cd1552dab0a3a08",
+      "repair_source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
       "repairs": [
         {
           "sha": "6662aa7ca93fbba9c5fdf83c9cd1552dab0a3a08",
           "scope": "Correct spacing for all new PhotoKit authorization comparisons, including PaperBackgroundAsset.swift; no scope or gate change."
+        },
+        {
+          "source": "315b5b49baf4378db453c4bb7e1d2861d5495557",
+          "ci_run": 50967873063,
+          "release_run": 50967914251,
+          "result": "Native and arm64 passed; archive succeeded; Release smoke cancelled, upload blocked. UI-1 tray sweep and free crop ratio failed."
+        },
+        {
+          "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
+          "ci_run": 50980589015,
+          "release_run": 50980642301,
+          "result": "Committed distinct sweep controllers, preserve free crop ratio, allow early static/motion choice, resume tasks after placement transaction."
         }
       ],
-      "next": "Verify exact full CI 50966757462 and strict TestFlight 50966814326. Do not duplicate; fix any first failing native compiler/test root. No old SHA as gate evidence.",
+      "next": "Repair-first CI 50980589015: exact prioritized UI failures, all units, remaining UI and Release smoke; strict TestFlight 50980642301. Do not close until verified; no prior SHA substitution.",
       "latest_live_verification": {
-        "source": "6662aa7ca93fbba9c5fdf83c9cd1552dab0a3a08",
-        "request": "c05684d91ebda0821fad0716f43befae6b760183",
-        "ci_run": 50966757462,
-        "release_run": 50966814326
+        "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
+        "ci_run": 50980589015,
+        "release_run": 50980642301,
+        "state": "started; native/Release/upload not verified"
       }
     }
   ],
