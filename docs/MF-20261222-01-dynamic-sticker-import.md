@@ -171,3 +171,6 @@ iOS App 被挂起、锁定、系统终止时不承诺无限后台计算；仅在
 - DS03/10/11：复用 Vision 识别时已编码的同一采样 PNG（多主体确认不重复编码）；静态备用仍用准确采样和分离 cutout。动态候选预览读取/缩略图解码、普通提取缩略图和批量精确去重字节预算检查移出 UI actor，保持原资源上限与输出像素；异步结果写回前检查任务取消和当前 token。动态跟踪外层取消时仅停止相同 generation epoch，防止迟到取消误伤新一轮生成。没有更改存储格式、原素材、动画画质、旧播放或导出路径。
 - 测试：扩展 testExplicitDynamicStillFallbackUsesExactSampleAndCutout（异步静态与同步静态等价、预览可读），新增 testAsyncStickerReviewBudgetMatchesSynchronousDeduplication；均待此精确提交原生执行。上一轮 CI 50959067498 的 Linux 快反馈及 Device SDK build (unsigned arm64) 成功，Native build 与 Release cold-start smoke 仍在运行；该 CI SHA 不涵盖此次修改。无真机与新 TestFlight 证据。
 - 完整实现仍保守为 1/22（4.5%）；DS02/03/04/06/08/10/11/22 部分进展，66 项门禁仍未关闭，原生自测/产品验收证据 0/66。本轮不是 DS05/07 的持久化队列与同引用升级，也不是 DS21 的连续手势实现；不得把 UI actor 降负等同于确认后后台生成或实际性能数据。静态 Live 仍在 review 阶段读配对视频。静态缓存额外保留每个已采样视频的 640px PNG，实际峰值 RSS 待真机复验。持久化和原位升级仍需遵守上一检查点中记录的摘要、备份、撤销、每日和交换引用约束；没有假任务、没有静默改变已有媒体引用。
+
+- 后续同轮提交 `075249fe017fc2d2dbd5ad5bfe358ffda78fd08e`（DS18/22 部分）：真实相册保存事务成功后展示「已导出 N 张贴纸」，N 取本次已写文件数；未改变现有全批 PNG/APNG 写入校验、权限、原始分辨率与失败原子行为，不把分享面板打开/取消算相册保存。动态 APNG 按实际可导出动态数量标识按钮，采用不虚报百分比的不定进度，临时目录统一现有 MomentsExport- 清理约定。
+- 最终检查点 `4823dc4733ea32fa05a5b421cade8d4704746f72`（DS04/09 部分）：同一照片的多主体按用户来源顺序稳定展开，不进入按唯一键映射而丢失或重复槽位；增加 testMultipleSubjectsFromOnePhotoPreserveAllSlotsInUserSourceOrder。四处涉及文件已按集成分支远端原文读回复核。仍需对最终 SHA 执行完整原生验证；此前状态统计不变，无本轮 TestFlight。
