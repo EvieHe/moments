@@ -25,55 +25,154 @@ extension PersonalLayer {
     }
 }
 
+enum JournalArtworkRotationGeometry {
+    static func envelope(_ size:CGSize,angle:Double,scale:CGFloat=1)->CGSize {
+        let w=max(0,size.width*scale),h=max(0,size.height*scale)
+        let radians=angle * .pi / 180
+        return CGSize(width:abs(cos(radians))*w+abs(sin(radians))*h,
+                      height:abs(sin(radians))*w+abs(cos(radians))*h)
+    }
+}
+
+struct JournalRotatedObjectHitShape:Shape {
+    let layer:PersonalLayer
+    let chosen:Bool
+    let size:CGSize
+    let angle:Double
+    var scale:CGFloat=1
+    func path(in rect:CGRect)->Path {
+        let local=CGRect(x:-size.width/2,y:-size.height/2,width:size.width,height:size.height)
+        let transform=CGAffineTransform(translationX:rect.midX,y:rect.midY)
+            .rotated(by:angle * .pi / 180).scaledBy(x:scale,y:scale)
+        return JournalObjectHitShape(layer:layer,chosen:chosen).path(in:local).applying(transform)
+    }
+}
+
+// Reserve a full diagonal before rotation. Local crops and masks stay
+// inside their original frame; the paper alone clips actual overflow.
+struct JournalRotatedArtwork:ViewModifier {
+    let size:CGSize
+    let angle:Double
+    var scale:CGFloat=1
+    func body(content:Content)->some View {
+        let diagonal=max(1,hypot(size.width,size.height))
+        let envelope=JournalArtworkRotationGeometry.envelope(size,angle:angle,scale:scale)
+        content
+            .frame(width:size.width,height:size.height)
+            .frame(width:diagonal,height:diagonal)
+            .scaleEffect(scale)
+            .rotationEffect(.degrees(angle))
+            .frame(width:max(1,envelope.width),height:max(1,envelope.height))
+    }
+}
+
+extension View {
+    func journalRotatedArtwork(size:CGSize,angle:Double,scale:CGFloat=1)->AnyView {
+        // Bound both sides of the shared transform: resolving its opaque
+        // generic type inside the canvas can exhaust the device's stack.
+        // Keep the existing modifier and its layout/rotation order intact.
+        AnyView(AnyView(self).modifier(JournalRotatedArtwork(size:size,angle:angle,scale:scale)))
+    }
+}
+
 struct PaperObjectArt: View {
     let layer: PersonalLayer
     let image: UIImage?
     let unit: CGFloat
+    var rasterGrade=false
+    var motionURL:URL?=nil
+    var dynamicStore:PersonalStore?=nil
+    var playDecoration=false
+    var decorationSampleTime:Double?=nil
+    var showCalendarSlots=false
+    var cacheTextMaskHistory=false
+    var playMedia=true
 
     var body: some View {
         switch layer.objectKind {
         case .sticker:
-            if let image,let visible=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
-                PersonalCutout(image: visible, whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
+            if layer.decorationMotion?.studioLoop != nil {
+                JournalAnimatedDecoration(recipe:layer.decorationMotion,playing:playDecoration && !rasterGrade,layer:layer,unit:unit,cacheMask:cacheTextMaskHistory,sampleTime:decorationSampleTime){
+                    cutoutArtwork
+                }
+            } else {
+                cutoutArtwork.modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
+            }
+        case .photo:
+            if let shade=layer.studioPhotoShade,!layer.isEmptyPhotoFrame {
+                photoArtwork.overlay {
+                    JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour)
+                        .fill(Color.black.opacity(shade*layer.displayOpacity)).allowsHitTesting(false)
+                }
+            } else {photoArtwork}
+        case .decoration:
+            decorationArtwork
+        case .text:
+            textArtwork
+        }
+    }
+    private var cutoutArtwork:some View {
+            Group {
+            if let image {
+                if let motion=layer.dynamicSticker,let dynamicStore,layer.sticker==motion.frames.first,!rasterGrade,layer.motionPaused != true {
+                    JournalDynamicStickerFrame(motion:motion,store:dynamicStore,still:image,layer:layer,unit:unit,playing:playMedia)
+                        .scaleEffect(x:layer.flippedX == true ? -1:1,y:layer.flippedY == true ? -1:1).opacity(layer.displayOpacity)
+                } else if let cropped=JournalStickerAlpha.crop(image,trim:layer.templateStickerTrim) {
+                let visible=JournalStickerRefineRaster.apply(cropped,recipe:layer.refinement,key:layer.sticker+String(describing:layer.templateStickerTrim))
+                PersonalCutout(image: JournalStickerGradeRaster.apply(visible,layer:layer), whiteEdge: layer.whiteEdge, edge: layer.displayEdge,
                                width: layer.displayEdgeWidth, hasShadow: layer.displayShadow,
                                customTint: layer.customEdge?.color, backingTint: layer.backing?.color, raised: layer.raisedShadow == true,
-                               outlinePattern:layer.outlinePattern, outlineGap:layer.outlineGap ?? 0, outlineUnit:unit*layer.displayScale)
+                               outlinePattern:layer.outlinePattern, outlineGap:layer.outlineGap ?? 0, outlineUnit:unit*layer.displayScale,material:layer.material,materialUnit:unit*layer.displayScale)
                     .scaleEffect(x: layer.flippedX == true ? -1 : 1, y: layer.flippedY == true ? -1 : 1)
                     .opacity(layer.displayOpacity)
-            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
-        case .photo:
-            if let image {
+                } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
+            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
+            }
+    }
+    private var photoArtwork:some View {
+            Group {
+            if layer.isEmptyPhotoFrame && !showCalendarSlots {
+                Color.clear
+            } else if layer.isEmptyPhotoFrame {
+                JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour)
+                    .fill(Color.clear)
+                    .overlay{JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour).stroke(Color.secondary.opacity(0.55),style:StrokeStyle(lineWidth:1,dash:[5,3]))}
+                    .overlay{Image(systemName:"photo.badge.plus").font(.system(size:20*unit)).foregroundStyle(.secondary)}
+            } else if let image {
                 PaperPhotoArt(image: image, crop: layer.effectivePhotoCrop, style: layer.photoFrame ?? .original,
-                              shape: layer.displayPhotoShape, cornerFraction: layer.cornerFraction,
+                              shape: layer.displayPhotoShape, cornerFraction: layer.cornerFraction,contour:layer.photoContour,
                               paddingScale: unit * layer.displayScale,
                               borderWidth: layer.photoBorderWidth ?? 0,
                               borderColor: layer.photoBorderColor?.color ?? .white,
                               brightness: layer.photoBrightness ?? 0,
-                              saturation: layer.photoSaturation ?? 1)
+                              saturation: layer.photoSaturation ?? 1,
+                              grade:layer.photoGrade,filter:layer.photoFilter,rasterGrade:rasterGrade,motionURL:motionURL,material:layer.material,playMotion:playMedia)
                     .opacity(layer.displayOpacity)
                     .shadow(color: layer.shadow == true ? .black.opacity(0.17) : .clear, radius: 3, y: 3)
-            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary) }
-        case .decoration:
+            } else { Image(systemName: "photo.badge.exclamationmark").foregroundStyle(.secondary).accessibilityLabel("Missing media").accessibilityIdentifier("paper-missing-media") }
+            }
+            .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
+    }
+    @ViewBuilder private var decorationArtwork:some View {
             if let value = layer.decoration {
-                JournalDecorationArt(value:value,unit:unit*layer.displayScale).opacity(layer.displayOpacity)
+                JournalAnimatedDecoration(recipe:layer.decorationMotion,playing:playDecoration && !rasterGrade,layer:layer,unit:unit,cacheMask:cacheTextMaskHistory,sampleTime:decorationSampleTime){
+                    JournalDecorationArt(value:value,unit:unit*layer.displayScale,reflow:layer.usesReflowedDecoration).opacity(layer.displayOpacity)
+                }
             }
-        case .text:
-            if layer.templateCompactText==true {
-                JournalCompactTextArt(layer:layer,unit:unit)
-            } else {
-            Text(layer.content ?? "")
-                .underline(layer.underlined == true)
-                .tracking((layer.letterSpacing ?? 0) * layer.displayScale * unit)
-                .font(layer.noteFont(size: layer.noteSize * layer.displayScale * unit))
-                .foregroundStyle(layer.noteColor)
-                .lineSpacing((layer.lineSpacing ?? 0) * layer.displayScale * unit)
-                .background(layer.highlight?.color.opacity(0.35) ?? .clear)
-                .multilineTextAlignment(layer.noteTextAlignment)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: layer.noteTextAlignment == .leading ? .leading : layer.noteTextAlignment == .trailing ? .trailing : .center)
-                .background(layer.textBackground?.color ?? .clear)
+    }
+    private var textArtwork:some View {
+            Group {
+                if layer.compositionTextCurve != nil || layer.templateCompactText==true {
+                    JournalSpecialStyledText(layer:layer,unit:unit)
+                } else if layer.explicitTextLines == true {
+                    JournalExplicitTextArt(layer:layer,unit:unit)
+                } else {
+                    JournalStyledText(layer:layer,unit:unit)
+                }
             }
-        }
+            .frame(width:layer.logicalSize().width*unit,height:layer.logicalSize().height*unit,alignment:.top)
+            .modifier(JournalTextMaskModifier(layer:layer,unit:unit,cacheHistory:cacheTextMaskHistory))
+            .opacity(layer.calendarLabelDate != nil || layer.permitsTextPaperClipping ? layer.displayOpacity : 1)
     }
 }
 
@@ -83,12 +182,50 @@ struct PaperPhotoArt: View {
     let style: PhotoFrameStyle
     var shape: JournalPhotoShape = .original
     var cornerFraction: Double? = nil
+    var contour:JournalPhotoContour?=nil
     var paddingScale: CGFloat = 1
     var borderWidth: Double = 0
     var borderColor: Color = .white
     var brightness: Double = 0
     var saturation: Double = 1
-    var body: some View {
+    var grade:ArtStudioColorGrade?=nil
+    var filter:JournalPhotoFilter?=nil
+    var rasterGrade=false
+    var motionURL:URL?=nil
+    var material:JournalMaterial?=nil
+    var playMotion=true
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+    @Environment(\.displayScale) private var displayScale
+    @ViewBuilder var body: some View {
+        if contour?.kind == .rainPair {
+            GeometryReader { geometry in
+                let width=geometry.size.width,height=geometry.size.height/2
+                VStack(spacing:0) {
+                    pairedTile(width:width,height:height,positive:true)
+                    pairedTile(width:width,height:height,positive:false)
+                }
+                .frame(width:geometry.size.width,height:geometry.size.height)
+            }
+        } else { ordinaryPhoto }
+    }
+    private func pairedTile(width:CGFloat,height:CGFloat,positive:Bool)->some View {
+        let fullWidth=width/max(0.00001,crop.width),fullHeight=height/max(0.00001,crop.height)
+        return ZStack {
+            Image(uiImage:rasterImage).resizable()
+            if let motionURL,scenePhase == .active,!reducedMotion,!rasterGrade {
+                PaperRasterMovie(url:motionURL,maxPixel:PaperRasterMovieGeometry.previewMaxPixel(width:fullWidth,height:fullHeight,displayScale:displayScale),playing:playMotion)
+                    .frame(width:fullWidth,height:fullHeight).clipped().id(motionURL)
+            }
+        }.journalGrade(rasterGrade ? nil:filter?.grade).journalGrade(rasterGrade ? nil:grade)
+            .brightness(brightness).saturation(saturation)
+            .frame(width:fullWidth,height:fullHeight)
+            .offset(x:-crop.minX*fullWidth,y:-crop.minY*fullHeight)
+            .frame(width:width,height:height,alignment:.topLeading).clipped()
+            .journalMaterial(material,unit:paddingScale)
+            .mask{JournalRainPairMask(positive:positive).fill(.white,style:FillStyle(eoFill:true))}
+    }
+    private var ordinaryPhoto:some View {
         GeometryReader { geometry in
             let inset = style.padding.side * paddingScale
             let foot = style.padding.bottom * paddingScale
@@ -98,13 +235,22 @@ struct PaperPhotoArt: View {
             let fullHeight = height / max(0.00001, crop.height)
             ZStack(alignment: .topLeading) {
                 if inset > 0 { framePaper }
-                Image(uiImage: image).resizable()
+                ZStack {
+                    Image(uiImage:rasterImage).resizable()
+                    if let motionURL,scenePhase == .active,!reducedMotion,!rasterGrade {
+                        PaperRasterMovie(url:motionURL,maxPixel:PaperRasterMovieGeometry.previewMaxPixel(width:fullWidth,height:fullHeight,displayScale:displayScale),playing:playMotion)
+                            .frame(width:fullWidth,height:fullHeight).clipped().id(motionURL)
+                    }
+                }
+                    .journalGrade(rasterGrade ? nil:filter?.grade)
+                    .journalGrade(rasterGrade ? nil:grade)
                     .brightness(brightness).saturation(saturation)
                     .frame(width: fullWidth, height: fullHeight)
                     .offset(x: -crop.minX * fullWidth, y: -crop.minY * fullHeight)
                     .frame(width: width, height: height, alignment: .topLeading)
                     .clipped()
-                    .clipShape(JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0))
+                    .journalMaterial(material,unit:paddingScale)
+                    .clipShape(JournalEditorPhotoMask(shape:shape,fraction:cornerFraction,legacyRadius:style == .rounded ? 12:0,contour:contour))
                     .offset(x: inset, y: inset)
             }
             .overlay {
@@ -119,12 +265,12 @@ struct PaperPhotoArt: View {
                     }.padding(.horizontal,3*paddingScale).allowsHitTesting(false)
                 }
                 if borderWidth > 0 {
-                    JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0)
+                    JournalEditorPhotoMask(shape:shape,fraction:cornerFraction,legacyRadius:style == .rounded ? 12:0,contour:contour)
                         .stroke(borderColor, lineWidth: 2 * min(12, max(0, borderWidth)) * paddingScale)
                         .allowsHitTesting(false)
                 }
             }
-            .clipShape(JournalPhotoMask(shape: shape, fraction: cornerFraction, legacyRadius: style == .rounded ? 12 : 0))
+            .clipShape(JournalEditorPhotoMask(shape:shape,fraction:cornerFraction,legacyRadius:style == .rounded ? 12:0,contour:contour))
         }.overlay(alignment:.top) {
             if style == .tape {
                 Rectangle().fill(Color(red:0.79,green:0.71,blue:0.53).opacity(0.78))
@@ -134,6 +280,11 @@ struct PaperPhotoArt: View {
                     .allowsHitTesting(false)
             }
         }.shadow(color: style == .original ? .clear : .black.opacity(0.12), radius: 2, y: 2)
+    }
+    private var rasterImage:UIImage {
+        guard rasterGrade else{return image}
+        let filtered=(try? JournalGradeRaster.apply(image,grade:filter?.grade)) ?? image
+        return (try? JournalGradeRaster.apply(filtered,grade:grade)) ?? filtered
     }
     private var framePaper: Color {
         switch style {
@@ -197,30 +348,7 @@ struct PaperObjectEditor: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if layer.isText {
-                        TextEditor(text: Binding(get: { layer.content ?? "" }, set: { layer.content = $0 }))
-                            .font(layer.noteFont(size: layer.noteSize)).foregroundStyle(layer.noteColor)
-                            .multilineTextAlignment(layer.noteTextAlignment)
-                            .scrollContentBackground(.hidden)
-                            .frame(minHeight: 110)
-                            .frame(maxWidth: layer.noteWidth * layer.displayScale, alignment: .leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("object-text")
-                        Picker("Typeface", selection: Binding(get: { layer.typeface ?? .system }, set: { layer.typeface = $0; layer.fontPostScriptName = nil })) {
-                            ForEach(NoteTypeface.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.pickerStyle(.segmented)
-                        Picker("Ink", selection: Binding(get: { layer.ink ?? .black }, set: { layer.ink = $0; layer.customInk = nil })) {
-                            ForEach(NoteInk.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }
-                        Picker("Alignment", selection: Binding(get: { layer.alignment ?? .leading }, set: { layer.alignment = $0 })) {
-                            ForEach(NoteAlignment.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.pickerStyle(.segmented)
-                        Toggle("Bold", isOn: Binding(get: { layer.bold ?? false }, set: { layer.bold = $0 }))
-                        Text("Font size · \(Int(layer.noteSize))")
-                        Slider(value: Binding(get: { layer.noteSize }, set: { layer.fontSize = $0 }), in: 11...36, step: 1)
-                        Text("Text width · \(Int(layer.noteWidth))")
-                        Slider(value: Binding(get: { layer.noteWidth }, set: { layer.textWidth = $0; layer.autoTextWidth = false }), in: 36...320)
-                    } else if let image {
+                    if let image {
                         JournalObjectStylePreview(layer: layer, image: image)
                         PhotoCropHandles(image: image, crop: Binding(get: { layer.normalizedCrop }, set: { layer.crop = $0 }))
                             .frame(height: 200)
@@ -251,12 +379,12 @@ struct PaperObjectEditor: View {
                     }
                     Text("Size · \(Int(layer.displayScale * 100))%")
                     Slider(value: Binding(get: { layer.displayScale }, set: { layer.scale = $0 }), in: 0.25...2.5)
-                    Text("Rotation · \(Int(layer.angle))°")
-                    Slider(value: Binding(get: { layer.angle.truncatingRemainder(dividingBy: 360) }, set: { layer.angle = $0 }), in: -360...360)
+                    Text("Rotation · \(Int(layer.rotationControlAngle))°")
+                    Slider(value: Binding(get: { layer.rotationControlAngle }, set: { layer.angle = $0 }), in: -360...360)
                 }.padding(20)
             }
             .journalStylePanel()
-            .navigationTitle(layer.isText ? (creating ? "Add text" : "Text style") : "Photo style")
+            .navigationTitle("Photo style")
             .onChange(of: layer) { _, value in preview(value) }
             .alert("Could not save style", isPresented: $saveFailed) {
                 Button("OK", role: .cancel) {}
@@ -358,10 +486,31 @@ private struct PhotoCropHandles: View {
     }
 }
 
+struct LamplightGridShape: Shape {
+    let rows: Int
+    func path(in rect: CGRect) -> Path {
+        guard (4...6).contains(rows), !rect.isEmpty else { return Path() }
+        var path = Path()
+        for column in 0...7 {
+            let x = rect.minX + rect.width * CGFloat(column) / 7
+            path.move(to: CGPoint(x: x, y: rect.minY))
+            path.addLine(to: CGPoint(x: x, y: rect.maxY))
+        }
+        for row in 0...rows {
+            let y = rect.minY + rect.height * CGFloat(row) / CGFloat(rows)
+            path.move(to: CGPoint(x: rect.minX, y: y))
+            path.addLine(to: CGPoint(x: rect.maxX, y: y))
+        }
+        return path
+    }
+}
+
 struct JournalDecorationShape: Shape {
     let value: JournalDecoration
     func path(in rect:CGRect) -> Path {
+        if let rows=value.lamplightGridRows {return LamplightGridShape(rows:rows).path(in:rect)}
         let box = rect.insetBy(dx:1,dy:1)
+        if let shape=value.compositionShape {return shape.path(box,nodes:value.compositionNodes,bend:value.bend)}
         switch value.kind {
         case .rectangle:
             return RoundedRectangle(cornerRadius:min(box.width/2,box.height/2,value.corner*box.width/max(1,value.width))).path(in:box)
@@ -392,9 +541,13 @@ struct JournalDecorationShape: Shape {
 struct JournalDecorationArt: View {
     let value: JournalDecoration
     let unit: CGFloat
+    var reflow=false
     var body: some View {
-        if value.kind == .kitComponent {
-            VectorKitComponentArt(value:value)
+        if let key=value.studioBitmap,let bitmap=NoelCatalog.image(key) {
+            if value.studioStretched==true { Image(uiImage:bitmap).resizable() }
+            else {Image(uiImage:bitmap).resizable().scaledToFit()}
+        } else if value.kind == .kitComponent {
+            VectorKitComponentArt(value:value,reflow:reflow)
         } else if value.kitAssetID == "c-42", value.kitStretchRule == true {
             // The source line runs (12,60) to (288,60) inside viewBox
             // (9.8,57.8,280.4,4.4). This is the sole stretchable template rule.
@@ -421,7 +574,7 @@ struct JournalDecorationArt: View {
             let stroke = max(0.1,value.stroke*unit)
             let shape = JournalDecorationShape(value:value)
             ZStack {
-                if value.filled && value.kind != .curve && value.kind != .stamp {
+                if value.filled && value.lamplightGridRows == nil && value.kind != .curve && value.kind != .stamp {
                     shape.fill(value.color.color)
                 }
                 if value.pattern != .none {
@@ -445,7 +598,19 @@ struct JournalObjectHitShape: Shape {
     let layer: PersonalLayer
     let chosen: Bool
     func path(in rect:CGRect) -> Path {
-        guard !chosen, let value=layer.decoration, layer.isDecoration,
+        if !chosen,let value=layer.decoration,let key=value.studioBitmap {
+            if value.studioAmbient==true {return Path()}
+            if key=="art-garlandMat" {return Path(rect).strokedPath(StrokeStyle(lineWidth:min(rect.width,rect.height)*0.30))}
+            if key.hasPrefix("mat-") {return Path(rect).strokedPath(StrokeStyle(lineWidth:min(rect.width,rect.height)*0.16))}
+            if key.hasPrefix("art-loop") {return Path(rect).strokedPath(StrokeStyle(lineWidth:min(rect.width,rect.height)*0.25))}
+            return Path(rect)
+        }
+        if layer.isLamplightGrid, let value=layer.decoration {
+            guard value.pattern != .none else { return Path() }
+            let lines=JournalDecorationShape(value:value).path(in:rect)
+            return Path(lines.cgPath.copy(strokingWithWidth:12,lineCap:.round,lineJoin:.round,miterLimit:2))
+        }
+        guard !chosen, layer.decorationMotion?.isSystemPreset != true, let value=layer.decoration, layer.isDecoration,
               !value.filled, value.kind != .stamp, !value.isKitArtwork else { return Path(rect) }
         let outline=JournalDecorationShape(value:value).path(in:rect)
         return Path(outline.cgPath.copy(strokingWithWidth:18,lineCap:.round,lineJoin:.round,miterLimit:2))

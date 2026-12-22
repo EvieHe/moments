@@ -1,0 +1,1755 @@
+{
+  "schemaVersion": 1,
+  "status": "review-only",
+  "baseline": "bb3885f2050b2e088642b06b19ba08c4c976cc03",
+  "notes": "Design defaults are materialized on insertion; existing persisted instances never read changed defaults. Parameter fields remain disabled until the matching runtime adapter proves support. Numeric defaults reference SVG design units; adapter converts to 340pt paper coordinates once. Width and height are logical points; stretch never scales stroke automatically.",
+  "descriptors": {
+    "ink": {
+      "type": "rgb",
+      "semantic": "primaryInk"
+    },
+    "fill": {
+      "type": "rgb",
+      "semantic": "materialFill"
+    },
+    "tint": {
+      "type": "nullable-rgb",
+      "semantic": "monochromeTint"
+    },
+    "stroke": {
+      "type": "number",
+      "min": 0.5,
+      "max": 12,
+      "unit": "logical-pt-at-nominal-size",
+      "semantic": "primaryStroke"
+    },
+    "bend": {
+      "type": "number",
+      "min": -1,
+      "max": 1,
+      "unit": "normalized",
+      "semantic": "bend",
+      "batch": "same-family"
+    },
+    "dash": {
+      "type": "enum",
+      "values": [
+        "solid",
+        "dash",
+        "dot"
+      ],
+      "semantic": "strokePattern"
+    },
+    "texture": {
+      "type": "enum",
+      "values": [
+        "plain",
+        "ruled",
+        "linen"
+      ],
+      "semantic": "materialTexture",
+      "batch": "same-family"
+    },
+    "corner": {
+      "type": "number",
+      "min": 0,
+      "max": 40,
+      "unit": "logical-pt-at-nominal-size",
+      "semantic": "cornerLength",
+      "batch": "same-family"
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 60,
+      "semantic": "contentText",
+      "batch": "same-schema-explicit"
+    },
+    "number": {
+      "type": "string",
+      "pattern": "^[0-9]{1,4}$",
+      "semantic": "contentNumber",
+      "batch": "same-schema-explicit"
+    },
+    "date": {
+      "type": "date-or-insertion-default",
+      "semantic": "contentDate",
+      "batch": "same-schema-explicit"
+    },
+    "font": {
+      "type": "font-ref",
+      "semantic": "fontFamily",
+      "batch": "same-schema"
+    },
+    "items": {
+      "type": "string-array",
+      "maxItems": 3,
+      "maxLength": 60,
+      "semantic": "checklistItems",
+      "batch": "same-schema-explicit"
+    },
+    "motion": {
+      "type": "enum",
+      "values": [
+        "still",
+        "sparkle",
+        "pulse",
+        "float"
+      ],
+      "semantic": "decorationEffect",
+      "batch": "same-recipe"
+    },
+    "speed": {
+      "type": "number",
+      "min": 0.5,
+      "max": 2,
+      "semantic": "decorationSpeed",
+      "batch": "same-recipe"
+    },
+    "width": {
+      "type": "number",
+      "min": 12,
+      "max": 680,
+      "unit": "paper-logical-pt",
+      "semantic": "objectWidth",
+      "batch": "same-sizing-policy"
+    },
+    "height": {
+      "type": "number",
+      "min": 12,
+      "max": 680,
+      "unit": "paper-logical-pt",
+      "semantic": "objectHeight",
+      "batch": "same-sizing-policy"
+    },
+    "opacity": {
+      "type": "number",
+      "min": 0.15,
+      "max": 1,
+      "semantic": "objectOpacity"
+    }
+  },
+  "assets": [
+    {
+      "id": "ds-ink-sweep",
+      "adapter": "strokePath",
+      "semanticFamily": "ink-sweep",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "stroke": {
+          "type": "number",
+          "min": 0.5,
+          "max": 12,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "primaryStroke",
+          "default": 2.8
+        },
+        "bend": {
+          "type": "number",
+          "min": -1,
+          "max": 1,
+          "unit": "normalized",
+          "semantic": "bend",
+          "batch": "same-family",
+          "default": 0.3
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 148
+        }
+      },
+      "geometry": {
+        "nominalWidth": 148,
+        "nominalHeight": 33.3,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-ink-arrow",
+      "adapter": "strokePath",
+      "semanticFamily": "ink-arrow",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "stroke": {
+          "type": "number",
+          "min": 0.5,
+          "max": 12,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "primaryStroke",
+          "default": 2
+        },
+        "bend": {
+          "type": "number",
+          "min": -1,
+          "max": 1,
+          "unit": "normalized",
+          "semantic": "bend",
+          "batch": "same-family",
+          "default": 0.35
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 120
+        }
+      },
+      "geometry": {
+        "nominalWidth": 120,
+        "nominalHeight": 76,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": []
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-ink-bracket",
+      "adapter": "strokePath",
+      "semanticFamily": "ink-bracket",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "stroke": {
+          "type": "number",
+          "min": 0.5,
+          "max": 12,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "primaryStroke",
+          "default": 2
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 130
+        }
+      },
+      "geometry": {
+        "nominalWidth": 38,
+        "nominalHeight": 130,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": []
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-ink-stitch",
+      "adapter": "strokePath",
+      "semanticFamily": "ink-stitch",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "stroke": {
+          "type": "number",
+          "min": 0.5,
+          "max": 12,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "primaryStroke",
+          "default": 2
+        },
+        "dash": {
+          "type": "enum",
+          "values": [
+            "solid",
+            "dash",
+            "dot"
+          ],
+          "semantic": "strokePattern",
+          "default": "dash"
+        },
+        "spacing": {
+          "type": "number",
+          "unit": "design-pt-at-nominal-size",
+          "batch": "same-semantic-and-unit",
+          "semantic": "dashGap",
+          "min": 1,
+          "max": 30,
+          "default": 7
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 148
+        }
+      },
+      "geometry": {
+        "nominalWidth": 148,
+        "nominalHeight": 22.2,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-paper-rag",
+      "adapter": "paperShape",
+      "semanticFamily": "paper-rag",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "fill": {
+          "type": "rgb",
+          "semantic": "materialFill",
+          "default": "#E8DCC7"
+        },
+        "texture": {
+          "type": "enum",
+          "values": [
+            "plain",
+            "ruled",
+            "linen"
+          ],
+          "semantic": "materialTexture",
+          "batch": "same-family",
+          "default": "ruled"
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 140
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 105
+        }
+      },
+      "geometry": {
+        "nominalWidth": 140,
+        "nominalHeight": 105,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-paper-grid",
+      "adapter": "paperShape",
+      "semanticFamily": "paper-grid",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "fill": {
+          "type": "rgb",
+          "semantic": "materialFill",
+          "default": "#EFE7D7"
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#75806D"
+        },
+        "spacing": {
+          "type": "number",
+          "unit": "design-pt-at-nominal-size",
+          "batch": "same-semantic-and-unit",
+          "semantic": "patternPitch",
+          "min": 4,
+          "max": 40,
+          "default": 16
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 132
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 112
+        }
+      },
+      "geometry": {
+        "nominalWidth": 132,
+        "nominalHeight": 112,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-paper-fold",
+      "adapter": "paperShape",
+      "semanticFamily": "paper-fold",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "fill": {
+          "type": "rgb",
+          "semantic": "materialFill",
+          "default": "#E4D2B5"
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 116
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 102
+        }
+      },
+      "geometry": {
+        "nominalWidth": 116,
+        "nominalHeight": 102,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": []
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-paper-vellum",
+      "adapter": "paperShape",
+      "semanticFamily": "paper-vellum",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "fill": {
+          "type": "rgb",
+          "semantic": "materialFill",
+          "default": "#D3DAD3"
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 148
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 59.2
+        }
+      },
+      "geometry": {
+        "nominalWidth": 148,
+        "nominalHeight": 59.2,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-tape-linen",
+      "adapter": "tapePattern",
+      "semanticFamily": "tape-linen",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "fill": {
+          "type": "rgb",
+          "semantic": "materialFill",
+          "default": "#BC9B69"
+        },
+        "texture": {
+          "type": "enum",
+          "values": [
+            "plain",
+            "ruled",
+            "linen"
+          ],
+          "semantic": "materialTexture",
+          "batch": "same-family",
+          "default": "linen"
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 148
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 39.78
+        }
+      },
+      "geometry": {
+        "nominalWidth": 148,
+        "nominalHeight": 39.78,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-tape-gingham",
+      "adapter": "tapePattern",
+      "semanticFamily": "tape-gingham",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "fill": {
+          "type": "rgb",
+          "semantic": "materialFill",
+          "default": "#E6D9C8"
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#AA8078"
+        },
+        "spacing": {
+          "type": "number",
+          "unit": "design-pt-at-nominal-size",
+          "batch": "same-semantic-and-unit",
+          "semantic": "patternPitch",
+          "min": 4,
+          "max": 40,
+          "default": 16
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 148
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 40.7
+        }
+      },
+      "geometry": {
+        "nominalWidth": 148,
+        "nominalHeight": 40.7,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-tape-dots",
+      "adapter": "tapePattern",
+      "semanticFamily": "tape-dots",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "fill": {
+          "type": "rgb",
+          "semantic": "materialFill",
+          "default": "#75806D"
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#F8F4EA"
+        },
+        "spacing": {
+          "type": "number",
+          "unit": "design-pt-at-nominal-size",
+          "batch": "same-semantic-and-unit",
+          "semantic": "patternPitch",
+          "min": 4,
+          "max": 40,
+          "default": 12
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 148
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 37
+        }
+      },
+      "geometry": {
+        "nominalWidth": 148,
+        "nominalHeight": 37,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-frame-corners",
+      "adapter": "framePath",
+      "semanticFamily": "frame-corners",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "stroke": {
+          "type": "number",
+          "min": 0.5,
+          "max": 12,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "primaryStroke",
+          "default": 2
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 124
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 104
+        },
+        "corner": {
+          "type": "number",
+          "min": 0,
+          "max": 40,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "cornerLength",
+          "batch": "same-family",
+          "default": 22
+        }
+      },
+      "geometry": {
+        "nominalWidth": 124,
+        "nominalHeight": 104,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-frame-post",
+      "adapter": "framePath",
+      "semanticFamily": "frame-post",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#BC9B69"
+        },
+        "stroke": {
+          "type": "number",
+          "min": 0.5,
+          "max": 12,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "primaryStroke",
+          "default": 5
+        },
+        "spacing": {
+          "type": "number",
+          "unit": "design-pt-at-nominal-size",
+          "batch": "same-semantic-and-unit",
+          "semantic": "perforationPitch",
+          "min": 3,
+          "max": 25,
+          "default": 7
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 120
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 112
+        }
+      },
+      "geometry": {
+        "nominalWidth": 120,
+        "nominalHeight": 112,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-frame-oval",
+      "adapter": "framePath",
+      "semanticFamily": "frame-oval",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "stroke": {
+          "type": "number",
+          "min": 0.5,
+          "max": 12,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "primaryStroke",
+          "default": 1.5
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 100
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 120
+        }
+      },
+      "geometry": {
+        "nominalWidth": 100,
+        "nominalHeight": 120,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-label-ticket",
+      "adapter": "labelComponent",
+      "semanticFamily": "label-ticket",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "fill": {
+          "type": "rgb",
+          "semantic": "materialFill",
+          "default": "#E8DCC7"
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 60,
+          "semantic": "contentText",
+          "batch": "same-schema-explicit",
+          "default": "A DAY OUT"
+        },
+        "number": {
+          "type": "string",
+          "pattern": "^[0-9]{1,4}$",
+          "semantic": "contentNumber",
+          "batch": "same-schema-explicit",
+          "default": "024"
+        },
+        "font": {
+          "type": "font-ref",
+          "semantic": "fontFamily",
+          "batch": "same-schema",
+          "default": "system-serif"
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 148
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 61.05
+        }
+      },
+      "geometry": {
+        "nominalWidth": 148,
+        "nominalHeight": 61.05,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": []
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-label-date",
+      "adapter": "labelComponent",
+      "semanticFamily": "label-date",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "stroke": {
+          "type": "number",
+          "min": 0.5,
+          "max": 12,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "primaryStroke",
+          "default": 1.4
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 60,
+          "semantic": "contentText",
+          "batch": "same-schema-explicit",
+          "default": "MOMENTS"
+        },
+        "date": {
+          "type": "date-or-insertion-default",
+          "semantic": "contentDate",
+          "batch": "same-schema-explicit",
+          "default": {
+            "mode": "pageDateAtInsertion"
+          }
+        },
+        "font": {
+          "type": "font-ref",
+          "semantic": "fontFamily",
+          "batch": "same-schema",
+          "default": "system-serif"
+        }
+      },
+      "geometry": {
+        "nominalWidth": 92,
+        "nominalHeight": 92,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": []
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-label-tab",
+      "adapter": "labelComponent",
+      "semanticFamily": "label-tab",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "fill": {
+          "type": "rgb",
+          "semantic": "materialFill",
+          "default": "#75806D"
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#FFF9EC"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 60,
+          "semantic": "contentText",
+          "batch": "same-schema-explicit",
+          "default": "LITTLE THINGS"
+        },
+        "font": {
+          "type": "font-ref",
+          "semantic": "fontFamily",
+          "batch": "same-schema",
+          "default": "system-serif"
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 112
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 44
+        }
+      },
+      "geometry": {
+        "nominalWidth": 112,
+        "nominalHeight": 44,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": []
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-label-receipt",
+      "adapter": "labelComponent",
+      "semanticFamily": "label-receipt",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "fill": {
+          "type": "rgb",
+          "semantic": "materialFill",
+          "default": "#EFE5D2"
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 60,
+          "semantic": "contentText",
+          "batch": "same-schema-explicit",
+          "default": "TODAY"
+        },
+        "number": {
+          "type": "string",
+          "pattern": "^[0-9]{1,4}$",
+          "semantic": "contentNumber",
+          "batch": "same-schema-explicit",
+          "default": "00"
+        },
+        "font": {
+          "type": "font-ref",
+          "semantic": "fontFamily",
+          "batch": "same-schema",
+          "default": "system-serif"
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 126
+        }
+      },
+      "geometry": {
+        "nominalWidth": 100,
+        "nominalHeight": 126,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": []
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-draw-sprig",
+      "adapter": "originalVector",
+      "semanticFamily": "draw-sprig",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "tint": {
+          "type": "nullable-rgb",
+          "semantic": "monochromeTint",
+          "default": null
+        }
+      },
+      "geometry": {
+        "nominalWidth": 90,
+        "nominalHeight": 120,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-draw-cup",
+      "adapter": "originalVector",
+      "semanticFamily": "draw-cup",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        }
+      },
+      "geometry": {
+        "nominalWidth": 110,
+        "nominalHeight": 100,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-draw-bow",
+      "adapter": "originalVector",
+      "semanticFamily": "draw-bow",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "tint": {
+          "type": "nullable-rgb",
+          "semantic": "monochromeTint",
+          "default": null
+        }
+      },
+      "geometry": {
+        "nominalWidth": 128,
+        "nominalHeight": 86,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-draw-paw",
+      "adapter": "originalVector",
+      "semanticFamily": "draw-paw",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "tint": {
+          "type": "nullable-rgb",
+          "semantic": "monochromeTint",
+          "default": null
+        }
+      },
+      "geometry": {
+        "nominalWidth": 85,
+        "nominalHeight": 80,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-draw-book",
+      "adapter": "originalVector",
+      "semanticFamily": "draw-book",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        }
+      },
+      "geometry": {
+        "nominalWidth": 140,
+        "nominalHeight": 96,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-draw-hanger",
+      "adapter": "originalVector",
+      "semanticFamily": "draw-hanger",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "tint": {
+          "type": "nullable-rgb",
+          "semantic": "monochromeTint",
+          "default": null
+        }
+      },
+      "geometry": {
+        "nominalWidth": 140,
+        "nominalHeight": 92,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-draw-shell",
+      "adapter": "originalVector",
+      "semanticFamily": "draw-shell",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        }
+      },
+      "geometry": {
+        "nominalWidth": 106,
+        "nominalHeight": 100,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-layout-caption",
+      "adapter": "layoutComponent",
+      "semanticFamily": "layout-caption",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 60,
+          "semantic": "contentText",
+          "batch": "same-schema-explicit",
+          "default": "Something to remember"
+        },
+        "number": {
+          "type": "string",
+          "pattern": "^[0-9]{1,4}$",
+          "semantic": "contentNumber",
+          "batch": "same-schema-explicit",
+          "default": "01"
+        },
+        "font": {
+          "type": "font-ref",
+          "semantic": "fontFamily",
+          "batch": "same-schema",
+          "default": "system-serif"
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 148
+        },
+        "spacing": {
+          "type": "number",
+          "unit": "design-pt-at-nominal-size",
+          "batch": "same-semantic-and-unit",
+          "semantic": "captionLineGap",
+          "min": 8,
+          "max": 32,
+          "default": 19
+        }
+      },
+      "geometry": {
+        "nominalWidth": 148,
+        "nominalHeight": 49.95,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": []
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-layout-list",
+      "adapter": "layoutComponent",
+      "semanticFamily": "layout-list",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "items": {
+          "type": "string-array",
+          "maxItems": 3,
+          "maxLength": 60,
+          "semantic": "checklistItems",
+          "batch": "same-schema-explicit",
+          "default": [
+            "",
+            "",
+            ""
+          ]
+        },
+        "spacing": {
+          "type": "number",
+          "unit": "design-pt-at-nominal-size",
+          "batch": "same-semantic-and-unit",
+          "semantic": "listRowPitch",
+          "min": 16,
+          "max": 45,
+          "default": 27
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 145
+        },
+        "height": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectHeight",
+          "batch": "same-sizing-policy",
+          "default": 92
+        },
+        "stroke": {
+          "type": "number",
+          "min": 0.5,
+          "max": 12,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "primaryStroke",
+          "default": 1
+        }
+      },
+      "geometry": {
+        "nominalWidth": 145,
+        "nominalHeight": 92,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": []
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-layout-calendar",
+      "adapter": "layoutComponent",
+      "semanticFamily": "layout-calendar",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "ink": {
+          "type": "rgb",
+          "semantic": "primaryInk",
+          "default": "#51483F"
+        },
+        "date": {
+          "type": "date-or-insertion-default",
+          "semantic": "contentDate",
+          "batch": "same-schema-explicit",
+          "default": {
+            "mode": "pageDateAtInsertion"
+          }
+        },
+        "spacing": {
+          "type": "number",
+          "unit": "design-pt-at-nominal-size",
+          "batch": "same-semantic-and-unit",
+          "semantic": "calendarColumnPitch",
+          "min": 12,
+          "max": 30,
+          "default": 22
+        },
+        "width": {
+          "type": "number",
+          "min": 12,
+          "max": 680,
+          "unit": "paper-logical-pt",
+          "semantic": "objectWidth",
+          "batch": "same-sizing-policy",
+          "default": 148
+        },
+        "stroke": {
+          "type": "number",
+          "min": 0.5,
+          "max": 12,
+          "unit": "logical-pt-at-nominal-size",
+          "semantic": "primaryStroke",
+          "default": 1
+        }
+      },
+      "geometry": {
+        "nominalWidth": 148,
+        "nominalHeight": 61.98,
+        "ratioPolicy": "explicitIndependentDimensions",
+        "flipAxes": []
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-mood-sun",
+      "adapter": "originalVector",
+      "semanticFamily": "mood-sun",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "tint": {
+          "type": "nullable-rgb",
+          "semantic": "monochromeTint",
+          "default": null
+        }
+      },
+      "geometry": {
+        "nominalWidth": 90,
+        "nominalHeight": 90,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "still",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-mood-stars",
+      "adapter": "originalVector",
+      "semanticFamily": "mood-stars",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "tint": {
+          "type": "nullable-rgb",
+          "semantic": "monochromeTint",
+          "default": null
+        },
+        "motion": {
+          "type": "enum",
+          "values": [
+            "still",
+            "sparkle",
+            "pulse",
+            "float"
+          ],
+          "semantic": "decorationEffect",
+          "batch": "same-recipe",
+          "default": "sparkle"
+        },
+        "speed": {
+          "type": "number",
+          "min": 0.5,
+          "max": 2,
+          "semantic": "decorationSpeed",
+          "batch": "same-recipe",
+          "default": 1
+        }
+      },
+      "geometry": {
+        "nominalWidth": 114,
+        "nominalHeight": 74,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "explicitPreviewOrReader",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-mood-halo",
+      "adapter": "originalVector",
+      "semanticFamily": "mood-halo",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "motion": {
+          "type": "enum",
+          "values": [
+            "still",
+            "sparkle",
+            "pulse",
+            "float"
+          ],
+          "semantic": "decorationEffect",
+          "batch": "same-recipe",
+          "default": "pulse"
+        },
+        "speed": {
+          "type": "number",
+          "min": 0.5,
+          "max": 2,
+          "semantic": "decorationSpeed",
+          "batch": "same-recipe",
+          "default": 0.6
+        }
+      },
+      "geometry": {
+        "nominalWidth": 120,
+        "nominalHeight": 90,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "explicitPreviewOrReader",
+      "requiresAdapterValidation": true
+    },
+    {
+      "id": "ds-mood-moon",
+      "adapter": "originalVector",
+      "semanticFamily": "mood-moon",
+      "fields": {
+        "opacity": {
+          "type": "number",
+          "min": 0.15,
+          "max": 1,
+          "semantic": "objectOpacity",
+          "default": 1
+        },
+        "tint": {
+          "type": "nullable-rgb",
+          "semantic": "monochromeTint",
+          "default": null
+        },
+        "motion": {
+          "type": "enum",
+          "values": [
+            "still",
+            "sparkle",
+            "pulse",
+            "float"
+          ],
+          "semantic": "decorationEffect",
+          "batch": "same-recipe",
+          "default": "float"
+        },
+        "speed": {
+          "type": "number",
+          "min": 0.5,
+          "max": 2,
+          "semantic": "decorationSpeed",
+          "batch": "same-recipe",
+          "default": 0.6
+        }
+      },
+      "geometry": {
+        "nominalWidth": 90,
+        "nominalHeight": 90,
+        "ratioPolicy": "locked",
+        "flipAxes": [
+          "horizontal",
+          "vertical"
+        ]
+      },
+      "motionPolicy": "explicitPreviewOrReader",
+      "requiresAdapterValidation": true
+    }
+  ]
+}

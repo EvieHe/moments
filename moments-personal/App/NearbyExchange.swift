@@ -28,6 +28,7 @@ final class NearbyExchange:ObservableObject {
     @Published private(set) var error:String?
     @Published private(set) var receipt:WorkReceipt?
     @Published private(set) var receiverSaved=false
+    @Published private(set) var importing=false
     @Published var proximityOptIn=false
     @Published private(set) var phonesClose=false
     private let proximity=NearbyProximity()
@@ -36,6 +37,7 @@ final class NearbyExchange:ObservableObject {
     private var pipe:NearbyPipe?
     private var bootstrap:NearbyPipe?
     private var operation:Task<Void,Never>?
+    private var importTask:Task<Void,Never>?
     private var deadline:Task<Void,Never>?
     private var choice:CheckedContinuation<Bool,Never>?
     private var generation=UUID()
@@ -228,13 +230,17 @@ final class NearbyExchange:ObservableObject {
     }
 
     func importWork(store:PersonalStore,destination:WorkDestination) {
-        guard stage == .review,let staged,choice != nil else { return }
-        do {
-            receipt=try store.receiveWork(staged,destination:destination)
-            receiverSaved=true
-            staged.discard();self.staged=nil
-            decide(true)
-        } catch { self.error=error.localizedDescription }
+        guard stage == .review,let staged,choice != nil,importTask==nil else{return}
+        importing=true
+        importTask=Task { @MainActor in
+            defer {importTask=nil;importing=false}
+            do {
+                let value=try await store.receiveWorkAsync(staged,destination:destination)
+                receipt=value;receiverSaved=true
+                staged.discard();self.staged=nil
+                decide(true)
+            } catch {if !Task.isCancelled {self.error=error.localizedDescription}}
+        }
     }
 
     private func finish() {
@@ -254,6 +260,7 @@ final class NearbyExchange:ObservableObject {
         proximity.stop();phonesClose=false
         deadline?.cancel();deadline=nil
         operation?.cancel();operation=nil
+        importTask?.cancel();importTask=nil;importing=false
         browser?.cancel();browser=nil
         listener?.cancel();listener=nil
         pipe?.cancel();pipe=nil;bootstrap?.cancel();bootstrap=nil

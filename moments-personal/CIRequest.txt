@@ -1,0 +1,57 @@
+MF-20261210-02 r4 — owner approved C01-C07 2026-12-11 06:28 CST.
+C01 capture contexts; C02 sweep arbitration; C03 shared grid; C04 atomic batch outline;
+C05 local still/Live paper assets and schema; C06 feasibility probe only; C07 notebook ratio.
+Native verification of current candidate; preserve full unit and UI inventory.
+Two pre-existing daily UI failures remain explicit regression gates.
+
+2026-12-11 follow-up: run 48666120539 native and device jobs cancelled before runner steps (logs unavailable); Linux passed. New C01 editor replacement path and C02 vertical/horizontal gesture regression contract. Preserve old daily failures and full regression inventory.
+
+Device SDK job 149595554576, run 48670673666: native compiler line 59 BatchStickerOutlineSheet.swift rejected optional Double for outlineGap. Fix a82fa76 supplies 0 for default gap; check native build and preserve all requested regressions.
+
+2026-12-11 MF r6 intermediate native self-check of d6e5f5d (not final gate, no TestFlight). Verify cumulative camera, layout, calendar, capture and editor compilation; keep all test gates.
+
+MF-20261211-03 r6 — repair-first verification of cumulative source after exact compiler fixes.
+[ci:repair] Native units + priority UI + exact affected regression.
+CI-Tests: testWorkReceiveFilePreviewDestinationAndDuplicateReceipt
+
+MF-20261211-03 r6 — isolate the recurring Kit Photo Layout native test error; diagnostic phase labels preserve all original assertions.
+[ci:focus] Exact native regression only.
+CI-Tests: testOptionalKitPhotoLayoutsAtomicNativePhotos
+
+MF-20261211-03 r6 — re-run the instrumented Kit Photo Layout test after VisualEffect and strict localization fixes.
+[ci:focus] Exact native regression.
+CI-Tests: testOptionalKitPhotoLayoutsAtomicNativePhotos
+
+MF-20261211-03 r6 cumulative repair: all units (including Kit layout phase evidence), priority regression and exact complement.
+Repair-first native regression for current r6 layout freeze, media path and fixed workspace [ci:repair]
+
+CI-Tests: testCompositionCurrentPagePreviewCancelApplyUndo,testAutoLayoutPreviewCancelApplyAndUndo,testKitPhotoLayoutSeparateFromStickerTemplates,testObjectAtlasNormalTrayPreviewApplyUndo,testObjectAtlasAlternativePreviewThenApply,testPaperChoiceCommitsUndoAndRestart,testR6FixedWorkspaceAcrossEmptyFrameAndShapePanel,testV3PhotoShapeInspectorAndOnPaperCrop
+
+MF-20261211-03 r6 follow-up: validate Kit photo-layout rollback after corrupt slot or late storage conflict; all native units and exact photo-template UI. Preserve already-running repair-first run 48920075034 and frozen TestFlight 48920174143.
+
+r6 rapid iteration: verify startup-crash fix and Kit geometry on the exact cumulative candidate, including Release startup and all regressions. Personal diagnostic release proceeds independently after its own Release cold-start smoke.
+
+[ci:focus] Calendar visual-slot rebuild and overflow regression.
+CI-Tests: testAutoLayoutPreviewCancelApplyAndUndo
+
+Calendar visual-slot rebuild: run its native unit suite and layout preview first; retain full 48971816409 independently.
+
+Calendar verified cross-period slots have ordinal semantics; regenerate empty placeholders and preserve real media. Re-run updated native contract.
+
+Verify M04 legacy paper conversion is explicit: Done/read/share and preserving the photo inspector conversion path.
+
+Verify the selected home calendar day renders all five photos below the calendar; independent from editor calendar templates and notebook playback.
+
+Cumulative exact UI verification for editor sources, calendar, actions and text; all native units cover layout, import and motion.
+
+Recheck the last compiler repair on the frozen M04 r3 starting point before integrating the new editor work.
+
+M04 cumulative checkpoint: media intent, reversible templates, Cluster, homepage scroll and dynamic sticker transform.
+
+Retest after simplifying the home-ribbon compiler expression. Native units also cover template persistence and staged layout selection.
+
+Retest the fixed reduced-motion actor isolation and cumulative layout/template work.
+
+M04 integrated compile and focused run: staged Photos and Live, shared paper gestures, material shelf, lamplight grid and style scope.
+
+2026-12-15 — User-requested latest integration TestFlight; full exact-source verification and paired internal diagnostic, preserve all safety gates.

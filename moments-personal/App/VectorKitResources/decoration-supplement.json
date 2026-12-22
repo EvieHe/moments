@@ -1,0 +1,1454 @@
+{
+  "schemaVersion": 1,
+  "assets": [
+    {
+      "id": "ds2-ins-ballet-flats",
+      "name": "Ballet Flats",
+      "category": "ins",
+      "width": 282,
+      "height": 242,
+      "sha256": "5a6ca3a58620e08f6ca12c294d4aac2e560564cc81cf5c0fd5d71919da6d1a74",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-cake",
+      "name": "Cake",
+      "category": "ins",
+      "width": 215,
+      "height": 199,
+      "sha256": "164f9ce26eea6c777968c165d815a74236efc6831eb91bfd84d26035df0a79f8",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-cherries",
+      "name": "Cherries",
+      "category": "ins",
+      "width": 219,
+      "height": 224,
+      "sha256": "6a843aaa98c96125e7c845ac8f18304c1197f7c3f7c0c0fcad90d426edb3b6ba",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-earbuds",
+      "name": "Earbuds",
+      "category": "ins",
+      "width": 203,
+      "height": 306,
+      "sha256": "bd868d04f27dafa6696fa71c0a0ca1770546348a48dc640cc2c9f591242484a3",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-flip-phone",
+      "name": "Flip Phone",
+      "category": "ins",
+      "width": 244,
+      "height": 394,
+      "sha256": "09be2cb84f16b8619185c45d9ccf614537dd07188d7153e12ad96b1f71945b8c",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-glass-heart",
+      "name": "Glass Heart",
+      "category": "ins",
+      "width": 155,
+      "height": 147,
+      "sha256": "99e2350b0344fa262b0b1cfcf982bf89a19236485853217207e47ad225273ecf",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-hair-clip",
+      "name": "Hair Clip",
+      "category": "ins",
+      "width": 255,
+      "height": 182,
+      "sha256": "1978f5b96a8c87ba5072d3df386cff8eda3ca95b72300d31bac7870dbd300032",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-headphones",
+      "name": "Headphones",
+      "category": "ins",
+      "width": 308,
+      "height": 353,
+      "sha256": "2fe89ac3eb5aa7865d212166f0f42b59e75b6a1c56cfbbd3e2854cc334760161",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-heart-charm",
+      "name": "Heart Charm",
+      "category": "ins",
+      "width": 116,
+      "height": 161,
+      "sha256": "d814d1c9066168a06a5ab3569beebd52d6b7443f5fd2fbc2c72cf9259028ea22",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-iced-americano",
+      "name": "Iced Americano",
+      "category": "ins",
+      "width": 223,
+      "height": 362,
+      "sha256": "2aba1f133d4f258b8274d304c9f6f04648bde3663b159d9957a057ec4ec1efa8",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-lily",
+      "name": "Lily",
+      "category": "ins",
+      "width": 198,
+      "height": 179,
+      "sha256": "8ac78e8882d156551df603400edbc4a4979e4ae497e9e52a65a732e5d0749653",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-matcha",
+      "name": "Matcha",
+      "category": "ins",
+      "width": 212,
+      "height": 287,
+      "sha256": "8c796ea30ee39c47625a3d326c32f16271e93a6329057fbf80af3a9141980495",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-pink-bow",
+      "name": "Pink Bow",
+      "category": "ins",
+      "width": 318,
+      "height": 345,
+      "sha256": "ed24083d16d3dfb5241a4cca8582611924d1409895af93baca66e2475857a5cf",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-silver-flower",
+      "name": "Silver Flower",
+      "category": "ins",
+      "width": 92,
+      "height": 88,
+      "sha256": "bf829a54f2fb17c876b12e75c66e3103014d6a021e3d2845a5e3c93e73fa65d7",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-silver-ring",
+      "name": "Silver Ring",
+      "category": "ins",
+      "width": 151,
+      "height": 100,
+      "sha256": "f0fdaa8c8881ecc57f04c0f0cb6895474ba78ec90ba32038d784f667c895b1b4",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-silver-star",
+      "name": "Silver Star",
+      "category": "ins",
+      "width": 163,
+      "height": 153,
+      "sha256": "097ed7f0206e0b2797a7ef543fb0b2309e8198c9170598ef551838923b61c991",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-sky-polaroid",
+      "name": "Sky Polaroid",
+      "category": "ins",
+      "width": 205,
+      "height": 256,
+      "sha256": "eb9b7a14c068546095741327a5065025c2cb1fb1e0b59b36ff7b115a21d34181",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-ins-sunglasses",
+      "name": "Sunglasses",
+      "category": "ins",
+      "width": 345,
+      "height": 115,
+      "sha256": "ee0c1cb9a3a5be7a449f73e6386fed58e57433a8ae145527b447629ef6544c8b",
+      "source": "a_clean_png_style_collage_sticker_sheet_on_a_trans.png"
+    },
+    {
+      "id": "ds2-jelly-bear",
+      "name": "Bear",
+      "category": "jelly",
+      "width": 189,
+      "height": 260,
+      "sha256": "8a6b6b749f41c20d3b96467d9a1fc6f1e77bfe83e2cc18c63e49321fc9551210",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-blossom",
+      "name": "Blossom",
+      "category": "jelly",
+      "width": 200,
+      "height": 177,
+      "sha256": "2a90636e726fe44b59e86e710f7f1fe37e936258cdb71cc6ceebf03ba5198627",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-blue-bow",
+      "name": "Blue Bow",
+      "category": "jelly",
+      "width": 315,
+      "height": 259,
+      "sha256": "5fe8909c87ebdc222899f70bf175e93a9d09381f73a26b49db31de7e28adaf60",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-blue-cherries",
+      "name": "Blue Cherries",
+      "category": "jelly",
+      "width": 226,
+      "height": 260,
+      "sha256": "02d63780bcadd96943b3b795cf5e70bcca9dfdb47092065c3e28a457c9ef89be",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-blue-flower-ice",
+      "name": "Blue Flower Ice",
+      "category": "jelly",
+      "width": 207,
+      "height": 200,
+      "sha256": "47bc730537ad1459d8415653afc63161103716825d9c9f1bd4b19b7a2d145417",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-bubble",
+      "name": "Bubble",
+      "category": "jelly",
+      "width": 211,
+      "height": 223,
+      "sha256": "999d76c8ec5b7ca42ec5a0ee1fa009911f686da0979713d741150f3010efa329",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-butterfly",
+      "name": "Butterfly",
+      "category": "jelly",
+      "width": 249,
+      "height": 199,
+      "sha256": "ce07be471ac0564fe2d172cb44e0fbbe5d23039b20648e3e6a6ffa28bbe4192c",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-cake",
+      "name": "Cake",
+      "category": "jelly",
+      "width": 184,
+      "height": 261,
+      "sha256": "a790e2733df64d87f2588fe2312b2ca7e52b1e142e5e6365dbe7e8063093eec7",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-carabiner",
+      "name": "Carabiner",
+      "category": "jelly",
+      "width": 224,
+      "height": 185,
+      "sha256": "d742fac187045a67a5529d9fdbf3800563a9bd2e5803880edb2db1d624ad4d3b",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-cat",
+      "name": "Cat",
+      "category": "jelly",
+      "width": 277,
+      "height": 225,
+      "sha256": "5037cd702593d0e6944c4f0575054856643d4f3943160d8f64c89bdb8e57b8fe",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-cherry",
+      "name": "Cherry",
+      "category": "jelly",
+      "width": 171,
+      "height": 245,
+      "sha256": "a7ce06725d19a268ff17539ea06d6715e9c4aeacd0832defd5bbeb897e0b9992",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-clover",
+      "name": "Clover",
+      "category": "jelly",
+      "width": 215,
+      "height": 247,
+      "sha256": "44a30dc8c90a0d59f0eab036e0219148b8f91818ee8f9b5c065f6865f57902e9",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-flower-ice",
+      "name": "Flower Ice",
+      "category": "jelly",
+      "width": 217,
+      "height": 222,
+      "sha256": "2ead9fae1c6c86e90bb4a87a0c8f0d7c973c8bb5c2f909a9f37964213de3c75f",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-heart",
+      "name": "Heart",
+      "category": "jelly",
+      "width": 241,
+      "height": 197,
+      "sha256": "b23ad8a221573fd87726b8afa4fc5c759e8ee786eb2042ea3e17e616d900812b",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-lily",
+      "name": "Lily",
+      "category": "jelly",
+      "width": 265,
+      "height": 232,
+      "sha256": "4c6de02ce61ec1cf101d596b943b1e61ac2f475fd0a17161475e41cb021729ca",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-matcha",
+      "name": "Matcha",
+      "category": "jelly",
+      "width": 190,
+      "height": 281,
+      "sha256": "7148232d80e49584cd2d9ff091664404aa6400cd671ee2b7698886106d30fd8b",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-orbit",
+      "name": "Orbit",
+      "category": "jelly",
+      "width": 269,
+      "height": 218,
+      "sha256": "52bbade885d80e68d8504696d2cf699ce6ff02e5a47285cc2eb22ed96e5331a0",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-planet",
+      "name": "Planet",
+      "category": "jelly",
+      "width": 264,
+      "height": 185,
+      "sha256": "c8a86f1976b6a55f020294941e42561ca16a2091b796b7866e03f3665dcec73f",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-ribbon",
+      "name": "Ribbon",
+      "category": "jelly",
+      "width": 236,
+      "height": 206,
+      "sha256": "50e93ee706c968b75237ab9094e0f9328c8d2d2a9de24b8b7fa91decc4c9597a",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-shell",
+      "name": "Shell",
+      "category": "jelly",
+      "width": 272,
+      "height": 203,
+      "sha256": "7659c60bc6666bab363eb048426ea868a513add4e8eeb0dde838e07c20580095",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-silver-bow",
+      "name": "Silver Bow",
+      "category": "jelly",
+      "width": 298,
+      "height": 288,
+      "sha256": "97d3a710a6cd252451b967fc4d1148660a1143f5c4863b0bf65b82d2e5b4bab6",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-sparkle",
+      "name": "Sparkle",
+      "category": "jelly",
+      "width": 220,
+      "height": 229,
+      "sha256": "dcb8a4f138084aeabd29ba04e50028b0be3678853ea648ef6e304e8d1f070fd1",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-star",
+      "name": "Star",
+      "category": "jelly",
+      "width": 189,
+      "height": 217,
+      "sha256": "8d34e0186e6b24cd8ad77f2725e205bdc35884c746e92354bf9b835dc82a4bb8",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-tulip",
+      "name": "Tulip",
+      "category": "jelly",
+      "width": 178,
+      "height": 220,
+      "sha256": "a2545fc3d50d9016f74200aa5fde6bc77f7ea80c03608c2e378777268b057a44",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-jelly-water-heart",
+      "name": "Water Heart",
+      "category": "jelly",
+      "width": 231,
+      "height": 205,
+      "sha256": "3c6d79fd00b664a309c9f11c59a767a05a58774c5ca99809bb173e838b0bac98",
+      "source": "a_clean_transparent_background_png_collage_sticker.png"
+    },
+    {
+      "id": "ds2-ink-bicycle",
+      "name": "Bicycle",
+      "category": "ink",
+      "width": 195,
+      "height": 148,
+      "sha256": "bbe0414885140af93d6d01038e7ccfa98940124b2595b52466de3314672ac74f",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-book",
+      "name": "Book",
+      "category": "ink",
+      "width": 197,
+      "height": 142,
+      "sha256": "8b61b1340e84368dc6bad0322ffed3752f5bfcaff4c8bc16b4670939e420cd27",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-bow",
+      "name": "Bow",
+      "category": "ink",
+      "width": 192,
+      "height": 185,
+      "sha256": "b8ba96a5e91eabe292d9e7ad66616c070187e03616b90f27b46b6be6d17b9bbb",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-cat",
+      "name": "Cat",
+      "category": "ink",
+      "width": 198,
+      "height": 106,
+      "sha256": "ed74abc0c6a0676068ffedfa2241d163de766d08836f0fffa01cd20621c3c3da",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-cloud-sleeper",
+      "name": "Cloud Sleeper",
+      "category": "ink",
+      "width": 181,
+      "height": 164,
+      "sha256": "56bd7481b06bda0e8345de904fd23bc76803389a6a344dc900e52d88df1194d7",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-doorway",
+      "name": "Doorway",
+      "category": "ink",
+      "width": 187,
+      "height": 174,
+      "sha256": "c113be654f716a64ebc3519e03e918704675d89e9d2772477552a63bf6a0778b",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-flag",
+      "name": "Flag",
+      "category": "ink",
+      "width": 173,
+      "height": 166,
+      "sha256": "662d2329adcf8d42eb4a90bb46d80ba8e74fb6b72fc96f7386c5831152100067",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-hammock",
+      "name": "Hammock",
+      "category": "ink",
+      "width": 188,
+      "height": 147,
+      "sha256": "9b405d3ad08636fe6f84752bdcca52a09544548888b6bd53fb3f1daffca31774",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-lighthouse",
+      "name": "Lighthouse",
+      "category": "ink",
+      "width": 208,
+      "height": 194,
+      "sha256": "1a8c2e73d6afec9dc012093c8055fb37e0c3c5359a21b971320db4a9547e6821",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-mountains",
+      "name": "Mountains",
+      "category": "ink",
+      "width": 199,
+      "height": 134,
+      "sha256": "0dd8a8a4eaefac9c98ffd1a6d7d8ed58672895db94bd71c88767441196411b62",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-planet",
+      "name": "Planet",
+      "category": "ink",
+      "width": 179,
+      "height": 161,
+      "sha256": "cf6d25141d7bc8750071a940d8ea330a8c999d751a5121d775245bc5572cd145",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-sailboat",
+      "name": "Sailboat",
+      "category": "ink",
+      "width": 167,
+      "height": 159,
+      "sha256": "ad4d6d6ed35db559a7fd89d0b941ab59fb0364f9a55b129ca029ee30c1bc1980",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-stairs",
+      "name": "Stairs",
+      "category": "ink",
+      "width": 186,
+      "height": 183,
+      "sha256": "1775d9c0f001a979b8ad29d5b493c7aa3b236b204ec72c6a092e225b252331e3",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-star-garland",
+      "name": "Star Garland",
+      "category": "ink",
+      "width": 205,
+      "height": 131,
+      "sha256": "392da99fd8746e21a9a3b162f4b56f0fa288e2e7f089c2c4a43ab34648a723c0",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-swing",
+      "name": "Swing",
+      "category": "ink",
+      "width": 193,
+      "height": 181,
+      "sha256": "de86c36ea48a45d6b12df8e586ea831546c778177c3091df5320603cf72c4e96",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-umbrella",
+      "name": "Umbrella",
+      "category": "ink",
+      "width": 159,
+      "height": 193,
+      "sha256": "cd7a2f9f08980104df2d0713a5beef2ca028c457e216aa55f0f0a9642f7d413f",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-vase",
+      "name": "Vase",
+      "category": "ink",
+      "width": 149,
+      "height": 196,
+      "sha256": "ab2bc390e0116648fb04073f65b0455f9e22b528bd3b7fedf3fb8bed718b3a60",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-watering-can",
+      "name": "Watering Can",
+      "category": "ink",
+      "width": 188,
+      "height": 130,
+      "sha256": "240fa9896faf65d8ab928c7619a9c900c383882c0fb0cb660f7e1a9bfba6e09e",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-ink-window",
+      "name": "Window",
+      "category": "ink",
+      "width": 176,
+      "height": 157,
+      "sha256": "3392855f373344d621a13f948869f2d1e85b1027d0e821dc36ae136736f582f5",
+      "source": "a_clean_minimal_illustration_sheet_a_5_5_grid_of.png"
+    },
+    {
+      "id": "ds2-paper-beige-paper",
+      "name": "Beige Paper",
+      "category": "paper",
+      "width": 254,
+      "height": 121,
+      "sha256": "6281c3037108e44c7dad27ae9269f30ce197025dca78aadcb2a8897107f49647",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-clip-card",
+      "name": "Clip Card",
+      "category": "paper",
+      "width": 222,
+      "height": 208,
+      "sha256": "f9207d1668079dd16a006b615dc7d68c9d63b9642a21488bf1754be8b2f4cdaf",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-envelope",
+      "name": "Envelope",
+      "category": "paper",
+      "width": 255,
+      "height": 158,
+      "sha256": "940a1b0635bce4c2b2823a4e2d58c763919b107fcbcf4fd09f1dbdf744424200",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-fern-paper",
+      "name": "Fern Paper",
+      "category": "paper",
+      "width": 246,
+      "height": 173,
+      "sha256": "535b760f4e4713a42eaf8dbe75fe4ba073d9c3da5f59a6ba8ee193a470b62190",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-flower-paper",
+      "name": "Flower Paper",
+      "category": "paper",
+      "width": 194,
+      "height": 234,
+      "sha256": "55deca5abd078f3821ab3cd5d6f818de1596505d8f36436376077adb264b940d",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-fold",
+      "name": "Fold",
+      "category": "paper",
+      "width": 226,
+      "height": 190,
+      "sha256": "04c0fee29df767cca283d824958a35525e332e65469b52b835a5827db7cfb282",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-green-paper",
+      "name": "Green Paper",
+      "category": "paper",
+      "width": 237,
+      "height": 150,
+      "sha256": "04a0514bda074c1f1e39830c21b64c3f028caa792ebb5d7f896233a85e37c476",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-grid-paper",
+      "name": "Grid Paper",
+      "category": "paper",
+      "width": 239,
+      "height": 160,
+      "sha256": "cfe31f88592048ffa8f7f642b90a5fe0a330d62f31a72d4fb5af71cb57196b15",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-lavender-paper",
+      "name": "Lavender Paper",
+      "category": "paper",
+      "width": 249,
+      "height": 154,
+      "sha256": "828bcce555eb99e9cfaf2408b554a2bfc9c6f2e0f8eb7606df02d257deddb64b",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-layered-paper",
+      "name": "Layered Paper",
+      "category": "paper",
+      "width": 248,
+      "height": 184,
+      "sha256": "c635eaf3334b5734c6cca85940631d3a064b987764d872fa4439fb2c9bc53212",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-leaf-paper",
+      "name": "Leaf Paper",
+      "category": "paper",
+      "width": 234,
+      "height": 216,
+      "sha256": "d7aa3ffaa8670a6a36ce27e59971adb8e11051e9a11ddb213f4c73d693e7eeda",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-lined-paper",
+      "name": "Lined Paper",
+      "category": "paper",
+      "width": 251,
+      "height": 133,
+      "sha256": "23aa2180db8b1f7b788d748f194d876345b806369e91199840c396570edc74e1",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-memo",
+      "name": "Memo",
+      "category": "paper",
+      "width": 176,
+      "height": 223,
+      "sha256": "47a33c8091a82f45f0e5df8b075102d51eb1bb8f95b54a7d945a112f413e5778",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-notebook-paper",
+      "name": "Notebook Paper",
+      "category": "paper",
+      "width": 248,
+      "height": 135,
+      "sha256": "208dbef4db4099640a429f608453f04dbc72e88d64415472d0430ef0a4b6ccd2",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-pink-flower-paper",
+      "name": "Pink Flower Paper",
+      "category": "paper",
+      "width": 190,
+      "height": 216,
+      "sha256": "f5c1fa0f15df122a180a2d7962b4446f3bb57e63907c9b75e168e797a88c71a0",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-pink-paper",
+      "name": "Pink Paper",
+      "category": "paper",
+      "width": 252,
+      "height": 153,
+      "sha256": "54af3ab215d98957c1082402fd57376389beaa302fb24628702fdd675c0ca2e1",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-tag",
+      "name": "Tag",
+      "category": "paper",
+      "width": 200,
+      "height": 234,
+      "sha256": "1379096b7e4738b61c200cdd82426b2267ab5d19a0f853fa1a8c28ab258db88f",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-ticket",
+      "name": "Ticket",
+      "category": "paper",
+      "width": 240,
+      "height": 123,
+      "sha256": "bbcc63d63d7ce865929a25e80f6f5ea1a1d600ed9c917e43226007e0d9992b8a",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-torn-paper",
+      "name": "Torn Paper",
+      "category": "paper",
+      "width": 250,
+      "height": 156,
+      "sha256": "90623ba2b574d574aeae681a9a1890f2a48107b3cc79d624f0ff13ff621b23ea",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-paper-vellum",
+      "name": "Vellum",
+      "category": "paper",
+      "width": 246,
+      "height": 106,
+      "sha256": "ac72a93b03fc51367199bc344c4b2add00b7edc2628e7c6fadd617ddbd3f79f9",
+      "source": "中性纸艺素材拼贴贴纸表.png"
+    },
+    {
+      "id": "ds2-tape-circle",
+      "name": "Circle",
+      "category": "tape",
+      "width": 204,
+      "height": 197,
+      "sha256": "4d9fd984cfaade59ae50ddcfac4da26659fd103b8e3866c0b3c489471292856d",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-dots",
+      "name": "Dots",
+      "category": "tape",
+      "width": 253,
+      "height": 118,
+      "sha256": "76f5cffb1cd56b4078bd071774957c0aa4f50a9b1ddfc8dd5e17df8bf286b628",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-flower",
+      "name": "Flower",
+      "category": "tape",
+      "width": 257,
+      "height": 125,
+      "sha256": "055f37af3a325fa1b2c15a5dcf8ce44392cda8489c88e77492141c9174735f14",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-gingham",
+      "name": "Gingham",
+      "category": "tape",
+      "width": 251,
+      "height": 119,
+      "sha256": "29732118aa880a2dfc84dc6fe84fd5a2db16faa6d1c0f4f8a548f934654c5979",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-green-gingham",
+      "name": "Green Gingham",
+      "category": "tape",
+      "width": 254,
+      "height": 119,
+      "sha256": "4008e74e51579a80901b5c7bdd07da01cd7ca0f5a1c3821272de4f1e4471aee1",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-grid",
+      "name": "Grid",
+      "category": "tape",
+      "width": 253,
+      "height": 123,
+      "sha256": "57aad5986e67eac5ffd29d17f160dedaeac1bcd4a4283329b0081b163f33a95e",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-hydrangea",
+      "name": "Hydrangea",
+      "category": "tape",
+      "width": 210,
+      "height": 198,
+      "sha256": "201bdea0ab1194ef80142859d49e275c8c8cbea5488f35a44554964a75e38141",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-label",
+      "name": "Label",
+      "category": "tape",
+      "width": 255,
+      "height": 116,
+      "sha256": "d061346833e680b2b550f1a147c29e86780294558ac7cebde4ac85fb683ce551",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-lace",
+      "name": "Lace",
+      "category": "tape",
+      "width": 257,
+      "height": 115,
+      "sha256": "d3efd1164ea04721b03109084cee43aa830c4547c8abd29d59f636b5ee379af5",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-lavender",
+      "name": "Lavender",
+      "category": "tape",
+      "width": 254,
+      "height": 116,
+      "sha256": "8131664feb017c9e671ce343d61fe95e5f1c089ca14577114dfc724fd4c3ac08",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-leaf",
+      "name": "Leaf",
+      "category": "tape",
+      "width": 254,
+      "height": 113,
+      "sha256": "bba7910eccb4f2d0f1ce1270cce85ed2a98b96c442b53c04c11eb8d1abda2bd9",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-leaf-cutout",
+      "name": "Leaf Cutout",
+      "category": "tape",
+      "width": 235,
+      "height": 182,
+      "sha256": "898c9e0b9d4afde1575793a32d9c484b43ebf28d942c165c7c5de76f7dcfe0cb",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-linen",
+      "name": "Linen",
+      "category": "tape",
+      "width": 251,
+      "height": 137,
+      "sha256": "df40287d3e92aeea050617399ef4aec3fbb06a5f939128133ed199662ee2d0e6",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-pink",
+      "name": "Pink",
+      "category": "tape",
+      "width": 251,
+      "height": 119,
+      "sha256": "d51b1b99e47cb65abbc43899a7988a13e231a72c0e560c57d19401fc2da91a99",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-pink-cloud",
+      "name": "Pink Cloud",
+      "category": "tape",
+      "width": 257,
+      "height": 155,
+      "sha256": "9e00bd9ba40ada7d777bbe7299df6e7f0c55d13ee84a905d5be9502dc64e3a07",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-plain",
+      "name": "Plain",
+      "category": "tape",
+      "width": 258,
+      "height": 143,
+      "sha256": "ca2939d6e3f7fbe0d120af3bb71c9038e91f6777fe3fb885393758ee7cfc5658",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-postage",
+      "name": "Postage",
+      "category": "tape",
+      "width": 241,
+      "height": 144,
+      "sha256": "6c0e57e2a354d9b4586326522bbaeeaa7518d6b59509440a46834ee3ed2e102c",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-purple-flower",
+      "name": "Purple Flower",
+      "category": "tape",
+      "width": 253,
+      "height": 116,
+      "sha256": "de6b1967dfb41b46e37d1076a8205ce9d47d44fa02426a96f3ec84b6e2c7cb25",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-stripe",
+      "name": "Stripe",
+      "category": "tape",
+      "width": 254,
+      "height": 110,
+      "sha256": "3b0fb4e3db7aae5e545ac864d7a89d327a60f2da5bd0511fe14d76f335212dcc",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-tape-yellow-flower",
+      "name": "Yellow Flower",
+      "category": "tape",
+      "width": 256,
+      "height": 124,
+      "sha256": "f4a8043aaded2d50b95b2681ad00ac2b902832680e2ed50582dfa82e169de106",
+      "source": "日系复古和纸胶带贴纸集.png"
+    },
+    {
+      "id": "ds2-watercolor-anemone",
+      "name": "Anemone",
+      "category": "watercolor",
+      "width": 222,
+      "height": 235,
+      "sha256": "35bab02db692ef9e7274a5b71e3481fe01d42cd69248bdd9f7c32f322fa66e75",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-blossom",
+      "name": "Blossom",
+      "category": "watercolor",
+      "width": 226,
+      "height": 201,
+      "sha256": "8e6c51d7e600109ea06fd135414778fe1c28d2024b1f393adc71111e5cce1200",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-books",
+      "name": "Books",
+      "category": "watercolor",
+      "width": 237,
+      "height": 172,
+      "sha256": "c2996ca4366712c8693d32cfd10cc18a54aacc6e7848a5bf50c4d79b28db7afa",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-bow",
+      "name": "Bow",
+      "category": "watercolor",
+      "width": 218,
+      "height": 204,
+      "sha256": "7d91996676b79c9a248a407f9c757db9e00c47d7694714b6e3341ad46c398393",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-buttons",
+      "name": "Buttons",
+      "category": "watercolor",
+      "width": 173,
+      "height": 215,
+      "sha256": "c230143548dc5ed405deacb39ff8828de56b7726e64c9468e4530909fc21a003",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-candle",
+      "name": "Candle",
+      "category": "watercolor",
+      "width": 217,
+      "height": 208,
+      "sha256": "d96ef692922f6538b300cff844d4e5cb778e670005a935499edcc9954acd7922",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-croissant",
+      "name": "Croissant",
+      "category": "watercolor",
+      "width": 237,
+      "height": 168,
+      "sha256": "bd338485a20bafe66dd7b8ded99a88f315a7584b65d8a7f0284dd71f3d81a5c8",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-envelope",
+      "name": "Envelope",
+      "category": "watercolor",
+      "width": 223,
+      "height": 166,
+      "sha256": "e42a944d62b4534d37c8f66c2f130efc42f9432227b5d6948fe8c8e073258f20",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-eucalyptus",
+      "name": "Eucalyptus",
+      "category": "watercolor",
+      "width": 177,
+      "height": 211,
+      "sha256": "caeee813898b6af066cd5eb00dbc266364b0a574135acebd2511aed78e128c50",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-green-bow",
+      "name": "Green Bow",
+      "category": "watercolor",
+      "width": 229,
+      "height": 200,
+      "sha256": "1d1df147a67f3a4d08ffc797f83a561dfaf4e32ece236967bac0ce8f1a9ac93d",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-hydrangea",
+      "name": "Hydrangea",
+      "category": "watercolor",
+      "width": 216,
+      "height": 220,
+      "sha256": "2391d3e41cc4bb52d24bf779316cac326c591930ce8bf6050d7a6d90f4a4dca8",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-key",
+      "name": "Key",
+      "category": "watercolor",
+      "width": 112,
+      "height": 219,
+      "sha256": "7facb16ef70e17995b5319bea3584c77cefcd6b7bba0db43901e4a23e7a63763",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-lace",
+      "name": "Lace",
+      "category": "watercolor",
+      "width": 217,
+      "height": 207,
+      "sha256": "776cfd163bf94cf75a3e02db468480f084dd89637150193f87e1a321238ae9f4",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-latte",
+      "name": "Latte",
+      "category": "watercolor",
+      "width": 215,
+      "height": 171,
+      "sha256": "54578198acefa7c96203fa4e34bb6e7483c7d256060435a8bab80b5815e76b7d",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-olives",
+      "name": "Olives",
+      "category": "watercolor",
+      "width": 210,
+      "height": 219,
+      "sha256": "d508395dfc2ca3b0f2cbb32b9a1b203b56bce53553349ac28506f462a03b16ca",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-ornament",
+      "name": "Ornament",
+      "category": "watercolor",
+      "width": 234,
+      "height": 114,
+      "sha256": "3c5684c3d245c04c3140877468a18fb9f10f69e6412a8df0eaf8448f523d667c",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-paw",
+      "name": "Paw",
+      "category": "watercolor",
+      "width": 165,
+      "height": 152,
+      "sha256": "42e6d89759e2c85b785d1671ae0760d5e2cee5d9f7dc17f6bb23c529f2dd8651",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-perfume",
+      "name": "Perfume",
+      "category": "watercolor",
+      "width": 184,
+      "height": 213,
+      "sha256": "a4aab0d5fb5ac44a084254b2b7c92077b8d9cdefe87261150140af155d4e2896",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-quill",
+      "name": "Quill",
+      "category": "watercolor",
+      "width": 205,
+      "height": 227,
+      "sha256": "410d28343cb9ebb06a381d99159e6cc4f199d9632344725ad385f6f515435b05",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-ribbon",
+      "name": "Ribbon",
+      "category": "watercolor",
+      "width": 220,
+      "height": 200,
+      "sha256": "dfc9da64a78f1c3d3f154459f009a1cc698905b8a4074358d86aa500b492b73e",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-watercolor-shell",
+      "name": "Shell",
+      "category": "watercolor",
+      "width": 204,
+      "height": 181,
+      "sha256": "b2b5b5275d4b4bb6f985153828cc5afd8e36340f9f4a8a18ebbe82ecd7d1befd",
+      "source": "复古水彩手账贴纸合集.png"
+    },
+    {
+      "id": "ds2-lettering-better-view",
+      "name": "Better View",
+      "category": "lettering",
+      "width": 200,
+      "height": 147,
+      "sha256": "9718a77ad1a5675de09efba76d6a51523b8c3d98cae134be7ceb2af98b0120b4",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-breath",
+      "name": "Breath",
+      "category": "lettering",
+      "width": 223,
+      "height": 145,
+      "sha256": "dec8a4a8016087e8123f3d7fa24769d5b94e6032d0b92909cee52a1625830967",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-closer",
+      "name": "Closer",
+      "category": "lettering",
+      "width": 199,
+      "height": 151,
+      "sha256": "a04ee5539628772dc68551bb3a762dd1b7f7a246c5abeb0635324608ab2076aa",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-december",
+      "name": "December",
+      "category": "lettering",
+      "width": 175,
+      "height": 135,
+      "sha256": "f66d44c211ae61b8a42658b2d29785b254431a890490e02b5c4dd8f73d794cb3",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-everyday",
+      "name": "Everyday",
+      "category": "lettering",
+      "width": 181,
+      "height": 184,
+      "sha256": "f34e3edf663d7fd9658fdb5ab0028b713a5fbbc938f85d519265384c6a565b10",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-good-day",
+      "name": "Good Day",
+      "category": "lettering",
+      "width": 238,
+      "height": 86,
+      "sha256": "c5ba63ffce761e5a8c346c49e867cbe5e8700a6dc71c850ce160538a608f9557",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-good-moment",
+      "name": "Good Moment",
+      "category": "lettering",
+      "width": 230,
+      "height": 116,
+      "sha256": "2dc7ef78d9d117e34cdb83b89b95f65469a5f9526bab5339c04983fdb661ade7",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-happier",
+      "name": "Happier",
+      "category": "lettering",
+      "width": 241,
+      "height": 145,
+      "sha256": "cccf0c78802077249204f91bfcb167838eae5d85142d58cde10b5b73d587be52",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-hello",
+      "name": "Hello",
+      "category": "lettering",
+      "width": 234,
+      "height": 123,
+      "sha256": "b7091efb937c9645e5b0db875d68cd05339731fb6892a8a472f015c6a1156a9a",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-journal",
+      "name": "Journal",
+      "category": "lettering",
+      "width": 206,
+      "height": 108,
+      "sha256": "d79829f10d3a4c05bf6031f4e2c788217a66bab51c27aae91a13173bb0c52a98",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-life-notes",
+      "name": "Life Notes",
+      "category": "lettering",
+      "width": 183,
+      "height": 160,
+      "sha256": "c016965cff45630a9c567f5a2bac3034750d90c56a74e195f91e01032a3cc5cd",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-list",
+      "name": "List",
+      "category": "lettering",
+      "width": 208,
+      "height": 134,
+      "sha256": "275176e88f01810cd5fd1de5f91efb2e498ffed8bb2c657b5ceef8fc8ff2999d",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-myself",
+      "name": "Myself",
+      "category": "lettering",
+      "width": 247,
+      "height": 131,
+      "sha256": "82c67cad58c17de2a9df099c962e1c52b370a71b6a4e92961cf9d13902e68700",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-number",
+      "name": "Number",
+      "category": "lettering",
+      "width": 247,
+      "height": 123,
+      "sha256": "17259044e6f55829fae3d2deb3d1736e6ab68c63fda210aa7aab1e117ca94ac7",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-read-travel",
+      "name": "Read Travel",
+      "category": "lettering",
+      "width": 156,
+      "height": 169,
+      "sha256": "e9e60b6b3163f048b89f7223dd2d24798bc65b636c2da491feab60d851117c08",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-slow-days",
+      "name": "Slow Days",
+      "category": "lettering",
+      "width": 241,
+      "height": 96,
+      "sha256": "bcf949efe14d1cb317659e6118ab2ee61acb830276089775393355c2d9b97877",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-something",
+      "name": "Something",
+      "category": "lettering",
+      "width": 193,
+      "height": 183,
+      "sha256": "ee2ea5e76cb6e74ac2336137c540424dd6c7b4a1169e96024a5e4a1dadf682a4",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-today",
+      "name": "Today",
+      "category": "lettering",
+      "width": 240,
+      "height": 155,
+      "sha256": "c3c7b37174da88d66866672e41f96e6b3a3c70126130f084c542391569d6d945",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-lettering-weekend",
+      "name": "Weekend",
+      "category": "lettering",
+      "width": 230,
+      "height": 127,
+      "sha256": "99401a6208619d53fb8d053b59eea05a30c1d5f756473ffe47c092a8d0286a65",
+      "source": "a_clean_white_transparency_like_background_poster.png"
+    },
+    {
+      "id": "ds2-ins-winter-crescent",
+      "name": "Crescent moon",
+      "category": "ins",
+      "width": 160,
+      "height": 160,
+      "sha256": "54e3fc74de40c46e598e1a4c5269a911f4d5a4908a477c5ef2cda49356ad9f7e",
+      "source": "NASA/JSC iss071e407666 https://commons.wikimedia.org/wiki/File:A_waning_crescent_moon_hangs_against_the_black_of_space_(iss071e407666).jpg"
+    },
+    {
+      "id": "ds2-ins-winter-full-moon",
+      "name": "Golden moon",
+      "category": "ins",
+      "width": 128,
+      "height": 128,
+      "sha256": "a2cc83330293a3db32edb8c3136a0b4aaa071809f8781d4f655ca1b3ed2ec7b8",
+      "source": "NASA Scientific Visualization Studio / LRO Moon Mosaic https://science.nasa.gov/resource/moon-mosaic/ (SVS 5001); circular interior crop, golden tone and transparency"
+    },
+    {
+      "id": "ds2-ins-winter-silver-heart",
+      "name": "Silver thread heart",
+      "category": "ins",
+      "width": 280,
+      "height": 232,
+      "sha256": "5cb2965f7339993862b3d44de919398d4036c423b7efdd57e8044e5a4b99efb3",
+      "source": "Moments original silver-thread SVG"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-clock",
+      "name": "Chalk clock",
+      "category": "ins",
+      "width": 320,
+      "height": 303,
+      "sha256": "94c3368922ca04b4d44fc9c0b09f6d05950ee93dea5bbc6c5713257a399b8d92",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-frame-a",
+      "name": "Chalk frame a",
+      "category": "ins",
+      "width": 347,
+      "height": 490,
+      "sha256": "3d40e07fde31b7d4895a5b59afccbd4218d8daf29ebc5fe1933e465fa0a28772",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-frame-b",
+      "name": "Chalk frame b",
+      "category": "ins",
+      "width": 372,
+      "height": 475,
+      "sha256": "1448e118ddb979ea10d98c180311178f7fff89d1048808ab9f9fef3090146c86",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-raindrops",
+      "name": "Chalk raindrops",
+      "category": "ins",
+      "width": 180,
+      "height": 220,
+      "sha256": "b5db2881c162298c1350aaffc3c50110dfb9e7b65c18bfae803c7f1bfd8ec630",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-route",
+      "name": "Chalk route",
+      "category": "ins",
+      "width": 266,
+      "height": 555,
+      "sha256": "fc113ba8714ba5c3a117adaad0fe50e117cf92a5bfd5b1226490432bfe226e32",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-a",
+      "name": "Chalk star a",
+      "category": "ins",
+      "width": 86,
+      "height": 85,
+      "sha256": "986d30ebca31c4b18909f1ca0bc1ec92daceed1032156761d2e66e38474c2adc",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-b",
+      "name": "Chalk star b",
+      "category": "ins",
+      "width": 92,
+      "height": 105,
+      "sha256": "85f91a411bdf846d7a68cf4ef3c7afec5722eedc7e1fd84c8c7eb0fa905dd756",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-blue",
+      "name": "Chalk star blue",
+      "category": "ins",
+      "width": 92,
+      "height": 105,
+      "sha256": "a372ed54e566c2bd935c3ca2bd2e7a541a632d524da3f47194cf23bf927077ec",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-c",
+      "name": "Chalk star c",
+      "category": "ins",
+      "width": 72,
+      "height": 76,
+      "sha256": "bacbeecc35f9538e60c6a5d863022b6c62383edf84b5e11e9a83afb869681ad7",
+      "source": "Moments V4 generated chalk artwork; isolated transparent candidate"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-brown-a",
+      "name": "Brown chalk star A",
+      "category": "ins",
+      "width": 86,
+      "height": 85,
+      "sha256": "3fa8eb1ef3d14a99d4f8e59b57df3f1ac2913d164cb7b9b1b5dea0639ec6ea8f",
+      "source": "Recolored Moments V4 original generated chalk alpha"
+    },
+    {
+      "id": "ds2-ins-cafe-chalk-star-brown-c",
+      "name": "Brown chalk star C",
+      "category": "ins",
+      "width": 72,
+      "height": 76,
+      "sha256": "dec5a7fd1156ee8a6eaddb2390168f345b5a4a775514eb8782de7d850182d390",
+      "source": "Recolored Moments V4 original generated chalk alpha"
+    },
+    {
+      "id": "ds2-paper-pet-lime-burst",
+      "name": "Lime burst",
+      "category": "paper",
+      "width": 540,
+      "height": 720,
+      "sha256": "c81fb12987a1c585b4f837a3cc5b83a1165bf392a1fe4ab74f57876e7580906f",
+      "source": "Original geometric artwork derived from R4 layout, no reference pixels"
+    },
+    {
+      "id": "ds2-paper-pet-cream-burst",
+      "name": "Cream burst",
+      "category": "paper",
+      "width": 540,
+      "height": 720,
+      "sha256": "faf9f3ebee1a372bdb345bcb850731b7929a51c53c1f21a430347806c23baa55",
+      "source": "Original geometric artwork derived from R4 layout, no reference pixels"
+    },
+    {
+      "id": "ds2-paper-pet-pink-grid",
+      "name": "Pink gingham",
+      "category": "paper",
+      "width": 540,
+      "height": 720,
+      "sha256": "176f884a90c40c696539e64910c62c9692fdd1fb671a1438f54dc8667e4e031b",
+      "source": "Original geometric artwork derived from R4 layout, no reference pixels"
+    },
+    {
+      "id": "ds2-paper-pet-busy-face",
+      "name": "Irregular clock paper",
+      "width": 192,
+      "height": 256,
+      "sha256": "533d5f8d3bb672af261022c1803d609577f38d6c55628dc86e3e7e85c181663a",
+      "category": "paper",
+      "source": "Silhouette extracted from user-approved original AI-assisted composition; independent flat-color alpha asset"
+    },
+    {
+      "id": "ds2-paper-pet-busy-hand",
+      "name": "Clock hand",
+      "width": 24,
+      "height": 96,
+      "sha256": "f211c58c254832a894caebec07f1397b41b31d0eddd9e833acae4eb6b5aebf40",
+      "category": "paper",
+      "source": "Original geometric clock hand, independent alpha asset"
+    }
+  ]
+}

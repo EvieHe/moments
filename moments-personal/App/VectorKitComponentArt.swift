@@ -4,10 +4,14 @@ import SwiftUI
 /// and component fields. The original outlined lettering remains untouched.
 struct VectorKitComponentArt: View {
     let value: JournalDecoration
+    var reflow=false
 
     var body: some View {
         GeometryReader { geo in
-            if let spec=value.kitComponentSpec, let id=value.kitAssetID,
+            if reflow,let spec=value.kitComponentSpec,spec.textKind=="text",spec.multiFields==nil,
+               [.box,.pill,.ellipse,.smallEllipse].contains(spec.family) {
+                flexibleLabel(spec:spec,size:geo.size)
+            } else if let spec=value.kitComponentSpec, let id=value.kitAssetID,
                let box=VectorKitBundle.asset(id)?.viewBox,box.count==4 {
                 let unit=min(geo.size.width/box[2],geo.size.height/box[3])
                 let size=CGSize(width:box[2]*unit,height:box[3]*unit)
@@ -25,6 +29,23 @@ struct VectorKitComponentArt: View {
                     .position(x:geo.size.width/2,y:geo.size.height/2)
             }
         }
+    }
+    private func flexibleLabel(spec:KitComponentSpec,size:CGSize)->some View {
+        let background=spec.colorEditable ? value.kitBackground:spec.background
+        let stroke=max(0.5,min(size.width,size.height)*0.025)
+        let radius=spec.family == .pill ? min(size.width,size.height)/2:0
+        return ZStack {
+            if spec.family == .ellipse || spec.family == .smallEllipse {
+                Ellipse().fill(background?.color ?? .clear)
+                    .overlay{Ellipse().strokeBorder(spec.outline?.color ?? .clear,lineWidth:stroke)}
+            } else {
+                RoundedRectangle(cornerRadius:radius).fill(background?.color ?? .clear)
+                    .overlay{RoundedRectangle(cornerRadius:radius).strokeBorder(spec.outline?.color ?? .clear,lineWidth:stroke)}
+            }
+            Text(value.kitText ?? "").font(.system(size:max(1,min(size.height*0.45,size.width*0.30)),weight:.semibold))
+                .foregroundStyle(value.color.color).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.15)
+                .padding(max(1,min(size.width,size.height)*0.10))
+        }.frame(width:size.width,height:size.height)
     }
     private func drawShape(context:GraphicsContext,spec:KitComponentSpec,transform:CGAffineTransform,unit:CGFloat) {
         let bg=spec.colorEditable ? value.kitBackground : spec.background

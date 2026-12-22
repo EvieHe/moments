@@ -11,6 +11,41 @@ final class WorkExchangeStoreTests: XCTestCase {
         }.pngData())
     }
 
+    func testWorkPackagePreviewIsDownsampledBeforeUIRendering() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let format=UIGraphicsImageRendererFormat();format.scale=1;format.opaque=false
+        let source=UIGraphicsImageRenderer(size:CGSize(width:1200,height:800),format:format).image {context in
+            UIColor.systemIndigo.setFill();context.cgContext.fill(CGRect(x:0,y:0,width:1200,height:800))
+        }
+        let data=try XCTUnwrap(source.pngData()),url=root.appendingPathComponent("source.png")
+        try data.write(to:url,options:.atomic)
+        let preview=try WorkPackageCodec.previewPNG(at:url,maximumPixelSize:128)
+        let decoded=try XCTUnwrap(UIImage(data:preview)?.cgImage)
+        XCTAssertEqual(decoded.width,128)
+        XCTAssertEqual(decoded.height,85,"Downsampling must preserve the original 3:2 aspect ratio")
+        XCTAssertEqual(Double(decoded.width)/Double(decoded.height),1.50588,accuracy:0.01)
+        XCTAssertLessThan(preview.count,1_000_000,"A 128px preview must remain a bounded transfer")
+    }
+
+    func testWorkPreviewRejectsSymbolicLinksAndOversizedDimensions() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let context=try XCTUnwrap(CGContext(data:nil,width:8193,height:1,bitsPerComponent:8,bytesPerRow:0,
+            space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue))
+        let wide=try JournalSubjectLiftService.encodePNG(try XCTUnwrap(context.makeImage()))
+        let wideURL=root.appendingPathComponent("wide.png")
+        try wide.write(to:wideURL,options:.atomic)
+        XCTAssertThrowsError(try WorkPackageCodec.previewPNG(at:wideURL))
+        let normal=try png(.purple),normalURL=root.appendingPathComponent("normal.png")
+        try normal.write(to:normalURL,options:.atomic)
+        let link=root.appendingPathComponent("link.png")
+        try FileManager.default.createSymbolicLink(at:link,withDestinationURL:normalURL)
+        XCTAssertThrowsError(try WorkPackageCodec.previewPNG(at:link))
+    }
+
     func testLibraryOnlyCollectAndAssignPreserveEveryJournalPage() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         defer { try? FileManager.default.removeItem(at:root) }
@@ -33,7 +68,7 @@ final class WorkExchangeStoreTests: XCTestCase {
         XCTAssertNotNil(restarted.bytes(key))
     }
 
-    func testSelectiveExportAndAtomicAdditiveImportSurviveRestart() throws {
+    func testSelectiveExportAndAtomicAdditiveImportSurviveRestart() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:root) }
@@ -54,7 +89,7 @@ final class WorkExchangeStoreTests: XCTestCase {
         let file=try WorkPackageBuilder.build(selection,in:root)
         let staged=try WorkPackageCodec.read(file,stagingRoot:root)
         defer { staged.discard() }
-        let result=try receiver.receiveWork(staged,destination:WorkDestination())
+        let result=try await receiver.receiveWorkAsync(staged,destination:WorkDestination())
         XCTAssertEqual(result.stickers,1); XCTAssertEqual(result.pages,1)
         XCTAssertEqual(receiver.page(day),before)
         XCTAssertNotNil(receiver.bytes(existing.layer.sticker))
@@ -68,14 +103,15 @@ final class WorkExchangeStoreTests: XCTestCase {
         let reopened=PersonalStore(root:recipientRoot)
         XCTAssertEqual(reopened.page(day),before)
         XCTAssertEqual(reopened.page(key),receiver.page(key))
-        XCTAssertTrue(try reopened.receiveWork(staged,destination:WorkDestination()).alreadyReceived)
+        let duplicate=try await reopened.receiveWorkAsync(staged,destination:WorkDestination())
+        XCTAssertTrue(duplicate.alreadyReceived)
         XCTAssertEqual(reopened.books.count,1)
         let reused=try reopened.reuse(asset,day:day,at:.center)
         XCTAssertEqual(reused.layer.outlinePattern,.dash)
         XCTAssertEqual(reused.layer.outlineGap,2)
     }
 
-    func testTamperedStageAndInvalidDestinationNeverChangeExistingNotebook() throws {
+    func testTamperedStageAndInvalidDestinationNeverChangeExistingNotebook() async throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:root) }
@@ -86,11 +122,17 @@ final class WorkExchangeStoreTests: XCTestCase {
         let staged=try WorkPackageCodec.read(file,stagingRoot:root)
         defer { staged.discard() }
         let before=receiver.notebook
-        XCTAssertThrowsError(try receiver.receiveWork(staged,destination:WorkDestination(collectionID:UUID())))
+        do {
+            _=try await receiver.receiveWorkAsync(staged,destination:WorkDestination(collectionID:UUID()))
+            XCTFail("An unknown destination collection must be rejected")
+        } catch {}
         XCTAssertEqual(receiver.notebook,before)
         let key=try XCTUnwrap(staged.manifest.assets.first?.digest)
         try Data([1,2,3]).write(to:staged.directory.appendingPathComponent(key))
-        XCTAssertThrowsError(try receiver.receiveWork(staged,destination:WorkDestination()))
+        do {
+            _=try await receiver.receiveWorkAsync(staged,destination:WorkDestination())
+            XCTFail("Tampered staged bytes must be rejected before commit")
+        } catch {}
         XCTAssertEqual(receiver.notebook,before)
         XCTAssertNil(receiver.bytes(key))
     }

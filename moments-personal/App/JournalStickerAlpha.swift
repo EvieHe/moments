@@ -5,8 +5,12 @@ enum JournalStickerAlpha {
     /// Original media pixels, normalized to the same upright orientation as
     /// the existing ImageIO preview/export pipeline. Bound full decode.
     nonisolated static func uprightImage(_ url:URL) throws -> CGImage {
-        guard let source=CGImageSourceCreateWithURL(url as CFURL,nil),
-              let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+        guard let source=CGImageSourceCreateWithURL(url as CFURL,nil) else{throw PersonalStorageError.invalid}
+        return try uprightImage(source)
+    }
+
+    private nonisolated static func uprightImage(_ source:CGImageSource) throws -> CGImage {
+        guard let props=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
               let w=(props[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
               let h=(props[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
               w>0,h>0,w<=8192,h<=8192,w*h<=32_000_000 else { throw PersonalStorageError.invalid }
@@ -22,7 +26,15 @@ enum JournalStickerAlpha {
     }
 
     nonisolated static func analyze(_ url:URL) throws -> KitStickerVisibleGeometry {
-        let image=try uprightImage(url)
+        try analyzeImage(uprightImage(url))
+    }
+
+    nonisolated static func analyzeCutout(_ data:Data) throws -> KitStickerVisibleGeometry {
+        guard let source=CGImageSourceCreateWithData(data as CFData,nil) else{throw PersonalStorageError.invalid}
+        return try analyzeImage(uprightImage(source))
+    }
+
+    nonisolated static func analyzeImage(_ image:CGImage) throws -> KitStickerVisibleGeometry {
         let w=image.width,h=image.height
         guard w>0,h>0,w<=8192,h<=8192,w*h<=32_000_000 else { throw PersonalStorageError.invalid }
         // The iOS CGContext initializer requires a nonoptional color space.

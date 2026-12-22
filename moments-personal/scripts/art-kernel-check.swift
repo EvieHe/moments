@@ -15,7 +15,7 @@ import Foundation
         }}
         let input=StickerArtKernel.Raster(width:w,height:h,bytes:bytes)
         var outputs=Set<Data>()
-        for style in StickerArtStyle.allCases {for tone in StickerArtTone.allCases {
+        for style in StickerArtStyle.legacyCases {for tone in StickerArtTone.legacyCases {
             let recipe=StickerArtRecipe(style:style,tone:tone)
             let result=try StickerArtKernel.paint(original:input,small:input,recipe:recipe)
             let repeatResult=try StickerArtKernel.paint(original:input,small:input,recipe:recipe)

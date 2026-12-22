@@ -1,22 +1,13 @@
 name: Moments TestFlight
 on:
-  workflow_dispatch:
-    inputs:
-      distribution:
-        description: TestFlight distribution eligibility (external requires Beta App Review)
-        type: choice
-        options:
-          - internal
-          - external
-        default: internal
-        required: true
   push:
-    branches: ['feat/moments-personal']
+    branches: ['integration/ios-v1']
     paths:
       - '.github/workflows/moments-testflight.yml'
       - 'moments-personal/TestFlightRequest.txt'
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: moments-internal-testflight
   # Explicit opt-in replacement for a stale queued beta; ordinary requests
@@ -24,8 +15,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[replace-queued-beta]') }}
 jobs:
   preflight:
-    if: github.ref == 'refs/heads/feat/moments-personal'
+    if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:internal-diagnostic]') && !contains(github.event.head_commit.message, '[testflight:external]')
     name: Check Apple app record without a Mac
+    outputs:
+      release_kind: ${{ steps.release-policy.outputs.release_kind }}
+      source: ${{ steps.release-policy.outputs.source }}
+      ci_run: ${{ steps.release-policy.outputs.ci_run }}
+      ci_attempt: ${{ steps.release-policy.outputs.ci_attempt }}
+      reuse: ${{ steps.reuse.outputs.reuse }}
+      existing_build: ${{ steps.release-policy.outputs.existing_build }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -35,6 +33,154 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Classify internal release and require exact full CI for green packages
+        id: release-policy
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const fs = require('node:fs');
+            const prefix = 'MOMENTS_RELEASE_V1 ';
+            const lines = fs.readFileSync('moments-personal/TestFlightRequest.txt', 'utf8')
+              .split(/\r?\n/).filter(line => line.startsWith(prefix));
+            if (!lines.length) throw new Error('Missing internal release request');
+            const request = JSON.parse(lines.at(-1).slice(prefix.length));
+            if (!/^[0-9a-f]{40}$/.test(request.source ?? '')) throw new Error('Invalid frozen source SHA');
+            // Verify the frozen tree on Linux too, including no-Mac reuse.
+            const git=require('node:child_process').execFileSync;
+            git('git',['merge-base','--is-ancestor',request.source,'HEAD'],{stdio:'pipe'});
+            git('git',['diff','--exit-code',request.source,'HEAD','--','moments-personal',
+              '.github/workflows/moments-personal.yml','.github/workflows/moments-testflight.yml',
+              ':(exclude)moments-personal/TestFlightRequest.txt',':(exclude)moments-personal/docs/**',
+              ':(exclude)moments-personal/ACCEPTANCE.md'],{stdio:'pipe'});
+            core.setOutput('source', request.source);
+            if (request.stage === 'repair-diagnostic' && ['pending', 'failed', 'not_run'].includes(request.ci_state)) {
+              if (!Number.isSafeInteger(request.ci_run) || request.ci_run <= 0) throw new Error('Exact-source CI run required');
+              const repo = context.repo;
+              const {data: workflow} = await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-personal.yml'});
+              const {data: run} = await github.rest.actions.getWorkflowRun({...repo,run_id:request.ci_run});
+              if (run.workflow_id !== workflow.id || !['push','workflow_dispatch'].includes(run.event) ||
+                  run.head_repository?.full_name?.toLowerCase() !== (repo.owner+'/'+repo.repo).toLowerCase() ||
+                  run.head_branch !== 'integration/ios-v1' || run.head_sha !== request.source ||
+                  !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0 ||
+                  ['cancelled','skipped','timed_out','action_required'].includes(run.conclusion)) throw new Error('Invalid exact-source CI evidence');
+              const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...repo,run_id:run.id,attempt_number:run.run_attempt,per_page:100});
+              const requiredNative=jobs.filter(j=>j.name==='Native build (once)');
+              if(requiredNative.length>1||requiredNative.some(j=>j.status==='completed'&&j.conclusion!=='success')||
+                  (run.status==='completed'&&(requiredNative.length!==1||requiredNative[0].conclusion!=='success')))
+                throw Error('Known failed or missing exact Native gate; refuse to reserve Mac');
+              core.setOutput('ci_run',String(run.id));
+              core.setOutput('ci_attempt',String(run.run_attempt));
+              // Ordinary async diagnostics are opt-in and fail closed to the strict gate.
+              // A reviewed, fully green ancestor is needed; compare ALL cumulative changes.
+              let kind='diagnostic';
+              if (request.verification === 'async') {
+                try {
+                  if (!Number.isSafeInteger(request.baseline_ci_run) || request.baseline_ci_run<=0 ||
+                      request.ci_state!=='pending' || run.event!=='push' ||
+                      !run.head_commit?.message?.includes('[ci:full]') ||
+                      /\[ci:(repair|repair-only|focus|build)\]/.test(run.head_commit.message))
+                    throw new Error('Async requires a real full CI push and green baseline run');
+                  const {data: base} = await github.rest.actions.getWorkflowRun({...repo,run_id:request.baseline_ci_run});
+                  if (base.workflow_id!==workflow.id || base.head_branch!=='integration/ios-v1' ||
+                      base.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase() ||
+                      !['push','workflow_dispatch'].includes(base.event) || base.status!=='completed' ||
+                      base.conclusion!=='success' || !/^[0-9a-f]{40}$/.test(base.head_sha??'') ||
+                      !Number.isSafeInteger(base.run_attempt) || base.run_attempt<=0)
+                    throw new Error('Baseline is not successful exact integration CI');
+                  const baseJobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{
+                    ...repo,run_id:base.id,attempt_number:base.run_attempt,per_page:100});
+                  for (const name of ['Native build (once)','Device SDK build (unsigned arm64)',
+                    'Release cold-start smoke','Full regression gate and verified simulator app']) {
+                    const matches=baseJobs.filter(j=>j.name===name);
+                    if(matches.length!==1 || matches[0].status!=='completed' || matches[0].conclusion!=='success')
+                      throw new Error('Missing green baseline gate: '+name);
+                  }
+                  const {execFileSync}=require('node:child_process');
+                  execFileSync('git',['merge-base','--is-ancestor',base.head_sha,request.source],{stdio:'pipe'});
+                  // --no-renames ensures moving/removing a critical file cannot be disguised.
+                  const changed=execFileSync('git',['diff','--name-only','--no-renames','-z',base.head_sha,request.source],
+                    {encoding:'utf8',maxBuffer:4*1024*1024}).split('\0').filter(Boolean);
+                  const cosmetic=new Set([
+                    'moments-personal/App/MomentIcon.swift',
+                    'moments-personal/App/KitLabelTypography.swift',
+                    'moments-personal/App/JournalTextMetrics.swift'
+                  ]);
+                  const ordinary=path=>cosmetic.has(path) ||
+                    /^moments-personal\/App\/(?:en|zh-Hans)\.lproj\/Localizable\.strings$/.test(path) ||
+                    /^moments-personal\/App\/Assets\.xcassets\/[^/]+\.imageset\/[^/]+$/.test(path) ||
+                    /^moments-personal\/(?:Tests|UITests)\/[^/]+\.swift$/.test(path) ||
+                    path==='moments-personal/TestFlightRequest.txt' || path==='moments-personal/ACCEPTANCE.md' ||
+                    path==='AGENTS.md' || path.startsWith('moments-personal/docs/');
+                  if(!changed.every(ordinary)) throw new Error('Cumulative diff includes shared, unknown or high-risk paths');
+                  kind='diagnostic-async';
+                  core.info('Ordinary reviewed async diagnostic; Release smoke and full CI still run. Baseline '+base.id);
+                } catch (error) {
+                  core.warning('Async not eligible; preserve strict safety gate: '+error.message);
+                }
+              }
+              core.setOutput('release_kind',kind);
+              core.info(kind==='diagnostic-async'?'Archive and exact native success required; Release smoke may finish asynchronously.':'Archive may start immediately; upload requires exact native and Release smoke evidence.');
+              return;
+            }
+            if (request.ci_state !== 'passed' || request.stage !== 'first_green' ||
+                !Number.isSafeInteger(request.ci_run) || request.ci_run <= 0) {
+              throw new Error('Unsupported request: use repair-diagnostic or first_green with exact full CI');
+            }
+            const repo = context.repo;
+            const { data: workflow } = await github.rest.actions.getWorkflow({
+              ...repo, workflow_id: 'moments-personal.yml'
+            });
+            const { data: run } = await github.rest.actions.getWorkflowRun({
+              ...repo, run_id: request.ci_run
+            });
+            const sameRepo = `${repo.owner}/${repo.repo}`.toLowerCase();
+            if (run.workflow_id !== workflow.id ||
+                run.head_repository?.full_name?.toLowerCase() !== sameRepo ||
+                !['push', 'workflow_dispatch'].includes(run.event) ||
+                run.head_branch !== context.ref.replace(/^refs\/heads\//, '') ||
+                run.head_sha !== request.source || run.status !== 'completed' ||
+                run.conclusion !== 'success' ||
+                !Number.isSafeInteger(run.run_attempt) || run.run_attempt <= 0) {
+              throw new Error('CI evidence is not a successful run for the exact approved source, branch and workflow');
+            }
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt, {
+              ...repo, run_id: request.ci_run, attempt_number: run.run_attempt, per_page: 100
+            });
+            for (const name of ['Native build (once)', 'Device SDK build (unsigned arm64)',
+                               'Full regression gate and verified simulator app', 'Release cold-start smoke']) {
+              const matches = jobs.filter(job => job.name === name);
+              if (matches.length !== 1 || matches[0].status !== 'completed' || matches[0].conclusion !== 'success') {
+                throw new Error(`Required CI job is not successful: ${name}`);
+              }
+            }
+            // A successful exact upload is not rebuilt merely to relabel CI.
+            const {data:tfWorkflow}=await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-testflight.yml'});
+            const {data:priorPage}=await github.rest.actions.listWorkflowRuns({
+              ...repo,workflow_id:tfWorkflow.id,branch:'integration/ios-v1',event:'push',status:'completed',per_page:50
+            });
+            const previous=priorPage.workflow_runs;
+            for(const prior of previous){
+              if(prior.id===context.runId||prior.workflow_id!==tfWorkflow.id||prior.head_branch!=='integration/ios-v1'||
+                prior.head_repository?.full_name?.toLowerCase()!==sameRepo||prior.event!=='push'||
+                !prior.head_commit?.message?.includes('[testflight:internal-diagnostic]')||
+                !Number.isSafeInteger(prior.run_attempt)||!Number.isSafeInteger(prior.run_number))continue;
+              const {data:file}=await github.rest.repos.getContent({...repo,path:'moments-personal/TestFlightRequest.txt',ref:prior.head_sha});
+              if(Array.isArray(file)||file.encoding!=='base64')continue;
+              const row=Buffer.from(file.content,'base64').toString('utf8').split(/\r?\n/).filter(x=>x.startsWith(prefix)).at(-1);
+              if(!row)continue;
+              const old=JSON.parse(row.slice(prefix.length));
+              if(old.source!==request.source||!['repair-diagnostic','first_green'].includes(old.stage))continue;
+              const priorJobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...repo,run_id:prior.id,attempt_number:prior.run_attempt,per_page:100});
+              const archive=priorJobs.filter(j=>j.name==='Archive and upload TestFlight beta');
+              if(archive.length!==1||!archive[0].steps?.some(s=>s.name==='Verify, export and upload exact audited archive'&&s.conclusion==='success'))continue;
+              core.setOutput('existing_build',prior.run_number+'.'+prior.run_attempt);
+              core.setOutput('existing_run',String(prior.id));
+              core.info('Exact previously uploaded build found; query Apple before deciding to reuse.');
+              break;
+            }
+            core.setOutput('release_kind', 'green');
+            core.info(`Verified exact full-CI gate: run ${request.ci_run}, source ${request.source}`);
       - name: Preflight App Store Connect record (before compilation)
         env:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -44,18 +190,71 @@ jobs:
           set -euo pipefail
           python3 scripts/asc-app-preflight.py --self-check
           python3 scripts/asc-app-preflight.py
+      - name: Check exact previous upload before reserving Mac
+        id: reuse
+        if: steps.release-policy.outputs.existing_build != ''
+        env:
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          EXISTING_BUILD: ${{ steps.release-policy.outputs.existing_build }}
+        run: python3 scripts/asc-reuse-upload.py
+      - name: Verify reusable internal signing inputs before reserving a Mac
+        if: steps.reuse.outputs.reuse != 'true'
+        env:
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          for k in APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_PROVISIONING_PROFILE_BASE64; do
+            if [[ -z "${!k}" ]]; then
+              echo "::error::Missing reusable signing secret: $k"
+              missing=1
+            fi
+          done
+          if [[ "${missing:-0}" == 1 ]]; then
+            echo "::error::Internal signing requires a matching Apple Distribution identity and App Store profile. Automatic certificate creation is disabled on this branch."
+            exit 1
+          fi
+          python3 - <<'PY'
+          import base64, os
+          for name in ("APPLE_CERTIFICATE_P12_BASE64", "APPLE_PROVISIONING_PROFILE_BASE64"):
+              try:
+                  data = base64.b64decode("".join(os.environ[name].split()), validate=True)
+              except Exception:
+                  raise SystemExit("Invalid base64 for " + name)
+              if not 32 <= len(data) <= 2_000_000:
+                  raise SystemExit("Invalid signing asset length for " + name)
+          print("Reusable signing inputs present; identity and profile will be validated on the Mac.")
+          PY
+  reuse-green:
+    name: Reuse exact uploaded build; no new Mac
+    needs: preflight
+    if: needs.preflight.result == 'success' && needs.preflight.outputs.reuse == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record exact green reuse, not a new upload
+        env:
+          EXISTING_BUILD: ${{ needs.preflight.outputs.existing_build }}
+          SOURCE: ${{ needs.preflight.outputs.source }}
+        run: |
+          echo "Exact existing build $EXISTING_BUILD, source $SOURCE, has full CI evidence. No new upload. Apple installability is tracked separately." >> "$GITHUB_STEP_SUMMARY"
+
   beta:
-    if: github.ref == 'refs/heads/feat/moments-personal'
+    if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:internal-diagnostic]') && !contains(github.event.head_commit.message, '[testflight:external]') && needs.preflight.outputs.reuse != 'true'
     needs: preflight
     name: Archive and upload TestFlight beta
+    outputs:
+      build_number: ${{ steps.delivery.outputs.build_number }}
     # Alternate official hosted image; macos-15 includes Xcode 26.3.
     # This is not a higher account concurrency quota.
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 105
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-      # Explicit per-request opt-in; ordinary requests remain internal-only.
-      TESTFLIGHT_DISTRIBUTION: ${{ ((github.event_name == 'workflow_dispatch' && inputs.distribution == 'external') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:external]'))) && 'external' || 'internal' }}
+      # The iteration loop never performs external distribution.
+      TESTFLIGHT_DISTRIBUTION: internal
     defaults:
       run:
         working-directory: moments-personal
@@ -63,6 +262,68 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify frozen candidate and check out exact source
+        working-directory: .
+        run: |
+          set -euo pipefail
+          source=$(python3 -c 'import json; from pathlib import Path; print(json.loads([x.removeprefix("MOMENTS_RELEASE_V1 ") for x in Path("moments-personal/TestFlightRequest.txt").read_text().splitlines() if x.startswith("MOMENTS_RELEASE_V1 ")][-1])["source"])')
+          [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+          git cat-file -e "$source^{commit}"
+          git merge-base --is-ancestor "$source" HEAD
+          git diff --exit-code "$source" HEAD -- moments-personal .github/workflows/moments-personal.yml .github/workflows/moments-testflight.yml ':(exclude)moments-personal/TestFlightRequest.txt' ':(exclude)moments-personal/docs/**' ':(exclude)moments-personal/ACCEPTANCE.md'
+          echo "Verified exact candidate $source"
+      - name: Recheck exact Native eligibility before expensive Archive
+        uses: actions/github-script@v8
+        env:
+          RELEASE_KIND: ${{ needs.preflight.outputs.release_kind }}
+          SOURCE: ${{ needs.preflight.outputs.source }}
+          CI_RUN: ${{ needs.preflight.outputs.ci_run }}
+          CI_ATTEMPT: ${{ needs.preflight.outputs.ci_attempt }}
+        with:
+          script: |
+            if(process.env.RELEASE_KIND==='green')return;
+            const repo=context.repo,id=Number(process.env.CI_RUN),attempt=Number(process.env.CI_ATTEMPT);
+            const {data:run}=await github.rest.actions.getWorkflowRun({...repo,run_id:id});
+            const {data:wf}=await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-personal.yml'});
+            if(run.workflow_id!==wf.id||run.head_sha!==process.env.SOURCE||run.run_attempt!==attempt||
+              run.head_branch!=='integration/ios-v1'||run.head_repository?.full_name?.toLowerCase()!==(repo.owner+'/'+repo.repo).toLowerCase()||
+              !['push','workflow_dispatch'].includes(run.event)||['cancelled','skipped','timed_out','action_required'].includes(run.conclusion))
+              throw Error('Ineligible exact CI before Archive');
+            const jobs=await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...repo,run_id:id,attempt_number:attempt,per_page:100});
+            const native=jobs.filter(j=>j.name==='Native build (once)');
+            if(native.length>1||native.some(j=>j.status==='completed'&&j.conclusion!=='success')||
+              (run.status==='completed'&&(native.length!==1||native[0].conclusion!=='success')))throw Error('Known failed Native gate; stop before Archive');
+            core.info('Exact Native has no known failure; archive and remaining CI may proceed in parallel.');
+      - name: Find latest successful release history artifact
+        id: release-history
+        uses: actions/github-script@v8
+        continue-on-error: true
+        with:
+          script: |
+            const {data} = await github.rest.actions.listArtifactsForRepo({
+              ...context.repo, name: 'moments-release-history', per_page: 15
+            });
+            const artifact = data.artifacts.find(a => !a.expired &&
+              a.workflow_run?.head_branch === context.ref.replace(/^refs\/heads\//, ''));
+            if (artifact?.workflow_run?.id) core.setOutput('run_id', artifact.workflow_run.id);
+      - name: Recover history from the previous verified upload
+        if: steps.release-history.outputs.run_id != ''
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: moments-release-history
+          path: ${{ runner.temp }}/moments-history
+          run-id: ${{ steps.release-history.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Bundle exact current release and offline history
+        env:
+          NOTES_BUILD: ${{ github.run_number }}.${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          python3 scripts/bundle-release-history.py --self-check
+          python3 scripts/bundle-release-history.py --build "$NOTES_BUILD" \
+            --history "$RUNNER_TEMP/moments-history/ReleaseNotesHistory.json"
       - name: Check toolchain and generate isolated distribution project
         run: |
           set -euo pipefail
@@ -82,12 +343,37 @@ jobs:
           PY
           plutil -lint App/PrivacyInfo.xcprivacy
           xcodegen generate
-      - name: Check signing inputs, archive, validate and upload
+      - name: Require a recognized release path
         env:
+          RELEASE_KIND: ${{ needs.preflight.outputs.release_kind }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_KIND" == green || "$RELEASE_KIND" == diagnostic || "$RELEASE_KIND" == diagnostic-async ]]
+      - name: Fingerprint Release compiler cache
+        id: archive-cache
+        run: python3 scripts/ci-cache-fingerprint.py iphoneos "-" "-"
+      - name: Restore and save compiler CAS (no signed products or credentials)
+        if: steps.archive-cache.outputs.usable == 'true' && vars.MOMENTS_DISABLE_RELEASE_CAS != '1'
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/MomentsArchiveCAS
+          key: moments-release-cas-v1-device-${{ steps.archive-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            moments-release-cas-v1-device-${{ steps.archive-cache.outputs.fingerprint }}-${{ hashFiles('moments-personal/project.yml') }}-
+      # Public repository: the signed archive stays on this runner; never upload it as an artifact.
+      - name: Archive, sign and audit exact candidate
+        id: archive
+        shell: bash
+        env:
+          MOMENTS_DISABLE_RELEASE_CAS: ${{ vars.MOMENTS_DISABLE_RELEASE_CAS }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
         run: |
           set -euo pipefail
           for k in ASC_ISSUER_ID ASC_KEY_ID ASC_PRIVATE_KEY APPLE_TEAM_ID; do
@@ -98,7 +384,29 @@ jobs:
           done
           umask 077
           work="$(mktemp -d "$RUNNER_TEMP/moments-beta.XXXXXX")"
-          trap 'rm -rf "$work"' EXIT
+          keychain=""
+          profile_uuid=""
+          derived=""
+          cleanup() {
+            if [[ -f "$work/archive.log" ]]; then
+              python3 scripts/ci-compile-profile.py "$work/archive.log" --label "Device Archive" || true
+            fi
+            if [[ -n "$profile_uuid" ]]; then
+              rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$profile_uuid.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$profile_uuid.mobileprovision"
+            fi
+            if [[ -n "$keychain" ]]; then security delete-keychain "$keychain" >/dev/null 2>&1 || true; fi
+            if [[ -n "$derived" ]]; then rm -rf "$derived"; fi
+            rm -rf "$work"
+          }
+          # Preserve the original exit code even if shell expansion or cleanup fails.
+          trap 'rc=$?; trap - EXIT; cleanup || true; exit "$rc"' EXIT
+          # Stabilize compiler input/output paths across disposable hosted Macs.
+          # Only the CAS is persisted. Never persist DerivedData, archive or credentials.
+          # mkdir fails closed if an unexpected directory/symlink already exists.
+          candidate_derived="$RUNNER_TEMP/MomentsArchiveDerivedData"
+          mkdir -m 700 "$candidate_derived"
+          derived="$candidate_derived"
+          echo "Archive DerivedData uses stable runner-local path: $derived"
           key="$work/AuthKey.p8"
           printf '%s\n' "$ASC_PRIVATE_KEY" > "$key"
           unset ASC_PRIVATE_KEY
@@ -106,12 +414,89 @@ jobs:
           auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
           build="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
           [[ "$TESTFLIGHT_DISTRIBUTION" == internal || "$TESTFLIGHT_DISTRIBUTION" == external ]]
+          if [[ "$TESTFLIGHT_DISTRIBUTION" == internal ]]; then
+            [[ "$TESTFLIGHT_DISTRIBUTION" == internal ]]
+          fi
           echo "TestFlight $TESTFLIGHT_DISTRIBUTION source $GITHUB_SHA; build $build"
+          signing=(DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic)
+          archive_auth=("${auth[@]}")
+          export MOMENTS_SIGNING_STYLE=automatic
+          if [[ "$TESTFLIGHT_DISTRIBUTION" == internal ]]; then
+            # Import the same existing private key on each disposable runner.
+            # Never ask Xcode to create or revoke a certificate on this path.
+            python3 - "$work" <<'PY'
+          import base64, os, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          for name, target in (("APPLE_CERTIFICATE_P12_BASE64", "identity.p12"), ("APPLE_PROVISIONING_PROFILE_BASE64", "app.mobileprovision")):
+              (root / target).write_bytes(base64.b64decode("".join(os.environ[name].split()), validate=True))
+          PY
+            unset APPLE_CERTIFICATE_P12_BASE64 APPLE_PROVISIONING_PROFILE_BASE64
+            keychain="$work/moments-signing.keychain-db"
+            keychain_password="$(openssl rand -hex 24)"
+            security create-keychain -p "$keychain_password" "$keychain"
+            security set-keychain-settings -lut 3600 "$keychain"
+            security unlock-keychain -p "$keychain_password" "$keychain"
+            security list-keychains -d user -s "$keychain"
+            security import "$work/identity.p12" -k "$keychain" -f pkcs12 -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+            unset APPLE_CERTIFICATE_PASSWORD
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+            security cms -D -i "$work/app.mobileprovision" > "$work/profile.plist"
+            security find-identity -v -p codesigning "$keychain" > "$work/identities.txt"
+            python3 - "$work" <<'PY'
+          import datetime, hashlib, os, pathlib, plistlib, re, sys, uuid
+          root = pathlib.Path(sys.argv[1])
+          p = plistlib.loads((root / "profile.plist").read_bytes())
+          team = os.environ["APPLE_TEAM_ID"]
+          ent = p["Entitlements"]
+          assert team in p["TeamIdentifier"], "Wrong profile team"
+          assert ent["application-identifier"] == team + ".com.eviehe.moments.ios", "Wrong profile bundle identifier"
+          assert ent.get("com.apple.developer.team-identifier", team) == team, "Wrong entitlement team"
+          assert not ent.get("get-task-allow", False) and not p.get("ProvisionedDevices") and not p.get("ProvisionsAllDevices"), "Not an App Store distribution profile"
+          expiry = p["ExpirationDate"]
+          if expiry.tzinfo is None:
+              expiry = expiry.replace(tzinfo=datetime.timezone.utc)
+          assert expiry > datetime.datetime.now(datetime.timezone.utc), "Expired provisioning profile"
+          expected = {hashlib.sha1(c).hexdigest().upper() for c in p["DeveloperCertificates"]}
+          identities = re.findall(r'\b([0-9A-F]{40})\s+"Apple Distribution:', (root / "identities.txt").read_text())
+          matched = sorted(set(identities) & expected)
+          assert len(matched) == 1, "Require one valid Apple Distribution identity whose certificate belongs to the profile"
+          profile_uuid = p["UUID"]
+          uuid.UUID(profile_uuid)
+          profile_name = p["Name"]
+          assert profile_name.strip() and "\n" not in profile_name and "\r" not in profile_name, "Invalid provisioning profile name"
+          assert "iOS" in p.get("Platform", []), "Profile is not for iOS"
+          (root / "profile-uuid").write_text(profile_uuid)
+          (root / "profile-name").write_text(profile_name)
+          (root / "identity-sha").write_text(matched[0])
+          print("Validated unexpired App Store profile and matching Apple Distribution private-key identity.")
+          PY
+            profile_uuid="$(cat "$work/profile-uuid")"
+            profile_name="$(cat "$work/profile-name")"
+            identity="$(cat "$work/identity-sha")"
+            for directory in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+              mkdir -p "$directory"
+              install -m 600 "$work/app.mobileprovision" "$directory/$profile_uuid.mobileprovision"
+              cmp -s "$work/app.mobileprovision" "$directory/$profile_uuid.mobileprovision"
+            done
+            # Select the actual Name from the validated profile. Xcode may
+            # download the existing profile in manual mode, not create identities.
+            signing=(DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" PROVISIONING_PROFILE_SPECIFIER="$profile_name" PROVISIONING_PROFILE="$profile_uuid")
+            archive_auth=("${auth[@]}")
+            export MOMENTS_SIGNING_STYLE=manual MOMENTS_SIGNING_IDENTITY="$identity" MOMENTS_PROFILE_UUID="$profile_uuid" MOMENTS_PROFILE_NAME="$profile_name"
+          fi
+          # Bash 3.2 (macOS default) treats an empty array as unbound under nounset.
+          # Conditional expansion produces zero arguments when manual signing is used.
+          cache_flags=()
+          if [[ "$MOMENTS_DISABLE_RELEASE_CAS" != 1 ]]; then
+            cache_flags=(COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/MomentsArchiveCAS")
+          fi
+          start_seconds=$SECONDS
           xcodebuild -project MomentsPersonal.xcodeproj -scheme MomentsPersonal -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$work/Moments.xcarchive" \
-            -derivedDataPath "$work/DerivedData" "${auth[@]}" \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            CURRENT_PROJECT_VERSION="$build" archive
+            -derivedDataPath "$derived" ${archive_auth[@]+"${archive_auth[@]}"} \
+            "${signing[@]}" CURRENT_PROJECT_VERSION="$build" STRIP_INSTALLED_PRODUCT=NO COPY_PHASE_STRIP=NO ${cache_flags[@]+"${cache_flags[@]}"} -showBuildTimingSummary archive 2>&1 | tee "$work/archive.log"
+          grep -Fq "** ARCHIVE SUCCEEDED **" "$work/archive.log"
+          echo "Archive compile/sign seconds: $((SECONDS-start_seconds))"
           app="$work/Moments.xcarchive/Products/Applications/MomentsPersonal.app"
           test -d "$app"
           test -f "$app/PrivacyInfo.xcprivacy"
@@ -124,21 +509,236 @@ jobs:
           assert info["CFBundleVersion"] == sys.argv[2]
           assert info["CFBundleShortVersionString"] == "1.0.0"
           assert info["MinimumOSVersion"] == "17.0"
+          flag = info.get("ITSAppUsesNonExemptEncryption")
+          encryption_value = str(flag).lower() if isinstance(flag, bool) else "not a boolean" if flag is not None else "absent"
+          print("Archived Apple SDK:", info.get("DTSDKName", "unknown"))
+          print("Archived encryption declaration:", encryption_value)
+          print("Archived Apple compliance code configured:", bool(info.get("ITSEncryptionExportComplianceCode")))
           for k in ("NSCameraUsageDescription", "NSPhotoLibraryAddUsageDescription", "NSFaceIDUsageDescription"):
               assert info.get(k), k
           assert plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes()) == plistlib.loads(Path("App/PrivacyInfo.xcprivacy").read_bytes())
           PY
           codesign --verify --deep --strict "$app"
+          if [[ "$MOMENTS_SIGNING_STYLE" == manual ]]; then
+            test -f "$app/embedded.mobileprovision"
+            security cms -D -i "$app/embedded.mobileprovision" > "$work/embedded.plist"
+            python3 - "$work/embedded.plist" <<'PY'
+          import os, plistlib, sys, uuid
+          with open(sys.argv[1], "rb") as f:
+              p = plistlib.load(f)
+          assert uuid.UUID(p["UUID"]) == uuid.UUID(os.environ["MOMENTS_PROFILE_UUID"]), "Archive used a different profile"
+          assert p["Entitlements"]["application-identifier"] == os.environ["APPLE_TEAM_ID"] + ".com.eviehe.moments.ios"
+          print("Verified archive embedded the requested provisioning profile.")
+          PY
+          fi
+          xcrun lipo "$app/MomentsPersonal" -verify_arch arm64
+          python3 scripts/ci-arm64-stack-audit.py "$app/MomentsPersonal"
+          plutil -lint "$app/PrivacyInfo.xcprivacy"
+          payload="$RUNNER_TEMP/moments-archive-payload"
+          mkdir -p "$payload"
+          ditto -c -k --keepParent "$work/Moments.xcarchive" "$payload/Moments.xcarchive.zip"
+          (cd "$payload" && shasum -a 256 Moments.xcarchive.zip > SHA256SUMS)
+          echo "build_number=$build" >> "$GITHUB_OUTPUT"
+      - name: Bound optional compiler cache
+        if: always()
+        continue-on-error: true
+        run: |
+          path="$RUNNER_TEMP/MomentsArchiveCAS"
+          if [[ -d "$path" ]]; then
+            du -sh "$path"
+            if [[ "$(du -sk "$path" | awk '{print $1}')" -gt 1572864 ]]; then rm -rf "$path"; fi
+          fi
+
+      - name: Wait for necessary exact-source safety evidence before upload
+        uses: actions/github-script@v8
+        env:
+          RELEASE_KIND: ${{ needs.preflight.outputs.release_kind }}
+          SOURCE: ${{ needs.preflight.outputs.source }}
+          CI_RUN: ${{ needs.preflight.outputs.ci_run }}
+          CI_ATTEMPT: ${{ needs.preflight.outputs.ci_attempt }}
+        with:
+          script: |
+            if (process.env.RELEASE_KIND === 'green') return;
+            const asyncDiagnostic=process.env.RELEASE_KIND==='diagnostic-async';
+            if (!asyncDiagnostic && process.env.RELEASE_KIND !== 'diagnostic') throw new Error('Unknown release kind');
+            const repo = context.repo, id = Number(process.env.CI_RUN), attempt = Number(process.env.CI_ATTEMPT);
+            const {data: workflow} = await github.rest.actions.getWorkflow({...repo,workflow_id:'moments-personal.yml'});
+            const required = asyncDiagnostic ? ['Native build (once)'] : ['Native build (once)','Release cold-start smoke'];
+            const deadline = Date.now()+60*60*1000;
+            while (Date.now()<deadline) {
+              const {data: run} = await github.rest.actions.getWorkflowRun({...repo,run_id:id});
+              if (run.workflow_id !== workflow.id || run.head_sha !== process.env.SOURCE ||
+                  run.head_branch !== 'integration/ios-v1' || run.run_attempt !== attempt ||
+                  run.head_repository?.full_name?.toLowerCase() !== (repo.owner+'/'+repo.repo).toLowerCase() ||
+                  !['push','workflow_dispatch'].includes(run.event) ||
+                  ['cancelled','skipped','timed_out','action_required'].includes(run.conclusion)) throw new Error('Ineligible or superseded CI evidence');
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRunAttempt,{...repo,run_id:id,attempt_number:attempt,per_page:100});
+              let passed=0;
+              for (const name of required) {
+                const matches=jobs.filter(j=>j.name===name);
+                if (matches.length>1) throw new Error('Ambiguous evidence: '+name);
+                if (matches.length===1 && matches[0].status==='completed') {
+                  if (matches[0].conclusion!=='success') throw new Error('Required safety check failed: '+name);
+                  passed++;
+                }
+              }
+              if (asyncDiagnostic) {
+                const smoke=jobs.filter(j=>j.name==='Release cold-start smoke');
+                if(smoke.length>1 || smoke.some(j=>j.status==='completed' && j.conclusion!=='success'))
+                  throw new Error('Known failed or ambiguous Release safety evidence');
+                if(run.status==='completed' && (smoke.length!==1 || smoke[0].conclusion!=='success'))
+                  throw new Error('Completed CI lacks successful Release evidence');
+              }
+              if (passed===required.length) {
+                core.info(asyncDiagnostic?'Exact native passed; Release smoke continues asynchronously; actual archive audit remains mandatory.':'Exact native and Release smoke passed; archive device audit is independently required.');
+                return;
+              }
+              if (run.status==='completed') throw new Error('Required evidence missing in completed CI');
+              await new Promise(resolve=>setTimeout(resolve,15000));
+            }
+            throw new Error('Necessary safety evidence timed out');
+
+      - name: Verify, export and upload exact audited archive
+        id: delivery
+        shell: bash
+        env:
+          AUDITED_BUILD_NUMBER: ${{ steps.archive.outputs.build_number }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          for k in ASC_ISSUER_ID ASC_KEY_ID ASC_PRIVATE_KEY APPLE_TEAM_ID; do
+            if [[ -z "${!k}" ]]; then
+              echo "::error::Missing GitHub Actions secret: $k"
+              exit 1
+            fi
+          done
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/moments-beta.XXXXXX")"
+          keychain=""
+          profile_uuid=""
+          cleanup() {
+            if [[ -n "$profile_uuid" ]]; then
+              rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/$profile_uuid.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$profile_uuid.mobileprovision"
+            fi
+            if [[ -n "$keychain" ]]; then security delete-keychain "$keychain" >/dev/null 2>&1 || true; fi
+            rm -rf "$work"
+          }
+          # Preserve the original exit code even if shell expansion or cleanup fails.
+          trap 'rc=$?; trap - EXIT; cleanup || true; exit "$rc"' EXIT
+          key="$work/AuthKey.p8"
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$key"
+          unset ASC_PRIVATE_KEY
+          openssl pkey -in "$key" -noout >/dev/null
+          auth=(-allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          build="$AUDITED_BUILD_NUMBER"
+          [[ "$build" =~ ^[0-9]+\.[0-9]+$ ]]
+          [[ "$TESTFLIGHT_DISTRIBUTION" == internal || "$TESTFLIGHT_DISTRIBUTION" == external ]]
+          if [[ "$TESTFLIGHT_DISTRIBUTION" == internal ]]; then
+            [[ "$TESTFLIGHT_DISTRIBUTION" == internal ]]
+          fi
+          echo "TestFlight $TESTFLIGHT_DISTRIBUTION source $GITHUB_SHA; build $build"
+          signing=(DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic)
+          archive_auth=("${auth[@]}")
+          export MOMENTS_SIGNING_STYLE=automatic
+          if [[ "$TESTFLIGHT_DISTRIBUTION" == internal ]]; then
+            # Import the same existing private key on each disposable runner.
+            # Never ask Xcode to create or revoke a certificate on this path.
+            python3 - "$work" <<'PY'
+          import base64, os, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          for name, target in (("APPLE_CERTIFICATE_P12_BASE64", "identity.p12"), ("APPLE_PROVISIONING_PROFILE_BASE64", "app.mobileprovision")):
+              (root / target).write_bytes(base64.b64decode("".join(os.environ[name].split()), validate=True))
+          PY
+            unset APPLE_CERTIFICATE_P12_BASE64 APPLE_PROVISIONING_PROFILE_BASE64
+            keychain="$work/moments-signing.keychain-db"
+            keychain_password="$(openssl rand -hex 24)"
+            security create-keychain -p "$keychain_password" "$keychain"
+            security set-keychain-settings -lut 3600 "$keychain"
+            security unlock-keychain -p "$keychain_password" "$keychain"
+            security list-keychains -d user -s "$keychain"
+            security import "$work/identity.p12" -k "$keychain" -f pkcs12 -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security >/dev/null
+            unset APPLE_CERTIFICATE_PASSWORD
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" >/dev/null
+            security cms -D -i "$work/app.mobileprovision" > "$work/profile.plist"
+            security find-identity -v -p codesigning "$keychain" > "$work/identities.txt"
+            python3 - "$work" <<'PY'
+          import datetime, hashlib, os, pathlib, plistlib, re, sys, uuid
+          root = pathlib.Path(sys.argv[1])
+          p = plistlib.loads((root / "profile.plist").read_bytes())
+          team = os.environ["APPLE_TEAM_ID"]
+          ent = p["Entitlements"]
+          assert team in p["TeamIdentifier"], "Wrong profile team"
+          assert ent["application-identifier"] == team + ".com.eviehe.moments.ios", "Wrong profile bundle identifier"
+          assert ent.get("com.apple.developer.team-identifier", team) == team, "Wrong entitlement team"
+          assert not ent.get("get-task-allow", False) and not p.get("ProvisionedDevices") and not p.get("ProvisionsAllDevices"), "Not an App Store distribution profile"
+          expiry = p["ExpirationDate"]
+          if expiry.tzinfo is None:
+              expiry = expiry.replace(tzinfo=datetime.timezone.utc)
+          assert expiry > datetime.datetime.now(datetime.timezone.utc), "Expired provisioning profile"
+          expected = {hashlib.sha1(c).hexdigest().upper() for c in p["DeveloperCertificates"]}
+          identities = re.findall(r'\b([0-9A-F]{40})\s+"Apple Distribution:', (root / "identities.txt").read_text())
+          matched = sorted(set(identities) & expected)
+          assert len(matched) == 1, "Require one valid Apple Distribution identity whose certificate belongs to the profile"
+          profile_uuid = p["UUID"]
+          uuid.UUID(profile_uuid)
+          profile_name = p["Name"]
+          assert profile_name.strip() and "\n" not in profile_name and "\r" not in profile_name, "Invalid provisioning profile name"
+          assert "iOS" in p.get("Platform", []), "Profile is not for iOS"
+          (root / "profile-uuid").write_text(profile_uuid)
+          (root / "profile-name").write_text(profile_name)
+          (root / "identity-sha").write_text(matched[0])
+          print("Validated unexpired App Store profile and matching Apple Distribution private-key identity.")
+          PY
+            profile_uuid="$(cat "$work/profile-uuid")"
+            profile_name="$(cat "$work/profile-name")"
+            identity="$(cat "$work/identity-sha")"
+            for directory in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+              mkdir -p "$directory"
+              install -m 600 "$work/app.mobileprovision" "$directory/$profile_uuid.mobileprovision"
+              cmp -s "$work/app.mobileprovision" "$directory/$profile_uuid.mobileprovision"
+            done
+            # Select the actual Name from the validated profile. Xcode may
+            # download the existing profile in manual mode, not create identities.
+            signing=(DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$identity" PROVISIONING_PROFILE_SPECIFIER="$profile_name" PROVISIONING_PROFILE="$profile_uuid")
+            archive_auth=("${auth[@]}")
+            export MOMENTS_SIGNING_STYLE=manual MOMENTS_SIGNING_IDENTITY="$identity" MOMENTS_PROFILE_UUID="$profile_uuid" MOMENTS_PROFILE_NAME="$profile_name"
+          fi
+          payload="$RUNNER_TEMP/moments-archive-payload"
+          (cd "$payload" && shasum -a 256 -c SHA256SUMS)
+          ditto -x -k "$payload/Moments.xcarchive.zip" "$work"
+          app="$work/Moments.xcarchive/Products/Applications/MomentsPersonal.app"
+          test -d "$app"
+          codesign --verify --deep --strict "$app"
+          python3 - "$app" "$build" <<'PY'
+          import pathlib, plistlib, sys
+          app = pathlib.Path(sys.argv[1])
+          info = plistlib.loads((app / "Info.plist").read_bytes())
+          assert info["CFBundleIdentifier"] == "com.eviehe.moments.ios"
+          assert info["CFBundleVersion"] == sys.argv[2]
+          assert info["CFBundleShortVersionString"] == "1.0.0"
+          assert plistlib.loads((app / "PrivacyInfo.xcprivacy").read_bytes()) == plistlib.loads(pathlib.Path("App/PrivacyInfo.xcprivacy").read_bytes())
+          PY
+          cp "$app/ReleaseNotesHistory.json" App/ReleaseNotesHistory.json
           # Fail closed if the installed Xcode does not support the distribution flag.
           xcodebuild -help > "$work/xcode-help.txt" 2>&1
           grep -q 'testFlightInternalTestingOnly' "$work/xcode-help.txt"
           python3 - "$work/ExportOptions.plist" <<'PY'
           import os, plistlib, sys
+          options = dict(method="app-store-connect", destination="upload",
+              signingStyle=os.environ["MOMENTS_SIGNING_STYLE"], teamID=os.environ["APPLE_TEAM_ID"],
+              testFlightInternalTestingOnly=(os.environ["TESTFLIGHT_DISTRIBUTION"] == "internal"),
+              manageAppVersionAndBuildNumber=False, uploadSymbols=True)
+          if options["signingStyle"] == "manual":
+              options["signingCertificate"] = os.environ["MOMENTS_SIGNING_IDENTITY"]
+              options["provisioningProfiles"] = {"com.eviehe.moments.ios": os.environ["MOMENTS_PROFILE_NAME"]}
           with open(sys.argv[1], "wb") as f:
-              plistlib.dump(dict(method="app-store-connect", destination="upload",
-                  signingStyle="automatic", teamID=os.environ["APPLE_TEAM_ID"],
-                  testFlightInternalTestingOnly=(os.environ["TESTFLIGHT_DISTRIBUTION"] == "internal"),
-                  manageAppVersionAndBuildNumber=False, uploadSymbols=True), f)
+              plistlib.dump(options, f)
           PY
           python3 - "$work/ExportOptions.plist" <<'PY'
           import os, plistlib, sys
@@ -146,10 +746,17 @@ jobs:
               options = plistlib.load(f)
           assert options["method"] == "app-store-connect" and options["destination"] == "upload"
           assert options["testFlightInternalTestingOnly"] is (os.environ["TESTFLIGHT_DISTRIBUTION"] == "internal")
+          if os.environ["TESTFLIGHT_DISTRIBUTION"] == "internal":
+              assert options["signingStyle"] == "manual"
+              assert options["provisioningProfiles"]["com.eviehe.moments.ios"] == os.environ["MOMENTS_PROFILE_NAME"]
           print("Validated TestFlight distribution:", os.environ["TESTFLIGHT_DISTRIBUTION"])
           PY
           xcodebuild -exportArchive -archivePath "$work/Moments.xcarchive" \
-            -exportPath "$work/export" -exportOptionsPlist "$work/ExportOptions.plist" "${auth[@]}"
+            -exportPath "$work/export" -exportOptionsPlist "$work/ExportOptions.plist" "${auth[@]}" 2>&1 | tee "$work/export.log"
+          grep -Fq "** EXPORT SUCCEEDED **" "$work/export.log"
+          grep -Eiq "Upload succeeded|Successfully uploaded|upload was successful" "$work/export.log"
+          echo "uploaded=true" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build" >> "$GITHUB_OUTPUT"
           {
             echo "### TestFlight upload completed ($TESTFLIGHT_DISTRIBUTION)"
             echo "Source: $GITHUB_SHA"
@@ -157,17 +764,131 @@ jobs:
             echo "Apple processing, export compliance, tester group, and device acceptance are separate."
             echo "External eligibility requires Beta App Review before external distribution; no automatic review or public link."
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Require verified archive and upload completion
+        if: always()
+        env:
+          UPLOADED: ${{ steps.delivery.outputs.uploaded }}
+        run: |
+          if [[ "$UPLOADED" != true ]]; then
+            echo '::error::No verified archive and upload completion; do not report success.'
+            exit 1
+          fi
+      - name: Preserve version history only after actual upload
+        if: success() && steps.delivery.outputs.uploaded == 'true'
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: moments-release-history
+          path: moments-personal/App/ReleaseNotesHistory.json
+          retention-days: 90
+          if-no-files-found: error
       - name: Email owner after successful App Store Connect upload
-        if: success()
+        if: success() && steps.delivery.outputs.uploaded == 'true'
         continue-on-error: true
         env:
+          RELEASE_KIND: ${{ needs.preflight.outputs.release_kind }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
           GMAIL_USERNAME: hypapril@gmail.com
           MOMENTS_NOTIFY_EMAIL: hypapril@gmail.com
           APP_VERSION: 1.0.0
-          BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+          BUILD_NUMBER: ${{ steps.archive.outputs.build_number }}
           SOURCE_SHA: ${{ github.sha }}
           SOURCE_BRANCH: ${{ github.ref_name }}
+          CI_API_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          DISTRIBUTION: ${{ github.ref == 'refs/heads/feat/moments-personal' && ((github.event_name == 'workflow_dispatch' && inputs.distribution == 'external') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:external]'))) && 'external' || 'internal' }}
+          DISTRIBUTION: internal
         run: python3 scripts/send-testflight-notification.py
+      - name: Email owner after failed Archive or upload
+        if: failure()
+        continue-on-error: true
+        env:
+          RELEASE_KIND: ${{ needs.preflight.outputs.release_kind }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          GMAIL_USERNAME: hypapril@gmail.com
+          MOMENTS_NOTIFY_EMAIL: hypapril@gmail.com
+          APP_VERSION: 1.0.0
+          BUILD_NUMBER: ${{ steps.archive.outputs.build_number }}
+          SOURCE_SHA: ${{ github.sha }}
+          SOURCE_BRANCH: ${{ github.ref_name }}
+          CI_API_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DISTRIBUTION: internal
+          UPLOAD_STATUS: failed
+          FAILURE_STAGE: Archive / signing / validation / upload
+        run: python3 scripts/send-testflight-notification.py
+
+  sync-build-notes:
+    needs: beta
+    name: Publish exact TestFlight update notes
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Write and read back Apple beta notes for this exact build
+        working-directory: moments-personal
+        env:
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          BUILD_NUMBER: ${{ needs.beta.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_NUMBER" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "No verified uploaded build number; use the notes-only recovery workflow."; exit 1; }
+          python3 scripts/asc-testflight-release-notes.py --self-check
+          python3 scripts/asc-testflight-release-notes.py
+
+  notification-client-check:
+    if: github.ref == 'refs/heads/integration/ios-v1' && github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight:notify-self-check]')
+    name: Validate owner notification client without credentials
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: moments-personal
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Compile client and check both outcomes without sending
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/send-testflight-notification.py
+          failure="$(env -u GMAIL_APP_PASSWORD UPLOAD_STATUS=failed python3 scripts/send-testflight-notification.py 2>&1)"
+          grep -q "upload failed notification was skipped" <<< "$failure"
+          success="$(env -u GMAIL_APP_PASSWORD UPLOAD_STATUS=success python3 scripts/send-testflight-notification.py 2>&1)"
+          grep -q "upload succeeded notification was skipped" <<< "$success"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import runpy
+          from tempfile import TemporaryDirectory
+          from unittest.mock import patch
+          script = Path("scripts/send-testflight-notification.py").resolve()
+          sha = "a" * 40
+          with TemporaryDirectory() as directory:
+              os.chdir(directory)
+              for state, label in (
+                  ("pending", "CI 未确认全量通过"),
+                  ("failed", "CI 有失败项"),
+                  ("not_run", "CI 尚未运行"),
+                  ("passed", "CI 结果待核实"),
+              ):
+                  request = dict(source=sha, batch="check", stage="repair-diagnostic",
+                                 ci_state=state, ci_run=None)
+                  Path("TestFlightRequest.txt").write_text(
+                      "MOMENTS_RELEASE_V1 " + json.dumps(request), encoding="utf-8")
+                  with patch.dict(os.environ, {"GMAIL_APP_PASSWORD": "test-only",
+                                               "UPLOAD_STATUS": "success", "SOURCE_SHA": sha,
+                                               "CI_API_TOKEN": ""}), patch("smtplib.SMTP_SSL") as smtp:
+                      runpy.run_path(str(script), run_name="__main__")
+                      sent = smtp.return_value.__enter__.return_value.send_message
+                      sent.assert_called_once()
+                      message = sent.call_args.args[0]
+                      assert label in str(message["Subject"]), message["Subject"]
+                      assert label in message.get_content()
+          PY
+          echo "Success and failure notification branches validated without sending mail."

@@ -72,6 +72,10 @@ enum WorkPackageBuilder {
             manifest.stickers[i].sourcePhoto=try manifest.stickers[i].sourcePhoto.map(mapped)
         }
         for i in manifest.pages.indices {
+            if let background=manifest.pages[i].page.paperBackground {
+                guard background.movie==nil else {throw PersonalStorageError.invalid}
+                manifest.pages[i].page.paperBackground=PaperBackgroundAsset(still:try mapped(background.still),movie:nil)
+            }
             for j in manifest.pages[i].page.items.indices {
                 var item=manifest.pages[i].page.items[j]
                 if item.hasMedia { item.sticker=try mapped(item.sticker) }

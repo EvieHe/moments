@@ -50,6 +50,7 @@ struct WorkPackageManifest: Codable, Equatable {
         var keys = Set(stickers.map(\.asset))
         keys.formUnion(stickers.compactMap(\.sourcePhoto))
         for entry in pages {
+            if let background=entry.page.paperBackground {keys.insert(background.still)}
             keys.formUnion(entry.page.items.filter(\.hasMedia).map(\.sticker))
             keys.formUnion(entry.page.items.compactMap(\.sourcePhoto))
         }
@@ -83,7 +84,8 @@ enum WorkPackageCodec {
 
     static func validate(_ manifest: WorkPackageManifest) throws {
         let records = manifest.pages.count + manifest.stickers.count
-        guard manifest.version == 1, manifest.minimumReader == 1,
+        guard MomentsSchema.acceptsWork(manifest.version,minimumReader:manifest.minimumReader,
+                  extendedPage:manifest.pages.contains{$0.page.requiresExtendedWorkReader},paperBackground:manifest.pages.contains{$0.page.paperBackground != nil},editor:manifest.pages.contains{$0.page.requiresEditorReader},elementMask:manifest.pages.contains{$0.page.requiresElementMaskReader},systemMotion:manifest.pages.contains{$0.page.requiresSystemMotionReader},coffeeMotion:manifest.pages.contains{$0.page.requiresCoffeeMotionReader}),
               (1...maxRecords).contains(records),
               manifest.assets.count <= maxAssets,
               Set(manifest.assets.map(\.digest)).count == manifest.assets.count,
@@ -111,10 +113,10 @@ enum WorkPackageCodec {
             scratch.books = [book]
             for record in manifest.pages {
                 let page = record.page
-                guard page.representative.map({ id in page.items.contains { $0.id == id && $0.isSticker } }) ?? true,
+                guard page.paperBackground?.movie==nil,page.representative.map({ id in page.items.contains { $0.id == id && $0.isSticker } }) ?? true,
                       page.items.allSatisfy({ item in
                           (item.content?.utf8.count ?? 0) <= 100_000 &&
-                          item.artOriginal == nil && (item.hasMedia || (item.sticker.isEmpty && item.sourcePhoto == nil)) &&
+                          item.photoMovie == nil && item.dynamicSticker == nil && item.deferredMotion == nil && item.artOriginal == nil && item.artColorBase == nil && item.dailyPlacementEvent==nil && item.collectionStickerID==nil && (item.hasMedia || (item.sticker.isEmpty && item.sourcePhoto == nil)) &&
                           (item.photoAspect.map { $0 <= 100 } ?? true)
                       }) else { throw PersonalStorageError.invalid }
                 scratch.pages[PageRef.notebook(bookID:book.id,pageID:record.id).key] = page
@@ -213,6 +215,57 @@ enum WorkPackageCodec {
     static func pixelOnlyPNG(_ data:Data)->Bool {
         guard let chunks=try? pngChunks(data) else { return false }
         return chunks.allSatisfy{pixelChunkTypes.contains($0.type)}
+    }
+
+    static func previewPNG(at url:URL,maximumPixelSize:Int=160)throws->Data {
+        let attrs=try url.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+        guard attrs.isRegularFile==true,attrs.isSymbolicLink != true,
+              let size=attrs.fileSize,(1...maxAsset).contains(size),
+              (32...512).contains(maximumPixelSize) else {throw PersonalStorageError.invalid}
+        let data=try Data(contentsOf:url,options:.mappedIfSafe)
+        guard let source=CGImageSourceCreateWithData(data as CFData,nil),
+              CGImageSourceGetCount(source) == 1,CGImageSourceGetStatus(source) == .statusComplete,
+              let properties=CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+              let width=(properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+              let height=(properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue,
+              (1...maxDimension).contains(width),(1...maxDimension).contains(height),width*height<=maxPixels,
+              let image=CGImageSourceCreateThumbnailAtIndex(source,0,[
+                kCGImageSourceCreateThumbnailFromImageAlways:true,
+                kCGImageSourceCreateThumbnailWithTransform:true,
+                kCGImageSourceThumbnailMaxPixelSize:maximumPixelSize,
+                kCGImageSourceShouldCacheImmediately:true
+              ] as CFDictionary) else {throw PersonalStorageError.invalid}
+        let output=NSMutableData()
+        guard let encoder=CGImageDestinationCreateWithData(output,UTType.png.identifier as CFString,1,nil) else {
+            throw PersonalStorageError.invalid
+        }
+        CGImageDestinationAddImage(encoder,image,nil)
+        guard CGImageDestinationFinalize(encoder) else {throw PersonalStorageError.invalid}
+        return output as Data
+    }
+
+    /// Validate staged and pre-existing destination bytes away from the UI actor.
+    /// The commit phase can then hard-link already verified assets instead of
+    /// decoding and copying up to the full 200 MB package on the main thread.
+    static func validateStagedAssets(_ assets:[WorkAssetDescriptor],stagingDirectory:URL,mediaDirectory:URL)throws {
+        for asset in assets {
+            try Task.checkCancellation()
+            let source=stagingDirectory.appendingPathComponent(asset.digest)
+            let attrs=try source.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+            guard attrs.fileSize==asset.bytes,attrs.isRegularFile==true,attrs.isSymbolicLink != true else {
+                throw PersonalStorageError.invalid
+            }
+            let data=try Data(contentsOf:source,options:.mappedIfSafe)
+            guard try descriptor(data)==asset else {throw PersonalStorageError.invalid}
+            let target=mediaDirectory.appendingPathComponent(asset.digest)
+            if FileManager.default.fileExists(atPath:target.path) {
+                let existingAttributes=try target.resourceValues(forKeys:[.fileSizeKey,.isRegularFileKey,.isSymbolicLinkKey])
+                guard existingAttributes.fileSize==asset.bytes,existingAttributes.isRegularFile==true,
+                      existingAttributes.isSymbolicLink != true else {throw PersonalStorageError.invalid}
+                let existing=try Data(contentsOf:target,options:.mappedIfSafe)
+                guard PersonalStore.digest(existing)==asset.digest else {throw PersonalStorageError.invalid}
+            }
+        }
     }
 
     static func descriptor(_ data: Data) throws -> WorkAssetDescriptor {
