@@ -863,6 +863,23 @@
   ],
   "release_receipts": [
     {
+      "run": 50966284135,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [],
+      "completed_at": "2026-12-22T03:50:45Z",
+      "source": "1dfc0a2db9fa341a18942ae37db2f1ea566c730d",
+      "request_sha": "b560f85f519ba627c6a56fd8412ecfa2c57c5f62",
+      "ci_run": 50966218049,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "88.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
       "run": 50221638576,
       "attempt": 1,
       "branch": "integration/ios-v1",
