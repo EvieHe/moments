@@ -1720,6 +1720,26 @@
           }
         ]
       }
+    },
+    {
+      "id": "delivery-20261222-sticker-sweep-native",
+      "priority": "P0",
+      "status": "repair_committed_verification_pending",
+      "observed": "50966218049 Native build job 157340754859 failed with Swift postfix unary operator error in JournalNewPageImportFlow.swift lines 110/148/190; strict TestFlight 50966284135 canceled before upload",
+      "repair_source": "6662aa7ca93fbba9c5fdf83c9cd1552dab0a3a08",
+      "repairs": [
+        {
+          "sha": "6662aa7ca93fbba9c5fdf83c9cd1552dab0a3a08",
+          "scope": "Correct spacing for all new PhotoKit authorization comparisons, including PaperBackgroundAsset.swift; no scope or gate change."
+        }
+      ],
+      "next": "Verify exact full CI 50966757462 and strict TestFlight 50966814326. Do not duplicate; fix any first failing native compiler/test root. No old SHA as gate evidence.",
+      "latest_live_verification": {
+        "source": "6662aa7ca93fbba9c5fdf83c9cd1552dab0a3a08",
+        "request": "c05684d91ebda0821fad0716f43befae6b760183",
+        "ci_run": 50966757462,
+        "release_run": 50966814326
+      }
     }
   ],
   "integration_ci_handoff": {
