@@ -156,6 +156,7 @@ struct JournalSubjectReviewSelection {
     private(set) var available:Set<JournalSubjectReviewID>=[]
     private(set) var selected:Set<JournalSubjectReviewID>=[]
     private(set) var explicitSingleChoice=false
+    private(set) var autoSelectNew=true
     mutating func replace(source:Int,count:Int,limit:Int=Int.max) {
         let next=Set((0..<max(0,count)).map{JournalSubjectReviewID(source:source,ordinal:$0)})
         let old=available.filter{$0.source==source}
@@ -164,14 +165,16 @@ struct JournalSubjectReviewSelection {
         if limit==1 {
             if !explicitSingleChoice {selected=available.count==1 ? available:[]}
             else {selected.formIntersection(available)}
-        } else if limit == JournalFreeStickerImport.limit {
+        } else if !autoSelectNew {return}
+        else if limit == JournalFreeStickerImport.limit {
             let room=max(0,limit-selected.count)
             selected.formUnion(next.subtracting(old).sorted().prefix(room))
         } else {selected.formUnion(next.subtracting(old))}
     }
-    mutating func restore(_ ids:Set<JournalSubjectReviewID>,explicitSingleChoice:Bool) {
+    mutating func restore(_ ids:Set<JournalSubjectReviewID>,explicitSingleChoice:Bool,autoSelectNew:Bool=true) {
         selected=available.intersection(ids)
         self.explicitSingleChoice=explicitSingleChoice
+        self.autoSelectNew=autoSelectNew
     }
     mutating func toggle(_ id:JournalSubjectReviewID,limit:Int) {
         guard available.contains(id) else{return}
@@ -183,9 +186,46 @@ struct JournalSubjectReviewSelection {
     }
     mutating func toggleAll(limit:Int=Int.max) {
         let maximum=min(limit,available.count)
-        selected = selected.count == maximum ? []:Set(available.sorted().prefix(maximum))
+        let deselect=selected.count == maximum
+        autoSelectNew = !deselect
+        selected = deselect ? []:Set(available.sorted().prefix(maximum))
     }
     var ordered:[JournalSubjectReviewID] {selected.sorted()}
+}
+
+/// Batch preference and individual intent are separate from generated media.
+/// Switching type never makes an earlier result eligible for the new intent.
+struct JournalSubjectMotionChoice: Equatable {
+    var batch: Bool? = nil
+    var overrides: [JournalSubjectReviewID:Bool] = [:]
+    func motion(_ id: JournalSubjectReviewID, defaultMotion: Bool) -> Bool {
+        overrides[id] ?? batch ?? defaultMotion
+    }
+    mutating func setBatch(_ value: Bool) {
+        batch=value;overrides.removeAll()
+    }
+    mutating func toggle(_ id: JournalSubjectReviewID, defaultMotion: Bool) {
+        overrides[id] = !motion(id,defaultMotion:defaultMotion)
+    }
+    func matches(_ media: JournalLayoutPreparedMedia, id: JournalSubjectReviewID, defaultMotion: Bool) -> Bool {
+        switch media {
+        case .sticker(.motion): return motion(id,defaultMotion:defaultMotion)
+        case .sticker(.still): return !motion(id,defaultMotion:defaultMotion)
+        case .photo: return false
+        }
+    }
+}
+
+struct JournalSubjectReviewModePicker: View {
+    let motion: Bool
+    let change: (Bool)->Void
+    var body: some View {
+        Picker(studioText("生成方式","Sticker type"),selection:Binding(get:{motion},set:change)) {
+            Text(studioText("静态贴纸","Still stickers")).tag(false)
+            Text(studioText("动态贴纸","Live stickers")).tag(true)
+        }.pickerStyle(.segmented)
+            .accessibilityIdentifier("subject-review-motion-mode")
+    }
 }
 
 struct JournalSubjectReviewTile:Identifiable {
@@ -195,17 +235,33 @@ struct JournalSubjectReviewTile:Identifiable {
     let original:Bool
     var failed=false
     var relativeEdge:Double?=nil
+    var motionSelectable=false
 }
 
 struct JournalSubjectReviewGrid:View {
     let tiles:[JournalSubjectReviewTile]
     let selected:Set<JournalSubjectReviewID>
     let toggle:(JournalSubjectReviewID)->Void
+    var toggleMotion:((JournalSubjectReviewID)->Void)?=nil
     private let columns=Array(repeating:GridItem(.flexible(minimum:44),spacing:8),count:4)
     var body:some View {
         LazyVGrid(columns:columns,spacing:8) {
             ForEach(tiles) {tile in
-                JournalSubjectReviewCell(tile:tile,chosen:selected.contains(tile.id)) {toggle(tile.id)}
+                JournalSubjectReviewCell(tile:tile,chosen:selected.contains(tile.id),toggle:{toggle(tile.id)})
+                    .overlay(alignment:.bottomLeading) {
+                        if tile.motionSelectable,let toggleMotion {
+                            Button {toggleMotion(tile.id)} label:{
+                                Image(systemName:tile.motion ? "livephoto":"photo")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(Color.primary)
+                                    .frame(width:40,height:40)
+                                    .background(.regularMaterial,in:Circle())
+                                    .padding(2)
+                            }.buttonStyle(.plain)
+                                .accessibilityLabel(tile.motion ? studioText("改为静态贴纸","Switch to still sticker"):studioText("改为动态贴纸","Switch to live sticker"))
+                                .accessibilityIdentifier("subject-review-motion-\(tile.id.source)-\(tile.id.ordinal)")
+                        }
+                    }
             }
         }
     }
@@ -256,7 +312,7 @@ private struct JournalSubjectReviewCell:View {
             .background(Color(uiColor:.systemBackground),in:Circle()).padding(4)
     }
     @ViewBuilder private var mediaBadge:some View {
-        if tile.failed || tile.motion || tile.original {
+        if !tile.motionSelectable && (tile.failed || tile.motion || tile.original) {
             Image(systemName:mediaSymbol)
                 .foregroundStyle(tile.failed ? Color.orange:Color.primary)
                 .font(.caption2).padding(4).background(.regularMaterial,in:Circle()).padding(3)
@@ -552,6 +608,7 @@ struct JournalNewPageImportFlow:View {
         let sessions:[Int:DynamicStickerSession]
         let motion:[JournalSubjectReviewID:JournalLayoutPreparedMedia]
         let failedMotion:Set<JournalSubjectReviewID>
+        let motionChoice:JournalSubjectMotionChoice
         let subjectFailures:[Int]
         let subjectPreviews:[JournalSubjectReviewID:CGImage]
         let originals:[Int:PickedPaperBackground]
@@ -581,6 +638,9 @@ struct JournalNewPageImportFlow:View {
     @State private var dynamicSubjects:[Int:DynamicStickerSession]=[:]
     @State private var motionResults:[JournalSubjectReviewID:JournalLayoutPreparedMedia]=[:]
     @State private var failedMotion:Set<JournalSubjectReviewID>=[]
+    @State private var motionChoice=JournalSubjectMotionChoice()
+    @AppStorage("moments.import.preferDynamicSticker") private var preferDynamicSticker=false
+    @State private var showSubjectRecovery=false
     @State private var trackingSubjects=false
     @State private var trackedCount=0
     @State private var trackingTotal=0
@@ -622,11 +682,36 @@ struct JournalNewPageImportFlow:View {
         return purpose.extracts ? JournalFreeStickerImport.limit : 12
     }
     private var selectedSubjectIDs:[JournalSubjectReviewID] {subjectSelection.ordered}
-    private var selectedSubjectMedia:[JournalLayoutPreparedMedia] {
-        selectedSubjectIDs.compactMap {id in
-            if let result=motionResults[id] {return result}
-            guard let items=preparedSubjects[id.source],items.indices.contains(id.ordinal) else{return nil}
-            return items[id.ordinal]
+    private func wantsMotion(_ id:JournalSubjectReviewID)->Bool {
+        motionChoice.motion(id,defaultMotion:preferDynamicSticker)
+    }
+    private func readySubject(_ id:JournalSubjectReviewID)->JournalLayoutPreparedMedia? {
+        if dynamicSubjects[id.source] != nil {
+            guard let result=motionResults[id],motionChoice.matches(result,id:id,defaultMotion:preferDynamicSticker) else{return nil}
+            return result
+        }
+        guard let items=preparedSubjects[id.source],items.indices.contains(id.ordinal) else{return nil}
+        return items[id.ordinal]
+    }
+    private var selectedSubjectMedia:[JournalLayoutPreparedMedia] {selectedSubjectIDs.compactMap(readySubject)}
+    private var readySubjectIDs:[JournalSubjectReviewID] {selectedSubjectIDs.filter{readySubject($0) != nil}}
+    private var hasSelectedMotionSource:Bool {selectedSubjectIDs.contains{dynamicSubjects[$0.source] != nil}}
+    private var canUseReadySubjects:Bool {
+        !busy && !failedMotion.isDisjoint(with:subjectSelection.selected) && !readySubjectIDs.isEmpty
+    }
+    private func changeSubjectMode(_ id:JournalSubjectReviewID?=nil,batch:Bool?=nil) {
+        guard !busy else{return}
+        if let id {
+            motionChoice.toggle(id,defaultMotion:preferDynamicSticker)
+            failedMotion.remove(id)
+        } else if let batch {
+            motionChoice.setBatch(batch)
+            failedMotion.removeAll()
+        }
+        // Remove incompatible previous results rather than allowing a stale
+        // motion or still to be committed under another intent.
+        motionResults=motionResults.filter { id,media in
+            dynamicSubjects[id.source]==nil || motionChoice.matches(media,id:id,defaultMotion:preferDynamicSticker)
         }
     }
     private var preparedMediaForReview:[JournalLayoutPreparedMedia] {
@@ -648,9 +733,7 @@ struct JournalNewPageImportFlow:View {
     private var subjectTiles:[JournalSubjectReviewTile] {
         let tiles:[JournalSubjectReviewTile]=subjectSelection.available.sorted().compactMap {id in
             if dynamicSubjects[id.source] != nil {
-                let isMotion:Bool
-                if case .sticker(.still)=motionResults[id] {isMotion=false} else {isMotion=true}
-                return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:isMotion,original:false,failed:failedMotion.contains(id))
+                return JournalSubjectReviewTile(id:id,preview:subjectPreviews[id],motion:wantsMotion(id),original:false,failed:failedMotion.contains(id),motionSelectable:!busy)
             }
             guard let items=preparedSubjects[id.source],items.indices.contains(id.ordinal) else{return nil}
             let item=items[id.ordinal]
@@ -1024,7 +1107,7 @@ struct JournalNewPageImportFlow:View {
                 destinationName:destinationName,ratio:frozenTargetRatio,styleFromSubjects:styleFromSubjects,
                 failed:draftRetry,missing:missing,overBudget:overBudget,providers:providers,shots:shots,sourceOrder:sourceOrder,
                 pickOrder:templatePickOrder,loaded:ordered,thumbnails:templateThumbnails,prepared:preparedSubjects,
-                subjects:subjectSelection,sessions:dynamicSubjects,motion:motionResults,failedMotion:failedMotion,
+                subjects:subjectSelection,sessions:dynamicSubjects,motion:motionResults,failedMotion:failedMotion,motionChoice:motionChoice,
                 subjectFailures:subjectFailures,subjectPreviews:subjectPreviews,originals:originalSubjectSet,
                 alsoCollect:alsoCollect,directlyIngest:directlyIngest,purpose:purpose,recipe:recipe,depth:creationScreens.count)
             token=UUID();providers=[];shots=[];sourceOrder=[];templatePickOrder=[]
@@ -1214,7 +1297,7 @@ struct JournalNewPageImportFlow:View {
             destinationName=saved.destinationName;frozenTargetRatio=saved.ratio
         }
         preparedSubjects=saved.prepared;subjectSelection=saved.subjects;dynamicSubjects=saved.sessions
-        motionResults=saved.motion;failedMotion=saved.failedMotion;subjectFailures=saved.subjectFailures
+        motionResults=saved.motion;failedMotion=saved.failedMotion;motionChoice=saved.motionChoice;subjectFailures=saved.subjectFailures
         subjectPreviews=saved.subjectPreviews;originalSubjectSet=saved.originals
         alsoCollect=saved.alsoCollect;directlyIngest=saved.directlyIngest;purpose=saved.purpose;recipe=saved.recipe
         creationScreens=Array(creationScreens.prefix(saved.depth))
@@ -1775,9 +1858,10 @@ struct JournalNewPageImportFlow:View {
             acceptedPartialSources=nil
             let loaded=ordered.entries,thumbnails=templateThumbnails
             let prepared=preparedSubjects,previews=subjectPreviews,selection=subjectSelection
-            let sessions=dynamicSubjects,results=motionResults
+            let sessions=dynamicSubjects,results=motionResults,choice=motionChoice
             var retainedSelected=Set<JournalSubjectReviewID>()
             resetPreparedSelection(preservingMotion:true)
+            motionChoice.batch=choice.batch
             for (index,session) in sessions {
                 if !previous.indices.contains(index) || !next.contains(previous[index]) {session.cancel()}
             }
@@ -1800,11 +1884,12 @@ struct JournalNewPageImportFlow:View {
                         let newID=JournalSubjectReviewID(source:index,ordinal:ordinal)
                         subjectPreviews[newID]=previews[oldID]
                         motionResults[newID]=results[oldID]
+                        motionChoice.overrides[newID]=choice.overrides[oldID]
                         if selection.selected.contains(oldID) {retainedSelected.insert(newID)}
                     }
                 }
             }
-            subjectSelection.restore(retainedSelected,explicitSingleChoice:selection.explicitSingleChoice)
+            subjectSelection.restore(retainedSelected,explicitSingleChoice:selection.explicitSingleChoice,autoSelectNew:selection.autoSelectNew)
             draftRetry=nil
         }
         sourceOrder=next
@@ -1847,6 +1932,7 @@ struct JournalNewPageImportFlow:View {
     private func clearSubjectResults(preservingMotion:Bool=false) {
         if !preservingMotion {for session in dynamicSubjects.values {session.cancel()}}
         dynamicSubjects=[:];motionResults=[:];failedMotion=[];trackingSubjects=false
+        motionChoice = .init();showSubjectRecovery=false
         preparedSubjects=[:];subjectSelection = .init();subjectFailures=[];subjectPreviews=[:];originalSubjectSet=[:]
     }
     private func resetPreparedSelection(preservingMotion:Bool=false) {
@@ -2015,7 +2101,11 @@ struct JournalNewPageImportFlow:View {
                 }
                 draftRetry=nil
                 if submission.purpose == .collect || submission.purpose == .readySticker {
-                    collectedIDs=ids;pushCreation(.collected)
+                    if request.creation == .collection && suspendedMaker==nil {
+                        finished=true;close()
+                    } else {
+                        collectedIDs=ids;pushCreation(.collected)
+                    }
                 } else {finished=true;close()}
             } catch {
                 draftRetry=submission;saveError=true;errorMessage=error.localizedDescription
@@ -2127,6 +2217,10 @@ struct JournalNewPageImportFlow:View {
         if let id=edit.candidate {
             guard failedMotion.contains(id),reviewFits([media]) else{throw PersonalStorageError.invalid}
             motionResults[id]=media
+            switch subject {
+            case .motion: motionChoice.overrides[id]=true
+            case .still: motionChoice.overrides[id]=false
+            }
             if case .motion(let result)=subject,let bytes=result.frames.first {
                 subjectPreviews[id]=JournalImportPreview.thumbnail(bytes,maxPixel:256)
             }
@@ -2141,6 +2235,7 @@ struct JournalNewPageImportFlow:View {
     private func installSubjects(_ items:[JournalLayoutPreparedMedia],source:Int) {
         dynamicSubjects[source]?.cancel();dynamicSubjects[source]=nil
         motionResults=motionResults.filter{$0.key.source != source}
+        motionChoice.overrides=motionChoice.overrides.filter{$0.key.source != source}
         failedMotion=failedMotion.filter{$0.source != source}
         preparedSubjects[source]=items
         subjectSelection.replace(source:source,count:items.count,limit:subjectLimit)
@@ -2159,8 +2254,9 @@ struct JournalNewPageImportFlow:View {
     private func confirmSubjects() {
         let ids=selectedSubjectIDs
         guard !busy,!finished,scenePhase == .active,!ids.isEmpty,ids.count<=subjectLimit else{return}
-        let unresolved=ids.filter{dynamicSubjects[$0.source] != nil && motionResults[$0]==nil}
+        let unresolved=ids.filter{dynamicSubjects[$0.source] != nil && readySubject($0)==nil}
         if !unresolved.isEmpty {trackSelectedSubjects(unresolved);return}
+        if hasSelectedMotionSource {preferDynamicSticker=motionChoice.batch ?? preferDynamicSticker}
         let selected=selectedSubjectMedia
         guard selected.count==ids.count else{return}
         if inCreation {
@@ -2186,6 +2282,7 @@ struct JournalNewPageImportFlow:View {
         do {
             let item=JournalLayoutPreparedMedia.sticker(try session.staticReviewCandidate(id.ordinal))
             guard reviewFits([item]) else{throw PersonalStorageError.invalid}
+            motionChoice.overrides[id]=false
             motionResults[id]=item;failedMotion.remove(id)
         } catch {errorMessage=error.localizedDescription}
     }
@@ -2199,9 +2296,13 @@ struct JournalNewPageImportFlow:View {
             for id in ids {
                 guard !Task.isCancelled,token==epoch,let session=dynamicSubjects[id.source] else{return}
                 do {
-                    let result=try await session.trackReviewCandidate(id.ordinal)
+                    let media:JournalLayoutPreparedMedia
+                    if wantsMotion(id) {
+                        media = .sticker(.motion(try await session.trackReviewCandidate(id.ordinal)))
+                    } else {
+                        media = .sticker(try await session.prepareStaticReviewCandidate(id.ordinal))
+                    }
                     guard !Task.isCancelled,token==epoch else{return}
-                    let media=JournalLayoutPreparedMedia.sticker(.motion(result))
                     guard reviewFits([media]) else{throw PersonalStorageError.invalid}
                     motionResults[id]=media
                 } catch {
@@ -2236,9 +2337,18 @@ struct JournalNewPageImportFlow:View {
                         guard !committing,!trackingSubjects else{return}
                         subjectSelection.toggle(id,limit:subjectLimit)
                         UISelectionFeedbackGenerator().selectionChanged()
-                    })
-                    subjectReviewStatus
-                    subjectRecovery
+                    },toggleMotion:{id in changeSubjectMode(id)})
+                    if !busy && subjectTiles.isEmpty && subjectFailures.isEmpty && missing.isEmpty {
+                        Text(studioText("未找到可分离主体","No separate subjects found")).font(.subheadline).foregroundStyle(.secondary)
+                            .frame(maxWidth:.infinity,minHeight:80)
+                    }
+                    if !busy && (!failedMotion.isDisjoint(with:subjectSelection.selected) || !subjectFailures.isEmpty || !missing.isEmpty) {
+                        DisclosureGroup(isExpanded:$showSubjectRecovery) {
+                            subjectRecovery
+                        } label:{
+                            Text(studioText("查看未完成的素材","View unfinished items")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 }.padding(.horizontal,16).padding(.vertical,8)
             }.scrollIndicators(.hidden)
             subjectReviewFooter
@@ -2252,10 +2362,6 @@ struct JournalNewPageImportFlow:View {
                 Text(subjectProgressText).font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth:.infinity,minHeight:44)
         }
-        if !busy && subjectTiles.isEmpty && subjectFailures.isEmpty && missing.isEmpty {
-            Text(studioText("未找到可分离主体","No separate subjects found")).font(.subheadline).foregroundStyle(.secondary)
-                .frame(maxWidth:.infinity,minHeight:80)
-        }
     }
     private var subjectProgressText:String {
         guard trackingSubjects else{return studioText("正在提取主体","Extracting subjects")}
@@ -2263,9 +2369,8 @@ struct JournalNewPageImportFlow:View {
     }
     private var retryableIndices:[Int] {missing.filter{!overBudget.contains($0)}}
     private var capacityMessage:String {
-        let positions=overBudget.sorted().map{String($0+1)}.joined(separator:", ")
-        return studioText("第 \(positions) 项超出导入容量，请减少所选素材。",
-                          "Items \(positions) exceed the import limit. Select fewer items.")
+        return studioText("\(overBudget.count) 项超过处理容量，可减少素材后重试。",
+                          "\(overBudget.count) items exceed the processing capacity. Try fewer items.")
     }
     @ViewBuilder private var subjectRecovery:some View {
         ForEach(failedMotion.intersection(subjectSelection.selected).sorted(),id:\.self) {id in
@@ -2316,6 +2421,11 @@ struct JournalNewPageImportFlow:View {
     }
     private var subjectReviewFooter:some View {
         VStack(spacing:8) {
+            subjectReviewStatus
+            if hasSelectedMotionSource {
+                JournalSubjectReviewModePicker(motion:motionChoice.batch ?? preferDynamicSticker,change:{changeSubjectMode(batch:$0)})
+                    .disabled(busy)
+            }
             if inCreation && purpose == .extract {
                 targetChip.disabled(busy)
                 Toggle(studioText("同时收藏贴纸","Also collect stickers"),isOn:$alsoCollect).frame(minHeight:44).disabled(committing)
@@ -2325,10 +2435,17 @@ struct JournalNewPageImportFlow:View {
             } else if selectedSubjectIDs.count>subjectLimit {
                 Text(studioText("最多选择","Select up to")+" \(subjectLimit)").font(.caption).foregroundStyle(.secondary)
             }
-            Button(action:confirmSubjects) {
+            Button {
+                if canUseReadySubjects {
+                    subjectSelection.restore(Set(readySubjectIDs),explicitSingleChoice:subjectSelection.explicitSingleChoice,autoSelectNew:subjectSelection.autoSelectNew)
+                }
+                confirmSubjects()
+            } label: {
                 HStack {
                     if committing {ProgressView().tint(.white)}
-                    Text("\(subjectActionTitle) (\(selectedSubjectIDs.count))").font(.body.weight(.semibold))
+                    Text(canUseReadySubjects
+                         ? "\(subjectActionTitle) (\(readySubjectIDs.count))"
+                         : "\(subjectActionTitle) (\(selectedSubjectIDs.count))").font(.body.weight(.semibold))
                 }.frame(maxWidth:.infinity,minHeight:44)
             }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
                 .disabled(busy || selectedSubjectIDs.isEmpty || selectedSubjectIDs.count>subjectLimit)

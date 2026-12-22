@@ -32,6 +32,62 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(session.candidates.count,1)
     }
 
+    func testStickerReviewModeBatchAndIndividualChoicesRejectStaleResults() {
+        let a=JournalSubjectReviewID(source:0,ordinal:0),b=JournalSubjectReviewID(source:0,ordinal:1)
+        var choice=JournalSubjectMotionChoice()
+        XCTAssertFalse(choice.motion(a,defaultMotion:false))
+        XCTAssertTrue(choice.motion(a,defaultMotion:true))
+        choice.setBatch(true)
+        choice.toggle(b,defaultMotion:false)
+        XCTAssertTrue(choice.motion(a,defaultMotion:false))
+        XCTAssertFalse(choice.motion(b,defaultMotion:false))
+        let still=JournalLayoutPreparedMedia.sticker(.still(original:Data([1]),cutout:Data([2])))
+        let motion=JournalLayoutPreparedMedia.sticker(.motion(DynamicStickerResult(frames:[Data([1]),Data([2])],still:Data([3]),movie:Data([4]),fps:12)))
+        XCTAssertTrue(choice.matches(still,id:b,defaultMotion:false))
+        XCTAssertFalse(choice.matches(still,id:a,defaultMotion:false))
+        XCTAssertTrue(choice.matches(motion,id:a,defaultMotion:false))
+        choice.setBatch(false)
+        XCTAssertFalse(choice.matches(motion,id:a,defaultMotion:true))
+        XCTAssertTrue(choice.matches(still,id:a,defaultMotion:true))
+        XCTAssertTrue(choice.overrides.isEmpty)
+    }
+
+    func testDeselectAllKeepsLaterSubjectResultsUnselected() {
+        var selection=JournalSubjectReviewSelection()
+        selection.replace(source:0,count:3,limit:30)
+        selection.toggleAll(limit:30)
+        selection.replace(source:1,count:4,limit:30)
+        XCTAssertEqual(selection.available.count,7)
+        XCTAssertTrue(selection.selected.isEmpty)
+        selection.toggleAll(limit:30)
+        selection.replace(source:2,count:2,limit:30)
+        XCTAssertEqual(selection.selected.count,9)
+    }
+
+    @MainActor
+    func testAsyncStillReviewDoesNotRequireMovieOrTracking() async throws {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer {try? FileManager.default.removeItem(at:directory)}
+        let sampled=UIGraphicsImageRenderer(size:CGSize(width:40,height:40)).image {ctx in
+            UIColor.white.setFill();ctx.fill(CGRect(x:0,y:0,width:40,height:40))
+        }
+        let cutout=UIGraphicsImageRenderer(size:CGSize(width:20,height:20)).image {ctx in
+            UIColor.red.setFill();ctx.fill(CGRect(x:2,y:2,width:16,height:16))
+        }
+        let data=try XCTUnwrap(cutout.pngData()),url=directory.appendingPathComponent("cutout.png")
+        try data.write(to:url)
+        let session=DynamicStickerSession()
+        session.source=sampled
+        session.candidates=[.init(id:0,bounds:CGRect(x:0,y:0,width:0.5,height:0.5),url:url,preview:cutout)]
+        let result=try await session.prepareStaticReviewCandidate(0)
+        guard case .still(let original,let bytes)=result else{return XCTFail("Expected still")}
+        XCTAssertEqual(bytes,data)
+        XCTAssertEqual(original,try JournalSubjectLiftService.encodePNG(XCTUnwrap(sampled.cgImage)))
+        XCTAssertFalse(session.working)
+        XCTAssertNil(session.result)
+    }
+
     func testSubjectReviewDefaultsToAllAndPreservesDeselectOnNewResults() {
         var selection=JournalSubjectReviewSelection()
         selection.replace(source:0,count:3)

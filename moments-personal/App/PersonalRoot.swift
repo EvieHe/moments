@@ -2038,6 +2038,14 @@ struct PersonalRoot: View {
                     guard capture.route == .home,tab == .library else{throw PersonalStorageError.invalid}
                     _=try store.keepReviewedStickers(results,day:PersonalDay.today,collection:collection,
                         insertIntoPage:false,recordDaily:false,assignDefault:assignDefault)
+                    let keys=Set(results.compactMap { item -> String? in
+                        switch item {
+                        case .sticker(.still(_,let cutout)):return PersonalStore.digest(cutout)
+                        case .sticker(.motion(let result)):return result.frames.first.map(PersonalStore.digest)
+                        case .photo:return nil
+                        }
+                    })
+                    show(studioText("已收藏 \(keys.count) 张贴纸","Collected \(keys.count) stickers"))
                 }
             }
         }
@@ -13239,7 +13247,11 @@ struct PersonalRoot: View {
                 throw PersonalStorageError.invalid
             }
             let target=LibraryImportTarget(scope:request.collectionScope)
-            return try store.collectCreationStickers(submission.extracted,scope:target.collection,day:request.day,assignDefault:target.assignDefault)
+            let ids=try store.collectCreationStickers(submission.extracted,scope:target.collection,day:request.day,assignDefault:target.assignDefault)
+            if request.creation == .collection {
+                show(studioText("已收藏 \(ids.count) 张贴纸","Collected \(ids.count) stickers"))
+            }
+            return ids
         case .free,.collage,.template,.extract:
             try store.validateCreationIntent(submission)
             let automatic=submission.purpose == .collage
