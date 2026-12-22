@@ -176,7 +176,7 @@ struct DynamicStickerResult {
             .intersection(CGRect(x:0,y:0,width:1,height:1))
         let scale=min(1,640/max(canvas.width*CGFloat(cg.width),canvas.height*CGFloat(cg.height)))
         let size=CGSize(width:max(1,ceil(canvas.width*CGFloat(cg.width)*scale)),height:max(1,ceil(canvas.height*CGFloat(cg.height)*scale)))
-        let edge=JournalFreeStickerImport.baseEdge(subjectPixels:Double(max(canvas.width*CGFloat(cg.width),canvas.height*CGFloat(cg.height))),sourcePixels:Double(max(cg.width,cg.height)))
+        guard let edge=JournalFreeStickerImport.baseEdge(subjectPixels:Double(max(canvas.width*CGFloat(cg.width),canvas.height*CGFloat(cg.height))),sourcePixels:Double(max(cg.width,cg.height))) else {throw JournalLiftError.invalidPhoto}
         let url=first.url
         let worker=Task.detached(priority:.userInitiated) {
             try Task.checkCancellation()
@@ -731,6 +731,7 @@ struct DynamicStickerBatchEditor:View {
     @State private var completed=0
     @State private var count=0
     @State private var tracking=false
+    @State private var loadingSubjects=false
     @State private var trackingHasMotion=false
     @State private var message:String?
     @State private var manualIndex:Int?
@@ -901,10 +902,11 @@ struct DynamicStickerBatchEditor:View {
                 confirm()
             } label:{
                 Text(canUseReady ? studioText("仅使用已就绪的 \(readyIDs.count) 张","Use \(readyIDs.count) ready stickers")
+                     : loadingSubjects ? studioText("使用已选的 \(selection.selected.count) 张","Use \(selection.selected.count) selected")
                      : studioText("确认使用","Use stickers")+" (\(selection.selected.count))")
                     .font(.body.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44)
             }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
-                .disabled(task != nil || selection.selected.isEmpty || selection.selected.count>JournalFreeStickerImport.limit)
+                .disabled((task != nil && !loadingSubjects) || tracking || selection.selected.isEmpty || selection.selected.count>JournalFreeStickerImport.limit)
                 .accessibilityIdentifier("subject-review-confirm")
         }.padding(.horizontal,16).padding(.vertical,12).background(.regularMaterial)
     }
@@ -942,7 +944,7 @@ struct DynamicStickerBatchEditor:View {
     }
 
     private func interrupt() {
-        token=UUID();task?.cancel();task=nil;tracking=false
+        token=UUID();task?.cancel();task=nil;tracking=false;loadingSubjects=false
         for session in sessions.values where session.working {session.stopTracking()}
     }
     private func stop() {
@@ -959,9 +961,9 @@ struct DynamicStickerBatchEditor:View {
     }
     private func load(_ indices:[Int]) {
         guard task==nil,!indices.isEmpty else{return}
-        let epoch=UUID();token=epoch;completed=0;count=indices.count;message=nil
+        let epoch=UUID();token=epoch;completed=0;count=indices.count;message=nil;loadingSubjects=true
         task=Task { @MainActor in
-            defer {if token==epoch {task=nil}}
+            defer {if token==epoch {task=nil;loadingSubjects=false}}
             for index in indices {
                 guard !Task.isCancelled,token==epoch,inputs.indices.contains(index) else{return}
                 do {
@@ -1004,7 +1006,12 @@ struct DynamicStickerBatchEditor:View {
 
     private func confirm() {
         let ids=selection.ordered
-        guard task==nil,phase == .active,(1...JournalFreeStickerImport.limit).contains(ids.count) else{return}
+        guard (task==nil || loadingSubjects),!tracking,phase == .active,(1...JournalFreeStickerImport.limit).contains(ids.count) else{return}
+        if loadingSubjects {
+            interrupt()
+            failedSources.formUnion(inputs.indices.filter{index in !tiles.contains(where:{$0.id.source==index})})
+            selection.restore(Set(ids),explicitSingleChoice:selection.explicitSingleChoice,autoSelectNew:false)
+        }
         let unresolved=ids.filter{ready($0)==nil}
         if unresolved.isEmpty {
             let chosen=ids.compactMap(ready)

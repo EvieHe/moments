@@ -846,6 +846,7 @@ struct JournalNewPageImportFlow:View {
     @State private var showSubjectRecovery=false
     @State private var trackingSubjects=false
     @State private var trackingHasMotion=false
+    @State private var preparingSubjects=false
     @State private var subjectPreparationTotal=0
     @State private var subjectPreparationCompleted=0
     @State private var trackedCount=0
@@ -2143,6 +2144,7 @@ struct JournalNewPageImportFlow:View {
     }
 
     private func clearSubjectResults(preservingMotion:Bool=false) {
+        preparingSubjects=false
         if !preservingMotion {for session in dynamicSubjects.values {session.cancel()}}
         dynamicSubjects=[:];motionResults=[:];failedMotion=[];trackingSubjects=false
         motionChoice = .init();showSubjectRecovery=false
@@ -2170,7 +2172,7 @@ struct JournalNewPageImportFlow:View {
 
     private func stopPreparing() {
         if inCreation || reviewingExistingSubjects {
-            token=UUID();task?.cancel();task=nil
+            token=UUID();task?.cancel();task=nil;preparingSubjects=false
             loadingStyles=false;loadingTemplatePreview=false
             if trackingSubjects {
                 for session in dynamicSubjects.values where session.working {session.stopTracking()}
@@ -2346,9 +2348,9 @@ struct JournalNewPageImportFlow:View {
     private func prepareSubjects(_ indices:[Int]) {
         guard !indices.isEmpty,!busy else{return}
         let source=originalSubjectSet,asIs=directlyIngest,epoch=UUID()
-        token=epoch;subjectPreparationTotal=indices.count;subjectPreparationCompleted=0
+        token=epoch;preparingSubjects=true;subjectPreparationTotal=indices.count;subjectPreparationCompleted=0
         task=Task { @MainActor in
-            defer {if token==epoch {task=nil}}
+            defer {if token==epoch {task=nil;preparingSubjects=false}}
             for index in indices {
                 guard !Task.isCancelled,token==epoch,let item=source[index] else{return}
                 do {
@@ -2476,7 +2478,15 @@ struct JournalNewPageImportFlow:View {
 
     private func confirmSubjects() {
         let ids=selectedSubjectIDs
-        guard !busy,!finished,scenePhase == .active,!ids.isEmpty,ids.count<=subjectLimit else{return}
+        guard (!busy || (preparingSubjects && task != nil)),!committing,!trackingSubjects,!finished,scenePhase == .active,!ids.isEmpty,ids.count<=subjectLimit else{return}
+        if preparingSubjects {
+            // The explicitly selected, already visible subjects are the full
+            // submission. Never silently append an unfinished source later.
+            token=UUID();task?.cancel();task=nil;preparingSubjects=false
+            let unfinished=originalSubjectSet.keys.filter{preparedSubjects[$0]==nil && dynamicSubjects[$0]==nil}
+            subjectFailures=Array(Set(subjectFailures).union(unfinished)).sorted()
+            subjectSelection.restore(Set(ids),explicitSingleChoice:subjectSelection.explicitSingleChoice,autoSelectNew:false)
+        }
         let unresolved=ids.filter{dynamicSubjects[$0.source] != nil && readySubject($0)==nil}
         if !unresolved.isEmpty {trackSelectedSubjects(unresolved);return}
         if hasSelectedMotionSource {preferDynamicSticker=motionChoice.batch ?? preferDynamicSticker}
@@ -2684,10 +2694,11 @@ struct JournalNewPageImportFlow:View {
                     if committing {ProgressView().tint(.white)}
                     Text(canUseReadySubjects
                          ? studioText("仅\(subjectActionTitle)已就绪的 \(readySubjectIDs.count) 张","\(subjectActionTitle) \(readySubjectIDs.count) ready")
+                         : preparingSubjects ? studioText("\(subjectActionTitle)已选的 \(selectedSubjectIDs.count) 张","\(subjectActionTitle) \(selectedSubjectIDs.count) selected")
                          : "\(subjectActionTitle) (\(selectedSubjectIDs.count))").font(.body.weight(.semibold))
                 }.frame(maxWidth:.infinity,minHeight:44)
             }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
-                .disabled(busy || selectedSubjectIDs.isEmpty || selectedSubjectIDs.count>subjectLimit)
+                .disabled((busy && !preparingSubjects) || committing || trackingSubjects || selectedSubjectIDs.isEmpty || selectedSubjectIDs.count>subjectLimit)
                 .accessibilityIdentifier("subject-review-confirm")
         }.padding(.horizontal,16).padding(.vertical,12).background(.regularMaterial)
     }
