@@ -46,19 +46,23 @@ struct DynamicStickerResult {
     private var candidateDirectory:URL?
     private var task:Task<Void,Never>?
     private var selectionSampleTime:Double=0
+    // Reuse the exact PNG already encoded for Vision. Static confirmation
+    // does not need a second decode/encode for every subject of the same frame.
+    private var selectionSourceData:Data?
+    private var generationEpoch=UUID()
     private func discardDirectory() {
         if let directory {try? FileManager.default.removeItem(at:directory)}
         directory=nil;candidateDirectory=nil;picked=nil
     }
     func cancel() {
-        task?.cancel();task=nil;working=false
+        generationEpoch=UUID();task?.cancel();task=nil;working=false
         discardDirectory()
         source=nil;candidates=[];selected=nil;result=nil
-        duration=0;progress=0;selectionSampleTime=0
+        duration=0;progress=0;selectionSampleTime=0;selectionSourceData=nil
     }
     /// Interrupt generation without discarding the confirmed source-frame candidates.
     func stopTracking() {
-        task?.cancel();task=nil;working=false;result=nil;progress=0
+        generationEpoch=UUID();task?.cancel();task=nil;working=false;result=nil;progress=0
     }
 
     static func reviewSource(_ picked:PickedPaperBackground,acceptsLongVideo:Bool=true) async throws -> DynamicStickerSession {
@@ -78,12 +82,25 @@ struct DynamicStickerResult {
     }
 
     var reviewCandidates:[Candidate] {candidates.sorted{$0.id<$1.id}}
+    func reviewThumbnails() async throws -> [CGImage?] {
+        let urls=reviewCandidates.map(\.url)
+        let worker=Task.detached(priority:.userInitiated) {
+            try urls.map {url -> CGImage? in
+                try Task.checkCancellation()
+                let bytes=try Data(contentsOf:url,options:.mappedIfSafe)
+                return JournalImportPreview.thumbnail(bytes,maxPixel:256)
+            }
+        }
+        let images=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+        try Task.checkCancellation()
+        return images
+    }
     /// Explicit fallback uses the exact sampled frame and its separated mask,
     /// not the original full photograph or an arbitrary dominant subject.
     func staticReviewCandidate(_ ordinal:Int)throws->JournalLayoutPreparedSticker {
         let choices=reviewCandidates
         guard !working,choices.indices.contains(ordinal),let cg=source?.cgImage else{throw JournalLiftError.noSubjects}
-        let original=try JournalSubjectLiftService.encodePNG(cg)
+        let original=try selectionSourceData ?? JournalSubjectLiftService.encodePNG(cg)
         let cutout=try Data(contentsOf:choices[ordinal].url,options:.mappedIfSafe)
         return .still(original:original,cutout:cutout)
     }
@@ -93,10 +110,10 @@ struct DynamicStickerResult {
     func prepareStaticReviewCandidate(_ ordinal:Int) async throws -> JournalLayoutPreparedSticker {
         let choices=reviewCandidates
         guard !working,choices.indices.contains(ordinal),let cg=source?.cgImage else{throw JournalLiftError.noSubjects}
-        let url=choices[ordinal].url
+        let cached=selectionSourceData,url=choices[ordinal].url
         let worker=Task.detached(priority:.userInitiated) {
             try Task.checkCancellation()
-            let original=try JournalSubjectLiftService.encodePNG(cg)
+            let original=try cached ?? JournalSubjectLiftService.encodePNG(cg)
             let cutout=try Data(contentsOf:url,options:.mappedIfSafe)
             return JournalLayoutPreparedSticker.still(original:original,cutout:cutout)
         }
@@ -110,7 +127,14 @@ struct DynamicStickerResult {
         let choices=reviewCandidates
         guard !working,choices.indices.contains(ordinal) else{throw JournalLiftError.noSubjects}
         selected=choices[ordinal].id;generate(length:3)
-        try await waitForReview()
+        let epoch=generationEpoch
+        do {try await waitForReview()}
+        catch {
+            // The outer review can be cancelled while the session is still
+            // generating. Stop its child job before propagating cancellation.
+            if Task.isCancelled,generationEpoch==epoch {stopTracking()}
+            throw error
+        }
         guard let result else{throw JournalLiftError.noSubjects}
         // The caller owns the frozen result; do not retain a second generated
         // animation in a session that only needs the original candidate frame.
@@ -163,7 +187,7 @@ struct DynamicStickerResult {
     func seek(_ time:Double) {
         guard !working,directory != nil,time.isFinite,duration.isFinite,duration>0 else{return}
         let time=max(0,min(duration-0.001,time))
-        working=true;error=nil;result=nil;selected=nil;candidates=[]
+        working=true;error=nil;result=nil;selected=nil;candidates=[];selectionSourceData=nil
         task=Task { @MainActor in
             defer{if !Task.isCancelled{working=false;task=nil}}
             do{try await sampleSelection(time:time)}
@@ -210,7 +234,7 @@ struct DynamicStickerResult {
         candidates=zip(bounds,urls).enumerated().map {index,pair in
             Candidate(id:index,bounds:pair.0,url:pair.1,preview:UIImage(cgImage:images[index]))
         }
-        source=image;selectionSampleTime=time
+        source=image;selectionSampleTime=time;selectionSourceData=data
         candidateDirectory=output;retained=true
     }
     nonisolated static func frameCount(length:Double,remaining:Double)->Int? {
@@ -220,7 +244,7 @@ struct DynamicStickerResult {
     }
     func generate(length:Double) {
         guard !working,let selected,let first=candidates.first(where:{$0.id==selected}),let picked,let movie=picked.movie,let directory else{return}
-        working=true;error=nil;progress=0;result=nil
+        generationEpoch=UUID();working=true;error=nil;progress=0;result=nil
         task=Task { @MainActor in
             defer {if !Task.isCancelled {working=false;task=nil}}
             do {
@@ -433,6 +457,34 @@ enum JournalLayoutPreparedMedia {
             }
         }
         return counts
+    }
+    static func reviewThumbnails(_ media:[Self]) async throws -> [CGImage?] {
+        let worker=Task.detached(priority:.userInitiated) {
+            try media.map {item -> CGImage? in
+                try Task.checkCancellation()
+                let bytes:Data?
+                switch item {
+                case .photo(let source):bytes=source.still
+                case .sticker(.still(_,let cutout)):bytes=cutout
+                case .sticker(.motion(let result)):bytes=result.frames.first
+                }
+                return bytes.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)}
+            }
+        }
+        let images=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+        try Task.checkCancellation()
+        return images
+    }
+    // Keep batch-wide byte comparisons off the interaction actor, retaining
+    // the same exact deduplication and budget semantics as the store.
+    static func uniqueByteCountsAsync(_ media:[Self]) async throws -> [Int] {
+        let worker=Task.detached(priority:.userInitiated) {
+            try Task.checkCancellation()
+            let counts=uniqueByteCounts(media)
+            try Task.checkCancellation()
+            return counts
+        }
+        return try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
     }
     var byteCount:Int {
         switch self {
@@ -698,6 +750,11 @@ struct DynamicStickerBatchEditor:View {
             if selection.selected.contains(where:{sessions[$0.source] != nil}) {
                 JournalSubjectReviewModePicker(motion:motionChoice.batch ?? true,change:{changeMode(batch:$0)})
                     .disabled(task != nil)
+                let dynamicCount=selection.ordered.filter{sessions[$0.source] != nil && wantsMotion($0)}.count
+                if dynamicCount>0 && dynamicCount<selection.selected.count {
+                    Text(studioText("静态 \(selection.selected.count-dynamicCount) · 动态 \(dynamicCount)","Still \(selection.selected.count-dynamicCount) · Dynamic \(dynamicCount)"))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
             }
             Text("\(selection.selected.count) / \(JournalFreeStickerImport.limit)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             Button {
@@ -785,12 +842,15 @@ struct DynamicStickerBatchEditor:View {
                     }
                     let session=try await DynamicStickerSession.reviewSource(picked,acceptsLongVideo:false)
                     guard !Task.isCancelled,token==epoch else{session.cancel();return}
+                    let thumbnails:[CGImage?]
+                    do {thumbnails=try await session.reviewThumbnails()}
+                    catch {session.cancel();throw error}
+                    guard !Task.isCancelled,token==epoch else{session.cancel();return}
                     sessions[index]?.cancel();sessions[index]=session
                     let choices=session.reviewCandidates
                     tiles.removeAll{$0.id.source==index}
-                    tiles.append(contentsOf:choices.enumerated().map {ordinal,candidate in
-                        let bytes=try? Data(contentsOf:candidate.url,options:.mappedIfSafe)
-                        return JournalSubjectReviewTile(id:.init(source:index,ordinal:ordinal),preview:bytes.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)},motion:true,original:false)
+                    tiles.append(contentsOf:choices.indices.map {ordinal in
+                        JournalSubjectReviewTile(id:.init(source:index,ordinal:ordinal),preview:thumbnails[ordinal],motion:true,original:false)
                     })
                     selection.replace(source:index,count:choices.count,limit:JournalFreeStickerImport.limit)
                     failedSources.remove(index)
@@ -834,7 +894,9 @@ struct DynamicStickerBatchEditor:View {
                         media = .sticker(try await session.prepareStaticReviewCandidate(id.ordinal))
                     }
                     guard !Task.isCancelled,token==epoch else{return}
-                    guard JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(Array(results.values)+[media])) else{throw PersonalStorageError.invalid}
+                    let occupied=try await JournalLayoutPreparedMedia.uniqueByteCountsAsync(Array(results.values)+[media])
+                    guard !Task.isCancelled,token==epoch else{return}
+                    guard JournalImportBudget.fits(adding:0,occupied:occupied) else{throw PersonalStorageError.invalid}
                     results[id]=media
                 } catch {
                     guard !Task.isCancelled,token==epoch else{return}

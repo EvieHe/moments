@@ -5,7 +5,7 @@ import ImageIO
 
 final class JournalImportExperienceTests:XCTestCase {
     @MainActor
-    func testExplicitDynamicStillFallbackUsesExactSampleAndCutout() throws {
+    func testExplicitDynamicStillFallbackUsesExactSampleAndCutout() async throws {
         let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
         defer {try? FileManager.default.removeItem(at:directory)}
@@ -30,6 +30,26 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertNotEqual(original,separated)
         XCTAssertThrowsError(try session.staticReviewCandidate(1))
         XCTAssertEqual(session.candidates.count,1)
+        let asyncResult=try await session.prepareStaticReviewCandidate(0)
+        guard case .still(let asyncOriginal,let asyncCutout)=asyncResult else{return XCTFail("Expected still result")}
+        XCTAssertEqual(asyncOriginal,original)
+        XCTAssertEqual(asyncCutout,separated)
+        let thumbnails=try await session.reviewThumbnails()
+        XCTAssertEqual(thumbnails.count,1)
+        XCTAssertNotNil(thumbnails[0])
+    }
+
+    @MainActor
+    func testAsyncStickerReviewBudgetMatchesSynchronousDeduplication() async throws {
+        let source=Data([1,2,3]),first=Data([4]),second=Data([5,6])
+        let items:[JournalLayoutPreparedMedia]=[
+            .sticker(.still(original:source,cutout:first)),
+            .sticker(.still(original:source,cutout:second)),
+            .sticker(.still(original:source,cutout:first))
+        ]
+        let counts=try await JournalLayoutPreparedMedia.uniqueByteCountsAsync(items)
+        XCTAssertEqual(counts,JournalLayoutPreparedMedia.uniqueByteCounts(items))
+        XCTAssertEqual(counts,[3,1,2])
     }
 
     func testStickerReviewModeBatchAndIndividualChoicesRejectStaleResults() {

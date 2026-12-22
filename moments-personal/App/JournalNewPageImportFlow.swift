@@ -643,6 +643,8 @@ struct JournalNewPageImportFlow:View {
     @State private var showSubjectRecovery=false
     @State private var trackingSubjects=false
     @State private var trackingHasMotion=false
+    @State private var subjectPreparationTotal=0
+    @State private var subjectPreparationCompleted=0
     @State private var trackedCount=0
     @State private var trackingTotal=0
     @State private var subjectFailures:[Int]=[]
@@ -721,7 +723,7 @@ struct JournalNewPageImportFlow:View {
     private var retainedReviewMedia:[JournalLayoutPreparedMedia] {
         preparedMediaForReview+ordered.entries.values.map{.photo($0)}
     }
-    private func reviewFits(_ adding:[JournalLayoutPreparedMedia],replacingSource:Int?=nil)->Bool {
+    private func reviewBudgetMedia(_ adding:[JournalLayoutPreparedMedia],replacingSource:Int?=nil)->[JournalLayoutPreparedMedia] {
         let retained:[JournalLayoutPreparedMedia]
         if let replacingSource {
             var items:[JournalLayoutPreparedMedia]=preparedSubjects.filter{$0.key != replacingSource}.values.flatMap{$0}
@@ -729,7 +731,14 @@ struct JournalNewPageImportFlow:View {
             items.append(contentsOf:ordered.entries.values.map{JournalLayoutPreparedMedia.photo($0)})
             retained=items
         } else {retained=retainedReviewMedia}
-        return JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(retained+adding))
+        return retained+adding
+    }
+    private func reviewFits(_ adding:[JournalLayoutPreparedMedia],replacingSource:Int?=nil)->Bool {
+        JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(reviewBudgetMedia(adding,replacingSource:replacingSource)))
+    }
+    private func reviewFitsAsync(_ adding:[JournalLayoutPreparedMedia],replacingSource:Int?=nil) async throws -> Bool {
+        let occupied=try await JournalLayoutPreparedMedia.uniqueByteCountsAsync(reviewBudgetMedia(adding,replacingSource:replacingSource))
+        return JournalImportBudget.fits(adding:0,occupied:occupied)
     }
     private var subjectTiles:[JournalSubjectReviewTile] {
         let tiles:[JournalSubjectReviewTile]=subjectSelection.available.sorted().compactMap {id in
@@ -2134,7 +2143,7 @@ struct JournalNewPageImportFlow:View {
     private func prepareSubjects(_ indices:[Int]) {
         guard !indices.isEmpty,!busy else{return}
         let source=originalSubjectSet,asIs=directlyIngest,epoch=UUID()
-        token=epoch;progress=preparedSubjects.count
+        token=epoch;subjectPreparationTotal=indices.count;subjectPreparationCompleted=0
         task=Task { @MainActor in
             defer {if token==epoch {task=nil}}
             for index in indices {
@@ -2143,16 +2152,18 @@ struct JournalNewPageImportFlow:View {
                     if !asIs,item.movie != nil {
                         let session=try await DynamicStickerSession.reviewSource(item)
                         guard !Task.isCancelled,token==epoch else{session.cancel();return}
+                        let thumbnails:[CGImage?]
+                        do {thumbnails=try await session.reviewThumbnails()}
+                        catch {session.cancel();throw error}
+                        guard !Task.isCancelled,token==epoch else{session.cancel();return}
                         dynamicSubjects[index]?.cancel()
                         dynamicSubjects[index]=session
-                        let choices=session.reviewCandidates
-                        subjectSelection.replace(source:index,count:choices.count,limit:subjectLimit)
-                        for (ordinal,candidate) in choices.enumerated() {
-                            let bytes=try? Data(contentsOf:candidate.url,options:.mappedIfSafe)
-                            subjectPreviews[JournalSubjectReviewID(source:index,ordinal:ordinal)]=bytes.flatMap{JournalImportPreview.thumbnail($0,maxPixel:256)}
+                        subjectSelection.replace(source:index,count:thumbnails.count,limit:subjectLimit)
+                        for (ordinal,preview) in thumbnails.enumerated() {
+                            subjectPreviews[JournalSubjectReviewID(source:index,ordinal:ordinal)]=preview
                         }
                         subjectFailures.removeAll{$0==index}
-                        progress+=1
+                        subjectPreparationCompleted+=1
                         continue
                     }
                     let media:[JournalLayoutPreparedMedia]
@@ -2160,20 +2171,24 @@ struct JournalNewPageImportFlow:View {
                         media=[.sticker(try await Self.prepareSubject(item,importTransparentSticker:true))]
                     } else {
                         let other=preparedMediaForReview+ordered.entries.filter{$0.key != index}.values.map{JournalLayoutPreparedMedia.photo($0)}
-                        let budget=max(0,128_000_000-JournalLayoutPreparedMedia.uniqueByteCounts(other).reduce(0,+))
+                        let occupied=try await JournalLayoutPreparedMedia.uniqueByteCountsAsync(other)
+                        guard !Task.isCancelled,token==epoch else{return}
+                        let budget=max(0,128_000_000-occupied.reduce(0,+))
                         media=try await JournalLayoutPreparedSticker.extractForReview(item,budget:budget).map{.sticker($0)}
                     }
                     guard !Task.isCancelled,token==epoch else{return}
-                    guard reviewFits(media,replacingSource:index) else {
+                    guard try await reviewFitsAsync(media,replacingSource:index) else {
                         throw PersonalStorageError.invalid
                     }
-                    installSubjects(media,source:index)
+                    let previews=try await JournalLayoutPreparedMedia.reviewThumbnails(media)
+                    guard !Task.isCancelled,token==epoch else{return}
+                    installSubjects(media,source:index,previews:previews)
                     subjectFailures.removeAll{$0==index}
                 } catch {
                     guard !Task.isCancelled,token==epoch else{return}
                     if !subjectFailures.contains(index) {subjectFailures.append(index)}
                 }
-                progress+=1
+                subjectPreparationCompleted+=1
             }
         }
     }
@@ -2233,7 +2248,7 @@ struct JournalNewPageImportFlow:View {
         subjectFailures.removeAll{$0==edit.index}
     }
 
-    private func installSubjects(_ items:[JournalLayoutPreparedMedia],source:Int) {
+    private func installSubjects(_ items:[JournalLayoutPreparedMedia],source:Int,previews:[CGImage?]?=nil) {
         dynamicSubjects[source]?.cancel();dynamicSubjects[source]=nil
         motionResults=motionResults.filter{$0.key.source != source}
         motionChoice.overrides=motionChoice.overrides.filter{$0.key.source != source}
@@ -2242,6 +2257,10 @@ struct JournalNewPageImportFlow:View {
         subjectSelection.replace(source:source,count:items.count,limit:subjectLimit)
         subjectPreviews=subjectPreviews.filter{$0.key.source != source}
         for (ordinal,media) in items.enumerated() {
+            if let previews,previews.indices.contains(ordinal) {
+                subjectPreviews[JournalSubjectReviewID(source:source,ordinal:ordinal)]=previews[ordinal]
+                continue
+            }
             let bytes:Data?
             switch media {
             case .photo(let item):bytes=item.still
@@ -2304,7 +2323,8 @@ struct JournalNewPageImportFlow:View {
                         media = .sticker(try await session.prepareStaticReviewCandidate(id.ordinal))
                     }
                     guard !Task.isCancelled,token==epoch else{return}
-                    guard reviewFits([media]) else{throw PersonalStorageError.invalid}
+                    guard try await reviewFitsAsync([media]) else{throw PersonalStorageError.invalid}
+                    guard !Task.isCancelled,token==epoch else{return}
                     motionResults[id]=media
                 } catch {
                     guard !Task.isCancelled,token==epoch else{return}
@@ -2372,7 +2392,9 @@ struct JournalNewPageImportFlow:View {
         }
     }
     private var subjectProgressText:String {
-        guard trackingSubjects else{return studioText("正在提取主体","Extracting subjects")}
+        guard trackingSubjects else {
+            return studioText("正在提取主体","Extracting subjects")+" \(subjectPreparationCompleted)/\(subjectPreparationTotal)"
+        }
         let title=trackingHasMotion ? studioText("正在生成动态贴纸","Creating dynamic stickers"):studioText("正在准备贴纸","Preparing stickers")
         return title+" \(trackedCount)/\(trackingTotal)"
     }
@@ -2434,6 +2456,11 @@ struct JournalNewPageImportFlow:View {
             if hasSelectedMotionSource {
                 JournalSubjectReviewModePicker(motion:motionChoice.batch ?? preferDynamicSticker,change:{changeSubjectMode(batch:$0)})
                     .disabled(busy)
+                let dynamicCount=selectedSubjectIDs.filter{dynamicSubjects[$0.source] != nil && wantsMotion($0)}.count
+                if dynamicCount>0 && dynamicCount<selectedSubjectIDs.count {
+                    Text(studioText("静态 \(selectedSubjectIDs.count-dynamicCount) · 动态 \(dynamicCount)","Still \(selectedSubjectIDs.count-dynamicCount) · Dynamic \(dynamicCount)"))
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
             }
             if inCreation && purpose == .extract {
                 targetChip.disabled(busy)
