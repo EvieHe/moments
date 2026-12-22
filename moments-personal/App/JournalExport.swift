@@ -235,6 +235,7 @@ struct JournalExportPreview: Identifiable {
     var workPageKey: String? = nil
     var sectionRects:[CGRect]=[]
     var movie:(@MainActor () async throws -> URL)?=nil
+    var pendingMotionCount=0
 }
 
 @MainActor
@@ -320,6 +321,10 @@ struct JournalExportPreviewSheet: View {
                 .accessibilityLabel("Journal export preview")
                 }
             }.scrollIndicators(.hidden)
+            if preview.pendingMotionCount>0 {
+                Text(studioText("有 \(preview.pendingMotionCount) 张动态贴纸尚未完成，可先导出静态。","\(preview.pendingMotionCount) dynamic stickers are unfinished. Still export is available."))
+                    .font(.caption).foregroundStyle(.secondary).padding(.horizontal,16)
+            }
             if let raster=(formatPDF || template == .original ? preview.image : socialImages.first)?.cgImage {
                 Text("\(raster.width) × \(raster.height) px")
                     .font(.caption2.monospacedDigit()).foregroundStyle(.secondary)

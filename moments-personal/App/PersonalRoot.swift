@@ -1009,6 +1009,9 @@ struct PersonalRoot: View {
             pendingWorkOpen=WorkOpenRequest(url:url)
             presentPendingWork()
         }
+        .onChange(of:deferredMotionActivity,initial:true) { _,state in
+            store.setDeferredMotionActivity(enabled:state.enabled,commitAllowed:state.commit)
+        }
         .onChange(of:unlocked) { _,_ in presentPendingWork() }
         .onChange(of:capture.route) { _,_ in presentPendingWork() }
         .onChange(of:detail?.id) { _,_ in closeLibraryMenu();presentPendingWork() }
@@ -1022,6 +1025,17 @@ struct PersonalRoot: View {
                 unlocked = false
             }
         }
+    }
+
+    private struct DeferredMotionActivity:Equatable {
+        let enabled:Bool
+        let commit:Bool
+    }
+    private var deferredMotionActivity:DeferredMotionActivity {
+        let enabled=scenePhase == .active && (!privacyEnabled || unlocked) && !archiveBusy
+        return .init(enabled:enabled,commit:enabled && !editing && !store.historyActive &&
+            newPageImport==nil && !dynamicStickerOpen && capture.held==nil &&
+            !capture.isTracking && workSend==nil && workOpen==nil)
     }
 
     private func presentPendingWork() {
@@ -2334,6 +2348,20 @@ struct PersonalRoot: View {
                 closeLibraryMenu();collectionEditID=nil;collectionName="";collectionNameOpen=true
             }
         ]
+        let pendingJobs=store.deferredStickerJobs()
+        if !pendingJobs.isEmpty {
+            let failed=pendingJobs.filter(\.failed)
+            if !failed.isEmpty {
+                items.append(.init(id:"library-retry-dynamic",title:studioText("重试未完成动贴 · \(failed.count)","Retry dynamic stickers · \(failed.count)"),icon:"arrow.clockwise") {
+                    closeLibraryMenu()
+                    perform {for job in failed {try store.retryDeferredMotion(job)}}
+                })
+            }
+            items.append(.init(id:"library-keep-dynamic-still",title:studioText("未完成动贴保留静态 · \(pendingJobs.count)","Keep unfinished stickers still · \(pendingJobs.count)"),icon:"photo") {
+                closeLibraryMenu()
+                perform {for job in pendingJobs {try store.keepDeferredMotionStill(job)}}
+            })
+        }
         if let group {
             items += [
                 .init(id:"library-send-collection",title:"Send collection",icon:"gift") {
@@ -5789,7 +5817,8 @@ struct PersonalRoot: View {
             let hasMotion=page.paperBackground?.movie != nil || page.items.contains {
                 $0.motionPaused != true && ($0.photoMovie != nil || $0.dynamicSticker?.valid == true || ($0.decorationMotion?.valid == true && $0.decorationMotion?.paused == false))
             }
-            if page.fixedBounds != nil && (page.studio != nil || hasMotion) {
+            preview.pendingMotionCount=page.items.filter{$0.deferredMotion != nil}.count
+            if preview.pendingMotionCount==0,page.fixedBounds != nil && (page.studio != nil || hasMotion) {
                 preview.movie = { [store,theme,images,trimmedImages] in
                     try await StudioMovie.export(page:page,store:store,theme:theme,images:images,trim:trimmedImages)
                 }
@@ -12194,6 +12223,14 @@ struct PersonalRoot: View {
             }
         ) {
             Menu {
+                if let pending=current.deferredMotion {
+                    Section(pending.failed ? studioText("动态贴纸未完成","Dynamic sticker unfinished"):studioText("正在生成动态贴纸","Creating dynamic sticker")) {
+                        if pending.failed {
+                            Button(studioText("重试","Retry")) {perform {try store.retryDeferredMotion(pending)}}
+                        }
+                        Button(studioText("保留静态贴纸","Keep still sticker")) {perform {try store.keepDeferredMotionStill(pending)}}
+                    }
+                }
                 if inCollection {
                     Menu("Move to collection") {
                         Button("Unfiled") { perform { try store.assignCollection([sticker.id], to: nil) } }

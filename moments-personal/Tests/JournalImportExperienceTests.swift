@@ -57,6 +57,47 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(JournalSubjectReviewSelection.groupedPermutation(preferred:["b","b","unselected"],canonical:["a","a","b"]),[2,0,1])
     }
 
+    @MainActor
+    func testDeferredMotionPersistsAcrossReloadAndUpgradesStablePlacement() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:root)}
+        let store=PersonalStore(root:root)
+        let format=UIGraphicsImageRendererFormat();format.scale=1
+        func frame(_ color:UIColor)->Data {
+            UIGraphicsImageRenderer(size:CGSize(width:40,height:40),format:format).image {ctx in
+                color.setFill();ctx.fill(CGRect(x:5,y:5,width:30,height:30))
+            }.pngData()!
+        }
+        let poster=frame(.red),original=frame(.blue),last=frame(.green)
+        // ISO framing fixture exercises durable storage; it is not an AV clip
+        // and never goes through the Vision/AV generation worker in this test.
+        let movie=Data([0,0,0,8,109,111,111,118,0,0,0,16,109,100,97,116,0,1,2,3,4,5,6,7])
+        let rect=CGRect(x:0.1,y:0.1,width:0.6,height:0.6)
+        let job=JournalDeferredStickerMotion(poster:PersonalStore.digest(poster),original:PersonalStore.digest(original),
+            sourceMovie:PersonalStore.digest(movie),time:0,subject:rect,canvas:CGRect(x:0,y:0,width:1,height:1),
+            size:CGSize(width:40,height:40),baseEdge:10)
+        let deferred=DynamicStickerResult(frames:[poster],still:original,movie:movie,fps:12,deferred:job)
+        let day=PersonalDay.today
+        let placed=try store.keepReviewedStickers([.sticker(.motion(deferred))],day:day)
+        let originalLayer=try XCTUnwrap(placed.first)
+        XCTAssertEqual(store.deferredStickerJobs(),[job])
+        XCTAssertNil(originalLayer.dynamicSticker)
+        let reopened=PersonalStore(root:root)
+        XCTAssertNil(reopened.openingError)
+        XCTAssertEqual(reopened.deferredStickerJobs(),[job])
+        XCTAssertTrue(PersonalStore.referencedKeys(reopened.notebook).contains(job.sourceMovie))
+        try reopened.completeDeferredMotion(job,result:DynamicStickerResult(frames:[poster,last],still:original,movie:movie,fps:12))
+        let actual=try XCTUnwrap(reopened.displayPage(day).items.first(where:{$0.id==originalLayer.id}))
+        var expected=originalLayer
+        expected.deferredMotion=nil
+        expected.dynamicSticker=JournalDynamicSticker(frames:[job.poster,PersonalStore.digest(last)],fps:12,sourceMovie:job.sourceMovie)
+        XCTAssertEqual(actual,expected)
+        XCTAssertEqual(reopened.notebook.stickers[job.poster]?.dynamicSticker,expected.dynamicSticker)
+        XCTAssertTrue(reopened.deferredStickerJobs().isEmpty)
+        XCTAssertEqual(reopened.bytes(job.poster),poster)
+        XCTAssertThrowsError(try reopened.completeDeferredMotion(job,result:DynamicStickerResult(frames:[poster,last],still:original,movie:movie,fps:12)))
+    }
+
     func testStickerReviewModeBatchAndIndividualChoicesRejectStaleResults() {
         let a=JournalSubjectReviewID(source:0,ordinal:0),b=JournalSubjectReviewID(source:0,ordinal:1)
         var choice=JournalSubjectMotionChoice()

@@ -184,6 +184,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
     var stickerFilter:JournalPhotoFilter?
     var photoMovie:String?
     var dynamicSticker:JournalDynamicSticker?
+    var deferredMotion:JournalDeferredStickerMotion?
     var motionPaused:Bool?
     var refinement:JournalStickerRefinement?
     var photoBorderWidth: Double?
@@ -286,7 +287,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         if authoredPaperOverflow == true {return true}
         if calendarSlotDate != nil || calendarLabelDate != nil || calendarHeaderRole != nil {return true}
         if photoFrameWidth != nil || photoFrameHeight != nil || photoRatioLocked != nil || photoGrade != nil || photoFilter != nil || stickerFilter != nil {return true}
-        if photoMovie != nil || photoContour != nil || dynamicSticker != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
+        if photoMovie != nil || photoContour != nil || dynamicSticker != nil || deferredMotion != nil || motionPaused != nil || isEmptyPhotoFrame {return true}
         return material != nil || refinement != nil || textAppearance != nil || textMask != nil || stickerMask != nil || elementMask != nil || explicitTextLines == true || verticalText == true || struckThrough == true || decorationMotion != nil || decorationFreeRatio != nil || decoration?.kitAssetID == "moments-headphones-01" || (decoration?.kitAssetID.map(JournalDecoration.isSupplementalArtworkID) ?? false)
     }
     var editorPropertiesValid:Bool {
@@ -978,6 +979,7 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
     var collectionID: UUID? = nil
     var sourceFraming: StickerSourceFraming? = nil
     var dynamicSticker:JournalDynamicSticker?=nil
+    var deferredMotion:JournalDeferredStickerMotion?=nil
     var receivedAppearance: WorkStickerAppearance? = nil
     var freeImportBaseEdge: Double? = nil
     var listBackdrop: StickerListBackdrop? = nil
@@ -1000,7 +1002,7 @@ struct PersonalSticker: Identifiable, Codable, Equatable {
                 if base != displayAsset {layer.artColorBase=base}
             }
         }
-        if displayAsset==self.id {layer.dynamicSticker=dynamicSticker}
+        if displayAsset==self.id {layer.dynamicSticker=dynamicSticker;layer.deferredMotion=deferredMotion}
         receivedAppearance?.apply(to:&layer)
         if layer.templateStickerBaseEdge == nil {layer.templateStickerBaseEdge = freeImportBaseEdge}
         return layer
@@ -1083,6 +1085,7 @@ struct PersonalNotebook: Codable, Equatable {
     var dailyRepresentatives:[String:UUID]? = nil
     // A removed library item can still be referenced by an independent day.
     var retainedDailyStickers:[String:PersonalSticker]? = nil
+    var deferredMotionCheckpoints:[JournalDeferredMotionCheckpoint]? = nil
     var paperBackgrounds:[PaperBackgroundAsset]?
     var savedLayouts:[JournalSavedLayout]?
     var savedCalendars:[JournalSavedCalendar]?
@@ -1093,7 +1096,7 @@ struct PersonalNotebook: Codable, Equatable {
         pages.values.contains{!$0.offPaperMedia.isEmpty} || (deletedPages ?? [:]).values.contains{!$0.offPaperMedia.isEmpty}
     }
     var requiresEditorReader:Bool {
-        !(savedLayouts ?? []).isEmpty || !(savedCalendars ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(where: \.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil}
+        !(savedLayouts ?? []).isEmpty || !(savedCalendars ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains(where: \.requiresEditorReader) || (Array(stickers.values)+Array((retainedDailyStickers ?? [:]).values)).contains{$0.dynamicSticker != nil || $0.deferredMotion != nil}
     }
     var requiresPaperBackgroundReader:Bool {
         !appearanceAssets.isEmpty || !(paperBackgrounds ?? []).isEmpty || (Array(pages.values)+Array((deletedPages ?? [:]).values)).contains{$0.paperBackground != nil}
@@ -1181,6 +1184,227 @@ final class PersonalStore: ObservableObject {
     private var pendingURL: URL { root.appendingPathComponent("PendingPlacement.json") }
 
     private var stagingPlacement = false
+    // One foreground-lifetime worker, owned by the canonical store rather
+    // than an import sheet. Background/lock leaves durable requests intact.
+    private var deferredMotionTask:Task<Void,Never>?
+    private var deferredMotionEpoch=UUID()
+    private var deferredMotionEnabled=false
+    private var deferredMotionCommitAllowed=false
+    private var deferredMotionBlocked=Set<String>()
+
+    func deferredStickerJobs() -> [JournalDeferredStickerMotion] {Self.deferredStickerJobs(in:notebook)}
+    private nonisolated static func deferredStickerJobs(in notebook:PersonalNotebook) -> [JournalDeferredStickerMotion] {
+        var jobs:[JournalDeferredStickerMotion]=[]
+        func add(_ job:JournalDeferredStickerMotion?,poster:String,source:String?) {
+            guard let job,job.valid,job.matches(poster:poster,original:source),!jobs.contains(job) else{return}
+            jobs.append(job)
+        }
+        let records=Array(notebook.stickers.values)+Array((notebook.retainedDailyStickers ?? [:]).values)
+        for record in records.sorted(by:{$0.created<$1.created}) {add(record.deferredMotion,poster:record.id,source:record.sourcePhoto)}
+        for page in Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values) {
+            for layer in page.retainedItems where layer.isSticker {add(layer.deferredMotion,poster:layer.sticker,source:layer.sourcePhoto)}
+        }
+        return jobs
+    }
+    private var canPublishDeferredMotion:Bool {
+        deferredMotionCommitAllowed && !historyActive && newPageDraft==nil && pendingPlacement==nil && !stagingPlacement
+    }
+    private var nextDeferredMotion:JournalDeferredStickerMotion? {
+        let checkpoints=notebook.deferredMotionCheckpoints ?? []
+        return deferredStickerJobs().first{job in
+            !job.failed && !deferredMotionBlocked.contains(job.poster) && !checkpoints.contains(where:{$0.job==job})
+        }
+    }
+
+    func setDeferredMotionActivity(enabled:Bool,commitAllowed:Bool) {
+        deferredMotionCommitAllowed=commitAllowed
+        if !enabled {
+            deferredMotionEnabled=false;deferredMotionEpoch=UUID()
+            deferredMotionTask?.cancel();deferredMotionTask=nil
+            deferredMotionBlocked.removeAll()
+            return
+        }
+        deferredMotionEnabled=true
+        scheduleDeferredMotion()
+    }
+
+    private func scheduleDeferredMotion() {
+        guard deferredMotionEnabled,deferredMotionTask==nil,openingError==nil,
+              nextDeferredMotion != nil || (canPublishDeferredMotion && !(notebook.deferredMotionCheckpoints ?? []).isEmpty) else{return}
+        let epoch=UUID()
+        deferredMotionEpoch=epoch
+        deferredMotionTask=Task { @MainActor [weak self] in
+            guard let self else{return}
+            defer {if self.deferredMotionEpoch==epoch {self.deferredMotionTask=nil}}
+            while !Task.isCancelled,self.deferredMotionEnabled,self.deferredMotionEpoch==epoch {
+                if self.canPublishDeferredMotion,!(self.notebook.deferredMotionCheckpoints ?? []).isEmpty {
+                    do {try self.publishDeferredCheckpoints()}
+                    catch {return} // keep durable ready frames until another safe activation
+                }
+                guard let job=self.nextDeferredMotion else{return}
+                var generated:DynamicStickerResult?
+                do {
+                    guard let posterURL=self.thumbnailURL(job.poster),let sourceURL=self.thumbnailURL(job.original),
+                          let movieURL=self.thumbnailURL(job.sourceMovie) else{throw PersonalStorageError.invalid}
+                    let reader=Task.detached(priority:.utility) {
+                        try Task.checkCancellation()
+                        let poster=try Data(contentsOf:posterURL,options:.mappedIfSafe)
+                        let original=try Data(contentsOf:sourceURL,options:.mappedIfSafe)
+                        let movie=try Data(contentsOf:movieURL,options:.mappedIfSafe)
+                        guard Self.digest(poster)==job.poster,Self.digest(original)==job.original,Self.digest(movie)==job.sourceMovie,
+                              PaperBackgroundAsset.validMovie(movie) else{throw PersonalStorageError.invalid}
+                        return (poster,original,movie)
+                    }
+                    let (poster,original,movie)=try await withTaskCancellationHandler(operation:{try await reader.value},onCancel:{reader.cancel()})
+                    try Task.checkCancellation()
+                    generated=try await DynamicStickerSession.generateDeferred(job,poster:poster,original:original,movie:movie)
+                } catch {
+                    if Task.isCancelled || self.deferredMotionEpoch != epoch {return}
+                }
+                // Persist completed frames immediately, even while editing,
+                // without touching the page baseline. Continue the next job.
+                // Publish the checkpoints at the next safe interaction boundary.
+                guard !Task.isCancelled,self.deferredMotionEpoch==epoch,self.deferredMotionEnabled else{return}
+                guard self.deferredStickerJobs().contains(job) else{continue}
+                do {
+                    try self.checkpointDeferredMotion(job,result:generated)
+                } catch {
+                    // Disk failure keeps the exact durable request intact,
+                    // stops hot retries and permits retry on next activation.
+                    self.deferredMotionBlocked.insert(job.poster)
+                }
+                await Task.yield()
+            }
+        }
+    }
+
+    private enum DeferredMotionAction {case fail,retry,keepStill,complete(JournalDynamicSticker)}
+    private static func applyDeferredMotion(_ job:JournalDeferredStickerMotion,action:DeferredMotionAction,to value:inout PersonalNotebook) {
+        func same(_ candidate:JournalDeferredStickerMotion?) -> Bool {
+            guard var candidate else{return false}
+            var expected=job
+            candidate.failed=false;expected.failed=false
+            return candidate==expected
+        }
+        func update(_ pending:inout JournalDeferredStickerMotion?,_ motion:inout JournalDynamicSticker?,matches:Bool) {
+            guard same(pending) else{return}
+            switch action {
+            case .fail: pending?.failed=true
+            case .retry: pending?.failed=false
+            case .keepStill: pending=nil
+            case .complete(let sequence):
+                if matches,motion==nil {motion=sequence}
+                pending=nil
+            }
+        }
+        func sticker(_ record:inout PersonalSticker) {
+            let matches=job.matches(poster:record.id,original:record.sourcePhoto)
+            var pending=record.deferredMotion,motion=record.dynamicSticker
+            update(&pending,&motion,matches:matches)
+            record.deferredMotion=pending;record.dynamicSticker=motion
+        }
+        func layer(_ item:inout PersonalLayer) {
+            let matches=item.isSticker && job.matches(poster:item.sticker,original:item.sourcePhoto)
+            var pending=item.deferredMotion,motion=item.dynamicSticker
+            update(&pending,&motion,matches:matches)
+            item.deferredMotion=pending;item.dynamicSticker=motion
+        }
+        for key in Array(value.stickers.keys) {if var record=value.stickers[key] {sticker(&record);value.stickers[key]=record}}
+        for key in Array((value.retainedDailyStickers ?? [:]).keys) {
+            if var record=value.retainedDailyStickers?[key] {sticker(&record);value.retainedDailyStickers?[key]=record}
+        }
+        func page(_ page:inout PersonalPage) {
+            for index in page.items.indices {layer(&page.items[index])}
+            for index in page.offPaperMedia.indices {layer(&page.offPaperMedia[index])}
+        }
+        for key in Array(value.pages.keys) {if var item=value.pages[key] {page(&item);value.pages[key]=item}}
+        for key in Array((value.deletedPages ?? [:]).keys) {
+            if var item=value.deletedPages?[key] {page(&item);value.deletedPages?[key]=item}
+        }
+    }
+
+    private func changeDeferredMotion(_ job:JournalDeferredStickerMotion,action:DeferredMotionAction)throws {
+        try write(record:false) {value in
+            Self.applyDeferredMotion(job,action:action,to:&value)
+            value.deferredMotionCheckpoints?.removeAll{$0.job==job}
+            if value.deferredMotionCheckpoints?.isEmpty==true {value.deferredMotionCheckpoints=nil}
+            try Self.validateNotebook(value)
+        }
+    }
+
+    func retryDeferredMotion(_ job:JournalDeferredStickerMotion)throws {
+        guard !historyActive else{throw PersonalStorageError.unavailable}
+        try changeDeferredMotion(job,action:.retry)
+        deferredMotionBlocked.remove(job.poster);scheduleDeferredMotion()
+    }
+
+    func keepDeferredMotionStill(_ job:JournalDeferredStickerMotion)throws {
+        guard !historyActive else{throw PersonalStorageError.unavailable}
+        try changeDeferredMotion(job,action:.keepStill)
+        deferredMotionEpoch=UUID();deferredMotionTask?.cancel();deferredMotionTask=nil;scheduleDeferredMotion()
+    }
+
+    private func checkpointDeferredMotion(_ job:JournalDeferredStickerMotion,result:DynamicStickerResult?)throws {
+        guard deferredStickerJobs().contains(job) else{return}
+        guard pendingPlacement==nil,!stagingPlacement else{throw PersonalStorageError.unavailable}
+        let sequence:JournalDynamicSticker?
+        var stills:[String:Data]=[:]
+        if let result {
+            guard result.deferred==nil,(2...36).contains(result.frames.count),let first=result.frames.first,
+                  Self.digest(first)==job.poster,Self.digest(result.still)==job.original,Self.digest(result.movie)==job.sourceMovie,
+                  result.frames.reduce(0,{$0+$1.count})<=24_000_000 else{throw PersonalStorageError.invalid}
+            let keys=result.frames.map{frame in let key=Self.digest(frame);stills[key]=frame;return key}
+            let motion=JournalDynamicSticker(frames:keys,fps:result.fps,sourceMovie:job.sourceMovie)
+            guard motion.valid else{throw PersonalStorageError.invalid}
+            sequence=motion
+        } else {sequence=nil}
+        let checkpoint=JournalDeferredMotionCheckpoint(job:job,sequence:sequence)
+        func insert(_ value:inout PersonalNotebook) {
+            guard Self.deferredStickerJobs(in:value).contains(job) else{return}
+            var checkpoints=value.deferredMotionCheckpoints ?? []
+            checkpoints.removeAll{$0.job==job};checkpoints.append(checkpoint)
+            value.deferredMotionCheckpoints=checkpoints
+        }
+        try withDurableMediaFiles(stills:stills,movies:[:],recoverableImport:true) {
+            try write(record:false) {value in
+                insert(&value)
+                try Self.validateNotebook(value)
+            }
+        }
+        // Undo/redo must not undo background generation. Merge only snapshots
+        // which already contain the user's confirmed request.
+        for index in undoHistory.indices {insert(&undoHistory[index])}
+        for index in redoHistory.indices {insert(&redoHistory[index])}
+    }
+
+    private func publishDeferredCheckpoints() throws {
+        guard canPublishDeferredMotion else{return}
+        try write(record:false) {value in
+            for checkpoint in value.deferredMotionCheckpoints ?? [] {
+                Self.applyDeferredMotion(checkpoint.job,action:checkpoint.sequence.map(DeferredMotionAction.complete) ?? .fail,to:&value)
+            }
+            value.deferredMotionCheckpoints=nil
+            try Self.validateNotebook(value)
+        }
+    }
+
+    // All matching placements retain their ID, poster and authored geometry.
+    func completeDeferredMotion(_ job:JournalDeferredStickerMotion,result:DynamicStickerResult)throws {
+        guard !historyActive,deferredStickerJobs().contains(job),result.deferred==nil,
+              (2...36).contains(result.frames.count),let first=result.frames.first,Self.digest(first)==job.poster,
+              Self.digest(result.still)==job.original,Self.digest(result.movie)==job.sourceMovie,
+              result.frames.reduce(0,{$0+$1.count})<=24_000_000 else{throw PersonalStorageError.invalid}
+        var stills:[String:Data]=[:]
+        let keys=result.frames.map{frame in let key=Self.digest(frame);stills[key]=frame;return key}
+        let sequence=JournalDynamicSticker(frames:keys,fps:result.fps,sourceMovie:job.sourceMovie)
+        guard let reference=Self.previewCGImage(first),result.frames.allSatisfy({frame in
+            guard let image=Self.previewCGImage(frame) else{return false}
+            return image.width==reference.width && image.height==reference.height
+        }),sequence.valid else{throw PersonalStorageError.invalid}
+        try withDurableMediaFiles(stills:stills,movies:[:],recoverableImport:true) {
+            try changeDeferredMotion(job,action:.complete(sequence))
+        }
+    }
 
     /// Heavy encoding, hashing and immutable media writes are off-main.
     /// The manifest and pending sidecar still have a single main-actor
@@ -1368,6 +1592,7 @@ final class PersonalStore: ObservableObject {
     func endHistory() {
         historyActive = false
         clearHistory()
+        scheduleDeferredMotion()
     }
 
     private func clearHistory() {
@@ -1507,6 +1732,7 @@ final class PersonalStore: ObservableObject {
         notebook = next
         manifestRevision &+= 1;contentRevision &+= 1
         publishHistory()
+        scheduleDeferredMotion()
     }
     let root: URL
     private static let backupLimit = 180_000_000
@@ -1549,6 +1775,7 @@ final class PersonalStore: ObservableObject {
     }
 
     func reload() {
+        deferredMotionEpoch=UUID();deferredMotionTask?.cancel();deferredMotionTask=nil;deferredMotionBlocked.removeAll()
         cancelCheckpoint()
         do {
             try FileManager.default.createDirectory(at: mediaDirectory, withIntermediateDirectories: true)
@@ -1578,6 +1805,7 @@ final class PersonalStore: ObservableObject {
             // interrupted import are eligible; a committed manifest wins.
             try? recoverInterruptedImportedMedia()
             if pageJournal != nil {scheduleCheckpoint()}
+            scheduleDeferredMotion()
         } catch {
             openingError = "The notebook could not be opened."
         }
@@ -2288,6 +2516,11 @@ final class PersonalStore: ObservableObject {
         let baseline=try draft.map{try seededNotebook(for:$0)} ?? notebook
         var next = baseline
         try operation(&next)
+        if let checkpoints=next.deferredMotionCheckpoints,!checkpoints.isEmpty {
+            let jobs=Self.deferredStickerJobs(in:next)
+            let retained=checkpoints.filter{jobs.contains($0.job)}
+            next.deferredMotionCheckpoints=retained.isEmpty ? nil:retained
+        }
         guard next != baseline else { return }
         var materialized=false
         if let draft {
@@ -3214,7 +3447,7 @@ final class PersonalStore: ObservableObject {
         return added
     }
 
-    private typealias CreationStickerRecord=(String,String,JournalDynamicSticker?)
+    private typealias CreationStickerRecord=(String,String,JournalDynamicSticker?,JournalDeferredStickerMotion?)
 
     private func prepareCreationMedia(_ prepared:[JournalLayoutPreparedMedia])throws->
         (stills:[String:Data],movies:[String:Data],layers:[PersonalLayer],records:[CreationStickerRecord]) {
@@ -3230,7 +3463,7 @@ final class PersonalStore: ObservableObject {
         guard JournalImportBudget.fits(adding:0,occupied:JournalLayoutPreparedMedia.uniqueByteCounts(prepared)) else{throw PersonalStorageError.invalid}
         var stills:[String:Data]=[:],movies:[String:Data]=[:]
         var incoming:[PersonalLayer]=[]
-        var records:[(String,String,JournalDynamicSticker?)]=[]
+        var records:[CreationStickerRecord]=[]
         for item in prepared {
             if cancellable {try Task.checkCancellation()}
             let sticker:JournalLayoutPreparedSticker
@@ -3247,20 +3480,27 @@ final class PersonalStore: ObservableObject {
             case .sticker(let extracted):sticker=extracted
             }
             let original:Data,firstFrame:Data,sequence:JournalDynamicSticker?
+            var deferred:JournalDeferredStickerMotion?=nil
             switch sticker {
             case .still(let source,let cutout):
                 original=source;firstFrame=cutout;sequence=nil
             case .motion(let result):
-                guard (2...36).contains(result.frames.count),let first=result.frames.first,
-                      result.frames.reduce(0,{$0+$1.count})<=24_000_000,
-                      PaperBackgroundAsset.validMovie(result.movie) else{throw PersonalStorageError.invalid}
-                let keys=result.frames.map{data in
-                    let key=Self.digest(data);stills[key]=data;return key
-                }
+                guard let first=result.frames.first,PaperBackgroundAsset.validMovie(result.movie) else{throw PersonalStorageError.invalid}
                 let movieKey=Self.digest(result.movie);movies[movieKey]=result.movie
-                let motion=JournalDynamicSticker(frames:keys,fps:result.fps,sourceMovie:movieKey)
-                guard motion.valid else{throw PersonalStorageError.invalid}
-                original=result.still;firstFrame=first;sequence=motion
+                original=result.still;firstFrame=first
+                if let job=result.deferred {
+                    guard result.frames.count==1,job.valid,!job.failed,job.poster==Self.digest(first),
+                          job.original==Self.digest(original),job.sourceMovie==movieKey else{throw PersonalStorageError.invalid}
+                    sequence=nil;deferred=job
+                } else {
+                    guard (2...36).contains(result.frames.count),result.frames.reduce(0,{$0+$1.count})<=24_000_000 else{throw PersonalStorageError.invalid}
+                    let keys=result.frames.map{data in
+                        let key=Self.digest(data);stills[key]=data;return key
+                    }
+                    let motion=JournalDynamicSticker(frames:keys,fps:result.fps,sourceMovie:movieKey)
+                    guard motion.valid else{throw PersonalStorageError.invalid}
+                    sequence=motion
+                }
             }
             guard let image=Self.previewCGImage(firstFrame),image.height>0,
                   Self.previewCGImage(original) != nil else{throw PersonalStorageError.invalid}
@@ -3269,7 +3509,8 @@ final class PersonalStore: ObservableObject {
             var layer=PersonalLayer(sticker:key,at:.center,sourcePhoto:source)
             layer.stickerAspect=Double(image.width)/Double(image.height);layer.dynamicSticker=sequence
             layer.templateStickerBaseEdge=Self.freeStickerBaseEdge(cutout:firstFrame,source:original)
-            incoming.append(layer);records.append((key,source,sequence))
+            layer.deferredMotion=deferred
+            incoming.append(layer);records.append((key,source,sequence,deferred))
         }
         return (stills,movies,incoming,records)
     }
@@ -3458,14 +3699,26 @@ final class PersonalStore: ObservableObject {
         return try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
     }
 
+    private static func creationMotionMatches(_ record:PersonalSticker,motion:JournalDynamicSticker?,deferred:JournalDeferredStickerMotion?,source:String)->Bool {
+        if let deferred {
+            guard record.sourcePhoto==source else{return false}
+            if var pending=record.deferredMotion {
+                pending.failed=false
+                return pending==deferred
+            }
+            return record.dynamicSticker?.sourceMovie==deferred.sourceMovie && record.dynamicSticker?.frames.first==deferred.poster
+        }
+        return record.deferredMotion==nil && record.dynamicSticker==motion && (motion==nil || record.sourcePhoto==source)
+    }
+
     private func registerCreationStickers(_ records:[CreationStickerRecord],in value:inout PersonalNotebook,
                                           scope:UUID?,day:String,assignDefault:Bool=false)throws {
         guard scope.map({id in (value.stickerCollections ?? []).contains{$0.id==id}}) ?? true else {
             throw PersonalStorageError.invalid
         }
-        for (key,source,motion) in records {
+        for (key,source,motion,deferred) in records {
             if let existing=value.stickers[key] {
-                guard existing.dynamicSticker==motion,motion==nil || existing.sourcePhoto==source else {
+                guard Self.creationMotionMatches(existing,motion:motion,deferred:deferred,source:source) else {
                     throw PersonalStorageError.invalid
                 }
                 if let scope,existing.collectionID != scope {
@@ -3475,14 +3728,14 @@ final class PersonalStore: ObservableObject {
                 // Explicit Collect can promote a daily-only asset without
                 // dropping its display settings or changing earlier records.
                 if var retained=value.retainedDailyStickers?[key] {
-                    guard retained.dynamicSticker==motion,motion==nil || retained.sourcePhoto==source else{throw PersonalStorageError.invalid}
+                    guard Self.creationMotionMatches(retained,motion:motion,deferred:deferred,source:source) else{throw PersonalStorageError.invalid}
                     retained.collectionID=scope
                     value.retainedDailyStickers?[key]=nil
                     value.stickers[key]=retained
                 } else {
                     var record=PersonalSticker(id:key,sourcePhoto:source,day:day,created:.now)
                     if let cutout=bytes(key),let original=bytes(source) {record.freeImportBaseEdge=Self.freeStickerBaseEdge(cutout:cutout,source:original)}
-                    record.dynamicSticker=motion;record.collectionID=scope
+                    record.dynamicSticker=motion;record.deferredMotion=deferred;record.collectionID=scope
                     value.stickers[key]=record
                 }
             }
@@ -3507,9 +3760,9 @@ final class PersonalStore: ObservableObject {
         var seen=Set(records.filter{$0.day==day}.map{$0.asset+":"+$0.source})
         var retained=value.retainedDailyStickers ?? [:]
         var bySource=Self.dailySourceMetadata(records,day:day)
-        for (key,source,motion) in extracted {
+        for (key,source,motion,deferred) in extracted {
             if let existing=value.stickers[key] ?? retained[key] {
-                guard existing.dynamicSticker==motion,motion==nil || existing.sourcePhoto==source else{throw PersonalStorageError.invalid}
+                guard Self.creationMotionMatches(existing,motion:motion,deferred:deferred,source:source) else{throw PersonalStorageError.invalid}
             }
             guard seen.insert(key+":"+source).inserted else{continue}
             guard let original=stills[source] else{throw PersonalStorageError.invalid}
@@ -3517,7 +3770,7 @@ final class PersonalStore: ObservableObject {
             if value.stickers[key]==nil,retained[key]==nil {
                 var sticker=PersonalSticker(id:key,sourcePhoto:source,day:day,created:now)
                 if let cutout=stills[key] {sticker.freeImportBaseEdge=Self.freeStickerBaseEdge(cutout:cutout,source:original)}
-                sticker.dynamicSticker=motion
+                sticker.dynamicSticker=motion;sticker.deferredMotion=deferred
                 retained[key]=sticker
             }
             let details=bySource[source] ?? DailyPhotoMetadata.read(original,override:nil)
@@ -3559,9 +3812,9 @@ final class PersonalStore: ObservableObject {
                 var seen=Set(records.filter{$0.day==day}.map{$0.asset+":"+$0.source})
                 var bySource=Self.dailySourceMetadata(records,day:day)
                 for (index,entry) in staged.records.enumerated() {
-                    let (key,source,motion)=entry
+                    let (key,source,motion,deferred)=entry
                     if let retained=value.retainedDailyStickers?[key] {
-                        guard retained.dynamicSticker==motion,motion==nil || retained.sourcePhoto==source else {
+                        guard Self.creationMotionMatches(retained,motion:motion,deferred:deferred,source:source) else {
                             throw PersonalStorageError.invalid
                         }
                     }
@@ -3635,7 +3888,7 @@ final class PersonalStore: ObservableObject {
             }
         }
         if collect,historyActive,undoHistory.count>=historyCount,!added.isEmpty {
-            for (key,_,_) in staged.records where notebook.stickers[key] != nil {
+            for (key,_,_,_) in staged.records where notebook.stickers[key] != nil {
                 for index in undoHistory.indices {undoHistory[index].stickers[key]=notebook.stickers[key]}
             }
         }
@@ -3664,15 +3917,14 @@ final class PersonalStore: ObservableObject {
                     page=try JournalDirectLayout.expanded(page,group:group,incoming:incoming)
                     let ids=Set(incoming.map(\.id));added=page.items.filter{ids.contains($0.id)}
                 } else {added=try insertOrdinaryBatch(incoming,page:&page,stickers:true,automatic:true)}
-                for (key,source,sequence) in records {
+                for (key,source,sequence,deferred) in records {
                     if let existing=value.stickers[key] {
-                        guard existing.dynamicSticker==sequence,
-                              sequence==nil || existing.sourcePhoto==source else{throw PersonalStorageError.invalid}
+                        guard Self.creationMotionMatches(existing,motion:sequence,deferred:deferred,source:source) else{throw PersonalStorageError.invalid}
                         value.stickers[key]?.lastUsed = .now
                     } else {
                         guard value.retainedDailyStickers?[key]==nil else{throw PersonalStorageError.invalid}
                         var record=PersonalSticker(id:key,sourcePhoto:source,day:day,created:.now)
-                        record.dynamicSticker=sequence;value.stickers[key]=record;collected[key]=record
+                        record.dynamicSticker=sequence;record.deferredMotion=deferred;value.stickers[key]=record;collected[key]=record
                     }
                 }
                 try Self.save(page,day:day,in:&value)
@@ -4059,7 +4311,7 @@ final class PersonalStore: ObservableObject {
                     var daily=value.dailyStickers ?? []
                     var seen=Set(daily.filter{$0.day==day}.map{$0.asset+":"+$0.source})
                     var bySource=Self.dailySourceMetadata(daily,day:day)
-                    for (key,source,_) in staged.records where seen.insert(key+":"+source).inserted {
+                    for (key,source,_,_) in staged.records where seen.insert(key+":"+source).inserted {
                         let details=bySource[source] ?? DailyPhotoMetadata.camera(at:.now,zone:.current)
                         bySource[source]=details
                         daily.append(DailyStickerRecord(id:UUID(),day:day,asset:key,source:source,recorded:.now,metadata:details))
@@ -4517,6 +4769,7 @@ final class PersonalStore: ObservableObject {
         }
         try operation()
         committed=true
+        if !movies.isEmpty {scheduleDeferredMotion()}
     }
 
     /// Preflight the same in-memory page that write(record:) will validate.
@@ -4614,6 +4867,7 @@ final class PersonalStore: ObservableObject {
         next.shadow=source.shadow
         next.dailyPlacementEvent=source.dailyPlacementEvent
         next.localStyleProperties=source.resolvedLocalStyle
+        next.deferredMotion=source.isSticker ? source.deferredMotion:nil
         if source.isEmptyPhotoFrame {
             next.kind = .photo
             next.emptyPhotoFrame=true
@@ -7293,12 +7547,23 @@ final class PersonalStore: ObservableObject {
         let assets=notebook.appearanceAssets+(notebook.paperBackgrounds ?? [])+(Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)).compactMap(\.paperBackground)
         let pages=Array(notebook.pages.values)+Array((notebook.deletedPages ?? [:]).values)
         let records=Array(notebook.stickers.values)+Array((notebook.retainedDailyStickers ?? [:]).values)
-        return Set(assets.compactMap(\.movie)+pages.flatMap{$0.retainedItems.compactMap(\.photoMovie)}+pages.flatMap{$0.retainedItems.compactMap{$0.dynamicSticker?.sourceMovie}}+records.compactMap{$0.dynamicSticker?.sourceMovie})
+        var keys=Set(assets.compactMap(\.movie)+pages.flatMap{$0.retainedItems.compactMap(\.photoMovie)}+pages.flatMap{$0.retainedItems.compactMap{$0.dynamicSticker?.sourceMovie}}+records.compactMap{$0.dynamicSticker?.sourceMovie})
+        keys.formUnion(records.compactMap{$0.deferredMotion?.sourceMovie})
+        keys.formUnion((notebook.deferredMotionCheckpoints ?? []).map{$0.job.sourceMovie})
+        for page in pages {keys.formUnion(page.retainedItems.compactMap{$0.deferredMotion?.sourceMovie})}
+        return keys
     }
 
     nonisolated static func referencedKeys(_ notebook: PersonalNotebook) -> Set<String> {
         var result = Set(notebook.stickers.keys)
-        for record in Array(notebook.stickers.values)+Array((notebook.retainedDailyStickers ?? [:]).values) {if let motion=record.dynamicSticker{result.formUnion(motion.keys)}}
+        for checkpoint in notebook.deferredMotionCheckpoints ?? [] {
+            result.formUnion(checkpoint.job.keys)
+            if let sequence=checkpoint.sequence {result.formUnion(sequence.keys)}
+        }
+        for record in Array(notebook.stickers.values)+Array((notebook.retainedDailyStickers ?? [:]).values) {
+            if let motion=record.dynamicSticker{result.formUnion(motion.keys)}
+            if let pending=record.deferredMotion{result.formUnion(pending.keys)}
+        }
         result.formUnion(notebook.stickers.values.compactMap(\.sourcePhoto))
         result.formUnion(notebook.stickers.values.compactMap{ $0.artOrigin?.original })
         result.formUnion(notebook.stickers.values.compactMap{ $0.artOrigin?.input })
@@ -7320,7 +7585,10 @@ final class PersonalStore: ObservableObject {
             if let asset=page.paperBackground {result.formUnion(asset.keys)}
             result.formUnion(page.retainedItems.filter(\.hasMedia).map(\.sticker))
             result.formUnion(page.retainedItems.compactMap(\.photoMovie))
-            for item in page.retainedItems {if let motion=item.dynamicSticker{result.formUnion(motion.keys)}}
+            for item in page.retainedItems {
+                if let motion=item.dynamicSticker{result.formUnion(motion.keys)}
+                if let pending=item.deferredMotion{result.formUnion(pending.keys)}
+            }
             result.formUnion(page.retainedItems.compactMap(\.sourcePhoto))
             result.formUnion(page.retainedItems.compactMap(\.artOriginal))
             result.formUnion(page.retainedItems.compactMap(\.artColorBase))
@@ -7368,6 +7636,22 @@ final class PersonalStore: ObservableObject {
             for item in page.retainedItems {if let sequence=item.dynamicSticker {imageKeys.formUnion(sequence.frames)}}
         }
         for record in Array(value.stickers.values)+Array((value.retainedDailyStickers ?? [:]).values) {if let sequence=record.dynamicSticker {imageKeys.formUnion(sequence.frames)}}
+        for record in Array(value.stickers.values)+Array((value.retainedDailyStickers ?? [:]).values) {
+            if let pending=record.deferredMotion {
+                guard pending.valid,record.dynamicSticker==nil,pending.matches(poster:record.id,original:record.sourcePhoto) else{throw PersonalStorageError.invalid}
+                imageKeys.formUnion([pending.poster,pending.original])
+            }
+        }
+        for page in pages {for item in page.retainedItems {if let pending=item.deferredMotion {
+            guard pending.valid else{throw PersonalStorageError.invalid}
+            imageKeys.formUnion([pending.poster,pending.original])
+        }}}
+        let checkpoints=value.deferredMotionCheckpoints ?? []
+        if !checkpoints.isEmpty {
+            let jobs=Self.deferredStickerJobs(in:value)
+            guard checkpoints.allSatisfy({$0.valid && jobs.contains($0.job)}) else{throw PersonalStorageError.invalid}
+            for checkpoint in checkpoints {if let sequence=checkpoint.sequence {imageKeys.formUnion(sequence.frames)}}
+        }
         guard backgroundAssets.allSatisfy(\.valid),Set((value.paperBackgrounds ?? []).map(\.id)).count==(value.paperBackgrounds ?? []).count,movies.isDisjoint(with:imageKeys) else {throw PersonalStorageError.invalid}
         guard (value.retainedDailyStickers ?? [:]).allSatisfy({key,record in
                   key==record.id && records.contains(where:{$0.asset==key}) &&
@@ -7523,6 +7807,7 @@ final class PersonalStore: ObservableObject {
                 // Work v1 transfers rendered artwork, not the private undo source.
                 page.items[index].photoMovie=nil
                 page.items[index].dynamicSticker=nil
+                page.items[index].deferredMotion=nil
                 page.items[index].motionPaused=nil
                 // Static Work exchange retains the exact bundled poster, not private media.
                 if page.items[index].decorationMotion?.isSystemPreset == true {page.items[index].decorationMotion?.paused=true}
@@ -7682,6 +7967,7 @@ final class PersonalStore: ObservableObject {
         previewCacheEpoch &+= 1
         thumbnailLoader.clear()
         StickerContourCache.shared.clear()
+        scheduleDeferredMotion()
     }
 
     func restore(_ data: Data) throws {

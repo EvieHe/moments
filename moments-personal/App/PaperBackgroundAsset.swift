@@ -207,6 +207,14 @@ enum PaperBackgroundLoader {
                 }
             }
             try Task.checkCancellation()
+            return try await loadLive(live)
+        }
+        guard kind != .live else {throw PersonalStorageError.invalid}
+        let type=provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.image)==true}) ?? UTType.image.identifier
+        return try await loadStill(provider,type:type)
+    }
+
+    private static func loadLive(_ live:PHLivePhoto) async throws -> PickedPaperBackground {
             let resources=PHAssetResource.assetResources(for:live)
             guard let photo=resources.first(where:{$0.type == .photo || $0.type == .fullSizePhoto}),
                   let movie=resources.first(where:{$0.type == .pairedVideo || $0.type == .fullSizePairedVideo}) else {throw PersonalStorageError.invalid}
@@ -228,12 +236,56 @@ enum PaperBackgroundLoader {
             let tracks=try await asset.loadTracks(withMediaType:.video)
             guard duration.isFinite,duration>0,duration<=10,!tracks.isEmpty,validStill,validMotion else {throw PersonalStorageError.invalid}
             return PickedPaperBackground(still:still,movie:motion)
+    }
+
+    /// Only called for a PhotoKit asset selected from the authorized sweep
+    /// grid. Never request read permission here; native PHPicker remains the
+    /// path for limited, denied and not-determined authorization.
+    static func loadSweepAsset(_ identifier:String,photosOnly:Bool,mixed:Bool) async throws -> PickedPaperBackground {
+        try await JournalImportDeadline.run {
+            guard PHPhotoLibrary.authorizationStatus(for:.readWrite)==.authorized,
+                  let asset=PHAsset.fetchAssets(withLocalIdentifiers:[identifier],options:nil).firstObject else{throw PersonalStorageError.unavailable}
+            try Task.checkCancellation()
+            if !photosOnly,asset.mediaSubtypes.contains(.photoLive) {
+                let options=PHLivePhotoRequestOptions()
+                options.isNetworkAccessAllowed=true;options.deliveryMode = .highQualityFormat;options.version = .current
+                let live:PHLivePhoto=try await withCheckedThrowingContinuation { continuation in
+                    PHImageManager.default().requestLivePhoto(for:asset,targetSize:PHImageManagerMaximumSize,contentMode:.default,options:options) {photo,info in
+                        if (info?[PHImageResultIsDegradedKey] as? Bool)==true {return}
+                        if let photo {continuation.resume(returning:photo)}
+                        else {continuation.resume(throwing:(info?[PHImageErrorKey] as? Error) ?? PersonalStorageError.invalid)}
+                    }
+                }
+                try Task.checkCancellation()
+                return try await loadLive(live)
+            }
+            guard photosOnly || mixed else{throw PersonalStorageError.invalid}
+            if asset.mediaType == .video,!photosOnly {
+                let resources=PHAssetResource.assetResources(for:asset)
+                guard let resource=resources.first(where:{$0.type == .fullSizeVideo}) ?? resources.first(where:{$0.type == .video}) else{throw PersonalStorageError.invalid}
+                let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+                try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:false)
+                defer {try? FileManager.default.removeItem(at:directory)}
+                let file=directory.appendingPathComponent("video.mov")
+                try await write(resource,to:file)
+                try Task.checkCancellation()
+                let length=try file.resourceValues(forKeys:[.fileSizeKey]).fileSize ?? 0
+                guard (24...40_000_000).contains(length) else{throw PersonalStorageError.invalid}
+                return try await loadVideoURL(file)
+            }
+            guard asset.mediaType == .image else{throw PersonalStorageError.invalid}
+            let options=PHImageRequestOptions()
+            options.isNetworkAccessAllowed=true;options.deliveryMode = .highQualityFormat;options.version = .current
+            let bytes:Data=try await withCheckedThrowingContinuation {continuation in
+                PHImageManager.default().requestImageDataAndOrientation(for:asset,options:options) {data,_,_,info in
+                    if (info?[PHImageResultIsDegradedKey] as? Bool)==true {return}
+                    if let data {continuation.resume(returning:data)}
+                    else {continuation.resume(throwing:(info?[PHImageErrorKey] as? Error) ?? PersonalStorageError.invalid)}
+                }
+            }
+            try Task.checkCancellation()
+            return try await validatedStill(bytes)
         }
-        guard kind != .live else {throw PersonalStorageError.invalid}
-        // Ordinary images use the provider's original bytes, with a bounded
-        // decode; never silently convert a recognized Live Photo to a still.
-        let type=provider.registeredTypeIdentifiers.first(where:{UTType($0)?.conforms(to:.image)==true}) ?? UTType.image.identifier
-        return try await loadStill(provider,type:type)
     }
     private static func loadStill(_ provider:NSItemProvider,type:String,allowFileRetry:Bool=false) async throws -> PickedPaperBackground {
         try Task.checkCancellation()
@@ -321,6 +373,11 @@ enum PaperBackgroundLoader {
                 } catch {continuation.resume(throwing:error)}
             }
         }
+        try Task.checkCancellation()
+        return try await loadVideoURL(url)
+    }
+
+    private static func loadVideoURL(_ url:URL) async throws -> PickedPaperBackground {
         try Task.checkCancellation()
         let asset=AVURLAsset(url:url)
         let duration=try await asset.load(.duration).seconds

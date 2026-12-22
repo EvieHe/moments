@@ -9,6 +9,7 @@ enum JournalLayoutImportMode {case photo,sticker}
 struct JournalImportSelection {
     let provider:NSItemProvider
     let assetID:String?
+    var sweepAsset=false
 }
 
 struct JournalImportCapacity {
@@ -23,7 +24,7 @@ struct JournalImportCapacity {
 
 /// A system picker child, not a second photo library. The coordinator retains
 /// providers for the selected IDs when an incremental callback omits them.
-struct JournalInlinePhotoPicker: UIViewControllerRepresentable {
+private struct JournalSystemInlinePhotoPicker: UIViewControllerRepresentable {
     let limit:Int
     let mixed:Bool
     var photosOnly=false
@@ -34,23 +35,23 @@ struct JournalInlinePhotoPicker: UIViewControllerRepresentable {
     }
     final class Coordinator:NSObject,PHPickerViewControllerDelegate {
         var changed:([JournalImportSelection])->Void
-        var cache:[String:NSItemProvider]=[:]
+        var cache:[String:JournalImportSelection]=[:]
         var limit:Int
         init(limit:Int,changed:@escaping([JournalImportSelection])->Void) {self.limit=limit;self.changed=changed}
         func picker(_ picker:PHPickerViewController,didFinishPicking results:[PHPickerResult]) {
-            var next:[String:NSItemProvider]=[:]
+            var next:[String:JournalImportSelection]=[:]
             let providers=results.map { result -> JournalImportSelection in
                 guard let id=result.assetIdentifier else{return JournalImportSelection(provider:result.itemProvider,assetID:nil)}
-                let provider=result.itemProvider.registeredTypeIdentifiers.isEmpty ? (cache[id] ?? result.itemProvider):result.itemProvider
-                next[id]=provider
-                return JournalImportSelection(provider:provider,assetID:id)
+                let selection=result.itemProvider.registeredTypeIdentifiers.isEmpty ? (cache[id] ?? JournalImportSelection(provider:result.itemProvider,assetID:id)):JournalImportSelection(provider:result.itemProvider,assetID:id)
+                next[id]=selection
+                return selection
             }
             cache=next;changed(providers)
         }
     }
     func makeCoordinator()->Coordinator {
         let coordinator=Coordinator(limit:limit,changed:changed)
-        for item in preselected {if let id=item.assetID {coordinator.cache[id]=item.provider}}
+        for item in preselected {if let id=item.assetID {coordinator.cache[id]=item}}
         return coordinator
     }
     func makeUIViewController(context:Context)->Host {
@@ -84,6 +85,197 @@ struct JournalInlinePhotoPicker: UIViewControllerRepresentable {
         var update=PHPickerConfiguration.Update()
         update.selectionLimit=max(1,limit)
         host.picker?.updatePicker(using:update)
+    }
+}
+
+/// The system picker is always available, without requesting extra photo
+/// access. Full-library users can sweep the visible grid directly; the native
+/// picker still owns search, albums, selected/featured and privacy selection.
+@MainActor
+struct JournalInlinePhotoPicker:View {
+    let limit:Int
+    let mixed:Bool
+    var photosOnly=false
+    var preselected:[JournalImportSelection]=[]
+    let changed:([JournalImportSelection])->Void
+    @Environment(\.scenePhase) private var phase
+    @State private var system=false
+    @State private var systemEpoch=UUID()
+    @State private var authorized=false
+    @State private var current:[JournalImportSelection]=[]
+    @State private var initialized=false
+    init(limit:Int,mixed:Bool,photosOnly:Bool=false,preselected:[JournalImportSelection]=[],changed:@escaping([JournalImportSelection])->Void) {
+        self.limit=limit;self.mixed=mixed;self.photosOnly=photosOnly;self.preselected=preselected;self.changed=changed
+        _current=State(initialValue:preselected)
+        _authorized=State(initialValue:PHPhotoLibrary.authorizationStatus(for:.readWrite)==.authorized)
+    }
+    private var canSweep:Bool {authorized && limit>1 && current.allSatisfy{$0.assetID != nil}}
+
+    var body:some View {
+        VStack(spacing:0) {
+            if canSweep {
+                HStack {
+                    Spacer()
+                    Button {
+                        system.toggle();systemEpoch=UUID()
+                    } label:{
+                        Label(system ? studioText("连续选择","Sweep select"):studioText("相册与搜索","Albums & search"),
+                              systemImage:system ? "square.grid.3x3":"photo.on.rectangle")
+                            .font(.caption.weight(.medium))
+                            .frame(minHeight:36)
+                    }.buttonStyle(.plain).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("import-switch-photo-picker")
+                }.padding(.horizontal,16)
+            }
+            if canSweep && !system {
+                JournalSweepPhotoGrid(limit:limit,mixed:mixed,photosOnly:photosOnly,selection:current) {next in
+                    current=next;changed(next)
+                }
+            } else {
+                JournalSystemInlinePhotoPicker(limit:limit,mixed:mixed,photosOnly:photosOnly,preselected:current) {next in
+                    current=next;changed(next)
+                }.id(systemEpoch)
+            }
+        }
+        .onAppear {
+            if !initialized {initialized=true}
+            refreshAuthorization()
+        }
+        .onChange(of:phase) {_,next in if next == .active {refreshAuthorization()}}
+    }
+
+    private func refreshAuthorization() {
+        let allowed=PHPhotoLibrary.authorizationStatus(for:.readWrite)==.authorized
+        if authorized != allowed {authorized=allowed;systemEpoch=UUID()}
+        if !allowed {system=true}
+        else if current.isEmpty {system=false}
+    }
+}
+
+@MainActor
+private struct JournalSweepPhotoGrid:View {
+    let limit:Int
+    let mixed:Bool
+    let photosOnly:Bool
+    let selection:[JournalImportSelection]
+    let changed:([JournalImportSelection])->Void
+    @State private var assets:PHFetchResult<PHAsset>?
+    @State private var controller=StickerSweepController()
+    @Environment(\.scenePhase) private var phase
+    private var selected:Set<String>{Set(selection.compactMap(\.assetID))}
+    private var selectionBinding:Binding<Set<String>> {
+        Binding(get:{selected},set:{apply($0)})
+    }
+    private func apply(_ proposed:Set<String>) {
+        var next=selection.filter{item in item.assetID.map(proposed.contains) ?? true}
+        var seen=Set(next.compactMap(\.assetID))
+        // The physical sweep order wins even when UIKit jumps several cells.
+        let order=controller.visitOrder+proposed.sorted()
+        for key in order where proposed.contains(key) && !seen.contains(key) && next.count<limit {
+            seen.insert(key)
+            next.append(.init(provider:NSItemProvider(),assetID:key,sweepAsset:true))
+        }
+        changed(next)
+    }
+    private func toggle(_ key:String) {
+        guard !controller.suppressTap else{return}
+        var next=selected
+        if next.contains(key) {next.remove(key)}
+        else if selection.count<limit {next.insert(key)}
+        else{return}
+        apply(next)
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+    private func fetch() {
+        guard PHPhotoLibrary.authorizationStatus(for:.readWrite)==.authorized else{assets=nil;return}
+        let options=PHFetchOptions()
+        options.sortDescriptors=[NSSortDescriptor(key:"creationDate",ascending:false)]
+        if photosOnly {options.predicate=NSPredicate(format:"mediaType == %d",PHAssetMediaType.image.rawValue)}
+        else if !mixed {
+            options.predicate=NSPredicate(format:"mediaType == %d AND (mediaSubtype & %d) != 0",PHAssetMediaType.image.rawValue,PHAssetMediaSubtype.photoLive.rawValue)
+        } else {
+            options.predicate=NSPredicate(format:"mediaType == %d OR mediaType == %d",PHAssetMediaType.image.rawValue,PHAssetMediaType.video.rawValue)
+        }
+        assets=PHAsset.fetchAssets(with:options)
+    }
+    var body:some View {
+        GeometryReader {geometry in
+            ScrollView {
+                if let assets,assets.count>0 {
+                    LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:2),count:3),spacing:2) {
+                        ForEach(0..<assets.count,id:\.self) {index in
+                            let asset=assets.object(at:index),key=asset.localIdentifier
+                            let number=selection.firstIndex(where:{$0.assetID==key}).map{$0+1}
+                            Button {toggle(key)} label:{
+                                JournalSweepPhotoCell(asset:asset,number:number)
+                            }.buttonStyle(.plain)
+                                .background(StickerSweepFrame(id:key))
+                                .accessibilityLabel(studioText("照片","Photo")+" \(index+1)")
+                                .accessibilityAddTraits(number != nil ? .isSelected:[])
+                                .accessibilityIdentifier("import-sweep-photo-\(index)")
+                        }
+                    }.background(StickerSweepProbe(controller:controller,selection:selectionBinding,enabled:phase == .active))
+                } else {
+                    Text(studioText("没有可选的照片","No available photos")).foregroundStyle(.secondary)
+                        .font(.subheadline).frame(maxWidth:.infinity,minHeight:96)
+                }
+            }
+            .coordinateSpace(name:StickerSweepFrame.space)
+            .onPreferenceChange(StickerSweepFrames.self) {frames in
+                controller.viewport=CGRect(origin:.zero,size:geometry.size)
+                if let next=controller.updateFrames(frames) {apply(next)}
+            }
+        }.onAppear(perform:fetch)
+            .onChange(of:phase) {_,next in
+                if next != .active {if let baseline=controller.cancel() {apply(baseline)}}
+                else {fetch()}
+            }
+            .onDisappear {controller.abandon()}
+    }
+}
+
+@MainActor
+private struct JournalSweepPhotoCell:View {
+    let asset:PHAsset
+    let number:Int?
+    @State private var image:UIImage?
+    @State private var request:PHImageRequestID?
+    @State private var thumbnailEpoch=UUID()
+    var body:some View {
+        Color.secondary.opacity(0.08)
+            .aspectRatio(1,contentMode:.fit)
+            .overlay {
+                GeometryReader {geometry in
+                    if let image {Image(uiImage:image).resizable().scaledToFill()
+                        .frame(width:geometry.size.width,height:geometry.size.height).clipped()}
+                }
+            }
+            .overlay(alignment:.topTrailing) {
+                ZStack {
+                    Circle().fill(number==nil ? Color.black.opacity(0.20):Color.accentColor)
+                    Circle().strokeBorder(.white,lineWidth:1.5)
+                    if let number {Text("\(number)").font(.caption2.weight(.semibold)).foregroundStyle(.white)}
+                }.frame(width:23,height:23).padding(5)
+            }
+            .overlay(alignment:.bottomLeading) {
+                if asset.mediaType == .video || asset.mediaSubtypes.contains(.photoLive) {
+                    Image(systemName:asset.mediaType == .video ? "video.fill":"livephoto")
+                        .font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                        .shadow(radius:2).padding(5)
+                }
+            }
+            .onAppear {
+                let options=PHImageRequestOptions()
+                options.deliveryMode = .opportunistic;options.resizeMode = .fast;options.isNetworkAccessAllowed=true
+                let epoch=UUID();thumbnailEpoch=epoch
+                request=PHImageManager.default().requestImage(for:asset,targetSize:CGSize(width:320,height:320),contentMode:.aspectFill,options:options) {value,_ in
+                    Task { @MainActor in if thumbnailEpoch==epoch,let value {image=value} }
+                }
+            }
+            .onDisappear {
+                if let request {PHImageManager.default().cancelImageRequest(request)}
+                thumbnailEpoch=UUID();request=nil;image=nil
+            }
     }
 }
 
@@ -2320,7 +2512,7 @@ struct JournalNewPageImportFlow:View {
 
     private func trackSelectedSubjects(_ ids:[JournalSubjectReviewID],submitWhenReady:Bool=true) {
         let epoch=UUID()
-        token=epoch;trackingSubjects=true;trackingHasMotion=ids.contains(where:wantsMotion);trackedCount=0;trackingTotal=ids.count
+        token=epoch;trackingSubjects=true;trackingHasMotion=false;trackedCount=0;trackingTotal=ids.count
         failedMotion.subtract(ids)
         task=Task { @MainActor in
             defer {if token==epoch {task=nil;trackingSubjects=false}}
@@ -2329,7 +2521,7 @@ struct JournalNewPageImportFlow:View {
                 do {
                     let media:JournalLayoutPreparedMedia
                     if wantsMotion(id) {
-                        media = .sticker(.motion(try await session.trackReviewCandidate(id.ordinal)))
+                        media = .sticker(.motion(try await session.prepareDeferredReviewCandidate(id.ordinal)))
                     } else {
                         media = .sticker(try await session.prepareStaticReviewCandidate(id.ordinal))
                     }
@@ -2707,7 +2899,9 @@ struct JournalNewPageImportFlow:View {
                     var picked:PickedPaperBackground
                     switch pickedSource {
                     case .provider(let source):
-                        if photosOnly {
+                        if source.sweepAsset,let identifier=source.assetID {
+                            picked=try await PaperBackgroundLoader.loadSweepAsset(identifier,photosOnly:photosOnly,mixed:mixed)
+                        } else if photosOnly {
                             picked=try await PaperBackgroundLoader.load(source.provider,kind:.photo)
                         } else {picked=try await PaperBackgroundLoader.loadForeground(source.provider,mixed:mixed,creation:inCreation && purpose != .readySticker)}
                         if request.recordsDaily || (inCreation && purpose == .daily),let id=source.assetID,

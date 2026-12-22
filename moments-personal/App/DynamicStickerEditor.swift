@@ -13,11 +13,50 @@ struct JournalDynamicSticker:Codable,Equatable {
     }
     var keys:Set<String>{Set(frames+[sourceMovie])}
 }
+/// Durable recipe for the exact confirmed subject. The base poster stays
+/// content-addressed and is also the first output frame (no identity swap).
+struct JournalDeferredStickerMotion:Codable,Equatable {
+    let poster:String
+    let original:String
+    let sourceMovie:String
+    let time:Double
+    let subject:CGRect
+    let canvas:CGRect
+    let size:CGSize
+    let baseEdge:Double
+    var failed:Bool = false
+    var valid:Bool {
+        let unit=CGRect(x:0,y:0,width:1,height:1)
+        return [poster,original,sourceMovie].allSatisfy(WorkPackageCodec.validDigest) &&
+            sourceMovie != poster && sourceMovie != original &&
+            time.isFinite && time>=0 && time<=86_400 &&
+            [subject,canvas].allSatisfy { r in
+                !r.isEmpty && !r.isNull && !r.isInfinite && unit.contains(r)
+            } && canvas.contains(subject) &&
+            size.width.isFinite && size.height.isFinite &&
+            (1...640).contains(size.width) && (1...640).contains(size.height) &&
+            baseEdge.isFinite && baseEdge>0
+    }
+    var keys:Set<String>{[poster,original,sourceMovie]}
+    func matches(poster:String,original:String?) -> Bool {
+        self.poster==poster && self.original==original
+    }
+}
+struct JournalDeferredMotionCheckpoint:Codable,Equatable {
+    let job:JournalDeferredStickerMotion
+    // nil records a failed track, not a successfully generated animation.
+    let sequence:JournalDynamicSticker?
+    var valid:Bool {
+        job.valid && (sequence.map{$0.valid && $0.frames.first==job.poster && $0.sourceMovie==job.sourceMovie} ?? true)
+    }
+}
 struct DynamicStickerResult {
     let frames:[Data]
     let still:Data
     let movie:Data
     let fps:Int
+    // Non-nil means a validated static poster plus a recoverable job, not a ready sequence.
+    var deferred:JournalDeferredStickerMotion? = nil
 }
 @MainActor final class DynamicStickerSession:ObservableObject {
     struct Candidate:Identifiable {
@@ -122,6 +161,94 @@ struct DynamicStickerResult {
         return result
     }
 
+    /// Freeze a padded, real subject poster and its motion recipe before leaving review.
+    /// Use one fixed canvas for every frame; a track exceeding the canvas fails
+    /// safely instead of clipping, rescaling or moving the committed sticker.
+    func prepareDeferredReviewCandidate(_ ordinal:Int) async throws -> DynamicStickerResult {
+        let choices=reviewCandidates
+        guard !working,choices.indices.contains(ordinal),let picked,let movie=picked.movie,
+              let cg=source?.cgImage,let count=Self.frameCount(length:3,remaining:duration-selectionSampleTime),count>=2 else {
+            throw JournalLiftError.invalidPhoto
+        }
+        let first=choices[ordinal],sample=selectionSampleTime,cached=selectionSourceData
+        let subject=first.bounds
+        let canvas=subject.insetBy(dx:-max(0.025,subject.width*0.35),dy:-max(0.025,subject.height*0.35))
+            .intersection(CGRect(x:0,y:0,width:1,height:1))
+        let scale=min(1,640/max(canvas.width*CGFloat(cg.width),canvas.height*CGFloat(cg.height)))
+        let size=CGSize(width:max(1,ceil(canvas.width*CGFloat(cg.width)*scale)),height:max(1,ceil(canvas.height*CGFloat(cg.height)*scale)))
+        let edge=JournalFreeStickerImport.baseEdge(subjectPixels:Double(max(canvas.width*CGFloat(cg.width),canvas.height*CGFloat(cg.height))),sourcePixels:Double(max(cg.width,cg.height)))
+        let url=first.url
+        let worker=Task.detached(priority:.userInitiated) {
+            try Task.checkCancellation()
+            let original=try cached ?? JournalSubjectLiftService.encodePNG(cg)
+            let cutout=try Data(contentsOf:url,options:.mappedIfSafe)
+            let poster=try Self.deferredFrame(cutout,bounds:subject,canvas:canvas,size:size,baseEdge:edge)
+            let job=JournalDeferredStickerMotion(poster:PersonalStore.digest(poster),original:PersonalStore.digest(original),
+                sourceMovie:PersonalStore.digest(movie),time:sample,subject:subject,canvas:canvas,size:size,baseEdge:edge)
+            guard job.valid else{throw JournalLiftError.invalidMask}
+            return DynamicStickerResult(frames:[poster],still:original,movie:movie,fps:12,deferred:job)
+        }
+        let value=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+        try Task.checkCancellation()
+        return value
+    }
+
+    // The same deterministic renderer is used for poster and later frames.
+    nonisolated private static func deferredFrame(_ cutout:Data,bounds:CGRect,canvas:CGRect,size:CGSize,baseEdge:Double) throws -> Data {
+        // Two samples also satisfy the animated renderer's minimum frame count.
+        let sample=(bounds:bounds,cutout:cutout)
+        let frames=try JournalSubjectLiftService.renderAnimationFrames([sample,sample],union:canvas,size:size,sourceBaseEdge:baseEdge)
+        guard let frame=frames.first else{throw JournalLiftError.invalidMask}
+        return frame
+    }
+
+    /// Resume from immutable on-disk sources. No provider, review view or
+    /// repeated subject detection of the first frame is required after restart.
+    static func generateDeferred(_ job:JournalDeferredStickerMotion,poster:Data,original:Data,movie:Data) async throws -> DynamicStickerResult {
+        // Canonical store verifies digests on its detached read worker before calling.
+        guard job.valid else{throw JournalLiftError.invalidPhoto}
+        let session=DynamicStickerSession()
+        session.acceptsLongVideo=true
+        defer {session.cancel()}
+        let picked=PickedPaperBackground(still:original,movie:movie)
+        try await session.prepare(picked,review:false)
+        guard let count=Self.frameCount(length:3,remaining:session.duration-job.time),let dir=session.directory else{throw JournalLiftError.invalidPhoto}
+        let generator=try session.generator()
+        defer {generator.cancelAllCGImageGeneration()}
+        var frames=[poster],previous=job.subject,total=poster.count
+        for i in 1..<count {
+            try Task.checkCancellation()
+            let image=try await session.frame(generator,time:job.time+Double(i)/12)
+            guard let cg=image.cgImage else{throw JournalLiftError.invalidPhoto}
+            let png=try await Task.detached(priority:.utility){try JournalSubjectLiftService.encodePNG(cg)}.value
+            try Task.checkCancellation()
+            let output=dir.appendingPathComponent(UUID().uuidString,isDirectory:true)
+            defer {try? FileManager.default.removeItem(at:output)}
+            guard let batch=try await JournalSubjectLiftService.extractAll(png,into:output,filterFragments:true),
+                  batch.sourceBounds.count==batch.cutouts.count else{throw JournalLiftError.noSubjects}
+            try Task.checkCancellation()
+            let ranked=batch.sourceBounds.indices.map {index -> (Int,CGFloat) in
+                let box=batch.sourceBounds[index]
+                let iou=DynamicStickerFeasibility.overlap(box,previous)
+                let distance=hypot(box.midX-previous.midX,box.midY-previous.midY)
+                let ratio=box.width*box.height/max(0.00001,previous.width*previous.height)
+                return (index,iou-distance*0.6-abs(log(max(0.00001,ratio)))*0.12)
+            }.sorted{$0.1>$1.1}
+            guard let best=ranked.first,best.1>=0.16,ranked.count==1 || best.1-ranked[1].1>=0.08 else{throw JournalLiftError.noSubjects}
+            let bounds=batch.sourceBounds[best.0],url=batch.cutouts[best.0]
+            guard job.canvas.contains(bounds) else{throw JournalLiftError.invalidMask}
+            let worker=Task.detached(priority:.utility){
+                let cutout=try Data(contentsOf:url,options:.mappedIfSafe)
+                return try Self.deferredFrame(cutout,bounds:bounds,canvas:job.canvas,size:job.size,baseEdge:job.baseEdge)
+            }
+            let frame=try await withTaskCancellationHandler(operation:{try await worker.value},onCancel:{worker.cancel()})
+            try Task.checkCancellation()
+            guard frame.count<=24_000_000-total else{throw PersonalStorageError.invalid}
+            total+=frame.count;frames.append(frame);previous=bounds
+        }
+        return DynamicStickerResult(frames:frames,still:original,movie:movie,fps:12)
+    }
+
     func trackReviewCandidate(_ ordinal:Int) async throws -> DynamicStickerResult {
         try Task.checkCancellation()
         let choices=reviewCandidates
@@ -167,7 +294,7 @@ struct DynamicStickerResult {
             catch {if !Task.isCancelled {self.error=error.localizedDescription;discardDirectory()}}
         }
     }
-    private func prepare(_ picked:PickedPaperBackground) async throws {
+    private func prepare(_ picked:PickedPaperBackground,review:Bool=true) async throws {
         guard let movie=picked.movie else{throw JournalLiftError.invalidPhoto}
         try Task.checkCancellation()
         let dir=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
@@ -182,7 +309,7 @@ struct DynamicStickerResult {
         try Task.checkCancellation()
         guard loadedDuration.isFinite,loadedDuration>0,(acceptsLongVideo || loadedDuration<=10) else{throw JournalLiftError.invalidPhoto}
         duration=loadedDuration
-        try await sampleSelection(time:0)
+        if review {try await sampleSelection(time:0)}
     }
     func seek(_ time:Double) {
         guard !working,directory != nil,time.isFinite,duration.isFinite,duration>0 else{return}
@@ -582,12 +709,13 @@ struct DynamicStickerBatchEditor:View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var picker=false
+    @State private var pickerSelection:[JournalImportSelection]=[]
     @State private var manual=false
     @State private var started=false
     @State private var task:Task<Void,Never>?
     @State private var token=UUID()
     private enum Input {
-        case provider(NSItemProvider)
+        case provider(JournalImportSelection)
         case picked(PickedPaperBackground)
     }
     @State private var inputs:[Input]=[]
@@ -625,9 +753,18 @@ struct DynamicStickerBatchEditor:View {
         }
         .presentationDetents([.fraction(0.64),.large])
         .sheet(isPresented:$picker) {
-            LiveForegroundPicker(limit:JournalFreeStickerImport.limit) {providers in
-                picker=false
-                if !providers.isEmpty {begin(Array(providers.prefix(JournalFreeStickerImport.limit)).map(Input.provider))}
+            NavigationStack {
+                JournalInlinePhotoPicker(limit:JournalFreeStickerImport.limit,mixed:false,preselected:pickerSelection) {pickerSelection=$0}
+                    .navigationTitle(studioText("选择实况照片","Choose Live Photos")).navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement:.cancellationAction) {Button(MomentL10n.text("Cancel")) {picker=false;pickerSelection=[]}}
+                        ToolbarItem(placement:.confirmationAction) {
+                            Button(studioText("添加","Add")) {
+                                let inputs=pickerSelection.map(Input.provider)
+                                picker=false;pickerSelection=[];begin(inputs)
+                            }.disabled(pickerSelection.isEmpty)
+                        }
+                    }
             }
         }
         .sheet(isPresented:$manual,onDismiss:{if manualCommitted {dismiss()}}) {
@@ -832,7 +969,9 @@ struct DynamicStickerBatchEditor:View {
                     if let cached=sourceCache[index] {picked=cached}
                     else {
                         switch inputs[index] {
-                        case .provider(let provider):picked=try await PaperBackgroundLoader.load(provider)
+                        case .provider(let item):
+                            if item.sweepAsset,let id=item.assetID {picked=try await PaperBackgroundLoader.loadSweepAsset(id,photosOnly:false,mixed:false)}
+                            else {picked=try await PaperBackgroundLoader.load(item.provider)}
                         case .picked(let value):picked=value
                         }
                         guard !Task.isCancelled,token==epoch else{return}
@@ -879,7 +1018,7 @@ struct DynamicStickerBatchEditor:View {
 
     private func track(_ unresolved:[JournalSubjectReviewID],submitWhenReady:Bool) {
         guard task==nil,!unresolved.isEmpty else{return}
-        let epoch=UUID();token=epoch;tracking=true;trackingHasMotion=unresolved.contains(where:wantsMotion);completed=0;count=unresolved.count;message=nil
+        let epoch=UUID();token=epoch;tracking=true;trackingHasMotion=false;completed=0;count=unresolved.count;message=nil
         failedTracks.subtract(unresolved)
         task=Task { @MainActor in
             defer {if token==epoch {task=nil;tracking=false}}
@@ -889,7 +1028,7 @@ struct DynamicStickerBatchEditor:View {
                     guard let session=sessions[id.source] else{throw JournalLiftError.noSubjects}
                     let media:JournalLayoutPreparedMedia
                     if wantsMotion(id) {
-                        media = .sticker(.motion(try await session.trackReviewCandidate(id.ordinal)))
+                        media = .sticker(.motion(try await session.prepareDeferredReviewCandidate(id.ordinal)))
                     } else {
                         media = .sticker(try await session.prepareStaticReviewCandidate(id.ordinal))
                     }

@@ -146,6 +146,13 @@ struct BatchStickerShareSheet:View {
     private var pendingMotion:[PersonalSticker] {
         request.keys.compactMap(store.dailySticker).filter{$0.dynamicSticker?.valid == true}
     }
+    private var deferred:[JournalDeferredStickerMotion] {
+        var result:[JournalDeferredStickerMotion]=[]
+        for key in request.keys {
+            if let job=store.dailySticker(key)?.deferredMotion,!result.contains(job) {result.append(job)}
+        }
+        return result
+    }
     private let ink=Color(red:0.22,green:0.21,blue:0.19)
 
     var body:some View {
@@ -180,11 +187,34 @@ struct BatchStickerShareSheet:View {
                         Label("Share images",systemImage:"square.and.arrow.up").frame(maxWidth:.infinity,minHeight:50)
                     }.buttonStyle(.borderedProminent).tint(ink).disabled(task != nil)
                         .accessibilityIdentifier("batch-share-images")
-                    if !pendingMotion.isEmpty {
+                    if !deferred.isEmpty {
+                        let waiting=deferred.filter{!$0.failed}.count
+                        let failed=deferred.count-waiting
+                        HStack {
+                            if waiting>0 {ProgressView().controlSize(.small)}
+                            Text(waiting>0 ? studioText("动态贴纸生成中 · \(waiting) 张","Creating \(waiting) dynamic stickers")
+                                 : studioText("动态贴纸未完成 · \(failed) 张","\(failed) dynamic stickers unfinished"))
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Menu {
+                                if failed>0 {
+                                    Button(studioText("重试未完成项","Retry unfinished")) {
+                                        do {for job in deferred where job.failed {try store.retryDeferredMotion(job)}}
+                                        catch {message=error.localizedDescription}
+                                    }
+                                }
+                                Button(studioText("保留静态","Keep still")) {
+                                    do {for job in deferred {try store.keepDeferredMotionStill(job)}}
+                                    catch {message=error.localizedDescription}
+                                }
+                            } label:{Image(systemName:"ellipsis").frame(minWidth:44,minHeight:44)}
+                        }
+                    }
+                    if !pendingMotion.isEmpty || !deferred.isEmpty {
                         Button(action:prepareMotion) {
                             Text(studioText("分享动贴（APNG） · \(pendingMotion.count) 张","Share moving stickers (APNG) · \(pendingMotion.count)"))
                                 .frame(maxWidth:.infinity,minHeight:44)
-                        }.buttonStyle(.bordered).tint(ink).disabled(task != nil)
+                        }.buttonStyle(.bordered).tint(ink).disabled(task != nil || !deferred.isEmpty)
                             .accessibilityIdentifier("batch-share-motion")
                     }
                     Button { prepare(save:true) } label: {
@@ -211,7 +241,7 @@ struct BatchStickerShareSheet:View {
     }
 
     private func prepareMotion() {
-        guard task==nil else{return}
+        guard task==nil,deferred.isEmpty else{return}
         do {
             let items=try pendingMotion.map { record -> BatchStickerMotionExport.Item in
                 guard let motion=record.dynamicSticker,motion.valid else{throw PersonalStorageError.invalid}
