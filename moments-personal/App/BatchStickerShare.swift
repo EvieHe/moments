@@ -138,6 +138,7 @@ struct BatchStickerShareSheet:View {
     @State private var format:BatchStickerImageFormat = .current
     @State private var task:Task<Void,Never>?
     @State private var progress=0.0
+    @State private var exportingMotion=false
     @State private var message:String?
     @State private var shared:JournalSharedFile?
     @State private var oversizedPrompt=false
@@ -170,7 +171,10 @@ struct BatchStickerShareSheet:View {
                     }.pickerStyle(.segmented).accessibilityIdentifier("batch-share-format").disabled(task != nil)
                     Text("Separate transparent PNG files. Source photos and journals are not included.")
                         .font(.footnote).foregroundStyle(.secondary)
-                    if task != nil { ProgressView(value:progress).tint(ink) }
+                    if task != nil {
+                        if exportingMotion {ProgressView().tint(ink)}
+                        else {ProgressView(value:progress).tint(ink)}
+                    }
                     if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
                     Button { prepare(save:false) } label: {
                         Label("Share images",systemImage:"square.and.arrow.up").frame(maxWidth:.infinity,minHeight:50)
@@ -178,7 +182,7 @@ struct BatchStickerShareSheet:View {
                         .accessibilityIdentifier("batch-share-images")
                     if !pendingMotion.isEmpty {
                         Button(action:prepareMotion) {
-                            Text(studioText("分享动贴（APNG）","Share moving stickers (APNG)"))
+                            Text(studioText("分享动贴（APNG） · \(pendingMotion.count) 张","Share moving stickers (APNG) · \(pendingMotion.count)"))
                                 .frame(maxWidth:.infinity,minHeight:44)
                         }.buttonStyle(.bordered).tint(ink).disabled(task != nil)
                             .accessibilityIdentifier("batch-share-motion")
@@ -217,10 +221,10 @@ struct BatchStickerShareSheet:View {
                 }
                 return .init(frames:frames,fps:motion.fps)
             }
-            let folder=FileManager.default.temporaryDirectory.appendingPathComponent("MovingStickers-"+UUID().uuidString,isDirectory:true)
-            progress=0;message=nil
+            let folder=FileManager.default.temporaryDirectory.appendingPathComponent("MomentsExport-"+UUID().uuidString,isDirectory:true)
+            progress=0;message=nil;exportingMotion=true
             task=Task { @MainActor in
-                defer {task=nil}
+                defer {task=nil;exportingMotion=false}
                 let exporter=Task.detached(priority:.userInitiated) {try BatchStickerMotionExport.write(items,in:folder)}
                 do {
                     let files=try await withTaskCancellationHandler(operation:{try await exporter.value},
@@ -259,7 +263,9 @@ struct BatchStickerShareSheet:View {
                         try await PHPhotoLibrary.shared().performChanges {
                             for url in urls { PHAssetCreationRequest.forAsset().addResource(with:.photo,fileURL:url,options:nil) }
                         }
-                        message=MomentL10n.text("Saved to Photos.")
+                        // Photos performs this batch as a single change transaction.
+                        // Count actual written resources, never the preview selection.
+                        message=studioText("已导出 \(urls.count) 张贴纸","Exported \(urls.count) stickers")
                     } else { shared=file }
                 } catch StickerShareExportError.requiresDownsample { if !Task.isCancelled {pendingSave=save;oversizedPrompt=true} }
                 catch { if !Task.isCancelled { message=error.localizedDescription } }
