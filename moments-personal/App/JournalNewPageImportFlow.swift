@@ -191,6 +191,17 @@ struct JournalSubjectReviewSelection {
         selected = deselect ? []:Set(available.sorted().prefix(maximum))
     }
     var ordered:[JournalSubjectReviewID] {selected.sorted()}
+
+    /// Multiple separated subjects can belong to one selected photo.
+    /// Preserve the user's source order without collapsing distinct cutouts.
+    static func groupedPermutation<Key:Hashable>(preferred:[Key],canonical:[Key])->[Int] {
+        let groups=Dictionary(grouping:canonical.indices,by:{canonical[$0]})
+        var seen=Set<Key>(),order:[Int]=[]
+        for key in preferred+canonical where seen.insert(key).inserted {
+            order.append(contentsOf:groups[key] ?? [])
+        }
+        return order
+    }
 }
 
 /// Batch preference and individual intent are separate from generated media.
@@ -1927,7 +1938,7 @@ struct JournalNewPageImportFlow:View {
         }+stickers.map{TemplatePick.sticker($0)}
         // A missing source cannot be silently reinterpreted by the store.
         guard keys.count==selectedSubjectIDs.count+stickers.count else{return []}
-        return JournalCreationSelectionOrder.permutation(preferred:templatePickOrder,canonical:keys)
+        return JournalSubjectReviewSelection.groupedPermutation(preferred:templatePickOrder,canonical:keys)
     }
 
     private func freezeCreationSources() {

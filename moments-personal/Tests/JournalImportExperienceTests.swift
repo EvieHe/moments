@@ -52,6 +52,11 @@ final class JournalImportExperienceTests:XCTestCase {
         XCTAssertEqual(counts,[3,1,2])
     }
 
+    func testMultipleSubjectsFromOnePhotoPreserveAllSlotsInUserSourceOrder() {
+        XCTAssertEqual(JournalSubjectReviewSelection.groupedPermutation(preferred:["b","a","c"],canonical:["a","a","b","c","c"]),[2,0,1,3,4])
+        XCTAssertEqual(JournalSubjectReviewSelection.groupedPermutation(preferred:["b","b","unselected"],canonical:["a","a","b"]),[2,0,1])
+    }
+
     func testStickerReviewModeBatchAndIndividualChoicesRejectStaleResults() {
         let a=JournalSubjectReviewID(source:0,ordinal:0),b=JournalSubjectReviewID(source:0,ordinal:1)
         var choice=JournalSubjectMotionChoice()
