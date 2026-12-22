@@ -899,6 +899,29 @@
   ],
   "release_receipts": [
     {
+      "run": 50967914251,
+      "attempt": 1,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 157346062194,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-22T04:15:00Z",
+      "source": "315b5b49baf4378db453c4bb7e1d2861d5495557",
+      "request_sha": "749248208422d03af4b1d7ac1c878ea1e3b230ae",
+      "ci_run": 50967873063,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "90.1",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
+    {
       "run": 50966814326,
       "attempt": 1,
       "branch": "integration/ios-v1",
