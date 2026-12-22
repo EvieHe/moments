@@ -222,7 +222,7 @@ struct JournalSubjectReviewModePicker: View {
     var body: some View {
         Picker(studioText("生成方式","Sticker type"),selection:Binding(get:{motion},set:change)) {
             Text(studioText("静态贴纸","Still stickers")).tag(false)
-            Text(studioText("动态贴纸","Live stickers")).tag(true)
+            Text(studioText("动态贴纸","Dynamic stickers")).tag(true)
         }.pickerStyle(.segmented)
             .accessibilityIdentifier("subject-review-motion-mode")
     }
@@ -258,7 +258,7 @@ struct JournalSubjectReviewGrid:View {
                                     .background(.regularMaterial,in:Circle())
                                     .padding(2)
                             }.buttonStyle(.plain)
-                                .accessibilityLabel(tile.motion ? studioText("改为静态贴纸","Switch to still sticker"):studioText("改为动态贴纸","Switch to live sticker"))
+                                .accessibilityLabel(tile.motion ? studioText("改为静态贴纸","Switch to still sticker"):studioText("改为动态贴纸","Switch to dynamic sticker"))
                                 .accessibilityIdentifier("subject-review-motion-\(tile.id.source)-\(tile.id.ordinal)")
                         }
                     }
@@ -642,6 +642,7 @@ struct JournalNewPageImportFlow:View {
     @AppStorage("moments.import.preferDynamicSticker") private var preferDynamicSticker=false
     @State private var showSubjectRecovery=false
     @State private var trackingSubjects=false
+    @State private var trackingHasMotion=false
     @State private var trackedCount=0
     @State private var trackingTotal=0
     @State private var subjectFailures:[Int]=[]
@@ -2289,7 +2290,7 @@ struct JournalNewPageImportFlow:View {
 
     private func trackSelectedSubjects(_ ids:[JournalSubjectReviewID],submitWhenReady:Bool=true) {
         let epoch=UUID()
-        token=epoch;trackingSubjects=true;trackedCount=0;trackingTotal=ids.count
+        token=epoch;trackingSubjects=true;trackingHasMotion=ids.contains(where:wantsMotion);trackedCount=0;trackingTotal=ids.count
         failedMotion.subtract(ids)
         task=Task { @MainActor in
             defer {if token==epoch {task=nil;trackingSubjects=false}}
@@ -2338,9 +2339,16 @@ struct JournalNewPageImportFlow:View {
                         subjectSelection.toggle(id,limit:subjectLimit)
                         UISelectionFeedbackGenerator().selectionChanged()
                     },toggleMotion:{id in changeSubjectMode(id)})
-                    if !busy && subjectTiles.isEmpty && subjectFailures.isEmpty && missing.isEmpty {
-                        Text(studioText("未找到可分离主体","No separate subjects found")).font(.subheadline).foregroundStyle(.secondary)
+                    if !busy && subjectTiles.isEmpty {
+                        Text(studioText("未找到可用贴纸","No usable stickers found")).font(.subheadline).foregroundStyle(.secondary)
                             .frame(maxWidth:.infinity,minHeight:80)
+                        if !subjectFailures.isEmpty {
+                            Button(studioText("重新提取","Try again")) {prepareSubjects(subjectFailures.sorted())}
+                                .frame(minHeight:44)
+                        } else if !retryableIndices.isEmpty {
+                            Button(studioText("重试加载","Retry loading")) {startLoad(indices:retryableIndices)}
+                                .frame(minHeight:44)
+                        }
                     }
                     if !busy && (!failedMotion.isDisjoint(with:subjectSelection.selected) || !subjectFailures.isEmpty || !missing.isEmpty) {
                         DisclosureGroup(isExpanded:$showSubjectRecovery) {
@@ -2365,7 +2373,8 @@ struct JournalNewPageImportFlow:View {
     }
     private var subjectProgressText:String {
         guard trackingSubjects else{return studioText("正在提取主体","Extracting subjects")}
-        return studioText("正在生成动态贴纸","Creating dynamic stickers")+" \(trackedCount)/\(trackingTotal)"
+        let title=trackingHasMotion ? studioText("正在生成动态贴纸","Creating dynamic stickers"):studioText("正在准备贴纸","Preparing stickers")
+        return title+" \(trackedCount)/\(trackingTotal)"
     }
     private var retryableIndices:[Int] {missing.filter{!overBudget.contains($0)}}
     private var capacityMessage:String {
@@ -2444,7 +2453,7 @@ struct JournalNewPageImportFlow:View {
                 HStack {
                     if committing {ProgressView().tint(.white)}
                     Text(canUseReadySubjects
-                         ? "\(subjectActionTitle) (\(readySubjectIDs.count))"
+                         ? studioText("仅\(subjectActionTitle)已就绪的 \(readySubjectIDs.count) 张","\(subjectActionTitle) \(readySubjectIDs.count) ready")
                          : "\(subjectActionTitle) (\(selectedSubjectIDs.count))").font(.body.weight(.semibold))
                 }.frame(maxWidth:.infinity,minHeight:44)
             }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))

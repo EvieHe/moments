@@ -551,6 +551,7 @@ struct DynamicStickerBatchEditor:View {
     @State private var completed=0
     @State private var count=0
     @State private var tracking=false
+    @State private var trackingHasMotion=false
     @State private var message:String?
     @State private var manualIndex:Int?
     @State private var manualCandidate:JournalSubjectReviewID?
@@ -634,7 +635,16 @@ struct DynamicStickerBatchEditor:View {
                         selection.toggle(id,limit:JournalFreeStickerImport.limit)
                         UISelectionFeedbackGenerator().selectionChanged()
                     },toggleMotion:{id in changeMode(id)})
-                    if task==nil && (!failedSources.isEmpty || !failedTracks.isDisjoint(with:selection.selected) || tiles.isEmpty) {
+                    if task==nil && tiles.isEmpty {
+                        Text(studioText("未找到可用贴纸","No usable stickers found")).font(.subheadline)
+                            .foregroundStyle(.secondary).frame(maxWidth:.infinity,minHeight:80)
+                        if !failedSources.isEmpty {
+                            Button(studioText("重试","Retry")) {load(failedSources.sorted())}.frame(minHeight:44)
+                        } else if inputs.isEmpty {
+                            Button(studioText("选择实况照片","Choose Live Photos")) {picker=true}.frame(minHeight:44)
+                        }
+                    }
+                    if task==nil && (!failedSources.isEmpty || !failedTracks.isDisjoint(with:selection.selected)) {
                         DisclosureGroup(isExpanded:$showRecovery) {
                             reviewRecovery
                         } label:{
@@ -654,7 +664,9 @@ struct DynamicStickerBatchEditor:View {
         if let message {Text(message).font(.caption).foregroundStyle(.secondary)}
     }
     private var progressLabel:String {
-        let phase=tracking ? studioText("正在生成动态贴纸","Creating dynamic stickers"):studioText("正在提取主体","Extracting subjects")
+        let phase=tracking
+            ? (trackingHasMotion ? studioText("正在生成动态贴纸","Creating dynamic stickers"):studioText("正在准备贴纸","Preparing stickers"))
+            : studioText("正在提取主体","Extracting subjects")
         return "\(phase) \(completed)/\(count)"
     }
     @ViewBuilder private var reviewRecovery:some View {
@@ -694,7 +706,8 @@ struct DynamicStickerBatchEditor:View {
                 }
                 confirm()
             } label:{
-                Text(studioText("确认使用","Use stickers")+" (\(canUseReady ? readyIDs.count:selection.selected.count))")
+                Text(canUseReady ? studioText("仅使用已就绪的 \(readyIDs.count) 张","Use \(readyIDs.count) ready stickers")
+                     : studioText("确认使用","Use stickers")+" (\(selection.selected.count))")
                     .font(.body.weight(.semibold)).frame(maxWidth:.infinity,minHeight:44)
             }.buttonStyle(.borderedProminent).buttonBorderShape(.roundedRectangle(radius:12))
                 .disabled(task != nil || selection.selected.isEmpty || selection.selected.count>JournalFreeStickerImport.limit)
@@ -806,7 +819,7 @@ struct DynamicStickerBatchEditor:View {
 
     private func track(_ unresolved:[JournalSubjectReviewID],submitWhenReady:Bool) {
         guard task==nil,!unresolved.isEmpty else{return}
-        let epoch=UUID();token=epoch;tracking=true;completed=0;count=unresolved.count;message=nil
+        let epoch=UUID();token=epoch;tracking=true;trackingHasMotion=unresolved.contains(where:wantsMotion);completed=0;count=unresolved.count;message=nil
         failedTracks.subtract(unresolved)
         task=Task { @MainActor in
             defer {if token==epoch {task=nil;tracking=false}}
