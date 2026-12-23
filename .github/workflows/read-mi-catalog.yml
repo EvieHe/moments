@@ -1,0 +1,97 @@
+name: Read Mi catalog through encrypted authorized SSH
+on:
+  push:
+    branches: [ops/mi-material-studio]
+    paths: ['.github/workflows/read-mi-catalog.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  catalog:
+    if: github.repository == 'EvieHe/moments' && github.ref == 'refs/heads/ops/mi-material-studio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+    steps:
+      - name: Verify pinned existing SSH authorization
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then missing+=("$name"); fi
+          done
+          if (( ${#missing[@]} )); then
+            printf '::error::Missing existing Moments repository configuration: %s\n' "${missing[*]}"
+            exit 1
+          fi
+          [[ "$SSH_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$SSH_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%b\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/mi_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh-keygen -y -f ~/.ssh/mi_deploy >/dev/null
+          ssh-keygen -F "$SSH_HOST" -f ~/.ssh/known_hosts >/dev/null
+      - name: Export only a compact catalog as authenticated encrypted ciphertext
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$SSH_HOST" = 106.52.184.94
+          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" 'sudo -n bash -s' <<'REMOTE'
+          set -euo pipefail
+          test -f /opt/mi-material-studio/.mi-owned
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cat > "$work/public.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIELTCCApWgAwIBAgIURPBQ8o3C7MwMp/xFI+8FBAtEshEwDQYJKoZIhvcNAQEL
+          BQAwJjEkMCIGA1UEAwwbTWkgZXBoZW1lcmFsIGNhdGFsb2cgcmVhZGVyMB4XDTI2
+          MTIyMzIyMzUyM1oXDTI2MTIyNDIyMzUyM1owJjEkMCIGA1UEAwwbTWkgZXBoZW1l
+          cmFsIGNhdGFsb2cgcmVhZGVyMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKC
+          AYEAzYbn6UFzJl9T12nfk0Q026/s/mp77erNePRz/VRke9zdBvjf83DXVg9H9G9S
+          iUGnoI5La2TZdveY8bBQuy0kiSvGSJr2V5eO7/xZ8tG5cVmHUziJvDkxSYkXylCA
+          l1HxGmPIJXL7QD0u2XaKMPeyImreeDBMnn17qppuetntL/gZiyjN8HKo7L4QDbXw
+          LLsdIkNTPyrbiFrsgcswciSRFnmxuAo/pDc6eOY6V6KyuJhTDusrMCQVjc/xVyUw
+          bux607pchUDZv4c+/T+lzEQju9/tN8iNHvdnPB3+FxGZk9o9aJEp4m1mZLNcZgDk
+          V8U/mGsOvc8VwfBwFw5xgVIU8o9nzIJ1AykMoi6O7fj+L8dW4sTjBl6RfA68Eji0
+          nrn7NON165UZmseRg35qZLwmAxW3fPKnReyQwJ3Em+ZeHIBFZvUb/jmMqL9UCrMr
+          //z0Oh79ZZE9PhAURnT2wzJP7B0hkNC1e6mNEjZUG1/vN1q0p2u8+bAZ4Sz+er4j
+          0Ax1AgMBAAGjUzBRMB0GA1UdDgQWBBSEEP5MCdG0WSEvy2aGpP5WfPktuDAfBgNV
+          HSMEGDAWgBSEEP5MCdG0WSEvy2aGpP5WfPktuDAPBgNVHRMBAf8EBTADAQH/MA0G
+          CSqGSIb3DQEBCwUAA4IBgQB2NqKpk1Qn3SgVR9J0W7a0SdPyhu2aQDMA5XF4ZefV
+          BkRjJnAQTmT8dHB+JZNY+G7u/6ZZ0b+et+pjJ+wAC0mIDV1v5n60MbTJ1NybZu/9
+          fOp0iWazgfuUiaViOD52e7cyKqdrNCFN2z0uI8G+L2tb2YTkpQaZxq7eCzuamywu
+          nsI+WLLuhRF46DRonsBFq9W90xuYx5VizuC28HWeZsOUxmepCODdEON6v4ktEu1y
+          XS4IOinZjcka1z6lCPP90hPaRxLV2Q/EL/xzZ3Mnlvgm8ySckC6HrsBev8C8/dze
+          MLUe/xg16o54ZuIMeJ/N/tG76UKfTbgtzg290dI+ZYSdeg4z3UD9QnnZ8s5UMBo/
+          7WzHn2tw8m9VC10jr2KQ4CDM8KC8t9KYZC9nZcZLMl9i6nezItWbE7fanoIfO6ys
+          90OeRo+pD1EufYb1JfNuzEo02xGEtIzx9h1jkAPYXsCuvEqcR0uWppHwRi0gUfHy
+          eeJxK7V2fJLHQN8lhgskUoA=
+          -----END CERTIFICATE-----
+          CERT
+          python3 - <<'PY' | gzip -c | openssl cms -encrypt -aes-256-gcm -binary -outform DER "$work/public.pem" > "$work/catalog.cms"
+          import sqlite3,json
+          with sqlite3.connect('file:/var/lib/mi-material-studio/mi.sqlite3?mode=ro',uri=True) as c:
+              data=json.loads(c.execute('SELECT payload FROM storage WHERE id=1').fetchone()[0])
+          def short(i):
+              fields=('id','text','category','status','cover','tags','notes','source')
+              o={k:i[k] for k in fields if k in i and i[k] not in (None,'',[])}
+              for k,v in o.items():
+                  if isinstance(v,str):o[k]=v[:500]
+              o['hasImage']=bool(i.get('image'))
+              return o
+          print(json.dumps({'count':len(data),'coverCount':sum(i.get('cover') is True for i in data),'items':[short(i) for i in data[:50]]},ensure_ascii=False,separators=(',',':')))
+          PY
+          printf 'MI_CATALOG_CIPHERTEXT='
+          base64 -w0 "$work/catalog.cms"
+          printf '\n'
+          REMOTE
+      - name: Remove runner SSH material
+        if: always()
+        run: rm -f ~/.ssh/mi_deploy
