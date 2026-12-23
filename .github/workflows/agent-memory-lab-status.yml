@@ -40,8 +40,15 @@ jobs:
           free -m | head -2
           df -h / | tail -1
           echo "LAB_PORTS"
-          for port in 8888 9999; do
+          for port in 8888 9999 18888 19999; do
             echo "port=$port"
             curl -sS -o /dev/null -w 'HTTP=%{http_code}\n' --connect-timeout 2 --max-time 3 "http://127.0.0.1:$port/" || true
           done
+          echo NATIVE_INSTALL_STATUS
+          dir="$HOME/agent-memory-lab/hindsight-native"
+          if [[ -d "$dir" ]]; then
+            du -sh "$dir/venv" "$dir/pip-cache" "$dir/ui" 2>/dev/null || true
+            if [[ -x "$dir/venv/bin/hindsight-api" ]]; then echo NATIVE_API_EXECUTABLE_PRESENT; fi
+            sudo -n systemctl show agent-memory-lab-native-api agent-memory-lab-native-ui -p Id -p ActiveState -p Result --no-pager || true
+          fi
           REMOTE
