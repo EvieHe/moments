@@ -202,13 +202,47 @@ jobs:
           printf 'HINDSIGHT_CP_DATAPLANE_API_URL=http://127.0.0.1:18888\n' > "$root/ui.env"
           sudo -n systemd-run --unit=agent-memory-lab-native-ui --uid=ubuntu --property=WorkingDirectory="$root/ui" --property=EnvironmentFile="$root/ui.env" --property=MemoryMax=450M --property=CPUQuota=50% --setenv=HOME="$HOME" --setenv=PATH="$PATH" "$root/ui/node_modules/.bin/hindsight-control-plane" --hostname 127.0.0.1 --port 19999 --api-url http://127.0.0.1:18888
           ui_started=yes
-          for i in $(seq 1 24); do
-            if [[ "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:19999/ 2>/dev/null || true)" == 200 ]]; then echo NATIVE_UI_HTTP=200; exit 0; fi
+          # In official v1.4.1 the home route redirects to /dashboard. Verify the actual
+          # dashboard and the control-plane-to-dataplane health check, not just a redirect.
+          ui_ready=no
+          for i in $(seq 1 36); do
+            root_http=$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:19999/ 2>/dev/null || true)
+            dashboard_http=$(curl -sS --max-time 8 -o "$root/ui-dashboard-probe.html" -w '%{http_code}' http://127.0.0.1:19999/dashboard 2>/dev/null || true)
+            if [[ "$dashboard_http" == 200 ]] && grep -iq '<html' "$root/ui-dashboard-probe.html" &&
+              curl -fsS --max-time 8 http://127.0.0.1:19999/api/health |
+                "$root/venv/bin/python" -c 'import json,sys; d=json.load(sys.stdin); assert d.get("service")=="hindsight-control-plane" and d.get("dataplane",{}).get("status")=="connected"'; then
+              echo "NATIVE_UI_ROOT_HTTP=$root_http"
+              echo NATIVE_UI_DASHBOARD_HTTP=200
+              echo NATIVE_UI_DATAPLANE_CONNECTED
+              ui_ready=yes
+              break
+            fi
+            if [[ "$i" == 1 || "$i" == 6 || "$i" == 18 || "$i" == 36 ]]; then echo "UI_PROBE attempt=$i root=$root_http dashboard=$dashboard_http"; fi
             if ! sudo -n systemctl is-active --quiet agent-memory-lab-native-ui; then echo NATIVE_UI_FAILED; sudo -n systemctl show agent-memory-lab-native-ui -p Result -p ExecMainStatus; exit 1; fi
             sleep 5
           done
-          echo NATIVE_UI_HEALTH_TIMEOUT
-          sudo -n systemctl stop agent-memory-lab-native-ui
-          exit 1
+          if [[ "$ui_ready" != yes ]]; then
+            echo NATIVE_UI_HEALTH_TIMEOUT
+            sudo -n systemctl show agent-memory-lab-native-ui -p ActiveState -p Result -p ExecMainStatus -p MemoryCurrent -p MemoryPeak
+            # Print only classified diagnostics; do not dump raw service logs or environment.
+            sudo -n journalctl -u agent-memory-lab-native-ui -n 80 --no-pager -o cat | python3 -c 'import sys; s=sys.stdin.read().lower(); print("UI_DIAGNOSTIC ready="+str("ready in" in s)+" oom="+str("out of memory" in s or "oom-kill" in s)+" address_in_use="+str("eaddrinuse" in s)+" module_missing="+str("cannot find module" in s)+" permission_denied="+str("eacces" in s)+" redirect="+str("redirect" in s))' || true
+            exit 1
+          fi
+          # Confirm the native lab only listens on loopback before exposing an SSH tunnel.
+          ss -H -ltn | awk '$4 ~ /:(18888|19999)$/ {print "LAB_LISTENER", $4; if ($4 !~ /^(127\.0\.0\.1|\[::1\]):/) bad=1; n++} END {exit (bad || n<2)}'
+          sudo -n systemctl show agent-memory-lab-native-api agent-memory-lab-native-ui -p Id -p ActiveState -p MemoryCurrent -p MemoryPeak --no-pager
+          free -m | sed -n '1,2p'
           REMOTE
           } | ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'IFS= read -r LAB_KEY; export LAB_KEY; bash -s'
+          # Read-only end-to-end verification from the Actions runner using the same
+          # local-only tunnel pattern available to the user.
+          ssh_args=(-i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10)
+          ssh "${ssh_args[@]}" -M -S "$work/tunnel" -fN -o ExitOnForwardFailure=yes -L 127.0.0.1:18888:127.0.0.1:18888 -L 127.0.0.1:19999:127.0.0.1:19999 "$SSH_USER@$SSH_HOST"
+          trap 'ssh "${ssh_args[@]}" -S "$work/tunnel" -O exit "$SSH_USER@$SSH_HOST" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+          [[ "$(curl -fsS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:18888/health)" == 200 ]]
+          [[ "$(curl -fsS --max-time 15 -o "$work/dashboard.html" -w '%{http_code}' http://127.0.0.1:19999/dashboard)" == 200 ]]
+          grep -iq '<html' "$work/dashboard.html"
+          curl -fsS --max-time 10 http://127.0.0.1:19999/api/health | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("service")=="hindsight-control-plane" and d.get("dataplane",{}).get("status")=="connected"'
+          echo SSH_TUNNEL_API_HEALTH_HTTP=200
+          echo SSH_TUNNEL_UI_DASHBOARD_HTTP=200
+          echo SSH_TUNNEL_UI_DATAPLANE_CONNECTED
