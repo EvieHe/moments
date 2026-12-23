@@ -190,7 +190,7 @@ jobs:
           try: urllib.request.urlopen(base+'/api/items',timeout=5)
           except urllib.error.HTTPError as e: assert e.code==401
           else: raise AssertionError('unauthenticated data access')
-          token=base64.b64encode((os.environ['MI_USER']+':'+os.environ['MI_PASSWORD']).encode()).decode()
+          token=base64.b64encode((env.get('MI_USER','mi')+':'+env['MI_PASSWORD']).encode()).decode()
           def get(p):
               return urllib.request.urlopen(urllib.request.Request(base+p,headers={'Authorization':'Basic '+token}),timeout=5).read()
           assert len(get('/'))>1000
