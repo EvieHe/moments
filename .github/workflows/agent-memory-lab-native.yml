@@ -1,0 +1,121 @@
+name: Agent Memory Lab - Hindsight native fallback
+on:
+  push:
+    branches: [lab/agent-memory-isolated]
+    paths: ['.github/workflows/agent-memory-lab-native.yml']
+permissions:
+  contents: read
+concurrency:
+  group: agent-memory-lab-native
+  cancel-in-progress: false
+jobs:
+  validate-and-deploy:
+    if: github.repository == 'EvieHe/moments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+      LAB_KEY: ${{ secrets.MEMORY_LAB_SILICONFLOW_API_KEY }}
+    steps:
+      - name: Install official native Hindsight in isolated directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$LAB_KEY" ]]; then echo 'MEMORY_LAB_SILICONFLOW_API_KEY is not configured'; exit 1; fi
+          [[ "$LAB_KEY" =~ ^[A-Za-z0-9_.-]+$ ]]
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          { printf '%s\n' "$LAB_KEY"; cat <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          root="$HOME/agent-memory-lab/hindsight-native"
+          mkdir -p "$root/home"
+          cd "$root"
+          if sudo -n docker ps --filter name=agent-memory-lab-hindsight --format '{{.Names}}' | grep -Fx agent-memory-lab-hindsight; then echo 'Docker Hindsight already running; skipping native fallback'; exit 0; fi
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 2100000 ]]
+          export HOME="$root/home"
+          export PIP_DISABLE_PIP_VERSION_CHECK=1
+          export PIP_CACHE_DIR="$root/pip-cache"
+          python3 --version
+          if ! python3 -m venv "$root/venv"; then
+            python3 -m venv --without-pip "$root/venv"
+            curl -fsS --max-time 45 https://bootstrap.pypa.io/get-pip.py -o "$root/get-pip.py"
+            "$root/venv/bin/python" "$root/get-pip.py" --index-url https://mirrors.cloud.tencent.com/pypi/simple --timeout 20 --retries 1
+          fi
+          echo INSTALLING_OFFICIAL_SLIM_PACKAGE
+          if ! timeout 420 "$root/venv/bin/pip" install --index-url https://mirrors.cloud.tencent.com/pypi/simple --timeout 20 --retries 1 'hindsight-api-slim[embedded-db]'; then
+            timeout 420 "$root/venv/bin/pip" install --index-url https://pypi.org/simple --timeout 20 --retries 1 'hindsight-api-slim[embedded-db]'
+          fi
+          "$root/venv/bin/pip" show hindsight-api-slim | head -4
+          echo NATIVE_API_PACKAGE_READY
+          for p in 18888 19999; do
+            if ss -H -ltn | awk -v port=":$p" '$4 ~ (port"$") {found=1} END {exit !found}'; then echo "Occupied port $p"; exit 1; fi
+          done
+          if sudo -n docker ps --filter name=agent-memory-lab-hindsight --format '{{.Names}}' | grep -Fx agent-memory-lab-hindsight; then echo 'Docker Hindsight already running; skipping native fallback'; exit 0; fi
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 2100000 ]]
+          {
+            printf 'HINDSIGHT_API_LLM_API_KEY=%s\n' "$LAB_KEY"
+            printf 'HINDSIGHT_API_EMBEDDINGS_OPENAI_API_KEY=%s\n' "$LAB_KEY"
+            printf 'HINDSIGHT_API_RERANKER_SILICONFLOW_API_KEY=%s\n' "$LAB_KEY"
+            cat <<'ENV'
+          HINDSIGHT_API_LLM_PROVIDER=openai
+          HINDSIGHT_API_LLM_BASE_URL=https://api.siliconflow.cn/v1
+          HINDSIGHT_API_LLM_MODEL=Qwen/Qwen2.5-7B-Instruct
+          HINDSIGHT_API_LLM_STRICT_SCHEMA=false
+          HINDSIGHT_API_LLM_OPENAI_COMPATIBLE_JSON_MODE=true
+          HINDSIGHT_API_LLM_OPENAI_COMPATIBLE_ENFORCE_SCHEMA=false
+          HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS=4096
+          HINDSIGHT_API_EMBEDDINGS_PROVIDER=openai
+          HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL=https://api.siliconflow.cn/v1
+          HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL=BAAI/bge-m3
+          HINDSIGHT_API_EMBEDDINGS_OPENAI_BATCH_SIZE=10
+          HINDSIGHT_API_RERANKER_PROVIDER=siliconflow
+          HINDSIGHT_API_RERANKER_SILICONFLOW_MODEL=BAAI/bge-reranker-v2-m3
+          HINDSIGHT_API_WORKER_ID=agent-memory-lab-native
+          HINDSIGHT_API_DATABASE_URL=pg0://agent-memory-lab-native
+          ENV
+          } > "$root/api.env"
+          unset LAB_KEY
+          sudo -n systemd-run --unit=agent-memory-lab-native-api --uid=ubuntu --property=WorkingDirectory="$root" --property=EnvironmentFile="$root/api.env" --property=MemoryMax=1400M --property=CPUQuota=100% --setenv=HOME="$HOME" "$root/venv/bin/hindsight-api" --host 127.0.0.1 --port 18888
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18888/health >/dev/null; then echo NATIVE_API_READY; break; fi
+            if ! sudo -n systemctl is-active --quiet agent-memory-lab-native-api; then echo NATIVE_API_FAILED; sudo -n systemctl show agent-memory-lab-native-api -p Result -p ExecMainStatus; exit 1; fi
+            if [[ "$i" == 60 ]]; then echo NATIVE_API_HEALTH_TIMEOUT; sudo -n systemctl stop agent-memory-lab-native-api; exit 1; fi
+            sleep 5
+          done
+          "$root/venv/bin/python" - <<'PY'
+          import json, urllib.request
+          base='http://127.0.0.1:18888/v1/default/banks/memory-lab-synthetic/memories'
+          def post(url,payload):
+              req=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
+              with urllib.request.urlopen(req,timeout=180) as r: return json.load(r)
+          ret=post(base,{'items':[{'content':'Synthetic tournament project Orion uses idempotency keys to avoid duplicate reward claims.'}],'async':False})
+          assert ret.get('success'), 'Retain was not successful'
+          result=post(base+'/recall',{'query':'How does Orion prevent duplicate reward claims?'})
+          assert any('idempot' in x.get('text','').lower() for x in result.get('results',[])), 'Expected fact not recalled'
+          print('NATIVE_HINDSIGHT_RETAIN_RECALL_OK')
+          PY
+          command -v npm >/dev/null || { echo NODE_NPM_MISSING; exit 1; }
+          echo INSTALLING_OFFICIAL_CONTROL_PLANE
+          export npm_config_cache="$root/npm-cache"
+          timeout 300 npm install --prefix "$root/ui" --no-audit --no-fund @vectorize-io/hindsight-control-plane
+          printf 'HINDSIGHT_CP_DATAPLANE_API_URL=http://127.0.0.1:18888\n' > "$root/ui.env"
+          sudo -n systemd-run --unit=agent-memory-lab-native-ui --uid=ubuntu --property=WorkingDirectory="$root/ui" --property=EnvironmentFile="$root/ui.env" --property=MemoryMax=450M --property=CPUQuota=50% --setenv=HOME="$HOME" "$(command -v npx)" --no-install @vectorize-io/hindsight-control-plane --hostname 127.0.0.1 --port 19999 --api-url http://127.0.0.1:18888
+          for i in $(seq 1 24); do
+            if curl -fsS --max-time 3 http://127.0.0.1:19999/ >/dev/null; then echo NATIVE_UI_READY; exit 0; fi
+            sleep 5
+          done
+          echo NATIVE_UI_HEALTH_TIMEOUT
+          sudo -n systemctl stop agent-memory-lab-native-ui
+          exit 1
+          REMOTE
+          } | ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'IFS= read -r LAB_KEY; export LAB_KEY; bash -s'
