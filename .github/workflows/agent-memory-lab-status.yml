@@ -1,0 +1,47 @@
+name: Agent Memory Lab - read-only status
+on:
+  push:
+    branches: [lab/agent-memory-isolated]
+    paths: ['.github/workflows/agent-memory-lab-status.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.repository == 'EvieHe/moments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+    steps:
+      - name: Inspect lab status without modifications
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          echo "LAB_IMAGES"
+          sudo -n docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep -i hindsight || true
+          echo "LAB_CONTAINERS"
+          sudo -n docker ps -a --filter label=project=agent-memory-lab --format '{{.Names}} {{.Status}}'
+          echo "ACTIVE_DOCKER_LOAD"
+          ps -eo comm= | grep -c '^docker$' || true
+          echo "HOST_RESOURCES"
+          free -m | head -2
+          df -h / | tail -1
+          echo "LAB_PORTS"
+          for port in 8888 9999; do
+            echo "port=$port"
+            curl -sS -o /dev/null -w 'HTTP=%{http_code}\n' --connect-timeout 2 --max-time 3 "http://127.0.0.1:$port/" || true
+          done
+          REMOTE
