@@ -1,27 +1,3 @@
-# Moments
+# Isolated Mi deployment bridge
 
-A private, beautiful timeline for everyday life — record photos, words, mood and time, and share selected spaces with people you care about.
-
-## MVP
-
-- iOS app built with SwiftUI
-- Timeline and calendar views
-- Create a moment with text, mood, time and photos
-- Personal and shared spaces
-- Tencent CloudBase backend for China-first availability
-
-## Architecture
-
-```text
-iOS / SwiftUI
-    |
-    | HTTPS
-    v
-CloudBase HTTP API / HTTP Functions
-    |-- Auth
-    |-- Database
-    |-- Cloud Storage
-    `-- Shared-space authorization
-```
-
-See `docs/architecture.md` and `docs/mvp.md` for the implementation plan.
+This branch is only a deployment bridge; source of truth remains EvieHe/mi at the pinned commit in the workflow. It must never be merged into Moments. Only the existing repository SSH configuration is referenced, never copied or exported. Remote changes are limited to the dedicated mi-material-studio service, directory and volume. No existing application, domains, router or databases are changed.
