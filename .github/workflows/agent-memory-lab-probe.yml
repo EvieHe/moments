@@ -1,0 +1,52 @@
+name: Agent Memory Lab - isolated capacity probe
+on:
+  push:
+    branches: [lab/agent-memory-isolated]
+    paths: ['.github/workflows/agent-memory-lab-probe.yml']
+permissions:
+  contents: read
+concurrency:
+  group: agent-memory-lab
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.repository == 'EvieHe/moments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+    steps:
+      - name: Read-only host and runtime checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          [[ -n "$SSH_PRIVATE_KEY" && -n "$SSH_KNOWN_HOSTS" ]]
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -eu
+          printf 'cpus='; getconf _NPROCESSORS_ONLN
+          awk '/^(MemTotal|MemAvailable|SwapFree):/ {printf "%s_mib=%d\n",$1,$2/1024}' /proc/meminfo
+          df -Pk "$HOME" | awk 'NR==2 {printf "disk_available_mib=%d\n",$4/1024}'
+          if command -v docker >/dev/null; then
+            sudo -n docker version --format '{{.Server.Version}}' || true
+            printf 'running_containers='; sudo -n docker ps -q | wc -l || true
+            sudo -n docker compose version || true
+          fi
+          for p in 3000 3001 7474 7687 8000 8888 9999 37777; do
+            if ss -H -ltn | awk -v port=":$p" '$4 ~ (port"$") {found=1} END {exit !found}'; then echo port_$p=occupied; else echo port_$p=free; fi
+          done
+          for url in https://registry-1.docker.io/v2/ https://images.hindsight.ai/v2/ https://api.openai.com/v1/models; do
+            printf "upstream_%s=" "$url"; curl --silent --output /dev/null --write-out '%{http_code}\n' --connect-timeout 4 --max-time 8 "$url" || true
+          done
+          echo AGENT_MEMORY_LAB_PROBE_COMPLETE
+          REMOTE
