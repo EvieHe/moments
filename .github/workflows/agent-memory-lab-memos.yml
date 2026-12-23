@@ -1,0 +1,129 @@
+name: Agent Memory Lab - MemOS isolated textual memory comparison
+on:
+  push:
+    branches: [lab/agent-memory-isolated]
+    paths: ['.github/workflows/agent-memory-lab-memos.yml']
+permissions:
+  contents: read
+concurrency:
+  group: agent-memory-lab-memos
+  cancel-in-progress: false
+jobs:
+  install-and-smoke:
+    if: github.repository == 'EvieHe/moments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+      LAB_KEY: ${{ secrets.MEMORY_LAB_SILICONFLOW_API_KEY }}
+    steps:
+      - name: Install MemOS general textual memory with embedded Qdrant and verify extraction plus disk recall
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$LAB_KEY" && "$LAB_KEY" =~ ^[A-Za-z0-9_.-]+$ ]]
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          { printf '%s\n' "$LAB_KEY"; cat <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          # Gate comparison on live Hindsight API/UI and host capacity; no simultaneous large image downloads.
+          curl -fsS --max-time 5 http://127.0.0.1:18888/health >/dev/null
+          curl -fsS --max-time 10 http://127.0.0.1:19999/dashboard >/dev/null
+          echo HINDSIGHT_LIVE_GATE_OK
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 1650000 ]]
+          [[ $(df -Pk "$HOME" | awk 'NR==2 {print $4}') -gt 3000000 ]]
+          lab="$HOME/agent-memory-lab"
+          test -s "$lab/graphiti-native/data/last_verified.json"
+          echo GRAPHITI_VERIFIED_GATE_OK
+          root="$lab/memos-native"
+          mkdir -p "$root/home" "$root/data" "$root/cache"
+          export HOME="$root/home" PIP_CACHE_DIR="$root/cache" PIP_DISABLE_PIP_VERSION_CHECK=1
+          cd "$root"
+          if [[ ! -x "$root/venv/bin/pip" ]]; then
+            python3 -m venv --without-pip "$root/venv"
+            # Reuse the verified pip wheel from the Hindsight lab. No global python changes.
+            wheel="$lab/hindsight-native/pip-25.3-py3-none-any.whl"
+            test -f "$wheel"
+            PYTHONPATH="$wheel" "$root/venv/bin/python" -m pip install --no-index "$wheel"
+          fi
+          if "$root/venv/bin/python" -c 'from importlib.metadata import version; assert version("MemoryOS")=="2.0.33" and version("qdrant-client")=="1.21.0"' >/dev/null 2>&1; then
+            echo REUSING_MEMOS_2_0_33
+          else
+            echo INSTALLING_MEMOS_OSS_2_0_33
+            if ! timeout 420 nice -n 10 "$root/venv/bin/pip" install --index-url https://mirrors.tencentyun.com/pypi/simple --timeout 20 --retries 1 'MemoryOS==2.0.33' 'qdrant-client==1.21.0'; then
+              timeout 420 nice -n 10 "$root/venv/bin/pip" install --index-url https://pypi.org/simple --timeout 20 --retries 1 'MemoryOS==2.0.33' 'qdrant-client==1.21.0'
+            fi
+          fi
+          "$root/venv/bin/pip" check
+          "$root/venv/bin/python" -c 'from importlib.metadata import version; print("MEMOS_VERSION="+version("MemoryOS")); print("QDRANT_CLIENT_VERSION="+version("qdrant-client"))'
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 1650000 ]]
+          cat > "$root/smoke.py" <<'PY'
+          import json, logging, os, pathlib, resource, sys, time, traceback
+          from importlib.metadata import version
+          root=pathlib.Path(__file__).resolve().parent
+          key=sys.stdin.readline().strip()
+          if not key:
+              raise SystemExit("MEMOS_KEY_MISSING")
+          logging.disable(logging.CRITICAL)
+          os.environ["MEMOS_BASE_PATH"]=str(root)
+          os.environ["MEMOS_LOG_LEVEL"]="ERROR"
+          os.environ["MOS_EMBEDDER_TIMEOUT"]="20"
+          mode,user=sys.argv[1:]
+          started=time.monotonic()
+          try:
+              from memos.configs.memory import GeneralTextMemoryConfig
+              from memos.memories.textual.general import GeneralTextMemory
+              base="https://api.siliconflow.cn/v1"
+              config=GeneralTextMemoryConfig(
+                  extractor_llm={"backend":"openai","config":{"model_name_or_path":"Qwen/Qwen2.5-7B-Instruct","api_key":key,"api_base":base,"temperature":0.0,"remove_think_prefix":True,"max_tokens":4096}},
+                  vector_db={"backend":"qdrant","config":{"collection_name":user.replace("-","_"),"path":str(root/"data"/"qdrant"),"vector_dimension":1024,"distance_metric":"cosine"}},
+                  embedder={"backend":"universal_api","config":{"provider":"openai","api_key":key,"base_url":base,"model_name_or_path":"BAAI/bge-m3","max_tokens":None}},
+              )
+              memory=GeneralTextMemory(config)
+              if mode=="retain":
+                  rows=memory.extract([{"role":"user","content":"I maintain the synthetic tournament project Orion. I use idempotency keys to prevent duplicate reward claims."}])
+                  assert any("idempoten" in x.memory.lower() for x in rows), "expected extracted fact missing"
+                  memory.add(rows)
+                  print("MEMOS_REAL_EXTRACTION_OK group="+user+" count="+str(len(rows)),flush=True)
+              elif mode=="recall":
+                  rows=memory.search("How does Orion prevent duplicate reward claims?",top_k=5)
+                  assert any("idempoten" in x.memory.lower() for x in rows), "expected recalled fact missing"
+                  proof={"version":version("MemoryOS"),"backend":"GeneralTextMemory + embedded Qdrant","group":user,"result_count":len(rows),"persistent_recall":True,"elapsed_seconds":round(time.monotonic()-started,2),"peak_rss_mib":round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1)}
+                  (root/"data"/"last_verified.json").write_text(json.dumps(proof,indent=2)+"\n")
+                  print("MEMOS_PERSISTENT_RECALL_OK "+json.dumps(proof),flush=True)
+              else:
+                  raise ValueError("invalid smoke mode")
+              print("MEMOS_PHASE="+mode+" seconds="+str(round(time.monotonic()-started,2))+" peak_rss_mib="+str(round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1)),flush=True)
+          except Exception as e:
+              print("MEMOS_SMOKE_FAILURE phase="+mode+" type="+type(e).__name__+" http_status="+str(getattr(e,"status_code",None)),flush=True)
+              if isinstance(e,AssertionError):
+                  print("MEMOS_ASSERT="+str(e),flush=True)
+              if isinstance(e,ModuleNotFoundError):
+                  print("MEMOS_MISSING_MODULE="+str(e.name),flush=True)
+              for f in traceback.extract_tb(e.__traceback__)[-5:]:
+                  print("MEMOS_FRAME="+pathlib.Path(f.filename).name+":"+str(f.lineno)+":"+f.name,flush=True)
+              raise SystemExit(1)
+          PY
+          user="memory-lab-synthetic-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
+          # Two independent processes with bounded resources. The second must retrieve from disk.
+          for mode in retain recall; do
+            printf '%s\n' "$LAB_KEY" | sudo -n systemd-run --collect --wait --pipe --unit="agent-memory-lab-memos-$mode" --uid=ubuntu --property=WorkingDirectory="$root" --property=MemoryMax=900M --property=CPUQuota=75% --property=RuntimeMaxSec=360 --setenv=HOME="$HOME" --setenv=MEMOS_LOG_LEVEL=ERROR --setenv=HF_HUB_OFFLINE=1 --setenv=TRANSFORMERS_OFFLINE=1 --setenv=OPENBLAS_NUM_THREADS=1 --setenv=OMP_NUM_THREADS=1 "$root/venv/bin/python" "$root/smoke.py" "$mode" "$user"
+          done
+          unset LAB_KEY
+          test -s "$root/data/last_verified.json"
+          curl -fsS --max-time 5 http://127.0.0.1:18888/health >/dev/null
+          curl -fsS --max-time 10 http://127.0.0.1:19999/dashboard >/dev/null
+          echo HINDSIGHT_STILL_LIVE_AFTER_MEMOS
+          free -m | sed -n '1,2p'
+          REMOTE
+          } | ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'IFS= read -r LAB_KEY; export LAB_KEY; bash -s'
