@@ -1,0 +1,129 @@
+name: Agent Memory Lab - Mem0 isolated OSS comparison
+on:
+  push:
+    branches: [lab/agent-memory-isolated]
+    paths: ['.github/workflows/agent-memory-lab-mem0.yml']
+permissions:
+  contents: read
+concurrency:
+  group: agent-memory-lab-mem0
+  cancel-in-progress: false
+jobs:
+  install-and-smoke:
+    if: github.repository == 'EvieHe/moments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+      LAB_KEY: ${{ secrets.MEMORY_LAB_SILICONFLOW_API_KEY }}
+    steps:
+      - name: Install Mem0 OSS with persistent embedded Qdrant and validate fresh-process recall
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$LAB_KEY" && "$LAB_KEY" =~ ^[A-Za-z0-9_.-]+$ ]]
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          { printf '%s\n' "$LAB_KEY"; cat <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          # Gate comparison on live Hindsight API/UI and host capacity; no simultaneous large image downloads.
+          curl -fsS --max-time 5 http://127.0.0.1:18888/health >/dev/null
+          curl -fsS --max-time 10 http://127.0.0.1:19999/dashboard >/dev/null
+          echo HINDSIGHT_LIVE_GATE_OK
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 1650000 ]]
+          [[ $(df -Pk "$HOME" | awk 'NR==2 {print $4}') -gt 3000000 ]]
+          lab="$HOME/agent-memory-lab"
+          root="$lab/mem0-native"
+          mkdir -p "$root/home" "$root/data" "$root/cache"
+          export HOME="$root/home" PIP_CACHE_DIR="$root/cache" PIP_DISABLE_PIP_VERSION_CHECK=1
+          cd "$root"
+          if [[ ! -x "$root/venv/bin/pip" ]]; then
+            python3 -m venv --without-pip "$root/venv"
+            # Reuse the verified pip wheel from the Hindsight lab. No global python changes.
+            wheel="$lab/hindsight-native/pip-25.3-py3-none-any.whl"
+            test -f "$wheel"
+            PYTHONPATH="$wheel" "$root/venv/bin/python" -m pip install --no-index "$wheel"
+          fi
+          if "$root/venv/bin/python" -c 'from importlib.metadata import version; assert version("mem0ai")=="2.2.1"' >/dev/null 2>&1; then
+            echo REUSING_MEM0_2_2_1
+          else
+            echo INSTALLING_MEM0_OSS_2_2_1
+            if ! timeout 420 nice -n 10 "$root/venv/bin/pip" install --index-url https://mirrors.tencentyun.com/pypi/simple --timeout 20 --retries 1 'mem0ai==2.2.1'; then
+              timeout 420 nice -n 10 "$root/venv/bin/pip" install --index-url https://pypi.org/simple --timeout 20 --retries 1 'mem0ai==2.2.1'
+            fi
+          fi
+          "$root/venv/bin/pip" check
+          "$root/venv/bin/python" -c 'from importlib.metadata import version; print("MEM0_VERSION="+version("mem0ai")); print("QDRANT_CLIENT_VERSION="+version("qdrant-client"))'
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 1650000 ]]
+          cat > "$root/smoke.py" <<'PY'
+          import json, logging, os, pathlib, resource, sys, time, traceback
+          from importlib.metadata import version
+          root = pathlib.Path(__file__).resolve().parent
+          key = sys.stdin.readline().strip()
+          if not key:
+              raise SystemExit("MEM0_KEY_MISSING")
+          logging.disable(logging.CRITICAL)
+          # Disable telemetry before importing Mem0.
+          os.environ["MEM0_TELEMETRY"] = "false"
+          os.environ["MEM0_DIR"] = str(root / "data")
+          os.environ.pop("OPENROUTER_API_KEY", None)
+          from mem0 import Memory
+          mode, user = sys.argv[1:]
+          base = "https://api.siliconflow.cn/v1"
+          cfg = {
+              "llm": {"provider":"openai", "config":{"model":"Qwen/Qwen2.5-7B-Instruct","api_key":key,"openai_base_url":base,"temperature":0.0,"max_tokens":1500}},
+              "embedder": {"provider":"openai", "config":{"model":"BAAI/bge-m3","api_key":key,"openai_base_url":base}},
+              "vector_store": {"provider":"qdrant","config":{"collection_name":"memory_lab_synthetic","path":str(root/"data"/"qdrant"),"embedding_model_dims":1024,"on_disk":True}},
+              "history_db_path":str(root/"data"/"history.db"),
+          }
+          started=time.monotonic()
+          try:
+              memory=Memory.from_config(cfg)
+              if mode=="retain":
+                  messages=[{"role":"user","content":"I maintain the synthetic tournament project Orion. I use idempotency keys to prevent duplicate reward claims."}]
+                  result=memory.add(messages, user_id=user, infer=True)
+                  rows=result.get("results",[]) if isinstance(result,dict) else result
+                  assert any("idempoten" in str(x.get("memory","")).lower() for x in rows), "expected extracted idempotency fact missing"
+                  print("MEM0_REAL_EXTRACTION_OK user="+user+" count="+str(len(rows)), flush=True)
+              elif mode=="recall":
+                  result=memory.search("How does Orion prevent duplicate reward claims?", filters={"user_id":user}, top_k=5)
+                  rows=result.get("results",[]) if isinstance(result,dict) else result
+                  assert any("idempoten" in str(x.get("memory","")).lower() for x in rows), "expected recalled fact missing"
+                  proof={"version":version("mem0ai"),"user":user,"result_count":len(rows),"persistent_recall":True,"elapsed_seconds":round(time.monotonic()-started,2),"peak_rss_mib":round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1)}
+                  (root/"data"/"last_verified.json").write_text(json.dumps(proof,indent=2)+"\n")
+                  print("MEM0_PERSISTENT_RECALL_OK "+json.dumps(proof), flush=True)
+              else:
+                  raise ValueError("invalid smoke mode")
+              print("MEM0_PHASE="+mode+" seconds="+str(round(time.monotonic()-started,2))+" peak_rss_mib="+str(round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1)),flush=True)
+          except Exception as e:
+              # Never dump raw errors/configs or model request bodies into Actions logs.
+              print("MEM0_SMOKE_FAILURE phase="+mode+" type="+type(e).__name__+" http_status="+str(getattr(e,"status_code",None)),flush=True)
+              if isinstance(e,AssertionError):
+                  print("MEM0_ASSERT="+str(e),flush=True)
+              for f in traceback.extract_tb(e.__traceback__)[-4:]:
+                  print("MEM0_FRAME="+pathlib.Path(f.filename).name+":"+str(f.lineno)+":"+f.name,flush=True)
+              raise SystemExit(1)
+          PY
+          user="memory-lab-synthetic-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
+          # Two independent processes with bounded resources. The second must retrieve from disk.
+          for mode in retain recall; do
+            printf '%s\n' "$LAB_KEY" | sudo -n systemd-run --collect --wait --pipe --unit="agent-memory-lab-mem0-$mode" --uid=ubuntu --property=WorkingDirectory="$root" --property=MemoryMax=750M --property=CPUQuota=75% --property=RuntimeMaxSec=240 --setenv=HOME="$HOME" --setenv=MEM0_TELEMETRY=false --setenv=OPENBLAS_NUM_THREADS=1 --setenv=OMP_NUM_THREADS=1 "$root/venv/bin/python" "$root/smoke.py" "$mode" "$user"
+          done
+          unset LAB_KEY
+          test -s "$root/data/last_verified.json"
+          curl -fsS --max-time 5 http://127.0.0.1:18888/health >/dev/null
+          curl -fsS --max-time 10 http://127.0.0.1:19999/dashboard >/dev/null
+          echo HINDSIGHT_STILL_LIVE_AFTER_MEM0
+          free -m | sed -n '1,2p'
+          REMOTE
+          } | ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'IFS= read -r LAB_KEY; export LAB_KEY; bash -s'
