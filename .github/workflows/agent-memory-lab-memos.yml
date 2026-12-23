@@ -12,7 +12,7 @@ jobs:
   install-and-smoke:
     if: github.repository == 'EvieHe/moments'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
       SSH_USER: ${{ vars.TENCENT_SSH_USER }}
@@ -60,9 +60,13 @@ jobs:
             echo REUSING_MEMOS_2_0_33
           else
             echo INSTALLING_MEMOS_OSS_2_0_33
-            if ! timeout 420 nice -n 10 "$root/venv/bin/pip" install --index-url https://mirrors.tencentyun.com/pypi/simple --timeout 20 --retries 1 'MemoryOS==2.0.33' 'qdrant-client==1.21.0'; then
-              timeout 420 nice -n 10 "$root/venv/bin/pip" install --index-url https://pypi.org/simple --timeout 20 --retries 1 'MemoryOS==2.0.33' 'qdrant-client==1.21.0'
-            fi
+            # The mirror returned 451; official PyPI resolved real package metadata but the 420s limit expired.
+            # Keep previous downloads and copy reusable cached wheels/metadata only from other isolated lab directories.
+            for other in "$lab/mem0-native/cache" "$lab/graphiti-native/cache"; do
+              if [[ -d "$other" ]]; then cp -an "$other/." "$root/cache/" || true; fi
+            done
+            # Use only binary wheels; avoid source builds and local models on the production host.
+            timeout 1020 nice -n 10 "$root/venv/bin/pip" install --index-url https://pypi.org/simple --timeout 30 --retries 1 --only-binary=:all: 'MemoryOS==2.0.33' 'qdrant-client==1.21.0'
           fi
           "$root/venv/bin/pip" check
           "$root/venv/bin/python" -c 'from importlib.metadata import version; print("MEMOS_VERSION="+version("MemoryOS")); print("QDRANT_CLIENT_VERSION="+version("qdrant-client"))'
