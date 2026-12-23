@@ -1,0 +1,46 @@
+name: Agent Memory Lab - transfer Hindsight image
+on:
+  push:
+    branches: [lab/agent-memory-isolated]
+    paths: ['.github/workflows/agent-memory-lab-transfer.yml']
+permissions:
+  contents: read
+concurrency:
+  group: agent-memory-lab
+  cancel-in-progress: false
+jobs:
+  transfer:
+    if: github.repository == 'EvieHe/moments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Pull official image and record digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/amd64 images.hindsight.ai/hindsight:latest
+          docker image inspect --format '{{index .RepoDigests 0}} size={{.Size}}' images.hindsight.ai/hindsight:latest
+      - name: Transfer image over the verified SSH connection
+        shell: bash
+        env:
+          SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+          SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          opts=(-i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15)
+          ssh "${opts[@]}" "$SSH_USER@$SSH_HOST" 'test "$(df -Pk "$HOME" | awk "NR==2 {print \$4}")" -gt 10485760'
+          docker save images.hindsight.ai/hindsight:latest | gzip -1 | ssh "${opts[@]}" "$SSH_USER@$SSH_HOST" 'sudo -n docker load'
+          local_id=$(docker image inspect --format '{{.Id}}' images.hindsight.ai/hindsight:latest)
+          remote_id=$(ssh "${opts[@]}" "$SSH_USER@$SSH_HOST" "sudo -n docker image inspect --format '{{.Id}}' images.hindsight.ai/hindsight:latest")
+          [[ "$local_id" == "$remote_id" ]]
+          echo AGENT_MEMORY_LAB_HINDSIGHT_IMAGE_VERIFIED
