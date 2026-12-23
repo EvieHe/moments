@@ -12,7 +12,7 @@ jobs:
   validate-and-deploy:
     if: github.repository == 'EvieHe/moments'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
       SSH_USER: ${{ vars.TENCENT_SSH_USER }}
@@ -34,6 +34,31 @@ jobs:
           unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
           ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
           ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          # Provision a user-owned Node runtime only if the lab has none; never apt install.
+          sshlab() {
+            ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$SSH_USER@$SSH_HOST" "$@"
+          }
+          node_version=v22.22.3
+          arch=$(sshlab 'uname -m')
+          case "$arch" in x86_64) node_arch=x64;; aarch64) node_arch=arm64;; *) echo "Unsupported host architecture: $arch"; exit 1;; esac
+          node_dist="node-$node_version-linux-$node_arch"
+          node_archive="$node_dist.tar.xz"
+          if sshlab "test -x \"\$HOME/agent-memory-lab/hindsight-native/$node_dist/bin/node\" && test -x \"\$HOME/agent-memory-lab/hindsight-native/$node_dist/bin/npm\""; then
+            echo REUSING_ISOLATED_NODE
+          else
+            echo STAGING_OFFICIAL_NODE_RUNTIME
+            curl -fsS --connect-timeout 15 --max-time 60 "https://nodejs.org/dist/$node_version/SHASUMS256.txt" -o "$work/SHASUMS256.txt"
+            expected=$(awk -v file="$node_archive" '$2 == file {print $1}' "$work/SHASUMS256.txt")
+            [[ "$expected" =~ ^[a-f0-9]{64}$ ]]
+            if ! sshlab "cd \"\$HOME/agent-memory-lab/hindsight-native\" && printf '%s  %s\\n' '$expected' '$node_archive' | sha256sum -c --status"; then
+              curl -fsS --connect-timeout 15 --max-time 180 "https://nodejs.org/dist/$node_version/$node_archive" -o "$work/$node_archive"
+              (cd "$work"; printf '%s  %s\n' "$expected" "$node_archive" | sha256sum -c)
+              # Only this small verified archive crosses SSH; no container image pull.
+              timeout 480 ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$SSH_USER@$SSH_HOST" "set -e; umask 077; mkdir -p \"\$HOME/agent-memory-lab/hindsight-native\"; cd \"\$HOME/agent-memory-lab/hindsight-native\"; cat > '$node_archive.part' && mv '$node_archive.part' '$node_archive'" < "$work/$node_archive"
+            fi
+            sshlab "set -e; umask 077; cd \"\$HOME/agent-memory-lab/hindsight-native\"; printf '%s  %s\\n' '$expected' '$node_archive' | sha256sum -c; tar -xJf '$node_archive' --no-same-owner; test -x '$node_dist/bin/node'; test -x '$node_dist/bin/npm'"
+            echo NODE_RUNTIME_ARCHIVE_VERIFIED
+          fi
           { printf '%s\n' "$LAB_KEY"; cat <<'REMOTE'
           set -euo pipefail
           umask 077
@@ -82,6 +107,32 @@ jobs:
             if ss -H -ltn | awk -v port=":$p" '$4 ~ (port"$") {found=1} END {exit !found}'; then echo "Occupied port $p"; exit 1; fi
           done
           if sudo -n docker ps --filter name=agent-memory-lab-hindsight --format '{{.Names}}' | grep -Fx agent-memory-lab-hindsight; then echo 'Docker Hindsight already running; refusing parallel deployment without verification'; exit 1; fi
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 2100000 ]]
+          case "$(uname -m)" in x86_64) node_arch=x64;; aarch64) node_arch=arm64;; *) exit 1;; esac
+          export PATH="$root/node-v22.22.3-linux-$node_arch/bin:$PATH"
+          node --version
+          npm --version
+          # Keep the npm cache and package files inside the lab; no global package changes.
+          export npm_config_cache="$root/npm-cache"
+          export npm_config_userconfig="$root/npmrc"
+          export npm_config_fetch_retries=1
+          export npm_config_fetch_timeout=30000
+          export npm_config_maxsockets=4
+          if [[ -x "$root/ui/node_modules/.bin/hindsight-control-plane" ]]; then
+            echo REUSING_INSTALLED_CONTROL_PLANE
+          else
+            echo INSTALLING_OFFICIAL_CONTROL_PLANE
+            registry=https://mirrors.tencentyun.com/npm/
+            if ! ui_version=$(timeout 45 npm view @vectorize-io/hindsight-control-plane@1.4.1 version --registry "$registry" 2>/dev/null); then
+              registry=https://registry.npmjs.org/
+              ui_version=$(timeout 45 npm view @vectorize-io/hindsight-control-plane@1.4.1 version --registry "$registry")
+            fi
+            [[ "$ui_version" == 1.4.1 ]]
+            echo "CONTROL_PLANE_TARGET_VERSION=$ui_version"
+            timeout 420 nice -n 10 env NODE_OPTIONS=--max-old-space-size=768 npm install --prefix "$root/ui" --registry "$registry" --no-audit --no-fund --prefer-offline "@vectorize-io/hindsight-control-plane@$ui_version"
+          fi
+          test -x "$root/ui/node_modules/.bin/hindsight-control-plane"
+          node -p '"CONTROL_PLANE_VERSION="+require("./ui/node_modules/@vectorize-io/hindsight-control-plane/package.json").version'
           [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 2100000 ]]
           {
             printf 'HINDSIGHT_API_LLM_API_KEY=%s\n' "$LAB_KEY"
@@ -136,16 +187,8 @@ jobs:
           assert any('idempot' in x.get('text','').lower() for x in result.get('results',[])), 'Expected fact not recalled'
           print('NATIVE_HINDSIGHT_RETAIN_RECALL_OK bank='+bank+' result_count='+str(len(result.get('results',[]))))
           PY
-          command -v npm >/dev/null || { echo NODE_NPM_MISSING; exit 1; }
-          echo INSTALLING_OFFICIAL_CONTROL_PLANE
-          export npm_config_cache="$root/npm-cache"
-          if [[ -x "$root/ui/node_modules/.bin/hindsight-control-plane" ]]; then
-            echo REUSING_INSTALLED_CONTROL_PLANE
-          else
-            timeout 300 npm install --prefix "$root/ui" --no-audit --no-fund @vectorize-io/hindsight-control-plane
-          fi
           printf 'HINDSIGHT_CP_DATAPLANE_API_URL=http://127.0.0.1:18888\n' > "$root/ui.env"
-          sudo -n systemd-run --unit=agent-memory-lab-native-ui --uid=ubuntu --property=WorkingDirectory="$root/ui" --property=EnvironmentFile="$root/ui.env" --property=MemoryMax=450M --property=CPUQuota=50% --setenv=HOME="$HOME" "$(command -v npx)" --no-install @vectorize-io/hindsight-control-plane --hostname 127.0.0.1 --port 19999 --api-url http://127.0.0.1:18888
+          sudo -n systemd-run --unit=agent-memory-lab-native-ui --uid=ubuntu --property=WorkingDirectory="$root/ui" --property=EnvironmentFile="$root/ui.env" --property=MemoryMax=450M --property=CPUQuota=50% --setenv=HOME="$HOME" --setenv=PATH="$PATH" "$root/ui/node_modules/.bin/hindsight-control-plane" --hostname 127.0.0.1 --port 19999 --api-url http://127.0.0.1:18888
           ui_started=yes
           for i in $(seq 1 24); do
             if [[ "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:19999/ 2>/dev/null || true)" == 200 ]]; then echo NATIVE_UI_HTTP=200; exit 0; fi
