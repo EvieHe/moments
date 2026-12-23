@@ -1,0 +1,121 @@
+name: Agent Memory Lab - SiliconFlow and Hindsight
+on:
+  push:
+    branches: [lab/agent-memory-isolated]
+    paths: ['.github/workflows/agent-memory-lab-siliconflow.yml']
+permissions:
+  contents: read
+concurrency:
+  group: agent-memory-lab
+  cancel-in-progress: false
+jobs:
+  validate-and-deploy:
+    if: github.repository == 'EvieHe/moments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+      LAB_KEY: ${{ secrets.MEMORY_LAB_SILICONFLOW_API_KEY }}
+    steps:
+      - name: Validate free models and start isolated Hindsight
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$LAB_KEY" ]]; then echo 'MEMORY_LAB_SILICONFLOW_API_KEY is not configured'; exit 1; fi
+          [[ "$LAB_KEY" =~ ^[A-Za-z0-9_.-]+$ ]]
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          { printf '%s\n' "$LAB_KEY"; cat <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          export LAB_KEY
+          python3 - <<'PY'
+          import json, os, urllib.request
+          def post(path, data):
+              req=urllib.request.Request("https://api.siliconflow.cn/v1/"+path, data=json.dumps(data).encode(), headers={"Authorization":"Bearer "+os.environ["LAB_KEY"],"Content-Type":"application/json"})
+              try:
+                  with urllib.request.urlopen(req,timeout=60) as response: return json.load(response)
+              except urllib.error.HTTPError as exc:
+                  raise SystemExit("SiliconFlow "+path+" HTTP "+str(exc.code))
+          chat=post("chat/completions",{"model":"Qwen/Qwen2.5-7B-Instruct","messages":[{"role":"user","content":"Return JSON object with the key fact and value alpha."}],"response_format":{"type":"json_object"},"max_tokens":128})
+          assert json.loads(chat["choices"][0]["message"]["content"])["fact"]=="alpha"
+          print("FREE_LLM_JSON_OK")
+          emb=post("embeddings",{"model":"BAAI/bge-m3","input":"Synthetic memory lab semantic retrieval."})
+          assert len(emb["data"][0]["embedding"])==1024
+          print("FREE_EMBEDDING_OK dimensions=1024")
+          rr=post("rerank",{"model":"BAAI/bge-reranker-v2-m3","query":"Which color?","documents":["The color is blue.","The date is Monday."],"top_n":2})
+          assert len(rr["results"])==2
+          print("FREE_RERANKER_OK")
+          PY
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 2350000 ]]
+          image=images.hindsight.ai/hindsight:latest
+          sudo -n docker image inspect "$image" >/dev/null
+          name=agent-memory-lab-hindsight
+          if sudo -n docker container inspect "$name" >/dev/null 2>&1; then
+            echo 'Lab container already exists; refusing to overwrite it automatically'; exit 1
+          fi
+          for p in 8888 9999; do
+            if ss -H -ltn | awk -v port=":$p" '$4 ~ (port"$") {found=1} END {exit !found}'; then echo "Occupied port $p"; exit 1; fi
+          done
+          envfile=$(mktemp); created=no
+          cleanup() {
+            rm -f "$envfile"
+            if [[ "$created" == yes ]]; then sudo -n docker stop "$name" >/dev/null 2>&1 || true; fi
+          }
+          trap cleanup EXIT
+          {
+            printf 'HINDSIGHT_API_LLM_API_KEY=%s\n' "$LAB_KEY"
+            printf 'HINDSIGHT_API_EMBEDDINGS_OPENAI_API_KEY=%s\n' "$LAB_KEY"
+            cat <<'ENV'
+          HINDSIGHT_API_LLM_PROVIDER=openai
+          HINDSIGHT_API_LLM_BASE_URL=https://api.siliconflow.cn/v1
+          HINDSIGHT_API_LLM_MODEL=Qwen/Qwen2.5-7B-Instruct
+          HINDSIGHT_API_LLM_STRICT_SCHEMA=false
+          HINDSIGHT_API_LLM_OPENAI_COMPATIBLE_JSON_MODE=true
+          HINDSIGHT_API_LLM_OPENAI_COMPATIBLE_ENFORCE_SCHEMA=false
+          HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS=4096
+          HINDSIGHT_API_EMBEDDINGS_PROVIDER=openai
+          HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL=https://api.siliconflow.cn/v1
+          HINDSIGHT_API_EMBEDDINGS_OPENAI_MODEL=BAAI/bge-m3
+          HINDSIGHT_API_RERANKER_PROVIDER=rrf
+          HINDSIGHT_API_WORKER_ID=agent-memory-lab-hindsight
+          ENV
+          } > "$envfile"
+          unset LAB_KEY
+          sudo -n docker run -d --name "$name" --label project=agent-memory-lab --restart=no --memory=1900m --cpus=1.4 --shm-size=1g --env-file "$envfile" -p 127.0.0.1:8888:8888 -p 127.0.0.1:9999:9999 -v agent-memory-lab-hindsight-data:/home/hindsight/.pg0 "$image" >/dev/null
+          created=yes
+          ready=no
+          for i in $(seq 1 36); do
+            if curl -fsS --max-time 3 http://127.0.0.1:8888/health >/dev/null && curl -fsS --max-time 5 http://127.0.0.1:9999/ >/dev/null; then ready=yes; break; fi
+            if [[ $(sudo -n docker inspect --format '{{.State.Running}}' "$name") != true ]]; then echo 'Hindsight stopped unexpectedly'; exit 1; fi
+            sleep 5
+          done
+          [[ "$ready" == yes ]]
+          echo HINDSIGHT_API_AND_UI_READY
+          python3 - <<'PY'
+          import json, urllib.request
+          base='http://127.0.0.1:8888/v1/default/banks/memory-lab-synthetic/memories'
+          def post(url, payload):
+              req=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=180) as r: return json.load(r)
+          ret=post(base,{"items":[{"content":"Synthetic tournament project: the reward claim API requires an idempotency key to prevent duplicate rewards. The mock feature name is Orion."}],"async":False})
+          assert ret.get("success")
+          result=post(base+"/recall",{"query":"How does the Orion tournament reward claim avoid duplicate rewards?"})
+          texts=[x.get("text","") for x in result.get("results",[])]
+          assert any("idempot" in t.lower() for t in texts), "Expected memory not recalled"
+          print("HINDSIGHT_RETAIN_RECALL_OK")
+          PY
+          created=no
+          sudo -n docker update --restart unless-stopped "$name" >/dev/null
+          echo AGENT_MEMORY_LAB_HINDSIGHT_VERIFIED_LOOPBACK
+          REMOTE
+          } | ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'IFS= read -r LAB_KEY; export LAB_KEY; bash -s'
