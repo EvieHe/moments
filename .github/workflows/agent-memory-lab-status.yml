@@ -57,14 +57,35 @@ jobs:
             done
             if [[ -x "$dir/ui/node_modules/.bin/hindsight-control-plane" ]]; then echo NATIVE_UI_EXECUTABLE_PRESENT; fi
             ps -eo comm= | awk '$1 ~ /^(node|npm|tar|xz)$/ {n[$1]++} END {for (k in n) print "PROCESS_COUNT",k,n[k]}'
-            sudo -n systemctl show agent-memory-lab-native-api agent-memory-lab-native-ui -p Id -p ActiveState -p Result --no-pager || true
+            sudo -n systemctl show agent-memory-lab-native-api agent-memory-lab-native-ui agent-memory-lab-native-ui-verified -p Id -p ActiveState -p Result --no-pager || true
           fi
+          echo NATIVE_EXACT_ENDPOINTS
+          for route in 18888/health 19999/dashboard 19999/api/health; do
+            printf 'HOST_LOCAL %s ' "$route"
+            curl -sS --max-time 8 -o /dev/null -w 'HTTP=%{http_code}\n' "http://127.0.0.1:$route" 2>/dev/null || true
+          done
+          curl -fsS --max-time 8 http://127.0.0.1:19999/api/health | python3 -c 'import json,sys; d=json.load(sys.stdin); print("CONTROL_PLANE_DATAPLANE="+str(d.get("dataplane",{}).get("status")))' || true
+          echo SSHD_FORWARD_POLICY
+          sudo -n /usr/sbin/sshd -T 2>/dev/null | awk '$1 ~ /^(allowtcpforwarding|disableforwarding|permitopen)$/ {print}' || true
           REMOTE
           echo SSH_FORWARD_READ_ONLY_CHECK
           ssh_args=(-i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10)
-          ssh "${ssh_args[@]}" -M -S "$work/tunnel" -fN -o ExitOnForwardFailure=yes -L 127.0.0.1:28888:127.0.0.1:18888 -L 127.0.0.1:29999:127.0.0.1:19999 "$SSH_USER@$SSH_HOST"
-          trap 'ssh "${ssh_args[@]}" -S "$work/tunnel" -O exit "$SSH_USER@$SSH_HOST" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
-          for url in http://127.0.0.1:28888/health http://127.0.0.1:29999/; do
-            printf '%s ' "$url"
-            curl -sS --max-time 5 -o /dev/null -w 'HTTP=%{http_code}\n' "$url" 2>/dev/null || true
+          # Keep SSH in the foreground of its own background process and collect
+          # only classified forwarding diagnostics, not authentication details.
+          ssh "${ssh_args[@]}" -v -M -S "$work/tunnel" -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18888:127.0.0.1:18888 -L 127.0.0.1:19999:127.0.0.1:19999 "$SSH_USER@$SSH_HOST" >"$work/tunnel.out" 2>"$work/tunnel.err" &
+          tunnel_pid=$!
+          trap 'kill "$tunnel_pid" 2>/dev/null || true; wait "$tunnel_pid" 2>/dev/null || true; rm -rf "$work"' EXIT
+          for i in $(seq 1 10); do
+            if ssh "${ssh_args[@]}" -S "$work/tunnel" -O check "$SSH_USER@$SSH_HOST" >/dev/null 2>&1; then echo SSH_CONTROL_ALIVE; break; fi
+            sleep 1
           done
+          for route in 18888/health 19999/dashboard 19999/api/health; do
+            printf 'SSH_TUNNEL %s ' "$route"
+            curl -sS --max-time 10 -o /dev/null -w 'HTTP=%{http_code}\n' "http://127.0.0.1:$route" 2>/dev/null || true
+          done
+          sleep 1
+          python3 - "$work/tunnel.err" <<'PY'
+          import pathlib,sys
+          x=pathlib.Path(sys.argv[1]).read_text().lower()
+          print("SSH_FORWARD_DIAGNOSTIC administrative_denied="+str("administratively prohibited" in x or "forwarding disabled" in x)+" connection_refused="+str("connection refused" in x)+" open_failed="+str("open failed" in x)+" local_bind_failed="+str("address already in use" in x)+" reset="+str("connection reset" in x))
+          PY
