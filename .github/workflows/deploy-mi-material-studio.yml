@@ -1,7 +1,8 @@
-name: Deploy Mi session authentication
+name: Deploy Mi screenshot workspace
 on:
   push:
     branches: [ops/mi-material-studio]
+    paths: ['.github/workflows/deploy-mi-material-studio.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,14 +20,17 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 6cc1d6f195a14d149dd19942a4bf525addb1144b
+          ref: b29aaa6f62f03cad8c3d7bc8a8116d970d0653cb
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '6cc1d6f195a14d149dd19942a4bf525addb1144b'
+        run: test "$(git rev-parse HEAD)" = 'b29aaa6f62f03cad8c3d7bc8a8116d970d0653cb'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
           python3 test_auth.py
+          python3 -m pip install --disable-pip-version-check playwright==1.51.0
+          if ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null; then python3 -m playwright install chromium; fi
+          python3 ui_test.py
           python3 - <<'PY'
           import json
           from pathlib import Path
@@ -49,10 +53,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 6cc1d6f195a14d149dd19942a4bf525addb1144b
+          ref: b29aaa6f62f03cad8c3d7bc8a8116d970d0653cb
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '6cc1d6f195a14d149dd19942a4bf525addb1144b'
+        run: test "$(git rev-parse HEAD)" = 'b29aaa6f62f03cad8c3d7bc8a8116d970d0653cb'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -138,10 +142,11 @@ jobs:
               payload=c.execute('SELECT payload FROM storage WHERE id=1').fetchone()[0]
               assert hashlib.sha256(payload.encode()).hexdigest()==(pathlib.Path(sys.argv[1])/'payload.sha').read_text()
               assert c.execute('SELECT count(*) FROM mi_auth').fetchone()[0]==1
+              c.execute('SELECT count(*) FROM mi_images').fetchone()
           print('MI_EXISTING_MATERIAL_PAYLOAD_UNCHANGED')
           PY
           python3 - "$(systemctl show "$unit" -p MainPID --value)" <<'PY'
-          import socket,urllib.request,urllib.error,json,sys,pathlib
+          import socket,urllib.request,urllib.error,json,sys,pathlib,sqlite3,hashlib,hmac
           domain='mi.eviehe.cn'
           base='https://'+domain
           old=socket.getaddrinfo
@@ -158,6 +163,12 @@ jobs:
               with r:return r.code,r.read(),r.headers
           root=req('/');assert root[0]==200 and b'id="login"' in root[1]
           assert req('/api/items')[0]==401
+          with sqlite3.connect('file:/var/lib/mi-material-studio/mi.sqlite3?mode=ro',uri=True) as c:
+              salt,verifier=c.execute('SELECT salt,verifier FROM mi_auth WHERE id=1').fetchone()
+          legacy_matches=hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',env.get(b'MI_PASSWORD',b''),salt,600000),verifier)
+          if not legacy_matches:
+              print('MI_CURRENT_PASSWORD_PRESERVED_NO_BOOTSTRAP_LOGIN')
+              sys.exit(0)
           result=req('/api/auth/login',{'username':env.get(b'MI_USER',b'mi').decode(),'password':env[b'MI_PASSWORD'].decode(),'remember':True})
           assert result[0]==200
           header=result[2]['Set-Cookie'];assert all(x in header for x in ('Secure','HttpOnly','SameSite=Strict','Max-Age=2592000'))
@@ -165,6 +176,10 @@ jobs:
           try:
               must=json.loads(result[1])['mustChange']
               assert req('/api/items',cookie=cookie)[0]==(403 if must else 200)
+              if not must:
+                  catalog=req('/api/catalog?limit=5',cookie=cookie);assert catalog[0]==200
+                  rows=json.loads(catalog[1])['items'];assert all('image' not in row for row in rows)
+                  print('MI_LIVE_COMPACT_CATALOG_OK')
               print('MI_LIVE_LOGIN_OK_PASSWORD_CHANGE_REQUIRED' if must else 'MI_LIVE_LOGIN_AND_DATA_READ_OK')
           finally:
               assert req('/api/auth/logout',{},cookie)[0]==200
