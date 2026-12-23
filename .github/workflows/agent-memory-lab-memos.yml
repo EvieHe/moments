@@ -11,8 +11,8 @@ concurrency:
 jobs:
   install-and-smoke:
     if: github.repository == 'EvieHe/moments'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
     env:
       SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
       SSH_USER: ${{ vars.TENCENT_SSH_USER }}
@@ -33,6 +33,87 @@ jobs:
           unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
           ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
           ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          # Resolve on the hosted runner rather than repeatedly resolving over the server's slow PyPI link.
+          # Ubuntu 24.04/Python 3.12 x86_64 match the existing isolated server venv.
+          sshlab() {
+            ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$SSH_USER@$SSH_HOST" "$@"
+          }
+          sshlab 'set -e; curl -fsS --max-time 5 http://127.0.0.1:18888/health >/dev/null; curl -fsS --max-time 10 http://127.0.0.1:19999/dashboard >/dev/null; test -s "$HOME/agent-memory-lab/graphiti-native/data/last_verified.json"; [[ $(awk "/MemAvailable/ {print \$2}" /proc/meminfo) -gt 1650000 ]]; [[ $(df -Pk "$HOME" | awk "NR==2 {print \$4}") -gt 3000000 ]]; [[ $(uname -m) == x86_64 ]]; python3 -c "import sys; assert sys.version_info[:2]==(3,12)"'
+          echo HINDSIGHT_AND_GRAPHITI_GATE_OK
+          mkdir -p "$work/wheels"
+          python3.12 --version
+          timeout 600 python3.12 -m pip download --disable-pip-version-check --only-binary=:all: --index-url https://pypi.org/simple --dest "$work/wheels" 'MemoryOS==2.0.33' 'qdrant-client==1.21.0' 'fastmcp==2.14.7' 'sse-starlette==3.0.3' 'fastapi==0.115.14'
+          python3.12 - "$work/wheels" > "$work/manifest.tsv" <<'MANIFEST'
+          import hashlib,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          total=0
+          for f in sorted(p.glob("*.whl")):
+              size=f.stat().st_size
+              total+=size
+              print(f"{hashlib.sha256(f.read_bytes()).hexdigest()}\t{size}\t{f.name}")
+          assert total>0 and total<250*1024*1024, "Wheelhouse exceeds lab transfer budget"
+          assert hashlib.sha256((p/"memoryos-2.0.33-py3-none-any.whl").read_bytes()).hexdigest()=="afba86729b86fca23010c6f1b467ed28c02948268d37373349baa514654a261a"
+          MANIFEST
+          echo "MEMOS_RUNNER_WHEEL_COUNT=$(wc -l < "$work/manifest.tsv")"
+          sshlab 'set -e; umask 077; mkdir -p "$HOME/agent-memory-lab/memos-native/wheelhouse"; cat > "$HOME/agent-memory-lab/memos-native/wheelhouse/manifest.tsv"' < "$work/manifest.tsv"
+          # Reuse exact hashes already fetched into the persistent isolated pip caches; never alter another environment.
+          sshlab 'nice -n 10 python3 -' > "$work/missing.txt" <<'CACHE'
+          import hashlib, pathlib, shutil, re
+          lab=pathlib.Path.home()/"agent-memory-lab"
+          root=lab/"memos-native"/"wheelhouse"
+          expected={}
+          for line in (root/"manifest.tsv").read_text().splitlines():
+              h,size,name=line.split("\t")
+              assert re.fullmatch(r"[a-f0-9]{64}",h) and re.fullmatch(r"[A-Za-z0-9_.+-]+\.whl",name)
+              expected[name]=(h,int(size))
+          def digest(path):
+              with path.open("rb") as f: return hashlib.file_digest(f,"sha256").hexdigest()
+          missing={name:(h,size) for name,(h,size) in expected.items() if not ((root/name).is_file() and (root/name).stat().st_size==size and digest(root/name)==h)}
+          bysize={}
+          for name,(h,size) in missing.items():
+              bysize.setdefault(size,{})[h]=name
+          for cache in [lab/"memos-native"/"cache",lab/"mem0-native"/"cache",lab/"graphiti-native"/"cache",lab/"hindsight-native"/"pip-cache"]:
+              if not cache.exists(): continue
+              for f in cache.rglob("*.body"):
+                  if not f.is_file(): continue
+                  choices=bysize.get(f.stat().st_size)
+                  if not choices: continue
+                  h=digest(f)
+                  if h not in choices: continue
+                  name=choices.pop(h)
+                  if not choices: bysize.pop(f.stat().st_size,None)
+                  if name not in missing: continue
+                  tmp=root/(name+".cache-copy")
+                  shutil.copyfile(f,tmp)
+                  assert digest(tmp)==h
+                  tmp.chmod(0o600)
+                  tmp.replace(root/name)
+                  missing.pop(name)
+          for name in sorted(missing): print(name)
+          CACHE
+          echo "MEMOS_REUSED_CACHED_WHEELS=$(( $(wc -l < "$work/manifest.tsv") - $(wc -l < "$work/missing.txt") ))"
+          if [[ -s "$work/missing.txt" ]]; then
+            # Build a deterministic archive only of missing wheels. Check and resume partial bytes across attempts.
+            while IFS= read -r name; do [[ "$name" =~ ^[A-Za-z0-9_.+-]+\.whl$ ]] && test -s "$work/wheels/$name"; done < "$work/missing.txt"
+            tar -C "$work/wheels" --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -cf "$work/missing.tar" -T "$work/missing.txt"
+            sha=$(sha256sum "$work/missing.tar" | awk '{print $1}')
+            total=$(stat -c %s "$work/missing.tar")
+            archive="wheels-$sha.tar.part"
+            bytes=$(sshlab "cd \"\$HOME/agent-memory-lab/memos-native/wheelhouse\"; if [[ -f '$archive' ]]; then stat -c %s '$archive'; else echo 0; fi")
+            [[ "$bytes" =~ ^[0-9]+$ && "$bytes" -le "$total" ]]
+            if [[ "$bytes" -gt 0 ]]; then
+              local_prefix=$(head -c "$bytes" "$work/missing.tar" | sha256sum | awk '{print $1}')
+              remote_prefix=$(sshlab "cd \"\$HOME/agent-memory-lab/memos-native/wheelhouse\" && sha256sum '$archive'" | awk '{print $1}')
+              [[ "$local_prefix" == "$remote_prefix" ]] || { echo MEMOS_WHEEL_ARCHIVE_PREFIX_MISMATCH; exit 1; }
+            fi
+            echo "MEMOS_WHEEL_ARCHIVE_RESUME_BYTES=$bytes TOTAL_BYTES=$total"
+            if [[ "$bytes" -lt "$total" ]]; then
+              tail -c "+$((bytes+1))" "$work/missing.tar" | timeout 1800 ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$SSH_USER@$SSH_HOST" "set -e; umask 077; cd \"\$HOME/agent-memory-lab/memos-native/wheelhouse\"; cat >> '$archive'"
+            fi
+            sshlab "set -e; umask 077; cd \"\$HOME/agent-memory-lab/memos-native/wheelhouse\"; printf '%s  %s\\n' '$sha' '$archive' | sha256sum -c; tar --extract --file='$archive' --no-same-owner --no-same-permissions; rm -- '$archive'"
+          fi
+          sshlab 'set -e; cd "$HOME/agent-memory-lab/memos-native/wheelhouse"; awk -F "\t" "{print \$1 \"  \" \$3}" manifest.tsv | sha256sum -c --status'
+          echo MEMOS_WHEELHOUSE_HASH_VERIFIED
           { printf '%s\n' "$LAB_KEY"; cat <<'REMOTE'
           set -euo pipefail
           umask 077
@@ -60,13 +141,8 @@ jobs:
             echo REUSING_MEMOS_2_0_33
           else
             echo INSTALLING_MEMOS_OSS_2_0_33
-            # The mirror returned 451; official PyPI resolved real package metadata but the 420s limit expired.
-            # Keep previous downloads and copy reusable cached wheels/metadata only from other isolated lab directories.
-            for other in "$lab/mem0-native/cache" "$lab/graphiti-native/cache"; do
-              if [[ -d "$other" ]]; then cp -an "$other/." "$root/cache/" || true; fi
-            done
-            # Use only binary wheels; avoid source builds and local models on the production host.
-            timeout 1020 nice -n 10 "$root/venv/bin/pip" install --index-url https://pypi.org/simple --timeout 30 --retries 1 --only-binary=:all: 'MemoryOS==2.0.33' 'qdrant-client==1.21.0'
+            # Exact wheelhouse packages were resolved for the target and checksummed on the runner and server.
+            timeout 300 nice -n 10 "$root/venv/bin/pip" install --no-index --find-links "$root/wheelhouse" --only-binary=:all: 'MemoryOS==2.0.33' 'qdrant-client==1.21.0' 'fastmcp==2.14.7' 'sse-starlette==3.0.3' 'fastapi==0.115.14'
           fi
           "$root/venv/bin/pip" check
           "$root/venv/bin/python" -c 'from importlib.metadata import version; print("MEMOS_VERSION="+version("MemoryOS")); print("QDRANT_CLIENT_VERSION="+version("qdrant-client"))'
@@ -130,4 +206,4 @@ jobs:
           echo HINDSIGHT_STILL_LIVE_AFTER_MEMOS
           free -m | sed -n '1,2p'
           REMOTE
-          } | ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'IFS= read -r LAB_KEY; export LAB_KEY; bash -s'
+          } | ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$SSH_USER@$SSH_HOST" 'IFS= read -r LAB_KEY; export LAB_KEY; bash -s'
