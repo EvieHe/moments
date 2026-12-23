@@ -1,4 +1,4 @@
-name: Deploy Mi deletion and storage guard
+name: Deploy Mi grouped post workspace
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 54328394ebcf0acb55960e8304012d3ebf759d2a
+          ref: 71524612c29ad9db7145739fd95d25c0674cbf07
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '54328394ebcf0acb55960e8304012d3ebf759d2a'
+        run: test "$(git rev-parse HEAD)" = '71524612c29ad9db7145739fd95d25c0674cbf07'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
@@ -53,10 +53,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 54328394ebcf0acb55960e8304012d3ebf759d2a
+          ref: 71524612c29ad9db7145739fd95d25c0674cbf07
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '54328394ebcf0acb55960e8304012d3ebf759d2a'
+        run: test "$(git rev-parse HEAD)" = '71524612c29ad9db7145739fd95d25c0674cbf07'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -146,7 +146,7 @@ jobs:
           print('MI_EXISTING_MATERIAL_PAYLOAD_UNCHANGED')
           PY
           python3 - "$(systemctl show "$unit" -p MainPID --value)" <<'PY'
-          import socket,urllib.request,urllib.error,json,sys,pathlib,sqlite3,hashlib,hmac
+          import socket,urllib.request,urllib.error,json,sys,pathlib,sqlite3,hashlib,hmac,zipfile,io,base64,secrets,time
           domain='mi.eviehe.cn'
           base='https://'+domain
           old=socket.getaddrinfo
@@ -183,6 +183,36 @@ jobs:
                   storage=req('/api/storage',cookie=cookie);assert storage[0]==200
                   assert json.loads(storage[1])['quota']==10*1024**3
                   print('MI_LIVE_STORAGE_LIMIT_OK')
+                  # Verify one fully authenticated scoped upload, ZIP download and cleanup.
+                  existing=req('/api/posts',cookie=cookie);assert existing[0]==200
+                  before_ids={i['id'] for i in json.loads(existing[1])['items']}
+                  token=secrets.token_urlsafe(32);token_hash=hashlib.sha256(token.encode()).hexdigest()
+                  dbpath='/var/lib/mi-material-studio/mi.sqlite3'
+                  test_title='__mi_post_acceptance_'+secrets.token_hex(12)
+                  with sqlite3.connect(dbpath) as c:c.execute('INSERT INTO mi_ingest_tokens VALUES (?,?)',(token_hash,int(time.time())+120))
+                  buf=io.BytesIO()
+                  with zipfile.ZipFile(buf,'w') as z:
+                      z.writestr('post.json',json.dumps({'title':test_title,'body':'temporary verification','tags':['test'],'images':['01.png']}))
+                      z.writestr('01.png',base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jkBcAAAAASUVORK5CYII='))
+                  request=urllib.request.Request(base+'/api/agent/posts',data=buf.getvalue(),headers={'Content-Type':'application/zip','Authorization':'Bearer '+token})
+                  try:
+                      with opener.open(request,timeout=10) as response:
+                          assert response.status==201;created=json.loads(response.read())['id']
+                      group=req('/api/posts',cookie=cookie);assert any(i['id']==created for i in json.loads(group[1])['items'])
+                      archive=req('/api/posts/'+created+'/download',cookie=cookie);assert archive[0]==200
+                      with zipfile.ZipFile(io.BytesIO(archive[1])) as z:assert z.namelist()==['01.png','caption.txt']
+                      try:opener.open(request,timeout=5)
+                      except urllib.error.HTTPError as e:assert e.code==401
+                      else:raise AssertionError('Upload token not consumed')
+                      print('MI_LIVE_SCOPED_POST_UPLOAD_ZIP_OK')
+                  finally:
+                      with sqlite3.connect(dbpath) as c:
+                          c.execute('DELETE FROM mi_ingest_tokens WHERE token_hash=?',(token_hash,))
+                          test_ids=[i[0] for i in c.execute('SELECT id,payload FROM mi_posts') if json.loads(i[1]).get('title')==test_title]
+                      for post_id in test_ids:assert req('/api/posts/delete',{'id':post_id},cookie)[0]==200
+                  after_ids={i['id'] for i in json.loads(req('/api/posts',cookie=cookie)[1])['items']}
+                  assert before_ids.issubset(after_ids)
+                  print('MI_LIVE_TEST_POST_CLEANED')
               print('MI_LIVE_LOGIN_OK_PASSWORD_CHANGE_REQUIRED' if must else 'MI_LIVE_LOGIN_AND_DATA_READ_OK')
           finally:
               assert req('/api/auth/logout',{},cookie)[0]==200
