@@ -12,7 +12,7 @@ jobs:
   validate-and-deploy:
     if: github.repository == 'EvieHe/moments'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 90
     env:
       SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
       SSH_USER: ${{ vars.TENCENT_SSH_USER }}
@@ -34,6 +34,18 @@ jobs:
           unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
           ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
           ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          sshlab() { ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" "$@"; }
+          # Both registries are official aliases for the same project image.
+          image=ghcr.io/vectorize-io/hindsight:latest-slim
+          if ! sshlab "sudo -n docker image inspect $image >/dev/null 2>&1 || timeout 300 sudo -n docker pull $image"; then
+            if ! sshlab "timeout 300 sudo -n docker pull images.hindsight.ai/hindsight:latest-slim && sudo -n docker tag images.hindsight.ai/hindsight:latest-slim $image"; then
+              echo 'Direct registry unavailable; transferring official slim image from runner'
+              docker pull "$image"
+              docker save "$image" | gzip -1 > "$work/hindsight-slim.tar.gz"
+              echo "SLIM_ARCHIVE_BYTES=$(stat -c %s "$work/hindsight-slim.tar.gz")"
+              sshlab 'sudo -n docker load' < "$work/hindsight-slim.tar.gz"
+            fi
+          fi
           { printf '%s\n' "$LAB_KEY"; cat <<'REMOTE'
           set -euo pipefail
           umask 077
@@ -57,7 +69,7 @@ jobs:
           print("FREE_RERANKER_OK")
           PY
           [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 2350000 ]]
-          image=images.hindsight.ai/hindsight:latest
+          image=ghcr.io/vectorize-io/hindsight:latest-slim
           sudo -n docker image inspect "$image" >/dev/null
           name=agent-memory-lab-hindsight
           if sudo -n docker container inspect "$name" >/dev/null 2>&1; then
