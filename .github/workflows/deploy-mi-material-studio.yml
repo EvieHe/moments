@@ -111,99 +111,42 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh-keygen -y -f ~/.ssh/mi_deploy >/dev/null
           ssh-keygen -F "$SSH_HOST" -f ~/.ssh/known_hosts >/dev/null
-      - name: Deploy Mi using native Python and isolated service
+      - name: Verify existing Mi service and assess public HTTPS route
         timeout-minutes: 5
         run: |
           set -euo pipefail
-          ssh_cmd=(ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15)
-          target="$SSH_USER@$SSH_HOST"
-          "${ssh_cmd[@]}" "$target" 'test -f "$HOME/mi-material-studio/.mi-owned" && test -x /usr/bin/python3'
-          rsync -az --timeout=30 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py seed.json static "$target:mi-material-studio/"
-          "${ssh_cmd[@]}" "$target" 'sudo -n bash -s -- "$HOME/mi-material-studio"' <<'REMOTE'
+          domain=mi.eviehe.cn
+          resolved=$(getent ahostsv4 "$domain" | awk '{print $1}' | sort -u || true)
+          if [[ "$resolved" == "$SSH_HOST" ]]; then echo MI_DNS_MATCH; else echo MI_DNS_NOT_MATCHED; fi
+          if command -v dig >/dev/null && [ -n "$(dig +short AAAA "$domain")" ]; then echo MI_AAAA_PRESENT; else echo MI_NO_AAAA; fi
+          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" 'sudo -n bash -s' <<'REMOTE'
           set -euo pipefail
-          src="$1"
-          app=/opt/mi-material-studio
-          unit=/etc/systemd/system/mi-material-studio.service
-          conf=/etc/mi-material-studio.env
-          test -f "$src/.mi-owned"
-          for p in "$app" "$unit" "$conf"; do
-            test ! -L "$p"
-            if [ -e "$p" ]; then test -f "$app/.mi-owned"; fi
-          done
-          if ! systemctl is-active --quiet mi-material-studio.service && ss -ltnH 'sport = :8765' | grep -q .; then
-            echo 'Port occupied; refusing to modify existing listener'; exit 1
+          systemctl is-active mi-material-studio.service
+          curl -fsS --max-time 5 http://127.0.0.1:8765/healthz
+          systemctl is-enabled mi-material-studio.service
+          if systemctl is-active --quiet caddy; then echo CADDY_ACTIVE; else echo CADDY_NOT_ACTIVE; fi
+          if test -f /etc/caddy/Caddyfile && caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then echo CADDY_CONFIG_VALID; fi
+          if test -f /etc/caddy/Caddyfile; then
+            cat <<'BASELINE' | cmp -s - /etc/caddy/Caddyfile && echo CADDY_BASELINE_MATCH || echo CADDY_BASELINE_DIFFERENT
+          {
+              acme_ca https://acme-v02.api.letsencrypt.org/directory
+          }
+
+          stage-moments.eviehe.cn {
+              header Cache-Control "no-store"
+              handle /health {
+                  reverse_proxy 127.0.0.1:8787
+              }
+              handle {
+                  respond 404
+              }
+          }
+          BASELINE
+            if grep -qF 'mi.eviehe.cn' /etc/caddy/Caddyfile; then echo MI_CADDY_ALREADY_PRESENT; fi
           fi
-          install -d -m 0755 "$app/static/ref"
-          touch "$app/.mi-owned"
-          install -m 0644 "$src/server.py" "$src/seed.json" "$app/"
-          install -m 0644 "$src/static/index.html" "$app/static/"
-          install -m 0644 "$src"/static/ref/*.jpg "$app/static/ref/"
-          if [ ! -f "$conf" ]; then
-            umask 077
-            python3 -c 'import secrets; print("MI_USER=mi"); print("MI_PASSWORD="+secrets.token_urlsafe(24))' > "$conf"
-          fi
-          chmod 0600 "$conf"
-          cat > "$unit" <<'UNIT'
-          [Unit]
-          Description=Mi Material Studio
-          After=network.target
-          [Service]
-          DynamicUser=yes
-          ExecStart=/usr/bin/python3 /opt/mi-material-studio/server.py
-          WorkingDirectory=/opt/mi-material-studio
-          EnvironmentFile=/etc/mi-material-studio.env
-          Environment=BIND=127.0.0.1
-          Environment=PORT=8765
-          Environment=MI_DB=/var/lib/mi-material-studio/mi.sqlite3
-          StateDirectory=mi-material-studio
-          MemoryMax=384M
-          CPUQuota=50%
-          TasksMax=128
-          PrivateTmp=yes
-          ProtectHome=yes
-          ProtectSystem=strict
-          NoNewPrivileges=yes
-          Restart=on-failure
-          RestartSec=3
-          [Install]
-          WantedBy=multi-user.target
-          UNIT
-          systemd-analyze verify "$unit"
-          systemctl daemon-reload
-          systemctl enable mi-material-studio.service
-          systemctl restart mi-material-studio.service
-          for i in $(seq 1 20); do
-            if curl -fsS --max-time 2 http://127.0.0.1:8765/healthz; then exit 0; fi
-            sleep 1
-          done
-          journalctl -u mi-material-studio.service -n 15 --no-pager
-          exit 1
+          curl -fsS --max-time 6 http://127.0.0.1:8787/health >/dev/null && echo MOMENTS_INTERNAL_HEALTH_OK || echo MOMENTS_INTERNAL_HEALTH_UNAVAILABLE
           REMOTE
-      - name: Verify private access, authentication, and reference images
-        shell: bash
-        run: |
-          set -euo pipefail
-          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" 'sudo -n python3 -' <<'PY'
-          import base64, json, os, urllib.request, urllib.error, pathlib
-          env=dict(l.split('=',1) for l in pathlib.Path('/etc/mi-material-studio.env').read_text().splitlines() if '=' in l)
-          base='http://127.0.0.1:8765'
-          try: urllib.request.urlopen(base+'/api/items',timeout=5)
-          except urllib.error.HTTPError as e: assert e.code==401
-          else: raise AssertionError('unauthenticated data access')
-          token=base64.b64encode((env.get('MI_USER','mi')+':'+env['MI_PASSWORD']).encode()).decode()
-          def get(p):
-              return urllib.request.urlopen(urllib.request.Request(base+p,headers={'Authorization':'Basic '+token}),timeout=5).read()
-          assert len(get('/'))>1000
-          items=json.loads(get('/api/items'))
-          assert isinstance(items,list)
-          for i in items:
-              image=i.get('image','')
-              if image.startswith(('ref/','/ref/')): assert len(get('/'+image.lstrip('/')))>100
-          print('Authenticated API, page and local reference images OK; item count:',len(items))
-          PY
-          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ExitOnForwardFailure=yes -f -N -L 8765:127.0.0.1:8765 "$SSH_USER@$SSH_HOST"
-          curl -fsS http://127.0.0.1:8765/healthz
-          echo "Private tunnel verified. No public listener, reverse proxy, DNS, or existing service changed."
+          if curl -fsS --max-time 8 https://stage-moments.eviehe.cn/health >/dev/null; then echo MOMENTS_PUBLIC_HEALTH_OK; else echo MOMENTS_PUBLIC_HEALTH_UNAVAILABLE; fi
       - name: Remove runner SSH material
         if: always()
         run: rm -f ~/.ssh/mi_deploy
