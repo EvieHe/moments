@@ -1,4 +1,4 @@
-name: Deploy Mi Material Studio from its own repository
+name: Deploy Mi session authentication
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -19,56 +19,20 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: cdf4fe6f904b1f2352cad3a763bdabb04997b1e7
+          ref: 6cc1d6f195a14d149dd19942a4bf525addb1144b
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'cdf4fe6f904b1f2352cad3a763bdabb04997b1e7'
-      - name: Verify isolated package before release
+        run: test "$(git rev-parse HEAD)" = '6cc1d6f195a14d149dd19942a4bf525addb1144b'
+      - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
+          python3 test_auth.py
           python3 - <<'PY'
           import json
           from pathlib import Path
-          a=json.loads(Path('seed.json').read_text())
-          assert len(a)==6 and len({i['id'] for i in a})==6
-          for i in a:
-              assert Path('static/'+i['image'].lstrip('/')).is_file(), i['id']
-          PY
-          docker compose --env-file /dev/null config --quiet
-        env:
-          MI_PASSWORD: preflight-only-not-a-production-secret
-      - name: Test local isolated API and reference images
-        env:
-          MI_USER: mi
-          MI_PASSWORD: preflight-only-not-a-production-secret
-        run: |
-          set -euo pipefail
-          export MI_DB="$RUNNER_TEMP/mi-preflight.sqlite"
-          python3 server.py > "$RUNNER_TEMP/mi-preflight.log" 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          for i in {1..20}; do
-            if curl -fsS http://127.0.0.1:8765/healthz; then break; fi
-            sleep 1
-          done
-          python3 - <<'PY'
-          import base64,json,os,urllib.request,urllib.error
-          base='http://127.0.0.1:8765'
-          try: urllib.request.urlopen(base+'/api/items',timeout=5)
-          except urllib.error.HTTPError as e: assert e.code==401
-          else: raise AssertionError('unauthenticated data access')
-          token=base64.b64encode((os.environ['MI_USER']+':'+os.environ['MI_PASSWORD']).encode()).decode()
-          def send(p,data=None):
-              headers={'Authorization':'Basic '+token,'Content-Type':'application/json'}
-              return urllib.request.urlopen(urllib.request.Request(base+p,data=data,headers=headers,method='PUT' if data is not None else 'GET'),timeout=5).read()
-          items=json.loads(send('/api/items'))
-          assert len(items)==6
-          assert len(send('/'))>1000
-          for i in items: assert len(send('/'+i['image'].lstrip('/')))>100
-          items[0]['status']='favorite'
-          send('/api/items',json.dumps(items).encode())
-          assert json.loads(send('/api/items'))[0]['status']=='favorite'
-          print('Seed, browser HTML, authentication, images and state update verified.')
+          seed=json.loads(Path('seed.json').read_text())
+          assert len(seed)==6
+          for i in seed: assert Path('static/'+i['image'].lstrip('/')).is_file()
           PY
   deploy:
     needs: verify
@@ -85,10 +49,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: cdf4fe6f904b1f2352cad3a763bdabb04997b1e7
+          ref: 6cc1d6f195a14d149dd19942a4bf525addb1144b
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'cdf4fe6f904b1f2352cad3a763bdabb04997b1e7'
+        run: test "$(git rev-parse HEAD)" = '6cc1d6f195a14d149dd19942a4bf525addb1144b'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -111,60 +75,116 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh-keygen -y -f ~/.ssh/mi_deploy >/dev/null
           ssh-keygen -F "$SSH_HOST" -f ~/.ssh/known_hosts >/dev/null
-      - name: Diagnose and safely recover only Mi service without exposing credentials
+      - name: Release only Mi code, preserve data and current password
         timeout-minutes: 5
         shell: bash
         run: |
           set -euo pipefail
           test "$SSH_HOST" = 106.52.184.94
-          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" 'sudo -n bash -s' <<'REMOTE'
+          target="$SSH_USER@$SSH_HOST"
+          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "$target" 'test -f "$HOME/mi-material-studio/.mi-owned" && test ! -L "$HOME/mi-material-studio/auth-release" && mkdir -p "$HOME/mi-material-studio/auth-release"'
+          rsync -azR --timeout=30 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py static/index.html static/login.html "$target:mi-material-studio/auth-release/"
+          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$target" 'sudo -n bash -s -- "$HOME/mi-material-studio/auth-release"' <<'REMOTE'
           set -euo pipefail
+          src="$1"
+          app=/opt/mi-material-studio
           unit=mi-material-studio.service
-          conf=/etc/mi-material-studio.env
-          test -f /opt/mi-material-studio/.mi-owned
-          test -f "$conf" && test ! -L "$conf"
-          systemctl show "$unit" -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
-          systemctl is-active --quiet caddy && echo CADDY_ACTIVE || echo CADDY_INACTIVE
-          curl -fsS --max-time 5 http://127.0.0.1:8787/health >/dev/null && echo MOMENTS_INTERNAL_OK || echo MOMENTS_INTERNAL_UNAVAILABLE
-          if journalctl -u "$unit" --since '30 minutes ago' --no-pager -o cat | grep -F 'Set MI_PASSWORD to a private password of at least 12 characters.' >/dev/null; then echo MI_STARTUP_PASSWORD_MINIMUM_ERROR; fi
-          if journalctl -u "$unit" --since '30 minutes ago' --no-pager -o cat | grep -E 'Address already in use' >/dev/null; then echo MI_STARTUP_PORT_CONFLICT; fi
-          if journalctl -u "$unit" --since '30 minutes ago' --no-pager -o cat | grep -E 'PermissionError|unable to open database file|readonly database' >/dev/null; then echo MI_STARTUP_STORAGE_ERROR; fi
-          # Use the service manager to parse the environment file; only print validation status.
-          cred=$(systemd-run --quiet --wait --pipe --collect --unit="mi-credential-check-$$" --property="EnvironmentFile=$conf" /usr/bin/python3 -c 'import os; p=os.getenv("MI_PASSWORD",""); u=os.getenv("MI_USER","mi"); print("MI_PASSWORD_VALID" if len(p)>=12 else ("MI_PASSWORD_MISSING" if not p else "MI_PASSWORD_TOO_SHORT")); print("MI_USER_VALID" if u and ":" not in u else "MI_USER_INVALID")' 2>/dev/null || true)
-          if grep -qx MI_PASSWORD_VALID <<<"$cred"; then
-            echo MI_PASSWORD_VALID
-          elif grep -qx MI_PASSWORD_TOO_SHORT <<<"$cred"; then
-            echo "::error::MI_PASSWORD_TOO_SHORT"
-            exit 1
-          elif grep -qx MI_PASSWORD_MISSING <<<"$cred"; then
-            echo "::error::MI_PASSWORD_MISSING_OR_NOT_PARSED"
-            exit 1
-          else
-            echo "::error::MI_PASSWORD_CONFIG_CANNOT_BE_VERIFIED"
-            exit 1
-          fi
-          grep -qx MI_USER_VALID <<<"$cred" || { echo "::error::MI_USER_INVALID"; exit 1; }
-          echo MI_USER_VALID
-          if ! curl -fsS --max-time 3 http://127.0.0.1:8765/healthz >/dev/null 2>&1; then
-            echo MI_RECOVERY_RESTART_ONLY_OWN_SERVICE
-            systemctl restart "$unit"
-          fi
+          test -f "$app/.mi-owned"
+          for p in "$app/server.py" "$app/static/index.html" "$app/static/login.html"; do test ! -L "$p"; done
+          systemctl is-active --quiet caddy
+          curl -fsS --max-time 5 http://127.0.0.1:8787/health >/dev/null
+          umask 077
+          backup=$(mktemp -d "$app/.auth-release-backup.XXXXXXXX")
+          cp -p "$app/server.py" "$backup/server.py"
+          cp -p "$app/static/index.html" "$backup/index.html"
+          if [ -f "$app/static/login.html" ]; then cp -p "$app/static/login.html" "$backup/login.html"; fi
+          python3 - "$backup" <<'PY'
+          import sqlite3,sys,pathlib,hashlib
+          source=sqlite3.connect('file:/var/lib/mi-material-studio/mi.sqlite3?mode=ro',uri=True)
+          with sqlite3.connect(str(pathlib.Path(sys.argv[1])/'mi.sqlite3')) as dest: source.backup(dest)
+          payload=source.execute('SELECT payload FROM storage WHERE id=1').fetchone()[0]
+          (pathlib.Path(sys.argv[1])/'payload.sha').write_text(hashlib.sha256(payload.encode()).hexdigest())
+          source.close()
+          PY
+          finished=0
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            if [ "$finished" != 1 ]; then
+              install -m 0644 "$backup/server.py" "$app/server.py"
+              install -m 0644 "$backup/index.html" "$app/static/index.html"
+              if [ -f "$backup/login.html" ]; then install -m 0644 "$backup/login.html" "$app/static/login.html"; else rm -f "$app/static/login.html"; fi
+              systemctl restart "$unit" || true
+              echo MI_CODE_ROLLED_BACK_PRIVATE_DB_BACKUP_RETAINED
+            fi
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          install -m 0644 "$src/server.py" "$app/server.py"
+          install -m 0644 "$src/static/index.html" "$app/static/index.html"
+          install -m 0644 "$src/static/login.html" "$app/static/login.html"
+          systemctl restart "$unit"
           ok=0
-          for i in $(seq 1 10); do
+          for i in $(seq 1 25); do
             if curl -fsS --max-time 3 http://127.0.0.1:8765/healthz >/dev/null 2>&1; then ok=1; break; fi
             sleep 2
           done
-          systemctl show "$unit" -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts
-          test "$ok" = 1 || { echo "::error::MI_UPSTREAM_UNHEALTHY_AFTER_SAFE_RESTART"; exit 1; }
-          echo MI_UPSTREAM_HEALTH_OK
-          test "$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/api/items)" = 401
-          echo MI_AUTH_GATE_OK
+          test "$ok" = 1
+          systemctl is-active --quiet "$unit"
+          echo MI_UPSTREAM_SESSION_SERVICE_ACTIVE
+          python3 - "$backup" <<'PY'
+          import sqlite3,sys,pathlib,hashlib
+          with sqlite3.connect('file:/var/lib/mi-material-studio/mi.sqlite3?mode=ro',uri=True) as c:
+              payload=c.execute('SELECT payload FROM storage WHERE id=1').fetchone()[0]
+              assert hashlib.sha256(payload.encode()).hexdigest()==(pathlib.Path(sys.argv[1])/'payload.sha').read_text()
+              assert c.execute('SELECT count(*) FROM mi_auth').fetchone()[0]==1
+          print('MI_EXISTING_MATERIAL_PAYLOAD_UNCHANGED')
+          PY
+          python3 - "$(systemctl show "$unit" -p MainPID --value)" <<'PY'
+          import socket,urllib.request,urllib.error,json,sys,pathlib
+          domain='mi.eviehe.cn'
+          base='https://'+domain
+          old=socket.getaddrinfo
+          socket.getaddrinfo=lambda host,*a,**k:old('127.0.0.1' if host==domain else host,*a,**k)
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+          env=dict(x.split(b'=',1) for x in pathlib.Path('/proc/'+sys.argv[1]+'/environ').read_bytes().split(b'\0') if b'=' in x)
+          def req(path,data=None,cookie=None):
+              h={}
+              if cookie:h['Cookie']=cookie
+              if data is not None:h.update({'Origin':base,'X-Mi-Request':'1','Content-Type':'application/json'})
+              request=urllib.request.Request(base+path,data=json.dumps(data).encode() if data is not None else None,headers=h)
+              try:r=opener.open(request,timeout=10)
+              except urllib.error.HTTPError as e:r=e
+              with r:return r.code,r.read(),r.headers
+          root=req('/');assert root[0]==200 and b'id="login"' in root[1]
+          assert req('/api/items')[0]==401
+          result=req('/api/auth/login',{'username':env.get(b'MI_USER',b'mi').decode(),'password':env[b'MI_PASSWORD'].decode(),'remember':True})
+          assert result[0]==200
+          header=result[2]['Set-Cookie'];assert all(x in header for x in ('Secure','HttpOnly','SameSite=Strict','Max-Age=2592000'))
+          cookie=header.split(';')[0]
+          try:
+              must=json.loads(result[1])['mustChange']
+              assert req('/api/items',cookie=cookie)[0]==(403 if must else 200)
+              print('MI_LIVE_LOGIN_OK_PASSWORD_CHANGE_REQUIRED' if must else 'MI_LIVE_LOGIN_AND_DATA_READ_OK')
+          finally:
+              assert req('/api/auth/logout',{},cookie)[0]==200
+          assert req('/api/items',cookie=cookie)[0]==401
+          print('MI_LIVE_SECURE_COOKIE_AND_LOGOUT_OK')
+          PY
+          curl -fsS --max-time 6 http://127.0.0.1:8787/health >/dev/null
+          finished=1
+          rm -rf -- "$backup"
+          echo MOMENTS_INTERNAL_UNCHANGED
           REMOTE
+      - name: Verify public HTTPS login and existing Moments policy
+        run: |
+          set -euo pipefail
           curl -fsS --max-time 10 https://mi.eviehe.cn/healthz >/dev/null
-          test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/)" = 401
-          echo MI_PUBLIC_HTTPS_OK
+          curl -fsS --max-time 10 -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148' https://mi.eviehe.cn/ | grep -q 'id="login"'
+          test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/api/items)" = 401
           curl -fsS --max-time 10 https://stage-moments.eviehe.cn/health >/dev/null
-          echo MOMENTS_PUBLIC_OK
+          test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://stage-moments.eviehe.cn/)" = 404
+          echo MI_PUBLIC_LOGIN_AND_MOMENTS_POLICY_OK
       - name: Remove runner SSH material
         if: always()
         run: rm -f ~/.ssh/mi_deploy
