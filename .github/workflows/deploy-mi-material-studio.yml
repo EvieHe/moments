@@ -89,6 +89,8 @@ jobs:
           persist-credentials: false
       - name: Verify pinned Mi source
         run: test "$(git rev-parse HEAD)" = 'cdf4fe6f904b1f2352cad3a763bdabb04997b1e7'
+      - name: Build immutable Mi image on GitHub runner
+        run: docker build -t mi-material-studio-workspace:latest .
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -134,13 +136,14 @@ jobs:
             fi'
           rsync -az -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" \
             Dockerfile .dockerignore compose.yaml deploy.sh server.py seed.json static README.md "$target:mi-material-studio/"
+          docker save mi-material-studio-workspace:latest | gzip -1 | "${ssh_cmd[@]}" "$target" 'sudo -n docker load'
           "${ssh_cmd[@]}" "$target" 'set -eu
             cd "$HOME/mi-material-studio"
             if [ ! -f .env ]; then
               umask 077
               python3 -c "import secrets; print(\"MI_USER=mi\\nMI_PASSWORD=\"+secrets.token_urlsafe(24)+\"\\nMI_PORT=8765\")" > .env
             fi
-            sudo -n docker compose up -d --build --wait --wait-timeout 90
+            sudo -n docker compose up -d --no-build --pull never --wait --wait-timeout 90
             sudo -n docker compose ps
             curl -fsS --max-time 5 http://127.0.0.1:8765/healthz'
       - name: Verify private access, authentication, and reference images
