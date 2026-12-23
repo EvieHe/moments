@@ -1,0 +1,93 @@
+name: Issue one-time Mi post upload grant
+on:
+  push:
+    branches: [ops/mi-material-studio]
+    paths: ['.github/workflows/mi-post-upload-grant.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  grant:
+    if: github.repository == 'EvieHe/moments' && github.ref == 'refs/heads/ops/mi-material-studio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+    steps:
+      - name: Verify pinned existing SSH authorization
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then missing+=("$name"); fi
+          done
+          if (( ${#missing[@]} )); then
+            printf '::error::Missing existing Moments repository configuration: %s\n' "${missing[*]}"
+            exit 1
+          fi
+          [[ "$SSH_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$SSH_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%b\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/mi_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh-keygen -y -f ~/.ssh/mi_deploy >/dev/null
+          ssh-keygen -F "$SSH_HOST" -f ~/.ssh/known_hosts >/dev/null
+      - name: Issue one short-lived single-use post upload authorization
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$SSH_HOST" = 106.52.184.94
+          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" 'sudo -n bash -s' <<'REMOTE'
+          set -euo pipefail
+          test -f /opt/mi-material-studio/.mi-owned
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          cat > "$work/public.pem" <<'CERT'
+          -----BEGIN CERTIFICATE-----
+          MIIEJTCCAo2gAwIBAgIUKwxd6GzPOufMZ6p7/XHuioF/Is0wDQYJKoZIhvcNAQEL
+          BQAwIjEgMB4GA1UEAwwXTWkgb25lLXRpbWUgcG9zdCB1cGxvYWQwHhcNMjYxMjIz
+          MjI1MTM5WhcNMjYxMjI0MjI1MTM5WjAiMSAwHgYDVQQDDBdNaSBvbmUtdGltZSBw
+          b3N0IHVwbG9hZDCCAaIwDQYJKoZIhvcNAQEBBQADggGPADCCAYoCggGBAKegTt5R
+          Y2Ki1LDBaAkSjWxeExabE4q+ObAByC2QNr2GpmqVhl1x3wTUB0cqf0E73PQCmx6f
+          7pElRNm1uWKFds/Eh/3TTw7Z9H4BfQTKcx+Wh/Ye9aGVi1P+BurvTmm6UajpFIts
+          /SzAoomW/czv+AlhgXQKnDRX+MUJs/diWQgCPJGL820vYZviDQ0jC/4OW9lxo5iF
+          25V1m8GoTzdByokDfkjzvL5vjED1o7XHf3GMdGp0DwhtOVrQwd33eBVgX0iULoMB
+          nAJv8wMrmcdqSskaXr8oo2eK5fKC2HdSWs4buc3emrv71+uFBhcp/3HBN7Rq4lwM
+          QEOquA/VLAzCq6swpk4I1e0KF/pUuatyveVGsHRXfvgA+GQGGlCq7qjViYNN792n
+          Mvpz1xWbnu72wBPr5aXU9kPmf4CoJaagXYqp0Lw0chLrRjJ8CB343mKLQPbCYS1e
+          4qzLE3OkgnxYSGYF5dHnTgWxarXx/xXuTSaVoh/XUVkXcK88PVMHC7y0CQIDAQAB
+          o1MwUTAdBgNVHQ4EFgQUfvenK3qgaTImRcDdh3S+NaJQYUswHwYDVR0jBBgwFoAU
+          fvenK3qgaTImRcDdh3S+NaJQYUswDwYDVR0TAQH/BAUwAwEB/zANBgkqhkiG9w0B
+          AQsFAAOCAYEAZ7ItgescPDfvXElZy9XmjEMKSmH+lmB84bPiTHyOb6ESbXwHFQsT
+          euNjgFF2+rXW7x12WPPaF+lEqQDFuOF29TD2WQE9Cm2JfO47OK4rUrgN7B3Hgn6b
+          qdlShSxghMbYEauVIlGXgrSEWS0msieTzzvKY2XALQHhrpz1d3AUojUkEFNz3aXG
+          cMqhIaJbWfOo/x/+u8kZPRHCijFRoS0qf+XVqXhKeJzs4xoWdFRfF23d1bDK9x/o
+          sE07q3xx3HUJXtw5Z9l0U4G8McJo4+N0ZowK06ghhd7SyN0ZNdWZjqIz064Zus+a
+          y8UGnPlsWsGLkylqDyNylD9zkaCytv2iP8NTJ9UevpQy26+7O052n23/nTbX/VY0
+          ParteOXY6Mhek0fNl+vW3KKByHIa268G19MJDwhTwqFSKGBLbeJXatKSd9gZyIWr
+          eB0CsWcbvEIrM5j64OGDXljZjPnI2UefDnT1MLGL+9Wl1DjXkThCPf5163U1H+qO
+          zgLRb7TlXqcs
+          -----END CERTIFICATE-----
+          CERT
+          python3 - <<'PY' | openssl cms -encrypt -aes-256-gcm -binary -outform DER "$work/public.pem" > "$work/grant.cms"
+          import sqlite3,secrets,hashlib,time,json
+          token=secrets.token_urlsafe(32);now=int(time.time());expiry=now+180
+          with sqlite3.connect('/var/lib/mi-material-studio/mi.sqlite3',timeout=10) as c:
+              c.execute('BEGIN IMMEDIATE')
+              c.execute('DELETE FROM mi_ingest_tokens WHERE expires<=?',(now,))
+              c.execute('INSERT INTO mi_ingest_tokens VALUES (?,?)',(hashlib.sha256(token.encode()).hexdigest(),expiry))
+          print(json.dumps({'token':token,'expires':expiry},separators=(',',':')))
+          PY
+          printf 'MI_POST_GRANT_CIPHERTEXT='
+          base64 -w0 "$work/grant.cms"
+          printf '\n'
+          REMOTE
+      - name: Remove runner SSH material
+        if: always()
+        run: rm -f ~/.ssh/mi_deploy
