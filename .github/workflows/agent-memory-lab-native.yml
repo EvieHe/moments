@@ -40,7 +40,7 @@ jobs:
           root="$HOME/agent-memory-lab/hindsight-native"
           mkdir -p "$root/home"
           cd "$root"
-          if sudo -n docker ps --filter name=agent-memory-lab-hindsight --format '{{.Names}}' | grep -Fx agent-memory-lab-hindsight; then echo 'Docker Hindsight already running; skipping native fallback'; exit 0; fi
+          if sudo -n docker ps --filter name=agent-memory-lab-hindsight --format '{{.Names}}' | grep -Fx agent-memory-lab-hindsight; then echo 'Docker Hindsight already running; refusing parallel deployment without verification'; exit 1; fi
           [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 2100000 ]]
           export HOME="$root/home"
           export PIP_DISABLE_PIP_VERSION_CHECK=1
@@ -66,16 +66,22 @@ jobs:
           PY
             PYTHONPATH="$root/pip-25.3-py3-none-any.whl" "$root/venv/bin/python" -m pip install --no-index "$root/pip-25.3-py3-none-any.whl"
           fi
-          echo INSTALLING_OFFICIAL_SLIM_PACKAGE
-          if ! timeout 420 "$root/venv/bin/pip" install --index-url https://mirrors.tencentyun.com/pypi/simple --timeout 20 --retries 1 'hindsight-api-slim[embedded-db]'; then
-            timeout 420 "$root/venv/bin/pip" install --index-url https://pypi.org/simple --timeout 20 --retries 1 'hindsight-api-slim[embedded-db]'
+          if "$root/venv/bin/python" -c 'from importlib.metadata import version; assert version("hindsight-api-slim") == "1.4.1"; version("pg0-embedded")' >/dev/null 2>&1; then
+            echo REUSING_INSTALLED_HINDSIGHT_1_4_1
+          else
+            echo INSTALLING_OFFICIAL_SLIM_PACKAGE
+            if ! timeout 420 "$root/venv/bin/pip" install --index-url https://mirrors.tencentyun.com/pypi/simple --timeout 20 --retries 1 'hindsight-api-slim[embedded-db]==1.4.1'; then
+              timeout 420 "$root/venv/bin/pip" install --index-url https://pypi.org/simple --timeout 20 --retries 1 'hindsight-api-slim[embedded-db]==1.4.1'
+            fi
           fi
-          "$root/venv/bin/pip" show hindsight-api-slim | head -4
+          "$root/venv/bin/pip" check
+          "$root/venv/bin/python" -c 'from importlib.metadata import version; print("HINDSIGHT_VERSION="+version("hindsight-api-slim"))'
+          test -x "$root/venv/bin/hindsight-api"
           echo NATIVE_API_PACKAGE_READY
           for p in 18888 19999; do
             if ss -H -ltn | awk -v port=":$p" '$4 ~ (port"$") {found=1} END {exit !found}'; then echo "Occupied port $p"; exit 1; fi
           done
-          if sudo -n docker ps --filter name=agent-memory-lab-hindsight --format '{{.Names}}' | grep -Fx agent-memory-lab-hindsight; then echo 'Docker Hindsight already running; skipping native fallback'; exit 0; fi
+          if sudo -n docker ps --filter name=agent-memory-lab-hindsight --format '{{.Names}}' | grep -Fx agent-memory-lab-hindsight; then echo 'Docker Hindsight already running; refusing parallel deployment without verification'; exit 1; fi
           [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 2100000 ]]
           {
             printf 'HINDSIGHT_API_LLM_API_KEY=%s\n' "$LAB_KEY"
@@ -100,16 +106,27 @@ jobs:
           ENV
           } > "$root/api.env"
           unset LAB_KEY
+          api_started=no; ui_started=no
+          cleanup_failed_native() {
+            rc=$?
+            if [[ "$rc" != 0 ]]; then
+              if [[ "$ui_started" == yes ]]; then sudo -n systemctl stop agent-memory-lab-native-ui >/dev/null 2>&1 || true; fi
+              if [[ "$api_started" == yes ]]; then sudo -n systemctl stop agent-memory-lab-native-api >/dev/null 2>&1 || true; fi
+            fi
+          }
+          trap cleanup_failed_native EXIT
           sudo -n systemd-run --unit=agent-memory-lab-native-api --uid=ubuntu --property=WorkingDirectory="$root" --property=EnvironmentFile="$root/api.env" --property=MemoryMax=1400M --property=CPUQuota=100% --setenv=HOME="$HOME" "$root/venv/bin/hindsight-api" --host 127.0.0.1 --port 18888
+          api_started=yes
           for i in $(seq 1 60); do
-            if curl -fsS --max-time 2 http://127.0.0.1:18888/health >/dev/null; then echo NATIVE_API_READY; break; fi
+            if [[ "$(curl -sS --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:18888/health 2>/dev/null || true)" == 200 ]]; then echo NATIVE_API_HEALTH_HTTP=200; break; fi
             if ! sudo -n systemctl is-active --quiet agent-memory-lab-native-api; then echo NATIVE_API_FAILED; sudo -n systemctl show agent-memory-lab-native-api -p Result -p ExecMainStatus; exit 1; fi
             if [[ "$i" == 60 ]]; then echo NATIVE_API_HEALTH_TIMEOUT; sudo -n systemctl stop agent-memory-lab-native-api; exit 1; fi
             sleep 5
           done
           "$root/venv/bin/python" - <<'PY'
-          import json, urllib.request
-          base='http://127.0.0.1:18888/v1/default/banks/memory-lab-synthetic/memories'
+          import json, urllib.request, uuid
+          bank='memory-lab-synthetic-'+uuid.uuid4().hex[:12]
+          base='http://127.0.0.1:18888/v1/default/banks/'+bank+'/memories'
           def post(url,payload):
               req=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'})
               with urllib.request.urlopen(req,timeout=180) as r: return json.load(r)
@@ -117,16 +134,22 @@ jobs:
           assert ret.get('success'), 'Retain was not successful'
           result=post(base+'/recall',{'query':'How does Orion prevent duplicate reward claims?'})
           assert any('idempot' in x.get('text','').lower() for x in result.get('results',[])), 'Expected fact not recalled'
-          print('NATIVE_HINDSIGHT_RETAIN_RECALL_OK')
+          print('NATIVE_HINDSIGHT_RETAIN_RECALL_OK bank='+bank+' result_count='+str(len(result.get('results',[]))))
           PY
           command -v npm >/dev/null || { echo NODE_NPM_MISSING; exit 1; }
           echo INSTALLING_OFFICIAL_CONTROL_PLANE
           export npm_config_cache="$root/npm-cache"
-          timeout 300 npm install --prefix "$root/ui" --no-audit --no-fund @vectorize-io/hindsight-control-plane
+          if [[ -x "$root/ui/node_modules/.bin/hindsight-control-plane" ]]; then
+            echo REUSING_INSTALLED_CONTROL_PLANE
+          else
+            timeout 300 npm install --prefix "$root/ui" --no-audit --no-fund @vectorize-io/hindsight-control-plane
+          fi
           printf 'HINDSIGHT_CP_DATAPLANE_API_URL=http://127.0.0.1:18888\n' > "$root/ui.env"
           sudo -n systemd-run --unit=agent-memory-lab-native-ui --uid=ubuntu --property=WorkingDirectory="$root/ui" --property=EnvironmentFile="$root/ui.env" --property=MemoryMax=450M --property=CPUQuota=50% --setenv=HOME="$HOME" "$(command -v npx)" --no-install @vectorize-io/hindsight-control-plane --hostname 127.0.0.1 --port 19999 --api-url http://127.0.0.1:18888
+          ui_started=yes
           for i in $(seq 1 24); do
-            if curl -fsS --max-time 3 http://127.0.0.1:19999/ >/dev/null; then echo NATIVE_UI_READY; exit 0; fi
+            if [[ "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:19999/ 2>/dev/null || true)" == 200 ]]; then echo NATIVE_UI_HTTP=200; exit 0; fi
+            if ! sudo -n systemctl is-active --quiet agent-memory-lab-native-ui; then echo NATIVE_UI_FAILED; sudo -n systemctl show agent-memory-lab-native-ui -p Result -p ExecMainStatus; exit 1; fi
             sleep 5
           done
           echo NATIVE_UI_HEALTH_TIMEOUT
