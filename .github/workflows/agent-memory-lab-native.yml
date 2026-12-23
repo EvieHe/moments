@@ -12,7 +12,7 @@ jobs:
   validate-and-deploy:
     if: github.repository == 'EvieHe/moments'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     env:
       SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
       SSH_USER: ${{ vars.TENCENT_SSH_USER }}
@@ -53,8 +53,20 @@ jobs:
             if ! sshlab "cd \"\$HOME/agent-memory-lab/hindsight-native\" && printf '%s  %s\\n' '$expected' '$node_archive' | sha256sum -c --status"; then
               curl -fsS --connect-timeout 15 --max-time 180 "https://nodejs.org/dist/$node_version/$node_archive" -o "$work/$node_archive"
               (cd "$work"; printf '%s  %s\n' "$expected" "$node_archive" | sha256sum -c)
-              # Only this small verified archive crosses SSH; no container image pull.
-              timeout 480 ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$SSH_USER@$SSH_HOST" "set -e; umask 077; mkdir -p \"\$HOME/agent-memory-lab/hindsight-native\"; cd \"\$HOME/agent-memory-lab/hindsight-native\"; cat > '$node_archive.part' && mv '$node_archive.part' '$node_archive'" < "$work/$node_archive"
+              # Resume the verified prefix of an interrupted archive; do not transfer it again.
+              bytes=$(sshlab "set -e; umask 077; mkdir -p \"\$HOME/agent-memory-lab/hindsight-native\"; cd \"\$HOME/agent-memory-lab/hindsight-native\"; if [[ -f '$node_archive' && ! -e '$node_archive.part' ]]; then mv '$node_archive' '$node_archive.part'; fi; if [[ -f '$node_archive.part' ]]; then stat -c %s '$node_archive.part'; else echo 0; fi")
+              total=$(stat -c %s "$work/$node_archive")
+              [[ "$bytes" =~ ^[0-9]+$ && "$bytes" -le "$total" ]]
+              if [[ "$bytes" -gt 0 ]]; then
+                local_prefix=$(head -c "$bytes" "$work/$node_archive" | sha256sum | awk '{print $1}')
+                remote_prefix=$(sshlab "cd \"\$HOME/agent-memory-lab/hindsight-native\" && sha256sum '$node_archive.part'" | awk '{print $1}')
+                [[ "$local_prefix" == "$remote_prefix" ]] || { echo NODE_ARCHIVE_PREFIX_MISMATCH; exit 1; }
+              fi
+              echo "NODE_ARCHIVE_RESUME_BYTES=$bytes TOTAL_BYTES=$total"
+              if [[ "$bytes" -lt "$total" ]]; then
+                tail -c "+$((bytes+1))" "$work/$node_archive" | timeout 900 ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$SSH_USER@$SSH_HOST" "set -e; umask 077; cd \"\$HOME/agent-memory-lab/hindsight-native\"; cat >> '$node_archive.part'"
+              fi
+              sshlab "set -e; cd \"\$HOME/agent-memory-lab/hindsight-native\"; printf '%s  %s\\n' '$expected' '$node_archive.part' | sha256sum -c; mv '$node_archive.part' '$node_archive'"
             fi
             sshlab "set -e; umask 077; cd \"\$HOME/agent-memory-lab/hindsight-native\"; printf '%s  %s\\n' '$expected' '$node_archive' | sha256sum -c; tar -xJf '$node_archive' --no-same-owner; test -x '$node_dist/bin/node'; test -x '$node_dist/bin/npm'"
             echo NODE_RUNTIME_ARCHIVE_VERIFIED
