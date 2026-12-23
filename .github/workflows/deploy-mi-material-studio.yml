@@ -1,4 +1,4 @@
-name: Deploy Mi screenshot workspace
+name: Deploy Mi deletion and storage guard
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: b29aaa6f62f03cad8c3d7bc8a8116d970d0653cb
+          ref: 54328394ebcf0acb55960e8304012d3ebf759d2a
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'b29aaa6f62f03cad8c3d7bc8a8116d970d0653cb'
+        run: test "$(git rev-parse HEAD)" = '54328394ebcf0acb55960e8304012d3ebf759d2a'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
@@ -53,10 +53,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: b29aaa6f62f03cad8c3d7bc8a8116d970d0653cb
+          ref: 54328394ebcf0acb55960e8304012d3ebf759d2a
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'b29aaa6f62f03cad8c3d7bc8a8116d970d0653cb'
+        run: test "$(git rev-parse HEAD)" = '54328394ebcf0acb55960e8304012d3ebf759d2a'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -180,6 +180,9 @@ jobs:
                   catalog=req('/api/catalog?limit=5',cookie=cookie);assert catalog[0]==200
                   rows=json.loads(catalog[1])['items'];assert all('image' not in row for row in rows)
                   print('MI_LIVE_COMPACT_CATALOG_OK')
+                  storage=req('/api/storage',cookie=cookie);assert storage[0]==200
+                  assert json.loads(storage[1])['quota']==10*1024**3
+                  print('MI_LIVE_STORAGE_LIMIT_OK')
               print('MI_LIVE_LOGIN_OK_PASSWORD_CHANGE_REQUIRED' if must else 'MI_LIVE_LOGIN_AND_DATA_READ_OK')
           finally:
               assert req('/api/auth/logout',{},cookie)[0]==200
