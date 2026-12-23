@@ -46,13 +46,28 @@ jobs:
           export PIP_DISABLE_PIP_VERSION_CHECK=1
           export PIP_CACHE_DIR="$root/pip-cache"
           python3 --version
-          if ! python3 -m venv "$root/venv"; then
+          if [[ ! -x "$root/venv/bin/pip" ]]; then
             python3 -m venv --without-pip "$root/venv"
-            curl -fsS --max-time 45 https://bootstrap.pypa.io/get-pip.py -o "$root/get-pip.py"
-            "$root/venv/bin/python" "$root/get-pip.py" --index-url https://mirrors.cloud.tencent.com/pypi/simple --timeout 20 --retries 1
+            # Bootstrap pip from the Tencent Cloud internal PyPI mirror, verifying published wheel SHA256.
+            python3 - <<'PY'
+          import hashlib, pathlib, urllib.request, urllib.parse, re, html
+          base='https://mirrors.tencentyun.com/pypi/simple/pip/'
+          filename='pip-25.3-py3-none-any.whl'
+          with urllib.request.urlopen(base, timeout=30) as r: page=r.read().decode()
+          links=[html.unescape(x) for x in re.findall(r'href=["\']([^"\']+)["\']',page) if filename in x]
+          assert links, 'pip wheel not present in mirror'
+          url=urllib.parse.urljoin(base,links[0])
+          expected=urllib.parse.parse_qs(urllib.parse.urlsplit(url).fragment).get('sha256',[])
+          assert expected, 'wheel hash missing'
+          with urllib.request.urlopen(url, timeout=120) as r: data=r.read()
+          assert hashlib.sha256(data).hexdigest()==expected[0], 'wheel checksum mismatch'
+          pathlib.Path(filename).write_bytes(data)
+          print('PIP_BOOTSTRAP_WHEEL_VERIFIED')
+          PY
+            PYTHONPATH="$root/pip-25.3-py3-none-any.whl" "$root/venv/bin/python" -m pip install --no-index "$root/pip-25.3-py3-none-any.whl"
           fi
           echo INSTALLING_OFFICIAL_SLIM_PACKAGE
-          if ! timeout 420 "$root/venv/bin/pip" install --index-url https://mirrors.cloud.tencent.com/pypi/simple --timeout 20 --retries 1 'hindsight-api-slim[embedded-db]'; then
+          if ! timeout 420 "$root/venv/bin/pip" install --index-url https://mirrors.tencentyun.com/pypi/simple --timeout 20 --retries 1 'hindsight-api-slim[embedded-db]'; then
             timeout 420 "$root/venv/bin/pip" install --index-url https://pypi.org/simple --timeout 20 --retries 1 'hindsight-api-slim[embedded-db]'
           fi
           "$root/venv/bin/pip" show hindsight-api-slim | head -4
