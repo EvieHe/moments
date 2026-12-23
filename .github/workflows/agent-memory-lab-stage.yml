@@ -1,0 +1,44 @@
+name: Agent Memory Lab - stage Hindsight
+on:
+  push:
+    branches: [lab/agent-memory-isolated]
+    paths: ['.github/workflows/agent-memory-lab-stage.yml']
+permissions:
+  contents: read
+concurrency:
+  group: agent-memory-lab
+  cancel-in-progress: false
+jobs:
+  stage:
+    if: github.repository == 'EvieHe/moments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+    steps:
+      - name: Stage the official image without starting or exposing services
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          for url in https://dashscope.aliyuncs.com/compatible-mode/v1/models https://api.siliconflow.cn/v1/models https://api.deepseek.com/models https://github.com; do
+            printf "upstream_%s=" "$url"; curl --silent --output /dev/null --write-out '%{http_code}\n' --connect-timeout 5 --max-time 12 "$url" || true
+          done
+          [[ $(df -Pk "$HOME" | awk 'NR==2 {print $4}') -gt 10485760 ]]
+          image=images.hindsight.ai/hindsight:latest
+          sudo -n timeout 600 docker pull "$image"
+          sudo -n docker image inspect --format '{{index .RepoDigests 0}} size={{.Size}}' "$image"
+          echo AGENT_MEMORY_LAB_HINDSIGHT_IMAGE_READY
+          REMOTE
