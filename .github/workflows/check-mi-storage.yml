@@ -1,0 +1,60 @@
+name: Inspect Mi storage capacity
+on:
+  push:
+    branches: [ops/mi-material-studio]
+    paths: ['.github/workflows/check-mi-storage.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  storage:
+    if: github.repository == 'EvieHe/moments' && github.ref == 'refs/heads/ops/mi-material-studio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+    steps:
+      - name: Verify pinned existing SSH authorization
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY SSH_KNOWN_HOSTS; do
+            if [[ -z "${!name}" ]]; then missing+=("$name"); fi
+          done
+          if (( ${#missing[@]} )); then
+            printf '::error::Missing existing Moments repository configuration: %s\n' "${missing[*]}"
+            exit 1
+          fi
+          [[ "$SSH_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$SSH_USER" =~ ^[a-zA-Z0-9_-]+$ ]]
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%b\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/mi_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh-keygen -y -f ~/.ssh/mi_deploy >/dev/null
+          ssh-keygen -F "$SSH_HOST" -f ~/.ssh/known_hosts >/dev/null
+      - name: Read filesystem and Mi database aggregate sizes only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$SSH_HOST" = 106.52.184.94
+          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" 'sudo -n python3 -' <<'PY'
+          import os,shutil,sqlite3,json
+          from pathlib import Path
+          path=Path('/var/lib/mi-material-studio/mi.sqlite3')
+          disk=shutil.disk_usage(path.parent)
+          with sqlite3.connect('file:'+str(path)+'?mode=ro',uri=True) as c:
+              pg=c.execute('PRAGMA page_size').fetchone()[0]
+              pages=c.execute('PRAGMA page_count').fetchone()[0]
+              free=c.execute('PRAGMA freelist_count').fetchone()[0]
+              count,blob=c.execute('SELECT count(*),coalesce(sum(length(image)),0) FROM mi_images').fetchone()
+              items=len(json.loads(c.execute('SELECT payload FROM storage WHERE id=1').fetchone()[0]))
+          print('MI_STORAGE_AGGREGATE='+json.dumps({'total':disk.total,'used':disk.used,'free':disk.free,'db':path.stat().st_size,'active_db':(pages-free)*pg,'reusable':free*pg,'images':count,'image_bytes':blob,'items':items},separators=(',',':')))
+          PY
+      - name: Remove runner SSH material
+        if: always()
+        run: rm -f ~/.ssh/mi_deploy
