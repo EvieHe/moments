@@ -65,9 +65,9 @@ jobs:
           assert len(items)==6
           assert len(send('/'))>1000
           for i in items: assert len(send('/'+i['image'].lstrip('/')))>100
-          items[0]['status']='待生成'
+          items[0]['status']='favorite'
           send('/api/items',json.dumps(items).encode())
-          assert json.loads(send('/api/items'))[0]['status']=='待生成'
+          assert json.loads(send('/api/items'))[0]['status']=='favorite'
           print('Seed, browser HTML, authentication, images and state update verified.')
           PY
   deploy:
@@ -147,6 +147,209 @@ jobs:
           curl -fsS --max-time 6 http://127.0.0.1:8787/health >/dev/null && echo MOMENTS_INTERNAL_HEALTH_OK || echo MOMENTS_INTERNAL_HEALTH_UNAVAILABLE
           REMOTE
           if curl -fsS --max-time 8 https://stage-moments.eviehe.cn/health >/dev/null; then echo MOMENTS_PUBLIC_HEALTH_OK; else echo MOMENTS_PUBLIC_HEALTH_UNAVAILABLE; fi
+      - name: Gate isolated public HTTPS on exact DNS and existing service health
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          set -euo pipefail
+          domain=mi.eviehe.cn
+          test "$SSH_HOST" = 106.52.184.94
+          command -v dig >/dev/null
+          ready() {
+            local a aaaa
+            a=$(dig +time=3 +tries=1 +noall +comments +answer "$domain" A) || return 1
+            aaaa=$(dig +time=3 +tries=1 +noall +comments +answer "$domain" AAAA) || return 1
+            grep -q 'status: NOERROR' <<<"$a" || return 1
+            grep -q 'status: NOERROR' <<<"$aaaa" || return 1
+            [[ "$(awk '$4=="A"{print $5}' <<<"$a" | sort -u)" == "$SSH_HOST" ]] || return 1
+            [[ -z "$(awk '$4=="AAAA" || $4=="CNAME"{print $5}' <<<"$aaaa")" ]] || return 1
+            [[ -z "$(awk '$4=="CNAME"{print $5}' <<<"$a")" ]] || return 1
+            [[ "$(getent ahostsv4 "$domain" | awk '{print $1}' | sort -u)" == "$SSH_HOST" ]] || return 1
+          }
+          passed=0
+          for i in $(seq 1 16); do
+            if ready; then passed=1; break; fi
+            echo "DNS not ready (attempt $i); no remote changes"
+            sleep 15
+          done
+          if [ "$passed" != 1 ]; then
+            echo "::error::MI_DNS_NOT_READY; no Caddy or application changes"
+            exit 1
+          fi
+          echo MI_DNS_EXACT_MATCH
+          curl -fsS --max-time 8 https://stage-moments.eviehe.cn/health >/dev/null
+          [[ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' https://stage-moments.eviehe.cn/)" == 404 ]]
+      - name: Append only Mi HTTPS site after exact Caddy baseline check
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" 'sudo -n bash -s' <<'REMOTE'
+          set -euo pipefail
+          domain=mi.eviehe.cn
+          config=/etc/caddy/Caddyfile
+          systemctl is-active --quiet caddy
+          systemctl is-active --quiet mi-material-studio.service
+          systemctl is-enabled --quiet mi-material-studio.service
+          test -f "$config" && test ! -L "$config"
+          curl -fsS --max-time 5 http://127.0.0.1:8765/healthz >/dev/null
+          curl -fsS --max-time 5 http://127.0.0.1:8787/health >/dev/null
+          umask 077
+          tmp=$(mktemp -d /etc/caddy/.mi-https.XXXXXXXX)
+          modified=0
+          success=0
+          cleanup() {
+            rc=$?
+            trap - EXIT
+            if [ "$success" != 1 ] && [ "$modified" = 1 ]; then
+              if cmp -s "$config" "$tmp/desired"; then
+                if cp -p "$tmp/original" "$tmp/restore" && mv -f "$tmp/restore" "$config" && systemctl reload caddy; then
+                  echo MI_CADDY_ROLLED_BACK
+                else
+                  echo "::error::Rollback needs operator review; private backup retained"
+                  exit 1
+                fi
+              else
+                echo "::error::Caddy changed concurrently; no overwrite, private backup retained"
+                exit 1
+              fi
+            fi
+            rm -rf -- "$tmp"
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          cat > "$tmp/baseline" <<'BASELINE'
+          {
+              acme_ca https://acme-v02.api.letsencrypt.org/directory
+          }
+
+          stage-moments.eviehe.cn {
+              header Cache-Control "no-store"
+              handle /health {
+                  reverse_proxy 127.0.0.1:8787
+              }
+              handle {
+                  respond 404
+              }
+          }
+          BASELINE
+          cp "$tmp/baseline" "$tmp/desired"
+          cat >> "$tmp/desired" <<'MI_ROUTE'
+
+          mi.eviehe.cn {
+              reverse_proxy 127.0.0.1:8765
+          }
+          MI_ROUTE
+          if cmp -s "$config" "$tmp/desired"; then
+            echo MI_CADDY_ALREADY_EXACT
+          elif cmp -s "$config" "$tmp/baseline"; then
+            cp -p "$config" "$tmp/original"
+            cp -p "$config" "$tmp/candidate"
+            cat "$tmp/desired" > "$tmp/candidate"
+            caddy validate --config "$tmp/candidate" --adapter caddyfile >/dev/null 2>&1
+            cmp -s "$config" "$tmp/original" || { echo CADDY_CONCURRENT_CHANGE; exit 1; }
+            mv -f "$tmp/candidate" "$config"
+            modified=1
+            systemctl reload caddy
+            echo MI_CADDY_RELOAD_OK
+          else
+            echo "::error::Caddy differs from verified baseline; no overwrite"
+            exit 1
+          fi
+          cmp -s "$config" "$tmp/desired"
+          systemctl is-active --quiet caddy
+          curl -fsS --max-time 5 http://127.0.0.1:8787/health >/dev/null
+          result=0
+          for i in $(seq 1 45); do
+            if curl -fsS --max-time 4 --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" 2>/dev/null | grep -q '"ok":true'; then result=1; break; fi
+            sleep 4
+          done
+          test "$result" = 1
+          echo MI_VALID_TLS_AND_HEALTH
+          [[ "$(curl -sS --max-time 5 --resolve "$domain:80:127.0.0.1" -o /dev/null -w '%{http_code}' "http://$domain/")" == 308 ]]
+          curl -fsS --max-time 6 --resolve stage-moments.eviehe.cn:443:127.0.0.1 https://stage-moments.eviehe.cn/health >/dev/null
+          [[ "$(curl -sS --max-time 6 --resolve stage-moments.eviehe.cn:443:127.0.0.1 -o /dev/null -w '%{http_code}' https://stage-moments.eviehe.cn/)" == 404 ]]
+          echo MOMENTS_HTTPS_POLICY_PRESERVED
+          python3 - <<'PY'
+          import base64, copy, json, os, pathlib, socket, tempfile, urllib.request, urllib.error
+          domain='mi.eviehe.cn'
+          base='https://'+domain
+          env=dict(line.split('=',1) for line in pathlib.Path('/etc/mi-material-studio.env').read_text().splitlines() if '=' in line)
+          token=base64.b64encode((env.get('MI_USER','mi')+':'+env['MI_PASSWORD']).encode()).decode()
+          resolve=socket.getaddrinfo
+          def local_tls(host,*args,**kwargs):
+              return resolve('127.0.0.1' if host==domain else host,*args,**kwargs)
+          # Test the real Caddy TLS listener, preserving SNI, certificate verification,
+          # Host and auth; the next runner step independently checks public reachability.
+          socket.getaddrinfo=local_tls
+          opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+          mobile='Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+          def req(path,auth=True,data=None):
+              h={'User-Agent':mobile,'Sec-Fetch-Site':'same-origin'}
+              if auth: h['Authorization']='Basic '+token
+              if data is not None: h['Content-Type']='application/json'
+              body=json.dumps(data,ensure_ascii=False).encode() if data is not None else None
+              with opener.open(urllib.request.Request(base+path,data=body,headers=h,method='PUT' if body is not None else 'GET'),timeout=12) as r:
+                  return r.read()
+          for path in ('/','/api/items'):
+              try: req(path,False)
+              except urllib.error.HTTPError as e:
+                  assert e.code==401 and 'Basic' in e.headers.get('WWW-Authenticate',''), 'auth gate incorrect'
+              else: raise AssertionError('Unauthenticated resource exposed')
+          try: req('/api/items',False,{'probe':'invalid-shape'})
+          except urllib.error.HTTPError as e: assert e.code==401
+          else: raise AssertionError('Unauthenticated write accepted')
+          page=req('/').decode()
+          assert 'name="viewport"' in page and '@media(max-width:800px)' in page
+          assert "fetch('api/items'" in page and "method:'PUT'" in page
+          before=json.loads(req('/api/items'))
+          assert isinstance(before,list) and before
+          images=[i['image'] for i in before if isinstance(i.get('image'),str) and i['image'].startswith(('ref/','/ref/'))]
+          assert images
+          for image in images: assert len(req('/'+image.lstrip('/')))>100
+          print('MI_MOBILE_HTML_AUTH_AND_REFERENCE_IMAGES_OK',len(images))
+          changed=copy.deepcopy(before)
+          row=next((i for i in changed if i.get('status')=='pending'),changed[0])
+          row['status']='favorite' if row.get('status')!='favorite' else 'queue'
+          assert changed!=before and json.loads(req('/api/items'))==before, 'Concurrent change before state test'
+          fd,backup=tempfile.mkstemp(prefix='mi-state-test-',suffix='.json',dir='/var/tmp')
+          with os.fdopen(fd,'w') as f: json.dump(before,f,ensure_ascii=False)
+          restored=False
+          try:
+              assert json.loads(req('/api/items',True,changed)).get('ok') is True
+              assert json.loads(req('/api/items'))==changed, 'Live state was not persisted'
+              print('MI_LIVE_HTTPS_STATE_WRITE_READ_OK')
+          finally:
+              current=json.loads(req('/api/items'))
+              if current==changed:
+                  assert json.loads(req('/api/items',True,before)).get('ok') is True
+                  assert json.loads(req('/api/items'))==before, 'State restore failed'
+                  restored=True
+              elif current==before:
+                  restored=True
+              else:
+                  print('Concurrent change; no destructive overwrite; private original snapshot retained:',backup)
+              if restored: os.unlink(backup)
+              if not restored: raise RuntimeError('State changed concurrently; operator review required')
+          print('MI_ORIGINAL_STATE_RESTORED')
+          PY
+          success=1
+          echo MI_ISOLATED_HTTPS_CONFIRMED_ON_SERVER
+          REMOTE
+      - name: Independently verify public HTTPS, auth challenge, redirect and Moments policy
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          domain=mi.eviehe.cn
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 3 --max-time 8 "https://$domain/healthz" | grep -q '"ok":true'
+          [[ "$(curl -sS --max-time 8 -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148' -o /dev/null -w '%{http_code}' "https://$domain/")" == 401 ]]
+          [[ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "https://$domain/api/items")" == 401 ]]
+          [[ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' --data '{"probe":"invalid-shape"}' "https://$domain/api/items")" == 401 ]]
+          [[ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' "http://$domain/")" == 308 ]]
+          curl -fsS --max-time 8 https://stage-moments.eviehe.cn/health >/dev/null
+          [[ "$(curl -sS --max-time 8 -o /dev/null -w '%{http_code}' https://stage-moments.eviehe.cn/)" == 404 ]]
+          echo MI_PUBLIC_HTTPS_AUTH_GATE_AND_MOMENTS_POLICY_OK
       - name: Remove runner SSH material
         if: always()
         run: rm -f ~/.ssh/mi_deploy
