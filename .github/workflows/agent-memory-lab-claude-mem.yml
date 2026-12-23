@@ -1,0 +1,194 @@
+name: Agent Memory Lab - Claude-Mem isolated observer comparison
+on:
+  push:
+    branches: [lab/agent-memory-isolated]
+    paths: ['.github/workflows/agent-memory-lab-claude-mem.yml']
+permissions:
+  contents: read
+concurrency:
+  group: agent-memory-lab-claude-mem
+  cancel-in-progress: false
+jobs:
+  install-and-smoke:
+    if: github.repository == 'EvieHe/moments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+      LAB_KEY: ${{ secrets.MEMORY_LAB_SILICONFLOW_API_KEY }}
+    steps:
+      - name: Run isolated Claude-Mem worker, observe synthetic event, restart and verify recall and UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$LAB_KEY" && "$LAB_KEY" =~ ^[A-Za-z0-9_.-]+$ ]]
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          { printf '%s\n' "$LAB_KEY"; cat <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          curl -fsS --max-time 5 http://127.0.0.1:18888/health >/dev/null
+          curl -fsS --max-time 10 http://127.0.0.1:19999/dashboard >/dev/null
+          lab="$HOME/agent-memory-lab"
+          # A running MemOS installation owns the resource budget until its persistent recall proof exists.
+          for n in $(seq 1 60); do
+            if [[ -s "$lab/memos-native/data/last_verified.json" ]]; then break; fi
+            if [[ "$n" == 1 ]]; then echo WAITING_FOR_MEMOS_VERIFIED_GATE; fi
+            sleep 10
+          done
+          if [[ ! -s "$lab/memos-native/data/last_verified.json" ]]; then echo BLOCKED_MEMOS_NOT_VERIFIED; exit 1; fi
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 1650000 ]]
+          [[ $(df -Pk "$HOME" | awk 'NR==2 {print $4}') -gt 3000000 ]]
+          echo MEMOS_VERIFIED_GATE_OK
+          root="$lab/claude-mem-native"
+          mkdir -p "$root/home/.claude" "$root/runtime" "$root/cache" "$root/data" "$root/projects"
+          export HOME="$root/home" npm_config_cache="$root/cache" npm_config_userconfig="$root/npmrc"
+          export npm_config_fetch_retries=1 npm_config_fetch_timeout=30000 npm_config_maxsockets=3
+          export DO_NOT_TRACK=1 CLAUDE_MEM_TELEMETRY=0
+          case "$(uname -m)" in x86_64) node_arch=x64;; aarch64) node_arch=arm64;; *) exit 1;; esac
+          export PATH="$lab/hindsight-native/node-v22.22.3-linux-$node_arch/bin:$root/runtime/node_modules/.bin:$PATH"
+          cd "$root"
+          node --version
+          if [[ -x "$root/runtime/node_modules/.bin/bun" && -s "$root/runtime/node_modules/claude-mem/plugin/scripts/worker-service.cjs" ]] && node -e 'let p=require(process.argv[1]);if(p.version!=="17.19.0")process.exit(1)' "$root/runtime/node_modules/claude-mem/package.json"; then
+            echo REUSE_CLAUDE_MEM_RUNTIME
+          else
+            registry=https://mirrors.tencentyun.com/npm/
+            if [[ $(timeout 45 npm view claude-mem@17.19.0 version --registry "$registry" 2>/dev/null || true) != 17.19.0 ]]; then
+              registry=https://registry.npmjs.org/
+              [[ $(timeout 45 npm view claude-mem@17.19.0 version --registry "$registry") == 17.19.0 ]]
+            fi
+            # Only bundled worker and local Bun runtime; no plugin install hooks or global installs.
+            timeout 420 nice -n 10 env NODE_OPTIONS=--max-old-space-size=512 npm install --prefix "$root/runtime" --registry "$registry" --no-audit --no-fund --prefer-offline --ignore-scripts claude-mem@17.19.0 bun@1.3.10
+            # Bun's own package post-install links the already-fetched platform-specific binary.
+            timeout 45 npm rebuild --prefix "$root/runtime" bun --registry "$registry" --no-audit --no-fund
+          fi
+          bun="$root/runtime/node_modules/.bin/bun"
+          worker="$root/runtime/node_modules/claude-mem/plugin/scripts/worker-service.cjs"
+          test -s "$worker"
+          "$bun" --version
+          echo CLAUDE_MEM_NPM_VERSION=17.19.0
+          # Do not expose keys in command lines, stdout, settings returned by the UI, or workflow logs.
+          python3 - "$root" <<'PY'
+          import json,os,sys,pathlib
+          p=pathlib.Path(sys.argv[1])
+          config={"CLAUDE_MEM_WORKER_PORT":"19777","CLAUDE_MEM_WORKER_HOST":"127.0.0.1","CLAUDE_MEM_DATA_DIR":str(p/"data"),
+                  "CLAUDE_MEM_PROVIDER":"openai-compatible","CLAUDE_MEM_OPENAI_COMPAT_BASE_URL":"https://api.siliconflow.cn/v1",
+                  "CLAUDE_MEM_OPENAI_COMPAT_MODEL":"Qwen/Qwen2.5-7B-Instruct","CLAUDE_MEM_OBSERVER_MAX_OUTPUT_TOKENS":"2048",
+                  "CLAUDE_MEM_OBSERVER_CONTEXT_WINDOW":"16384","CLAUDE_MEM_SEARCH_BY_MEANING":"false",
+                  "CLAUDE_MEM_SEMANTIC_INJECT":"false","CLAUDE_MEM_AUTO_UPDATE":"false","CLAUDE_MEM_WORK_VIEW_AUTO_REFRESH":"false",
+                  "CLAUDE_MEM_WORK_VIEW_AGENT":"off","CLAUDE_MEM_WORK_VIEW_COPY_PROVIDER":"off","CLAUDE_MEM_FILE_READ_GATE_ENABLED":"false",
+                  "CLAUDE_MEM_LOG_LEVEL":"WARN","CLAUDE_MEM_CLOUD_SYNC_HUB_URL":""}
+          (p/"data"/"settings.json").write_text(json.dumps(config,indent=2))
+          (p/"data"/"telemetry.json").write_text('{"enabled":false}\n')
+          env={**config,"CLAUDE_MEM_OPENAI_COMPAT_API_KEY":os.environ["LAB_KEY"],"HOME":str(p/"home"),
+               "CLAUDE_CONFIG_DIR":str(p/"home/.claude"),"CLAUDE_MEM_TELEMETRY":"0","DO_NOT_TRACK":"1",
+               "PATH":os.environ["PATH"],"BUN_INSTALL_CACHE_DIR":str(p/"cache/bun"),"HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"}
+          (p/"worker.env").write_text("".join(f"{k}={v}\n" for k,v in env.items()))
+          PY
+          unset LAB_KEY
+          chmod 600 "$root/worker.env" "$root/data/settings.json"
+          unit=agent-memory-lab-claude-mem
+          if systemctl is-active --quiet "$unit"; then
+            # Stop only the isolated worker when retrying its own smoke test.
+            sudo -n systemctl stop "$unit"
+            for i in $(seq 1 20); do systemctl is-active --quiet "$unit" || break; sleep 1; done
+          fi
+          if ss -ltn 'sport = :19777' | grep -q '127.0.0.1:19777'; then echo CLAUDE_MEM_PORT_OCCUPIED; exit 1; fi
+          cleanup() { if [[ "$?" != 0 ]]; then sudo -n systemctl stop "$unit" >/dev/null 2>&1 || true; fi; }
+          trap cleanup EXIT
+          start_worker() {
+            sudo -n systemd-run --collect --unit="$unit" --uid=ubuntu --property=WorkingDirectory="$root" --property=MemoryMax=700M --property=CPUQuota=50% --property=EnvironmentFile="$root/worker.env" --property=TimeoutStopSec=15 "$bun" "$worker" --daemon
+            for n in $(seq 1 45); do
+              if curl -fsS --max-time 3 http://127.0.0.1:19777/api/health >/dev/null && curl -fsS --max-time 3 http://127.0.0.1:19777/api/observations?limit=1 >/dev/null; then return 0; fi
+              systemctl is-active --quiet "$unit" || break
+              sleep 2
+            done
+            echo CLAUDE_MEM_WORKER_NOT_READY
+            systemctl show "$unit" -p ActiveState -p SubState -p Result -p ExecMainStatus || true
+            return 1
+          }
+          start_worker
+          cat > "$root/smoke.py" <<'PY'
+          import json,pathlib,sys,time,urllib.request,urllib.parse,urllib.error,uuid
+          root=pathlib.Path(__file__).parent
+          mode=sys.argv[1]
+          begin=time.monotonic()
+          def call(path,body=None):
+              req=urllib.request.Request("http://127.0.0.1:19777"+path,data=None if body is None else json.dumps(body).encode(),headers={"Content-Type":"application/json"})
+              with urllib.request.urlopen(req,timeout=8) as r:
+                  return json.load(r)
+          def has_fact(x):
+              s=json.dumps(x,ensure_ascii=False).lower()
+              return "idempoten" in s and ("reward" in s or "claim" in s)
+          try:
+              if mode=="extract":
+                  sid=str(uuid.uuid4())
+                  project="memory-lab-synthetic-"+sid[:12]
+                  cwd=root/"projects"/project
+                  cwd.mkdir(parents=True,exist_ok=True)
+                  data={"contentSessionId":sid,"project":project,"cwd":str(cwd),"platformSource":"claude-code","prompt":"Inspect the synthetic Orion tournament reward service. Record the implementation decision and its rationale."}
+                  call("/api/sessions/init",data)
+                  response=call("/api/sessions/observations",{"contentSessionId":sid,"platformSource":"claude-code","tool_name":"Read","tool_input":{"file_path":str(cwd/"reward-service.md")},"tool_response":{"content":"Orion tournament reward service uses idempotency keys to prevent duplicate reward claims. Every retry with the same key reuses the original claim result."},"cwd":str(cwd)})
+                  print("CLAUDE_MEM_SYNTHETIC_OBSERVATION_QUEUED",flush=True)
+                  for _ in range(40):
+                      items=call("/api/observations?limit=100").get("items",[])
+                      matching=[v for v in items if v.get("project")==project and has_fact(v)]
+                      if matching:
+                          proof={"version":"17.19.0","project":project,"observation_id":matching[0]["id"],"extraction_seconds":round(time.monotonic()-begin,2)}
+                          (root/"data"/"extraction.json").write_text(json.dumps(proof))
+                          print("CLAUDE_MEM_REAL_EXTRACTION_OK "+json.dumps(proof),flush=True)
+                          break
+                      time.sleep(3)
+                  else:
+                      raise AssertionError("No extracted observation found")
+              else:
+                  proof=json.loads((root/"data"/"extraction.json").read_text())
+                  query=urllib.parse.urlencode({"query":"idempotency","type":"observations","format":"index","limit":"20","project":proof["project"]})
+                  result=call("/api/search?"+query)
+                  detail=call("/api/observation/"+str(proof["observation_id"]))
+                  # Require search index to return the extracted id and validate full stored observation.
+                  def contains_id(v):
+                      if isinstance(v,dict):
+                          return any((k in {"id","observation_id","observationId"} and str(x)==str(proof["observation_id"])) or contains_id(x) for k,x in v.items())
+                      if isinstance(v,list):
+                          return any(contains_id(x) for x in v)
+                      if isinstance(v,str):
+                          import re
+                          return bool(re.search(r"(?:#|\bID[: ]+|\b)"+re.escape(str(proof["observation_id"]))+r"\b",v,re.I)) and "idempoten" in v.lower()
+                      return False
+                  assert contains_id(result), "search did not return stored observation id"
+                  assert has_fact(detail), "stored observation lacks expected fact"
+                  proof.update(persistent_recall=True,recall_seconds=round(time.monotonic()-begin,2),retrieval="SQLite FTS (semantic disabled)")
+                  (root/"data"/"last_verified.json").write_text(json.dumps(proof,indent=2))
+                  print("CLAUDE_MEM_PERSISTENT_RECALL_OK "+json.dumps(proof),flush=True)
+          except Exception as e:
+              print("CLAUDE_MEM_SMOKE_FAILURE phase="+mode+" type="+type(e).__name__+" status="+str(getattr(e,"code",None)),flush=True)
+              if isinstance(e,AssertionError): print(str(e),flush=True)
+              raise SystemExit(1)
+          PY
+          python3 "$root/smoke.py" extract
+          sudo -n systemctl stop "$unit"
+          for n in $(seq 1 25); do if ! systemctl is-active --quiet "$unit"; then sleep 2; break; fi; sleep 1; done
+          start_worker
+          python3 "$root/smoke.py" recall
+          http=$(curl -fsS --max-time 8 -o "$root/viewer.html" -w '%{http_code}' http://127.0.0.1:19777/)
+          [[ "$http" == 200 ]]
+          grep -qi '<html\|<!doctype' "$root/viewer.html"
+          echo CLAUDE_MEM_UI_HTTP_200
+          ss -ltn 'sport = :19777' | grep -F '127.0.0.1:19777'
+          systemctl show "$unit" -p ActiveState -p MemoryCurrent
+          curl -fsS --max-time 5 http://127.0.0.1:18888/health >/dev/null
+          curl -fsS --max-time 10 http://127.0.0.1:19999/dashboard >/dev/null
+          echo HINDSIGHT_STILL_LIVE_AFTER_CLAUDE_MEM
+          free -m | sed -n '1,2p'
+          REMOTE
+          } | ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'IFS= read -r LAB_KEY; export LAB_KEY; bash -s'
