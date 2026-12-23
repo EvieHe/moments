@@ -1,0 +1,140 @@
+name: Agent Memory Lab - Graphiti embedded graph comparison
+on:
+  push:
+    branches: [lab/agent-memory-isolated]
+    paths: ['.github/workflows/agent-memory-lab-graphiti.yml']
+permissions:
+  contents: read
+concurrency:
+  group: agent-memory-lab-graphiti
+  cancel-in-progress: false
+jobs:
+  install-and-smoke:
+    if: github.repository == 'EvieHe/moments'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SSH_HOST: ${{ vars.TENCENT_SSH_HOST }}
+      SSH_USER: ${{ vars.TENCENT_SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
+      SSH_KNOWN_HOSTS: ${{ secrets.TENCENT_SSH_KNOWN_HOSTS }}
+      LAB_KEY: ${{ secrets.MEMORY_LAB_SILICONFLOW_API_KEY }}
+    steps:
+      - name: Install Graphiti with official embedded Relate graph and validate temporal fact recall
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ -n "$LAB_KEY" && "$LAB_KEY" =~ ^[A-Za-z0-9_.-]+$ ]]
+          [[ "$SSH_HOST" == 106.52.184.94 && "$SSH_USER" == ubuntu ]]
+          umask 077
+          work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > "$work/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$work/known_hosts"
+          unset SSH_PRIVATE_KEY SSH_KNOWN_HOSTS
+          ssh-keygen -F "$SSH_HOST" -f "$work/known_hosts" > "$work/matched"
+          ssh-keygen -lf "$work/matched" | grep -F 'SHA256:cYEtj8IaOfdWqtixBdPkWp9ODj6OG4HNxZlAzLnORSo' >/dev/null
+          { printf '%s\n' "$LAB_KEY"; cat <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          # Gate comparison on live Hindsight API/UI and host capacity; no simultaneous large image downloads.
+          curl -fsS --max-time 5 http://127.0.0.1:18888/health >/dev/null
+          curl -fsS --max-time 10 http://127.0.0.1:19999/dashboard >/dev/null
+          echo HINDSIGHT_LIVE_GATE_OK
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 1650000 ]]
+          [[ $(df -Pk "$HOME" | awk 'NR==2 {print $4}') -gt 3000000 ]]
+          lab="$HOME/agent-memory-lab"
+          test -s "$lab/mem0-native/data/last_verified.json"
+          echo MEM0_VERIFIED_GATE_OK
+          root="$lab/graphiti-native"
+          mkdir -p "$root/home" "$root/data" "$root/cache"
+          export HOME="$root/home" PIP_CACHE_DIR="$root/cache" PIP_DISABLE_PIP_VERSION_CHECK=1
+          cd "$root"
+          if [[ ! -x "$root/venv/bin/pip" ]]; then
+            python3 -m venv --without-pip "$root/venv"
+            # Reuse the verified pip wheel from the Hindsight lab. No global python changes.
+            wheel="$lab/hindsight-native/pip-25.3-py3-none-any.whl"
+            test -f "$wheel"
+            PYTHONPATH="$wheel" "$root/venv/bin/python" -m pip install --no-index "$wheel"
+          fi
+          if "$root/venv/bin/python" -c 'from importlib.metadata import version; assert version("graphiti-core")=="1.0.1" and version("relate-db")=="1.0.1"' >/dev/null 2>&1; then
+            echo REUSING_GRAPHITI_1_0_1
+          else
+            echo INSTALLING_GRAPHITI_EMBEDDED_1_0_1
+            if ! timeout 420 nice -n 10 "$root/venv/bin/pip" install --index-url https://mirrors.tencentyun.com/pypi/simple --timeout 20 --retries 1 'graphiti-core[relate]==1.0.1'; then
+              timeout 420 nice -n 10 "$root/venv/bin/pip" install --index-url https://pypi.org/simple --timeout 20 --retries 1 'graphiti-core[relate]==1.0.1'
+            fi
+          fi
+          "$root/venv/bin/pip" check
+          "$root/venv/bin/python" -c 'from importlib.metadata import version; print("GRAPHITI_VERSION="+version("graphiti-core")); print("RELATE_DB_VERSION="+version("relate-db"))'
+          [[ $(awk '/MemAvailable/ {print $2}' /proc/meminfo) -gt 1650000 ]]
+          cat > "$root/smoke.py" <<'PY'
+          import asyncio, json, logging, os, pathlib, resource, sys, time, traceback
+          from datetime import datetime, timezone
+          from importlib.metadata import version
+          root=pathlib.Path(__file__).resolve().parent
+          key=sys.stdin.readline().strip()
+          if not key:
+              raise SystemExit("GRAPHITI_KEY_MISSING")
+          logging.disable(logging.CRITICAL)
+          os.environ["GRAPHITI_TELEMETRY_ENABLED"]="false"
+          from graphiti_core import Graphiti
+          from graphiti_core.driver.relate_driver import RelateDriver
+          from graphiti_core.llm_client import LLMRuntime, LLMTransport
+          from graphiti_core.llm_client.config import LLMConfig
+          from graphiti_core.llm_client.openai_generic_client import OpenAIGenericClient
+          from graphiti_core.embedder.openai import OpenAIEmbedder, OpenAIEmbedderConfig
+          from graphiti_core.cross_encoder.openai_reranker_client import OpenAIRerankerClient
+          from graphiti_core.nodes import EpisodeType
+          mode, group = sys.argv[1:]
+          started=time.monotonic()
+          async def main():
+              base="https://api.siliconflow.cn/v1"
+              model="Qwen/Qwen2.5-7B-Instruct"
+              cfg=LLMConfig(api_key=key,model=model,small_model=model,base_url=base,temperature=0.0,max_tokens=4096)
+              llm=OpenAIGenericClient(config=cfg,max_tokens=4096,structured_output_mode="json_object")
+              runtime=LLMRuntime(model=LLMTransport(llm).model(model))
+              embedder=OpenAIEmbedder(config=OpenAIEmbedderConfig(api_key=key,base_url=base,embedding_model="BAAI/bge-m3",embedding_dim=1024))
+              driver=RelateDriver(root/"data"/"graph.relate")
+              graph=Graphiti(graph_driver=driver,llm_runtime=runtime,embedder=embedder,cross_encoder=OpenAIRerankerClient(config=cfg,client=llm.client),max_coroutines=1)
+              try:
+                  if mode=="retain":
+                      await graph.build_indices_and_constraints()
+                      result=await graph.add_episode(name="Orion synthetic memory",episode_body="Orion is a synthetic tournament project. Orion uses idempotency keys to prevent duplicate reward claims.",source_description="synthetic comparison data",reference_time=datetime.now(timezone.utc),source=EpisodeType.text,group_id=group)
+                      assert len(result.nodes)>0 and len(result.edges)>0, "no entity graph extracted"
+                      assert any("idempoten" in edge.fact.lower() for edge in result.edges), "expected extracted edge fact missing"
+                      print("GRAPHITI_REAL_GRAPH_EXTRACTION_OK group="+group+" nodes="+str(len(result.nodes))+" edges="+str(len(result.edges)),flush=True)
+                  elif mode=="recall":
+                      result=await graph.search("How does Orion prevent duplicate reward claims?",group_ids=[group],scope="edges",reranker="rrf",limit=5)
+                      rows=result.edges
+                      assert any("idempoten" in edge.fact.lower() for edge in rows), "expected recalled edge missing"
+                      proof={"version":version("graphiti-core"),"backend":"Relate embedded", "group":group,"result_count":len(rows),"persistent_recall":True,"elapsed_seconds":round(time.monotonic()-started,2),"peak_rss_mib":round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1)}
+                      (root/"data"/"last_verified.json").write_text(json.dumps(proof,indent=2)+"\n")
+                      print("GRAPHITI_PERSISTENT_RECALL_OK "+json.dumps(proof),flush=True)
+                  else:
+                      raise ValueError("invalid smoke mode")
+              finally:
+                  await graph.close()
+              print("GRAPHITI_PHASE="+mode+" seconds="+str(round(time.monotonic()-started,2))+" peak_rss_mib="+str(round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,1)),flush=True)
+          try:
+              asyncio.run(main())
+          except Exception as e:
+              print("GRAPHITI_SMOKE_FAILURE phase="+mode+" type="+type(e).__name__+" http_status="+str(getattr(e,"status_code",None)),flush=True)
+              if isinstance(e,AssertionError):
+                  print("GRAPHITI_ASSERT="+str(e),flush=True)
+              for f in traceback.extract_tb(e.__traceback__)[-5:]:
+                  print("GRAPHITI_FRAME="+pathlib.Path(f.filename).name+":"+str(f.lineno)+":"+f.name,flush=True)
+              raise SystemExit(1)
+          PY
+          user="memory-lab-synthetic-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
+          # Two independent processes with bounded resources. The second must retrieve from disk.
+          for mode in retain recall; do
+            printf '%s\n' "$LAB_KEY" | sudo -n systemd-run --collect --wait --pipe --unit="agent-memory-lab-graphiti-$mode" --uid=ubuntu --property=WorkingDirectory="$root" --property=MemoryMax=750M --property=CPUQuota=75% --property=RuntimeMaxSec=360 --setenv=HOME="$HOME" --setenv=GRAPHITI_TELEMETRY_ENABLED=false --setenv=OPENBLAS_NUM_THREADS=1 --setenv=OMP_NUM_THREADS=1 "$root/venv/bin/python" "$root/smoke.py" "$mode" "$user"
+          done
+          unset LAB_KEY
+          test -s "$root/data/last_verified.json"
+          curl -fsS --max-time 5 http://127.0.0.1:18888/health >/dev/null
+          curl -fsS --max-time 10 http://127.0.0.1:19999/dashboard >/dev/null
+          echo HINDSIGHT_STILL_LIVE_AFTER_GRAPHITI
+          free -m | sed -n '1,2p'
+          REMOTE
+          } | ssh -i "$work/key" -o IdentitiesOnly=yes -o HostKeyAlgorithms=ssh-ed25519 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$work/known_hosts" -o BatchMode=yes -o ConnectTimeout=10 "$SSH_USER@$SSH_HOST" 'IFS= read -r LAB_KEY; export LAB_KEY; bash -s'
