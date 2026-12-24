@@ -1,4 +1,4 @@
-name: Deploy Mi recycle bin and desktop reject fix
+name: Deploy Mi album sharing and separated caption copying
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 25d768221a2e89bc7700c8af0d539b2455ece0a9
+          ref: 2bcf258eebf2824526e6f48704f4624101920dea
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '25d768221a2e89bc7700c8af0d539b2455ece0a9'
+        run: test "$(git rev-parse HEAD)" = '2bcf258eebf2824526e6f48704f4624101920dea'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
@@ -53,10 +53,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 25d768221a2e89bc7700c8af0d539b2455ece0a9
+          ref: 2bcf258eebf2824526e6f48704f4624101920dea
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '25d768221a2e89bc7700c8af0d539b2455ece0a9'
+        run: test "$(git rev-parse HEAD)" = '2bcf258eebf2824526e6f48704f4624101920dea'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
