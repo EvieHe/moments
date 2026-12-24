@@ -1,4 +1,4 @@
-name: Deploy Mi cached low-resolution previews
+name: Deploy Mi creator analytics dashboard
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,15 +20,16 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: aa1cd898171cc7bfaa38adc3664e883e4605ac19
+          ref: 4aa6c6750a21b2960dfb4351b60651027a44dbd9
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'aa1cd898171cc7bfaa38adc3664e883e4605ac19'
+        run: test "$(git rev-parse HEAD)" = '4aa6c6750a21b2960dfb4351b60651027a44dbd9'
       - name: Test isolated session migration and database persistence
         run: |
-          python3 -m py_compile server.py
+          python3 -m py_compile server.py analytics.py report_analytics.py sync_skill_analytics.py
           python3 -m pip install --disable-pip-version-check Pillow==12.0.0
           python3 test_auth.py
+          python3 test_analytics.py
           python3 -m pip install --disable-pip-version-check playwright==1.51.0
           if ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null; then python3 -m playwright install chromium; fi
           python3 ui_test.py
@@ -54,10 +55,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: aa1cd898171cc7bfaa38adc3664e883e4605ac19
+          ref: 4aa6c6750a21b2960dfb4351b60651027a44dbd9
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'aa1cd898171cc7bfaa38adc3664e883e4605ac19'
+        run: test "$(git rev-parse HEAD)" = '4aa6c6750a21b2960dfb4351b60651027a44dbd9'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -97,10 +98,10 @@ jobs:
           [[ "$wheel_url" =~ ^https://files\.pythonhosted\.org/ && "$wheel_sha" =~ ^[a-f0-9]{64}$ ]]
           if ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "$target" "set -eu; cd \$HOME/mi-material-studio/auth-release; curl -fsSL --connect-timeout 10 --max-time 45 '$wheel_url' -o pillow-release.whl; echo '$wheel_sha  pillow-release.whl' | sha256sum -c -; mkdir -p thumb-vendor; python3 -m zipfile -e pillow-release.whl thumb-vendor; PYTHONPATH=thumb-vendor python3 -c 'from PIL import Image; assert Image.__version__ == \"12.0.0\"'; rm -f pillow-release.whl"; then
             echo MI_THUMB_DEPENDENCY_VERIFIED
-            rsync -azR --timeout=30 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py static/index.html static/login.html "$target:mi-material-studio/auth-release/"
+            rsync -azR --timeout=30 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py analytics.py report_analytics.py sync_skill_analytics.py static/index.html static/login.html "$target:mi-material-studio/auth-release/"
           else
             python3 -m zipfile -e wheelhouse/*.whl thumb-vendor
-            rsync -azR --partial --info=progress2 --timeout=60 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py static/index.html static/login.html thumb-vendor "$target:mi-material-studio/auth-release/"
+            rsync -azR --partial --info=progress2 --timeout=60 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py analytics.py report_analytics.py sync_skill_analytics.py static/index.html static/login.html thumb-vendor "$target:mi-material-studio/auth-release/"
           fi
           ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$target" 'sudo -n bash -s -- "$HOME/mi-material-studio/auth-release"' <<'REMOTE'
           set -euo pipefail
@@ -108,12 +109,13 @@ jobs:
           app=/opt/mi-material-studio
           unit=mi-material-studio.service
           test -f "$app/.mi-owned"
-          for p in "$app/server.py" "$app/static/index.html" "$app/static/login.html"; do test ! -L "$p"; done
+          for p in "$app/server.py" "$app/analytics.py" "$app/report_analytics.py" "$app/sync_skill_analytics.py" "$app/static/index.html" "$app/static/login.html"; do test ! -L "$p"; done
           systemctl is-active --quiet caddy
           curl -fsS --max-time 5 http://127.0.0.1:8787/health >/dev/null
           umask 077
           backup=$(mktemp -d "$app/.auth-release-backup.XXXXXXXX")
           cp -p "$app/server.py" "$backup/server.py"
+          for p in analytics.py report_analytics.py sync_skill_analytics.py; do if [ -f "$app/$p" ]; then cp -p "$app/$p" "$backup/$p"; fi; done
           cp -p "$app/static/index.html" "$backup/index.html"
           if [ -f "$app/static/login.html" ]; then cp -p "$app/static/login.html" "$backup/login.html"; fi
           python3 - "$backup" <<'PY'
@@ -130,6 +132,7 @@ jobs:
             trap - EXIT
             if [ "$finished" != 1 ]; then
               install -m 0644 "$backup/server.py" "$app/server.py"
+              for p in analytics.py report_analytics.py sync_skill_analytics.py; do if [ -f "$backup/$p" ]; then install -m 0644 "$backup/$p" "$app/$p"; else rm -f "$app/$p"; fi; done
               install -m 0644 "$backup/index.html" "$app/static/index.html"
               if [ -f "$backup/login.html" ]; then install -m 0644 "$backup/login.html" "$app/static/login.html"; else rm -f "$app/static/login.html"; fi
               systemctl restart "$unit" || true
@@ -142,6 +145,8 @@ jobs:
           cp -a "$src/thumb-vendor/." "$app/thumb-vendor/"
           chmod -R a+rX "$app/thumb-vendor"
           install -m 0644 "$src/server.py" "$app/server.py"
+          for p in analytics.py report_analytics.py sync_skill_analytics.py; do install -m 0644 "$src/$p" "$app/$p"; done
+          python3 -m py_compile "$app/server.py" "$app/analytics.py"
           install -m 0644 "$src/static/index.html" "$app/static/index.html"
           install -m 0644 "$src/static/login.html" "$app/static/login.html"
           systemctl restart "$unit"
@@ -170,6 +175,9 @@ jobs:
               print('MI_ADOPTED_STATUS_MIGRATION_COUNT',changed)
               assert c.execute('SELECT count(*) FROM mi_auth').fetchone()[0]==1
               c.execute('SELECT count(*) FROM mi_images').fetchone()
+              for table in ('mi_analytics_notes','mi_analytics_snapshots','mi_analytics_account','mi_analytics_tokens','mi_analytics_runs'):
+                  c.execute('SELECT count(*) FROM '+table).fetchone()
+              print('MI_ANALYTICS_SCHEMA_READY')
           print('MI_EXISTING_MATERIAL_PAYLOAD_PRESERVED_EXCEPT_ADOPTED_STATUS')
           PY
           python3 - "$(systemctl show "$unit" -p MainPID --value)" <<'PY'
@@ -195,6 +203,10 @@ jobs:
           assert req('/api/agent/reviews')[0]==401
           assert req('/api/agent/reviews',{'items':[]})[0]==401
           assert req('/api/agent/reviews/options',{'items':[]})[0]==401
+          assert req('/api/analytics/overview')[0]==401
+          assert req('/api/agent/analytics/overview')[0]==401
+          assert req('/api/agent/analytics/ingest',{'items':[]})[0]==401
+          print('MI_LIVE_ANALYTICS_UNAUTHENTICATED_DENIAL_OK')
           print('MI_LIVE_REVIEW_UNAUTHENTICATED_DENIAL_OK')
           with sqlite3.connect('file:/var/lib/mi-material-studio/mi.sqlite3?mode=ro',uri=True) as c:
               salt,verifier=c.execute('SELECT salt,verifier FROM mi_auth WHERE id=1').fetchone()
@@ -222,6 +234,9 @@ jobs:
                   print('MI_LIVE_STORAGE_LIMIT_OK')
                   assert req('/api/posts',cookie=cookie)[0]==200
                   print('MI_LIVE_POST_LIST_READ_OK')
+                  a=req('/api/analytics/overview?scope=unknown',cookie=cookie);assert a[0]==200 and isinstance(json.loads(a[1])['items'],list)
+                  assert b'analyticsTab' in req('/',cookie=cookie)[1]
+                  print('MI_LIVE_ANALYTICS_READ_OK')
                   assert req('/api/items/trash',cookie=cookie)[0]==200
                   print('MI_LIVE_TRASH_READ_OK')
                   review=req('/api/reviews',cookie=cookie); assert review[0]==200 and isinstance(json.loads(review[1])['items'],list)
@@ -251,6 +266,7 @@ jobs:
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/api/items)" = 401
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/api/reviews)" = 401
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/api/agent/reviews)" = 401
+          test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/api/analytics/overview)" = 401
           curl -fsS --max-time 10 https://stage-moments.eviehe.cn/health >/dev/null
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://stage-moments.eviehe.cn/)" = 404
           echo MI_PUBLIC_LOGIN_AND_MOMENTS_POLICY_OK
