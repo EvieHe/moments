@@ -1,4 +1,4 @@
-name: Deploy Mi adopted materials
+name: Deploy Mi cached low-resolution previews
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,13 +20,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: d102d46ddce90647f6482783f985db24bec30a82
+          ref: aa1cd898171cc7bfaa38adc3664e883e4605ac19
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'd102d46ddce90647f6482783f985db24bec30a82'
+        run: test "$(git rev-parse HEAD)" = 'aa1cd898171cc7bfaa38adc3664e883e4605ac19'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
+          python3 -m pip install --disable-pip-version-check Pillow==12.0.0
           python3 test_auth.py
           python3 -m pip install --disable-pip-version-check playwright==1.51.0
           if ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null; then python3 -m playwright install chromium; fi
@@ -53,10 +54,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: d102d46ddce90647f6482783f985db24bec30a82
+          ref: aa1cd898171cc7bfaa38adc3664e883e4605ac19
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'd102d46ddce90647f6482783f985db24bec30a82'
+        run: test "$(git rev-parse HEAD)" = 'aa1cd898171cc7bfaa38adc3664e883e4605ac19'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -87,7 +88,10 @@ jobs:
           test "$SSH_HOST" = 106.52.184.94
           target="$SSH_USER@$SSH_HOST"
           ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "$target" 'test -f "$HOME/mi-material-studio/.mi-owned" && test ! -L "$HOME/mi-material-studio/auth-release" && mkdir -p "$HOME/mi-material-studio/auth-release"'
-          rsync -azR --timeout=30 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py static/index.html static/login.html "$target:mi-material-studio/auth-release/"
+          read -r pyver arch <<< "$(ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "$target" 'python3 -c "import platform,sys; print(str(sys.version_info.major)+str(sys.version_info.minor),platform.machine())"')"
+          [[ "$pyver" =~ ^3[0-9]+$ && "$arch" =~ ^(x86_64|aarch64)$ ]]
+          python3 -m pip install --disable-pip-version-check --no-compile --no-deps --only-binary=:all: --platform "manylinux_2_28_$arch" --platform "manylinux2014_$arch" --python-version "$pyver" --implementation cp --abi "cp$pyver" --target thumb-vendor Pillow==12.0.0
+          rsync -azR --timeout=30 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py static/index.html static/login.html thumb-vendor "$target:mi-material-studio/auth-release/"
           ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$target" 'sudo -n bash -s -- "$HOME/mi-material-studio/auth-release"' <<'REMOTE'
           set -euo pipefail
           src="$1"
@@ -124,6 +128,9 @@ jobs:
             exit "$rc"
           }
           trap cleanup EXIT
+          install -d -m 0755 "$app/thumb-vendor"
+          cp -a "$src/thumb-vendor/." "$app/thumb-vendor/"
+          chmod -R a+rX "$app/thumb-vendor"
           install -m 0644 "$src/server.py" "$app/server.py"
           install -m 0644 "$src/static/index.html" "$app/static/index.html"
           install -m 0644 "$src/static/login.html" "$app/static/login.html"
@@ -195,6 +202,10 @@ jobs:
               if not must:
                   catalog=req('/api/catalog?limit=5',cookie=cookie);assert catalog[0]==200
                   rows=json.loads(catalog[1])['items'];assert all('image' not in row for row in rows)
+                  image_row=next((r for r in rows if r.get('hasImage')),None)
+                  if image_row:
+                      thumb=req(image_row['imageRef']+'?thumb=1',cookie=cookie);assert thumb[0]==200 and thumb[1][:4]==b'RIFF' and thumb[1][8:12]==b'WEBP'
+                      assert req(image_row['imageRef']+'?thumb=1')[0]==401
                   print('MI_LIVE_COMPACT_CATALOG_OK')
                   storage=req('/api/storage',cookie=cookie);assert storage[0]==200
                   assert json.loads(storage[1])['quota']==10*1024**3
