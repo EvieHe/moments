@@ -1,4 +1,4 @@
-name: Deploy Mi scoped Agent review APIs and lazy review thumbnails
+name: Deploy Mi review title and body candidates
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 68342ca81e78fe25957c953a4d3ab3a48c715c09
+          ref: 9f4d74c9a96ca196750de475de9c3c4cfdf642ce
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '68342ca81e78fe25957c953a4d3ab3a48c715c09'
+        run: test "$(git rev-parse HEAD)" = '9f4d74c9a96ca196750de475de9c3c4cfdf642ce'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
@@ -53,10 +53,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 68342ca81e78fe25957c953a4d3ab3a48c715c09
+          ref: 9f4d74c9a96ca196750de475de9c3c4cfdf642ce
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '68342ca81e78fe25957c953a4d3ab3a48c715c09'
+        run: test "$(git rev-parse HEAD)" = '9f4d74c9a96ca196750de475de9c3c4cfdf642ce'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -167,6 +167,7 @@ jobs:
           assert req('/api/agent/catalog?limit=1')[0]==401
           assert req('/api/agent/reviews')[0]==401
           assert req('/api/agent/reviews',{'items':[]})[0]==401
+          assert req('/api/agent/reviews/options',{'items':[]})[0]==401
           print('MI_LIVE_REVIEW_UNAUTHENTICATED_DENIAL_OK')
           with sqlite3.connect('file:/var/lib/mi-material-studio/mi.sqlite3?mode=ro',uri=True) as c:
               salt,verifier=c.execute('SELECT salt,verifier FROM mi_auth WHERE id=1').fetchone()
@@ -193,6 +194,8 @@ jobs:
                   assert req('/api/items/trash',cookie=cookie)[0]==200
                   print('MI_LIVE_TRASH_READ_OK')
                   review=req('/api/reviews',cookie=cookie); assert review[0]==200 and isinstance(json.loads(review[1])['items'],list)
+                  assert '编辑标题与正文候选'.encode() in req('/',cookie=cookie)[1]
+                  assert req('/api/agent/reviews/options',{'items':[]},cookie=cookie)[0]==401
                   assert req('/api/agent/reviews',cookie=cookie)[0]==401
                   print('MI_LIVE_AUTHENTICATED_REVIEW_READ_OK')
               print('MI_LIVE_LOGIN_OK_PASSWORD_CHANGE_REQUIRED' if must else 'MI_LIVE_LOGIN_AND_DATA_READ_OK')
