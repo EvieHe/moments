@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 2bcf258eebf2824526e6f48704f4624101920dea
+          ref: 4d3d8f5b339a744519aa639fe64670a983a20c6b
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '2bcf258eebf2824526e6f48704f4624101920dea'
+        run: test "$(git rev-parse HEAD)" = '4d3d8f5b339a744519aa639fe64670a983a20c6b'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
@@ -53,10 +53,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 2bcf258eebf2824526e6f48704f4624101920dea
+          ref: 4d3d8f5b339a744519aa639fe64670a983a20c6b
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '2bcf258eebf2824526e6f48704f4624101920dea'
+        run: test "$(git rev-parse HEAD)" = '4d3d8f5b339a744519aa639fe64670a983a20c6b'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
