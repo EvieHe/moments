@@ -1,4 +1,4 @@
-name: Deploy Mi approval tabs and default retention
+name: Deploy Mi adopted materials
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 74af3a504a332b7d86c95ad9593dc4bde204882f
+          ref: d102d46ddce90647f6482783f985db24bec30a82
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '74af3a504a332b7d86c95ad9593dc4bde204882f'
+        run: test "$(git rev-parse HEAD)" = 'd102d46ddce90647f6482783f985db24bec30a82'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
@@ -53,10 +53,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 74af3a504a332b7d86c95ad9593dc4bde204882f
+          ref: d102d46ddce90647f6482783f985db24bec30a82
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '74af3a504a332b7d86c95ad9593dc4bde204882f'
+        run: test "$(git rev-parse HEAD)" = 'd102d46ddce90647f6482783f985db24bec30a82'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -140,10 +140,20 @@ jobs:
           import sqlite3,sys,pathlib,hashlib
           with sqlite3.connect('file:/var/lib/mi-material-studio/mi.sqlite3?mode=ro',uri=True) as c:
               payload=c.execute('SELECT payload FROM storage WHERE id=1').fetchone()[0]
-              assert hashlib.sha256(payload.encode()).hexdigest()==(pathlib.Path(sys.argv[1])/'payload.sha').read_text()
+              import json
+              with sqlite3.connect(str(pathlib.Path(sys.argv[1])/'mi.sqlite3')) as old:
+                  previous=json.loads(old.execute('SELECT payload FROM storage WHERE id=1').fetchone()[0])
+              current=json.loads(payload)
+              assert len(previous)==len(current)
+              changed=0
+              for prior,new in zip(previous,current):
+                  if prior!=new:
+                      assert new==dict(prior,status='adopted') and prior.get('status') not in ('adopted','done')
+                      changed+=1
+              print('MI_ADOPTED_STATUS_MIGRATION_COUNT',changed)
               assert c.execute('SELECT count(*) FROM mi_auth').fetchone()[0]==1
               c.execute('SELECT count(*) FROM mi_images').fetchone()
-          print('MI_EXISTING_MATERIAL_PAYLOAD_UNCHANGED')
+          print('MI_EXISTING_MATERIAL_PAYLOAD_PRESERVED_EXCEPT_ADOPTED_STATUS')
           PY
           python3 - "$(systemctl show "$unit" -p MainPID --value)" <<'PY'
           import socket,urllib.request,urllib.error,json,sys,pathlib,sqlite3,hashlib,hmac,zipfile,io,base64,secrets,time
@@ -197,6 +207,7 @@ jobs:
                   assert '编辑标题与正文候选'.encode() in req('/',cookie=cookie)[1]
                   assert '审批意见'.encode() in req('/',cookie=cookie)[1] and '设为首图'.encode() in req('/',cookie=cookie)[1]
                   assert b'pendingReviews' in req('/',cookie=cookie)[1] and b'approvedReviews' in req('/',cookie=cookie)[1]
+                  assert '已采用'.encode() in req('/',cookie=cookie)[1]
                   assert req('/api/agent/reviews/options',{'items':[]},cookie=cookie)[0]==401
                   assert req('/api/agent/reviews',cookie=cookie)[0]==401
                   print('MI_LIVE_AUTHENTICATED_REVIEW_READ_OK')
