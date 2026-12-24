@@ -1,4 +1,4 @@
-name: Deploy Mi compact reference uploads
+name: Deploy Mi scoped Agent review APIs and lazy review thumbnails
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 9db06362103c44d3254903dff1339931768f033a
+          ref: 68342ca81e78fe25957c953a4d3ab3a48c715c09
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '9db06362103c44d3254903dff1339931768f033a'
+        run: test "$(git rev-parse HEAD)" = '68342ca81e78fe25957c953a4d3ab3a48c715c09'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
@@ -53,10 +53,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 9db06362103c44d3254903dff1339931768f033a
+          ref: 68342ca81e78fe25957c953a4d3ab3a48c715c09
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '9db06362103c44d3254903dff1339931768f033a'
+        run: test "$(git rev-parse HEAD)" = '68342ca81e78fe25957c953a4d3ab3a48c715c09'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -163,6 +163,11 @@ jobs:
               with r:return r.code,r.read(),r.headers
           root=req('/');assert root[0]==200 and b'id="login"' in root[1]
           assert req('/api/items')[0]==401
+          assert req('/api/reviews')[0]==401
+          assert req('/api/agent/catalog?limit=1')[0]==401
+          assert req('/api/agent/reviews')[0]==401
+          assert req('/api/agent/reviews',{'items':[]})[0]==401
+          print('MI_LIVE_REVIEW_UNAUTHENTICATED_DENIAL_OK')
           with sqlite3.connect('file:/var/lib/mi-material-studio/mi.sqlite3?mode=ro',uri=True) as c:
               salt,verifier=c.execute('SELECT salt,verifier FROM mi_auth WHERE id=1').fetchone()
           legacy_matches=hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',env.get(b'MI_PASSWORD',b''),salt,600000),verifier)
@@ -187,6 +192,9 @@ jobs:
                   print('MI_LIVE_POST_LIST_READ_OK')
                   assert req('/api/items/trash',cookie=cookie)[0]==200
                   print('MI_LIVE_TRASH_READ_OK')
+                  review=req('/api/reviews',cookie=cookie); assert review[0]==200 and isinstance(json.loads(review[1])['items'],list)
+                  assert req('/api/agent/reviews',cookie=cookie)[0]==401
+                  print('MI_LIVE_AUTHENTICATED_REVIEW_READ_OK')
               print('MI_LIVE_LOGIN_OK_PASSWORD_CHANGE_REQUIRED' if must else 'MI_LIVE_LOGIN_AND_DATA_READ_OK')
           finally:
               assert req('/api/auth/logout',{},cookie)[0]==200
@@ -204,6 +212,8 @@ jobs:
           curl -fsS --max-time 10 https://mi.eviehe.cn/healthz >/dev/null
           curl -fsS --max-time 10 -A 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148' https://mi.eviehe.cn/ | grep -q 'id="login"'
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/api/items)" = 401
+          test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/api/reviews)" = 401
+          test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/api/agent/reviews)" = 401
           curl -fsS --max-time 10 https://stage-moments.eviehe.cn/health >/dev/null
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://stage-moments.eviehe.cn/)" = 404
           echo MI_PUBLIC_LOGIN_AND_MOMENTS_POLICY_OK
