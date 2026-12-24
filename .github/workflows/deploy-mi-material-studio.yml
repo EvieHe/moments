@@ -1,4 +1,4 @@
-name: Deploy Mi mobile toolbar scrolling fix
+name: Deploy Mi recycle bin and desktop reject fix
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: af7122b3982ce9cf9cab33da9e758507c234cd96
+          ref: 25d768221a2e89bc7700c8af0d539b2455ece0a9
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'af7122b3982ce9cf9cab33da9e758507c234cd96'
+        run: test "$(git rev-parse HEAD)" = '25d768221a2e89bc7700c8af0d539b2455ece0a9'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
@@ -53,10 +53,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: af7122b3982ce9cf9cab33da9e758507c234cd96
+          ref: 25d768221a2e89bc7700c8af0d539b2455ece0a9
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'af7122b3982ce9cf9cab33da9e758507c234cd96'
+        run: test "$(git rev-parse HEAD)" = '25d768221a2e89bc7700c8af0d539b2455ece0a9'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -185,6 +185,8 @@ jobs:
                   print('MI_LIVE_STORAGE_LIMIT_OK')
                   assert req('/api/posts',cookie=cookie)[0]==200
                   print('MI_LIVE_POST_LIST_READ_OK')
+                  assert req('/api/items/trash',cookie=cookie)[0]==200
+                  print('MI_LIVE_TRASH_READ_OK')
               print('MI_LIVE_LOGIN_OK_PASSWORD_CHANGE_REQUIRED' if must else 'MI_LIVE_LOGIN_AND_DATA_READ_OK')
           finally:
               assert req('/api/auth/logout',{},cookie)[0]==200
