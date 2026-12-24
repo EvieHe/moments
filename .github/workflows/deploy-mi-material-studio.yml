@@ -1,4 +1,4 @@
-name: Deploy Mi draft review table
+name: Deploy Mi lazy-loading performance fix
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: bf2978ca528f4bae08e9be53773f8b93c7f991c7
+          ref: 60eaed2998ae2d3f03457096f243cac6b3fb12c4
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'bf2978ca528f4bae08e9be53773f8b93c7f991c7'
+        run: test "$(git rev-parse HEAD)" = '60eaed2998ae2d3f03457096f243cac6b3fb12c4'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py
@@ -53,10 +53,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: bf2978ca528f4bae08e9be53773f8b93c7f991c7
+          ref: 60eaed2998ae2d3f03457096f243cac6b3fb12c4
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'bf2978ca528f4bae08e9be53773f8b93c7f991c7'
+        run: test "$(git rev-parse HEAD)" = '60eaed2998ae2d3f03457096f243cac6b3fb12c4'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
