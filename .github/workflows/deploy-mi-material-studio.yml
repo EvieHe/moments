@@ -81,7 +81,7 @@ jobs:
           ssh-keygen -y -f ~/.ssh/mi_deploy >/dev/null
           ssh-keygen -F "$SSH_HOST" -f ~/.ssh/known_hosts >/dev/null
       - name: Release only Mi code, preserve data and current password
-        timeout-minutes: 5
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
@@ -90,8 +90,18 @@ jobs:
           ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "$target" 'test -f "$HOME/mi-material-studio/.mi-owned" && test ! -L "$HOME/mi-material-studio/auth-release" && mkdir -p "$HOME/mi-material-studio/auth-release"'
           read -r pyver arch <<< "$(ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "$target" 'python3 -c "import platform,sys; print(str(sys.version_info.major)+str(sys.version_info.minor),platform.machine())"')"
           [[ "$pyver" =~ ^3[0-9]+$ && "$arch" =~ ^(x86_64|aarch64)$ ]]
-          python3 -m pip install --disable-pip-version-check --no-compile --no-deps --only-binary=:all: --platform "manylinux_2_28_$arch" --platform "manylinux2014_$arch" --python-version "$pyver" --implementation cp --abi "cp$pyver" --target thumb-vendor Pillow==12.0.0
-          rsync -azR --timeout=30 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py static/index.html static/login.html thumb-vendor "$target:mi-material-studio/auth-release/"
+          # Fetch the exact same wheel on the target first, avoiding slow SSH transfer.
+          mkdir -p wheelhouse
+          python3 -m pip download --disable-pip-version-check --no-deps --only-binary=:all: --platform "manylinux_2_28_$arch" --platform "manylinux2014_$arch" --python-version "$pyver" --implementation cp --abi "cp$pyver" --dest wheelhouse Pillow==12.0.0
+          read -r wheel_url wheel_sha <<< "$(python3 -c 'import urllib.request,json,glob,hashlib,pathlib; p=pathlib.Path(glob.glob("wheelhouse/*.whl")[0]); x=json.load(urllib.request.urlopen("https://pypi.org/pypi/Pillow/12.0.0/json",timeout=20)); f=next(f for f in x["urls"] if f["filename"]==p.name); assert hashlib.sha256(p.read_bytes()).hexdigest()==f["digests"]["sha256"]; print(f["url"],f["digests"]["sha256"])')"
+          [[ "$wheel_url" =~ ^https://files\.pythonhosted\.org/ && "$wheel_sha" =~ ^[a-f0-9]{64}$ ]]
+          if ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "$target" "set -eu; cd \$HOME/mi-material-studio/auth-release; curl -fsSL --connect-timeout 10 --max-time 45 '$wheel_url' -o pillow-release.whl; echo '$wheel_sha  pillow-release.whl' | sha256sum -c -; mkdir -p thumb-vendor; python3 -m zipfile -e pillow-release.whl thumb-vendor; PYTHONPATH=thumb-vendor python3 -c 'from PIL import Image; assert Image.__version__ == \"12.0.0\"'; rm -f pillow-release.whl"; then
+            echo MI_THUMB_DEPENDENCY_VERIFIED
+            rsync -azR --timeout=30 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py static/index.html static/login.html "$target:mi-material-studio/auth-release/"
+          else
+            python3 -m zipfile -e wheelhouse/*.whl thumb-vendor
+            rsync -azR --partial --info=progress2 --timeout=60 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py static/index.html static/login.html thumb-vendor "$target:mi-material-studio/auth-release/"
+          fi
           ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$target" 'sudo -n bash -s -- "$HOME/mi-material-studio/auth-release"' <<'REMOTE'
           set -euo pipefail
           src="$1"
