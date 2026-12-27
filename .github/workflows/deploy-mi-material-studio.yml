@@ -1,4 +1,4 @@
-name: Deploy Mi creator analytics dashboard
+name: Deploy Mi gallery reliability fix
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: a802e315e80015cb4f2313232a7b417f603e68b4
+          ref: bec973d53769cb5207dec3f91253bec6a2c33cf3
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'a802e315e80015cb4f2313232a7b417f603e68b4'
+        run: test "$(git rev-parse HEAD)" = 'bec973d53769cb5207dec3f91253bec6a2c33cf3'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py analytics.py report_analytics.py sync_skill_analytics.py
@@ -55,10 +55,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: a802e315e80015cb4f2313232a7b417f603e68b4
+          ref: bec973d53769cb5207dec3f91253bec6a2c33cf3
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'a802e315e80015cb4f2313232a7b417f603e68b4'
+        run: test "$(git rev-parse HEAD)" = 'bec973d53769cb5207dec3f91253bec6a2c33cf3'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -165,7 +165,17 @@ jobs:
               import json
               with sqlite3.connect(str(pathlib.Path(sys.argv[1])/'mi.sqlite3')) as old:
                   previous=json.loads(old.execute('SELECT payload FROM storage WHERE id=1').fetchone()[0])
+                  for name in ('mi_reviews','mi_posts','mi_trash','mi_images'):
+                      def fingerprint(conn):
+                          import pickle
+                          return {row[0]:hashlib.sha256(pickle.dumps(row)).digest() for row in conn.execute('SELECT * FROM '+name)}
+                      prior_rows=fingerprint(old)
+                      live_rows=fingerprint(c)
+                      if prior_rows!=live_rows:raise RuntimeError(name+' changed during release, retaining backup')
+                      print('MI_UNCHANGED',name,len(live_rows))
               current=json.loads(payload)
+              if current!=previous:raise RuntimeError('Material changes during release, retaining backup')
+              print('MI_UNCHANGED materials',len(current))
               assert len(previous)==len(current)
               changed=0
               for prior,new in zip(previous,current):
