@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-14T09:27:24.341Z",
+  "updated_at": "2026-12-29T00:35:43.438Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1730,7 +1730,7 @@
     {
       "id": "delivery-20261222-sticker-sweep-native",
       "priority": "P0",
-      "status": "repair_committed_verification_pending",
+      "status": "release_retry_in_progress",
       "observed": "50966218049 Native build job 157340754859 failed with Swift postfix unary operator error in JournalNewPageImportFlow.swift lines 110/148/190; strict TestFlight 50966284135 canceled before upload",
       "repair_source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
       "repairs": [
@@ -1751,13 +1751,39 @@
           "result": "Committed distinct sweep controllers, preserve free crop ratio, allow early static/motion choice, resume tasks after placement transaction."
         }
       ],
-      "next": "Repair-first CI 50980589015: exact prioritized UI failures, all units, remaining UI and Release smoke; strict TestFlight 50980642301. Do not close until verified; no prior SHA substitution.",
+      "next": "Read retry preflight and exact Native/Release results; verify signed archive and upload, then ASC eligibility or exact ready email. Preserve independent remaining full UI failures; do not announce until evidence. Do not duplicate while active.",
       "latest_live_verification": {
         "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
+        "request_sha": "98a42857d8f680067e16db427179a86472cdca8a",
         "ci_run": 50980589015,
         "release_run": 50980642301,
-        "state": "started; native/Release/upload not verified"
-      }
+        "prior_attempt": {
+          "ci_conclusion": "cancelled",
+          "native_job": 157388023437,
+          "native": "success",
+          "release_smoke_job": 157388023338,
+          "release_smoke": "success",
+          "device_job": 157395352267,
+          "device": "success",
+          "archive_job": 157387794353,
+          "archive": "cancelled_without_logs",
+          "uploaded": false,
+          "ui_failures": [
+            "testGlobalCapturePickerSelectionUsesExistingTodayJournal",
+            "testAppliedStudioTemplateFirstTapRestoresIndependentEditing"
+          ]
+        },
+        "retry": {
+          "requested_at": "2026-12-29T00:35:43.438Z",
+          "ci_root_job": 162146588182,
+          "release_preflight_job": 162146672832,
+          "mode": "rerun exact source CI root and release preflight; downstream dependencies regenerated",
+          "state": "queued / underway; upload not verified"
+        }
+      },
+      "owner": "dot",
+      "lease_until": "2026-12-29T00:55:43.439Z",
+      "last_action": "Confirmed candidate remains integration HEAD product tree; previous 91.1 archive canceled, logs unavailable (404); previous native, device and cold-start succeeded but CI overall cancelled, hence ineligible to reuse. Triggered exact-source root and preflight retries without modifying source, tests, signing or gates."
     }
   ],
   "integration_ci_handoff": {
