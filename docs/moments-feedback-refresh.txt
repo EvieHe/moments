@@ -33,3 +33,4 @@
 2026-12-17 16:24 CST — verify Apple processing and internal availability of 84.1 after upload; read-only status.
 2026-12-17 16:33 CST — verify Apple processing and internal availability of 84.1 after metadata delay.
 2026-12-17 16:37 CST — verify Apple processing and internal availability of 84.1 after metadata delay.
+2026-12-30 07:20 CST — verify Apple internal installation eligibility of uploaded 93.1 (TestFlight run 52631055212 attempt 1); read-only availability refresh, no rebuild or distribution change.
