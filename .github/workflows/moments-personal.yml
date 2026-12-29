@@ -309,7 +309,7 @@ jobs:
     needs: [latest-source, scope]
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
     name: Native build (once)
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     # Cold Debug compilation shares this job with unit and priority UI runs.
@@ -603,7 +603,7 @@ jobs:
     needs: [latest-source, device-evidence]
     if: ${{ !cancelled() && needs.latest-source.outputs.local_only != 'true' && (needs.latest-source.result == 'success' || needs.latest-source.result == 'skipped') && (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.event.pull_request.head.ref != 'integration/ios-v1' || github.event.pull_request.head.repo.full_name != github.repository) && (github.event_name == 'push' || inputs.mode != 'fast') }}
     # Legacy job name retained for consumers: reuse exact audited signed device build when paired; otherwise compile unsigned.
-    runs-on: ${{ needs.device-evidence.outputs.reused == 'true' && 'ubuntu-latest' || 'macos-15' }}
+    runs-on: ${{ needs.device-evidence.outputs.reused == 'true' && 'ubuntu-latest' || 'macos-26' }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     # Include the post-link arm64 stack and privacy audits on a cold runner.
@@ -852,7 +852,7 @@ jobs:
     name: Test (${{ matrix.suite }})
     needs: [build, ui-admission]
     if: ${{ !cancelled() && needs.ui-admission.result == 'success' && needs.build.result == 'success' && (needs.build.outputs.mode == 'full' || needs.build.outputs.mode == 'parallel-checkpoint' || needs.build.outputs.mode == 'repair') }}
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     # Keep time for simulator teardown and uploading result evidence after a slow shard.
@@ -972,7 +972,7 @@ jobs:
     name: Release cold-start smoke
     needs: scope
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.mode == 'full' || needs.scope.outputs.mode == 'repair') }}
-    runs-on: macos-15
+    runs-on: macos-26
     # Separate compile, simulator and UI budgets; the outer job leaves room for setup/cleanup.
     timeout-minutes: 75
     env:

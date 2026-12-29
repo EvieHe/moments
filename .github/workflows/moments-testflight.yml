@@ -247,9 +247,9 @@ jobs:
     name: Archive and upload TestFlight beta
     outputs:
       build_number: ${{ steps.delivery.outputs.build_number }}
-    # Alternate official hosted image; macos-15 includes Xcode 26.3.
+    # Alternate official hosted image; macos-26 includes Xcode 26.3.
     # This is not a higher account concurrency quota.
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 105
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
