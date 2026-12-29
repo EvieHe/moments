@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Source order is stable even when there are empty slots. A split print is
 /// one photograph with two complementary masks, never two imported assets.
@@ -84,5 +85,54 @@ enum LivingPage: String, Codable, CaseIterable {
                         "moments-voyage-forest", "DecemberFocus", "TimePrint/night-portrait.jpg"]
             return keys[index % keys.count]
         }
+    }
+}
+
+/// Never stage a movie while scrolling the catalog. The focused artwork owns
+/// its temporary file, independently of the draft's permanent media store.
+struct LivingPreviewClip {
+    let key:String
+    let bytes:Data
+    let poster:UIImage
+    let aspect:Double
+    let crop:PhotoCrop?
+
+    func window(frame:CGSize,paired:Bool)->CGRect {
+        let source = crop.map { CGRect(x:$0.x,y:$0.y,width:$0.width,height:$0.height) }
+            ?? CGRect(x:0,y:0,width:1,height:1)
+        let ratio = frame.width/max(1,frame.height) * (paired ? 2:1)
+        return EditorV3Geometry.presetWindow(source,sourceAspect:aspect,targetAspect:ratio) ?? source
+    }
+}
+
+struct LivingClipPreview:View {
+    let clip:LivingPreviewClip
+    let contour:JournalPhotoContour?
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.scenePhase) private var scene
+    @State private var staged:URL?
+
+    var body:some View {
+        let key = !reduce && scene == .active ? clip.key : nil
+        GeometryReader { geometry in
+            PaperPhotoArt(image:clip.poster,crop:clip.window(frame:geometry.size,paired:contour?.paired == true),
+                          style:.original,contour:contour,motionURL:key == nil ? nil:staged)
+        }
+        .task(id:key) {
+            staged=nil
+            guard key != nil else{return}
+            let url=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".mov")
+            defer {try? FileManager.default.removeItem(at:url)}
+            do {
+                let bytes=clip.bytes
+                try await Task.detached(priority:.utility) {
+                    try bytes.write(to:url,options:[.atomic,.completeFileProtection])
+                }.value
+                try Task.checkCancellation()
+                staged=url
+                while !Task.isCancelled {try await Task.sleep(nanoseconds:60_000_000_000)}
+            } catch { /* Cancellation and disk pressure leave the still available. */ }
+        }
+        .allowsHitTesting(false)
     }
 }

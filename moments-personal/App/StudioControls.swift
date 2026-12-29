@@ -739,9 +739,11 @@ struct StudioTemplateArt<Media:View>:View {
     let catalogPoster:Bool
     let stickerSlots:Set<Int>
     let animatePreview:Bool
+    let clips:[Int:LivingPreviewClip]
     let media:(Int)->Media
     init(recipe:MomentTemplate,store:PersonalStore,paper:CGRect,filledSlots:[Int],catalogPoster:Bool=false,
-         stickerSlots:Set<Int>=[],animatePreview:Bool=false,@ViewBuilder media:@escaping(Int)->Media) {
+         stickerSlots:Set<Int>=[],animatePreview:Bool=false,clips:[Int:LivingPreviewClip]=[:],@ViewBuilder media:@escaping(Int)->Media) {
+        self.clips=clips
         self.recipe=recipe;self.store=store;self.paper=paper;self.filledSlots=filledSlots;self.catalogPoster=catalogPoster;self.media=media
         self.stickerSlots=stickerSlots;self.animatePreview=animatePreview
     }
@@ -833,7 +835,13 @@ struct StudioTemplateArt<Media:View>:View {
                         let positionX = CGFloat(center.x) * proxy.size.width
                         let positionY = CGFloat(center.y * 340.0 / paperHeight) * proxy.size.height
                         Group {
-                            if stickerSlots.contains(index) {
+                            if let clip=clips[index] {
+                                LivingClipPreview(clip:clip,contour:spec.contour)
+                                    .id(clip.key)
+                                    .environment(\.journalMotionLoad,max(1,clips.count))
+                                    .frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor)
+                                    .clipped()
+                            } else if stickerSlots.contains(index) {
                                 // Cutouts keep their alpha silhouette, just like
                                 // MomentTemplate.arranged. A photo mask (or the
                                 // split rain mask) must not recrop the subject.

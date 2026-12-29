@@ -1958,8 +1958,20 @@ struct JournalNewPageImportFlow:View {
             if case .sticker(.still)=subjects[index] {return true}
             return false
         })
+        var clips:[Int:LivingPreviewClip]=[:]
+        if creationScreen == .templatePreview, !styleFromSubjects, !catalogSample,
+           recipe.living != nil || recipe.cafeLife == .afternoonStill || recipe.winterLife == .goodnight {
+            for (slot,offset) in incoming where order.indices.contains(offset) && !cutouts.contains(slot) {
+                let index=order[offset]
+                guard indices.indices.contains(index),previews.indices.contains(index),let image=previews[index],
+                      let picked=ordered.entries[indices[index]],let bytes=picked.movie,
+                      let geometry=picked.importGeometry,let key=geometry.movieKey else{continue}
+                let crop=selectionCrop(picked,fallback:recipe.slot(slot,in:paper).crop)
+                clips[slot]=LivingPreviewClip(key:key,bytes:bytes,poster:UIImage(cgImage:image),aspect:geometry.aspect,crop:crop)
+            }
+        }
         return StudioTemplateArt(recipe:recipe,store:store,paper:paper,filledSlots:filled,catalogPoster:catalogSample,
-                                 stickerSlots:cutouts,animatePreview:creationScreen == .templatePreview) { index in
+                                 stickerSlots:cutouts,animatePreview:creationScreen == .templatePreview,clips:clips) { index in
             if let offset=incoming[index] {
                 if monthMedia.indices.contains(offset) {
                     Group {

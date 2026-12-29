@@ -3,6 +3,18 @@ import UIKit
 @testable import MomentsPersonal
 
 final class MomentTemplateTests: XCTestCase {
+    func testLivingClipPreviewMatchesEditorCrop() throws {
+        let source=page(1)
+        for design in LivingPage.allCases {
+            let result=try design.recipe(date:Date()).apply(to:source)
+            let item=try XCTUnwrap(result.items.first)
+            let clip=LivingPreviewClip(key:"fixture",bytes:Data(),poster:UIImage(),aspect:1.5,crop:item.crop)
+            let preview=clip.window(frame:item.logicalSize(),paired:item.photoContour?.paired == true)
+            XCTAssertEqual(preview.width,item.effectivePhotoCrop.width,accuracy:0.0001)
+            XCTAssertEqual(preview.height,item.effectivePhotoCrop.height,accuracy:0.0001)
+        }
+    }
+
     @MainActor func testLivingPagesInGalleryAndRoundTrip() throws {
         let gallery = MomentTemplate.gallery()
         XCTAssertEqual(gallery.filter { $0.living != nil }.count, 7)
