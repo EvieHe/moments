@@ -54,12 +54,16 @@ extension MomentTemplate {
             }
             return value
         }
+        let featured = rest.filter { $0.cafeLife == .afternoonStill || $0.winterLife == .goodnight }
+        let remaining = rest.filter { $0.cafeLife != .afternoonStill && $0.winterLife != .goodnight }
+        let living = LivingPage.allCases.map { $0.recipe(date:date) }
+        let life = living + featured + remaining
         let seasonal=originals.filter{$0.noelID != nil}
         let prints=timePrints(date:date)
         // Keep the weekly route available. There is no replacement for it
         // among the new monthly and yearly designs.
         let weekly=originals.filter{$0.calendarDefinition?.kind == .week}
-        return Array(seasonal.prefix(4)) + prints + rest + weekly + Array(seasonal.dropFirst(4))
+        return Array(seasonal.prefix(4)) + prints + life + weekly + Array(seasonal.dropFirst(4))
     }
 
     static let printFrameIDs=(0..<9).map { PersonalPage.stableID("studio-foreground-print-frame-\($0)") }

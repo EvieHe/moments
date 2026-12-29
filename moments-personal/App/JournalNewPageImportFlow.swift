@@ -1941,7 +1941,7 @@ struct JournalNewPageImportFlow:View {
             previousByID[entry.key].map{(entry.value,$0)}
         })
         let filled=planned ? (Array(incoming.keys)+Array(previous.keys)).sorted():
-            Array(0..<min(recipe.capacity,31)).filter{recipe.timePrint == nil && recipe.noelID == nil && recipe.winterLife == nil && recipe.cafeLife == nil && (recipe.kind != .lamp || $0%3 == 1)}
+            Array(0..<min(recipe.capacity,31)).filter{recipe.timePrint == nil && recipe.noelID == nil && recipe.winterLife == nil && recipe.cafeLife == nil && recipe.living == nil && (recipe.kind != .lamp || $0%3 == 1)}
         // Resolve media type after applying the same permutation as commit.
         // "Use original" can appear next to true cutouts in the same batch.
         let subjects=styleFromSubjects ? selectedSubjectMedia:[]

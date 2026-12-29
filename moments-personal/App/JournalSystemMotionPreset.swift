@@ -246,9 +246,10 @@ struct JournalSystemMotionArtwork:View {
     var perspective:Double=0.36
     var brightness:Double=1
     var text:String="HAVE A NICE DAY"
+    var letterStyle:JournalDecorationMotion.LetterStyle? = nil
     var body:some View {
         if preset.usesProceduralMotion {
-            JournalCoffeeMotionArtwork(preset:preset,phase:phase,perspective:perspective,brightness:brightness,text:text)
+            JournalCoffeeMotionArtwork(preset:preset,phase:phase,perspective:perspective,brightness:brightness,text:text,letterStyle:letterStyle)
         } else if let image=JournalSystemMotionFrames.shared.frame(preset,index:JournalSystemMotionPack.index(phase:phase),maximum:maximum) {
             Image(decorative:image,scale:1).resizable().scaledToFit()
                 .brightness(preset.isR11Asset ? (brightness-1)*0.25:0).allowsHitTesting(false)
@@ -359,7 +360,7 @@ struct JournalSystemMotionLayerThumbnail:View {
                 JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase,maximum:128,
                     perspective:layer.decorationMotion?.resolvedPerspective ?? 0.36,
                     brightness:layer.decorationMotion?.resolvedBrightness ?? 1,
-                    text:layer.decorationMotion?.resolvedRingText ?? "HAVE A NICE DAY")
+                    text:layer.decorationMotion?.resolvedRingText ?? "HAVE A NICE DAY",letterStyle:layer.decorationMotion?.letterStyle)
                     .opacity(layer.displayOpacity)
                     .frame(width:logical.width*unit,height:logical.height*unit)
                     .modifier(JournalTextMaskModifier(layer:layer,unit:unit))

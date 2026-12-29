@@ -18,6 +18,8 @@ struct JournalDecorationMotion:Codable,Equatable {
     var systemPresetID:String?=nil
     var perspective:Double?=nil
     var brightness:Double?=nil
+    enum LetterStyle:String,Codable {case orbit,floating}
+    var letterStyle:LetterStyle?
     var ringText:String?=nil
     var resolvedPerspective:Double {perspective ?? 0.36}
     var resolvedBrightness:Double {brightness ?? 1}
@@ -60,7 +62,7 @@ struct JournalDecorationMotion:Codable,Equatable {
     init(effect:Effect = .sparkle,speed:Double=1,paused:Bool=false,systemPreset:JournalSystemMotionPreset?=nil) {
         self.effect=effect;self.speed=speed;self.paused=paused;systemPresetID=systemPreset?.rawValue
     }
-    private enum CodingKeys:String,CodingKey {case effect,speed,paused,perspective,brightness,ringText,subtleShimmer,studioLoop,studioPhase;case systemPresetID="systemPreset"}
+    private enum CodingKeys:String,CodingKey {case effect,speed,paused,perspective,brightness,ringText,letterStyle,subtleShimmer,studioLoop,studioPhase;case systemPresetID="systemPreset"}
 }
 struct JournalAnimatedDecoration<Artwork:View>:View {
     let recipe:JournalDecorationMotion?
@@ -111,7 +113,7 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
     }
     private func presetArtwork(_ preset:JournalSystemMotionPreset,phase:Double)->some View {
         masked(JournalSystemMotionArtwork(preset:preset,phase:phase,
-            perspective:recipe?.resolvedPerspective ?? 0.36,brightness:recipe?.resolvedBrightness ?? 1,text:recipe?.resolvedRingText ?? "HAVE A NICE DAY")
+            perspective:recipe?.resolvedPerspective ?? 0.36,brightness:recipe?.resolvedBrightness ?? 1,text:recipe?.resolvedRingText ?? "HAVE A NICE DAY",letterStyle:recipe?.letterStyle)
             .opacity(layer?.displayOpacity ?? 1))
     }
     var body:some View {
@@ -124,7 +126,7 @@ struct JournalAnimatedDecoration<Artwork:View>:View {
                     if preset.usesProceduralMotion {
                         masked(JournalCoffeeMotionPlayback(preset:preset,speed:recipe.speed,
                             rate:JournalSystemMotionPack.sampleRate(activeCount:motionLoad),
-                            perspective:recipe.resolvedPerspective,brightness:recipe.resolvedBrightness,text:recipe.resolvedRingText,playing:active)
+                            perspective:recipe.resolvedPerspective,brightness:recipe.resolvedBrightness,text:recipe.resolvedRingText,letterStyle:recipe.letterStyle,playing:active)
                             .opacity(layer?.displayOpacity ?? 1))
                     } else {
                         // Keep the same view and its last frame while eligibility

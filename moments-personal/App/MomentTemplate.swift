@@ -513,6 +513,7 @@ struct MomentTemplate: Codable, Equatable {
     // Optional for backward-compatible decoding of every existing preset.
     var winterLife:WinterLifeTemplate?
     var cafeLife:CafeLifeTemplate?
+    var living:LivingPage?
     var petLife:PetLifeTemplate?
     var noelID:String?
     var customSlotGeometry:Bool?
@@ -671,8 +672,8 @@ struct MomentTemplate: Codable, Equatable {
         }
         return current + noelCatalog(date:date)
     }
-    var catalogID:String {if let timePrint {return "time-"+timePrint.rawValue};if let noelID {return noelID};return calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? winterLife.map{"winter-"+$0.rawValue} ?? cafeLife.map{"cafe-"+$0.rawValue} ?? petLife.map{"pet-"+$0.rawValue} ?? kind.rawValue}
-    var displayTitle:String {if let timePrint {return timePrint.title};if let design=noel{return studioText(design.title,design.english)};return calendarDefinition?.kind.rawValue ?? winterLife?.title ?? cafeLife?.title ?? petLife?.title ?? kind.title}
+    var catalogID:String {if let living {return "living-"+living.rawValue};if let timePrint {return "time-"+timePrint.rawValue};if let noelID {return noelID};return calendarDefinition.map{"calendar-"+$0.kind.rawValue} ?? winterLife.map{"winter-"+$0.rawValue} ?? cafeLife.map{"cafe-"+$0.rawValue} ?? petLife.map{"pet-"+$0.rawValue} ?? kind.rawValue}
+    var displayTitle:String {if let living {return living.title};if let timePrint {return timePrint.title};if let design=noel{return studioText(design.title,design.english)};return calendarDefinition?.kind.rawValue ?? winterLife?.title ?? cafeLife?.title ?? petLife?.title ?? kind.title}
     var periodDriven:Bool {calendarDefinition != nil || kind == .lamp || noelID=="noel-21"}
     var periodTitle:String {
         if let definition=calendarDefinition {
@@ -709,7 +710,7 @@ struct MomentTemplate: Codable, Equatable {
     static var calendar: Calendar { Calendar(identifier: .gregorian) }
     static var portableForegroundRoleIDs:Set<UUID> {
         let names=["title","subtitle","calendar-grid","caption","heading","quote","mantra","winter-goodnight-caption","winter-goodnight-moon","winter-goodnight-star","winter-winterwish-tree","winter-moon-caption","winter-moon-crescent","winter-moon-star","winter-quiet-heart","winter-forest-caption"] + (0..<7).map{"weekday-\($0)"} + (0..<31).map{"date-\($0)"}
-        return Set((names+CafeLifeTemplate.allCases.flatMap(\.roleNames)+PetLifeTemplate.allCases.flatMap(\.roleNames)).map{PersonalPage.stableID("studio-foreground-"+$0)}).union(NoelCatalog.foregroundIDs).union(MomentTemplate.printFrameIDs)
+        return Set((names+CafeLifeTemplate.allCases.flatMap(\.roleNames)+PetLifeTemplate.allCases.flatMap(\.roleNames)).map{PersonalPage.stableID("studio-foreground-"+$0)}).union(NoelCatalog.foregroundIDs).union(MomentTemplate.printFrameIDs).union(LivingPage.foregroundIDs)
     }
     var valid: Bool {
         if kind == .noel {
@@ -718,7 +719,9 @@ struct MomentTemplate: Codable, Equatable {
         } else if noelID != nil {return false}
         guard extrasValid,
               (kind == .winter) == (winterLife != nil),
-              (kind == .cafe) == (cafeLife != nil),
+              (kind == .cafe) == (cafeLife != nil || living != nil),
+              living.map({cafeLife == nil && calendarDefinition == nil && editableForeground == true &&
+                          slots.count == $0.capacity && slots.allSatisfy { $0.role == .photo }}) ?? true,
               (kind == .pet) == (petLife != nil),
               paperMaterial?.valid ?? true,
               petLife.map({calendarDefinition == nil && cafeLife == nil && winterLife == nil && editableForeground == true && slots.count == $0.frames.count}) ?? true,
@@ -1201,6 +1204,51 @@ extension MomentTemplate {
             }
             return resolvedForeground(result)
         }
+        if let page = living, slots.count == page.capacity {
+            let w = paper.width, h = paper.height
+            let cream = JournalRGB(r:1,g:0.96,b:0.82)
+            func moving(_ i:Int, _ words:String, _ x:Double, _ y:Double, _ angle:Double) {
+                let floating = page == .city
+                var item = PersonalLayer(sticker:"",at:LayerPoint(x:x*w/340,y:y*h/340),kind:.decoration)
+                item.id = PersonalPage.stableID("studio-foreground-" + page.role(i))
+                var shape = JournalSystemMotionPreset.typographyRing.placement(day:"")
+                shape.width = w * (floating ? 0.26 : 0.96)
+                shape.height = floating ? w * 0.14 : w * 0.96
+                var motion = JournalDecorationMotion(speed:floating ? 0.74 : 0.5,systemPreset:.typographyRing)
+                motion.ringText = words
+                motion.perspective = page == .morning ? 0.29 : 0.38
+                motion.letterStyle = floating ? .floating : .orbit
+                item.decoration = shape
+                item.decorationMotion = motion
+                item.angle = floating ? angle : 0
+                item.studioOrnament = true
+                item.studioInstanceMember = true
+                result.append(item)
+            }
+            switch page {
+            case .year:
+                let months = ["Jan.","Feb.","Mar.","Apr.","May.","June.","July.","Aug.","Sep.","Oct.","Nov.","Dec."]
+                for (i,name) in months.enumerated() {
+                    let frame = slots[i].frame
+                    text(page.role(i),name,CGPoint(x:frame.midX*w,y:frame.midY*h),w*0.31,w*0.103,white,font:"Licorice-Regular")
+                }
+                for i in 0...1 {
+                    let title = (i == 0 ? "Hello " : "Bye ") + String(year)
+                    text(page.role(12+i),title,CGPoint(x:w*(i == 0 ? 0.16:0.84),y:h*(i == 0 ? 0.045:0.954)),w*0.29,w*0.031,white,font:"AvenirNextCondensed-DemiBold")
+                }
+            case .morning: moving(0,"still in bed",0.5,0.5,-9)
+            case .coffee: moving(0,"slow mornings",0.5,0.5,-12)
+            case .city:
+                moving(0,"after",0.55,0.10,8)
+                moving(1,"city",0.82,0.31,7)
+                moving(2,"dark",0.75,0.69,13)
+                moving(3,"after",0.25,0.86,-5)
+            case .field:
+                text(page.role(0),"In this scent, I breathed in freedom.",CGPoint(x:w/2,y:h*0.21),w*0.94,w*0.037,cream,font:"DMMono-Regular")
+            case .rain, .peony: break
+            }
+            return resolvedForeground(result)
+        }
         if let cafe=cafeLife {
             func center(_ x:Double,_ y:Double)->CGPoint {
                 CGPoint(x:x*paper.width/100,y:y*paper.height/100)
@@ -1427,7 +1475,7 @@ struct StudioArtwork: View, Animatable {
             let paper = CGRect(x:0,y:0,width:1290,height:1720)
             if foreground {
                 if drawLamplightGrid && recipe.showsLamplightGrid { drawGrid(&context) }
-                if recipe.ornaments && recipe.noelID==nil && recipe.calendarDefinition == nil && recipe.winterLife == nil && recipe.cafeLife == nil && recipe.petLife == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
+                if recipe.ornaments && recipe.noelID==nil && recipe.calendarDefinition == nil && recipe.winterLife == nil && recipe.cafeLife == nil && recipe.living == nil && recipe.petLife == nil { drawMarks(&context,artworkOnly:recipe.editableForeground == true) }
                 if previewGeneratedText && recipe.editableForeground == true {
                     let paper=previewPaper ?? JournalPaperRatio.portrait.extent
                     let u=size.width/paper.width

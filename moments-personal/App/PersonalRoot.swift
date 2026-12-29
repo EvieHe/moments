@@ -8827,13 +8827,13 @@ struct PersonalRoot: View {
                         if var next = editorSession.cropDraft {
                             next.crop = nil
                             if next.photoContour != nil && !next.explicitPhotoFrame,let original=editorSession.cropOriginal {
-                                if let rect=EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),sourceAspect:next.photoAspect ?? 1,targetAspect:original.logicalAspect*(original.photoContour?.kind == .rainPair ? 2:1)) {
+                                if let rect=EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),sourceAspect:next.photoAspect ?? 1,targetAspect:original.logicalAspect*(original.photoContour?.paired == true ? 2:1)) {
                                     next.crop=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)
                                 }
                             }
                             if editorSession.cropKeepsFrame,let original=editorSession.cropOriginal {
                                 let rect=EditorV3Geometry.presetWindow(CGRect(x:0,y:0,width:1,height:1),
-                                    sourceAspect:next.photoAspect ?? 1,targetAspect:original.logicalAspect*(original.photoContour?.kind == .rainPair ? 2:1))
+                                    sourceAspect:next.photoAspect ?? 1,targetAspect:original.logicalAspect*(original.photoContour?.paired == true ? 2:1))
                                 if let rect {next.crop=PhotoCrop(x:rect.minX,y:rect.minY,width:rect.width,height:rect.height)}
                             } else if next.displayPhotoShape.squareAspect || next.explicitPhotoFrame {
                                 let w = next.effectivePhotoCrop
@@ -8889,12 +8889,12 @@ struct PersonalRoot: View {
         let logical = original.logicalSize()
         let padding = original.photoPadding
         let contentWidth = max(1, (logical.width - 2 * padding.side * original.displayScale) * board.unit)
-        let paired = original.photoContour?.kind == .rainPair
+        let paired = original.photoContour?.paired == true
         let contentHeight = max(1, (logical.height - (padding.side + padding.bottom) * original.displayScale) * board.unit * (paired ? 0.5 : 1))
         let full = EditorV3Geometry.cropWorkspaceSize(visibleSize:CGSize(width:contentWidth,height:contentHeight),window:initial)
         let center = board.local(original.at)
         let padShift = EditorV3Geometry.rotatedVector(
-            CGPoint(x:0,y:(padding.side-padding.bottom)*original.displayScale*board.unit/2 + (paired ? logical.height*board.unit/4:0)),angle:original.angle)
+            CGPoint(x:0,y:(padding.side-padding.bottom)*original.displayScale*board.unit/2 + (paired ? logical.height*board.unit/4*(original.photoContour?.cropDirection ?? 1):0)),angle:original.angle)
         let cropCenter = CGPoint(x:center.x+padShift.x,y:center.y+padShift.y)
         // Keep gesture coordinates on the original full virtual workspace.
         // Clip only rendering, never change source zoom, crop or saved geometry.
@@ -8929,7 +8929,7 @@ struct PersonalRoot: View {
                 .journalGrade(grade).allowsHitTesting(false))
         }
         let panSurface = AnyView(cropPanSurface(frame: frame, angle: angle))
-        let outlineShape = paired ? AnyView(JournalRainPairMask(positive:false).stroke(.white,lineWidth:1)) : AnyView(JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour).stroke(.white,lineWidth:1))
+        let outlineShape = paired ? AnyView(JournalRainPairMask(positive:false,kind:original.photoContour?.kind ?? .rainPair).stroke(.white,lineWidth:1)) : AnyView(JournalEditorPhotoMask(shape:layer.displayPhotoShape,fraction:layer.cornerFraction,contour:layer.photoContour).stroke(.white,lineWidth:1))
         let outline = AnyView(outlineShape.frame(width: frame.width, height: frame.height)
             .position(x: frame.midX, y: frame.midY).allowsHitTesting(false))
         let content = AnyView(ZStack(alignment: .topLeading) {

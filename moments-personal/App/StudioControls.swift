@@ -767,6 +767,11 @@ struct StudioTemplateArt<Media:View>:View {
                 .accessibilityHidden(true)
         } else { liveArt }
     }
+    @ViewBuilder private func slotContent(_ index:Int)->some View {
+        if catalogPoster,filledSlots.isEmpty,let page=recipe.living,let image=UIImage(named:page.sample(index)) {
+            Image(uiImage:image).resizable().scaledToFill()
+        } else {media(index)}
+    }
     private var backdrop:some View {
         Rectangle().fill(.clear).aspectRatio(paper.width/paper.height,contentMode:.fit)
             .overlay {
@@ -818,7 +823,9 @@ struct StudioTemplateArt<Media:View>:View {
                     let transform=recipe.initialTransform ?? StudioInstanceTransform()
                     let calendarSlots=recipe.calendarDefinition?.slots(in:paper)
                     let fits=recipe.calendarDefinition == nil || calendarSlots?.count==recipe.capacity
-                    ForEach(fits ? filledSlots:[],id:\.self) { index in
+                    let sample = catalogPoster && recipe.living != nil && filledSlots.isEmpty
+                    let indices = sample ? Array(0..<recipe.capacity) : filledSlots
+                    ForEach(fits ? indices:[],id:\.self) { index in
                         let spec=recipe.slot(index,in:paper,calendarSlots:calendarSlots),frame=spec.frame
                         let paperHeight = Double(paper.height)
                         let normalizedY = Double(frame.midY) * paperHeight / 340.0
@@ -830,17 +837,17 @@ struct StudioTemplateArt<Media:View>:View {
                                 // Cutouts keep their alpha silhouette, just like
                                 // MomentTemplate.arranged. A photo mask (or the
                                 // split rain mask) must not recrop the subject.
-                                media(index)
+                                slotContent(index)
                                     .frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor)
-                            } else if spec.contour?.kind == .rainPair {
+                            } else if let contour=spec.contour,contour.paired {
                                 VStack(spacing:0) {
-                                    media(index).frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor/2)
-                                        .clipped().mask{JournalRainPairMask(positive:true).fill(.white,style:FillStyle(eoFill:true))}
-                                    media(index).frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor/2)
-                                        .clipped().mask{JournalRainPairMask(positive:false).fill(.white,style:FillStyle(eoFill:true))}
+                                    slotContent(index).frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor/2)
+                                        .clipped().mask{JournalRainPairMask(positive:contour.positiveFirst,kind:contour.kind).fill(.white,style:FillStyle(eoFill:true))}
+                                    slotContent(index).frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor/2)
+                                        .clipped().mask{JournalRainPairMask(positive:!contour.positiveFirst,kind:contour.kind).fill(.white,style:FillStyle(eoFill:true))}
                                 }
                             } else {
-                                media(index)
+                                slotContent(index)
                                     .frame(width:frame.width*proxy.size.width*transform.factor,height:frame.height*proxy.size.height*transform.factor)
                                     .clipped().clipShape(JournalEditorPhotoMask(shape:spec.shape ?? .original,fraction:spec.corner,contour:spec.contour))
                             }
@@ -862,7 +869,7 @@ struct StudioTemplateArt<Media:View>:View {
                 }
             }
             .overlay {
-                if recipe.winterLife != nil || recipe.cafeLife != nil || recipe.petLife == .busyDay {
+                if recipe.winterLife != nil || recipe.cafeLife != nil || recipe.living != nil || recipe.petLife == .busyDay {
                     GeometryReader { proxy in
                         let unit=proxy.size.width/paper.width
                         let layers=recipe.generatedForeground(in:paper).filter{$0.isDecoration && $0.id != PersonalPage.stableID("studio-foreground-cafe-rain-map-art-0") && !(recipe.petLife?.backRoleIDs.contains($0.id) ?? false)}.compactMap { layer in
@@ -873,8 +880,14 @@ struct StudioTemplateArt<Media:View>:View {
                             if let value=layer.decoration {
                                 let size=layer.logicalSize()
                                 Group {
-                                    if let preset=layer.decorationMotion?.systemPreset {
-                                        JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase)
+                                    if let motion=layer.decorationMotion,let preset=motion.systemPreset {
+                                        if recipe.living != nil && animatePreview {
+                                            JournalAnimatedDecoration(recipe:motion,playing:true) { Color.clear }
+                                        } else {
+                                            JournalSystemMotionArtwork(preset:preset,phase:preset.posterPhase,
+                                                perspective:motion.resolvedPerspective,brightness:motion.resolvedBrightness,
+                                                text:motion.resolvedRingText,letterStyle:motion.letterStyle)
+                                        }
                                     } else {
                                         JournalDecorationArt(value:value,unit:unit*layer.displayScale)
                                     }

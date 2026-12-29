@@ -338,7 +338,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         let c = normalizedCrop
         if let w=photoFrameWidth,let h=photoFrameHeight,w>0,h>0 {
             let rect=CGRect(x:c.x,y:c.y,width:c.width,height:c.height)
-            return EditorV3Geometry.presetWindow(rect,sourceAspect:photoAspect ?? 1,targetAspect:w/h*(photoContour?.kind == .rainPair ? 2:1)) ?? rect
+            return EditorV3Geometry.presetWindow(rect,sourceAspect:photoAspect ?? 1,targetAspect:w/h*(photoContour?.paired == true ? 2:1)) ?? rect
         }
         if displayPhotoShape.squareAspect {
             return EditorV3Geometry.squareWindow(x: c.x, y: c.y, width: c.width, height: c.height, aspect: photoAspect ?? 1)
@@ -391,7 +391,7 @@ struct PersonalLayer: Identifiable, Codable, Equatable {
         let w=size.width,h=size.height
         next.photoFrameWidth=w;next.photoFrameHeight=h
         let old=effectivePhotoCrop
-        guard let window=EditorV3Geometry.presetWindow(old,sourceAspect:photoAspect ?? 1,targetAspect:w/h*(photoContour?.kind == .rainPair ? 2:1)) else{return self}
+        guard let window=EditorV3Geometry.presetWindow(old,sourceAspect:photoAspect ?? 1,targetAspect:w/h*(photoContour?.paired == true ? 2:1)) else{return self}
         next.crop=PhotoCrop(x:window.minX,y:window.minY,width:window.width,height:window.height)
         return anchoredLayout(next)
     }

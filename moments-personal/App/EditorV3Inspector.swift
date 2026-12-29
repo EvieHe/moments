@@ -760,12 +760,12 @@ struct EditorV3Inspector: View {
             case .decorStyle:
                 if let motion=layer.decorationMotion,motion.isSystemPreset {
                     if motion.systemPreset?.isCoffeeMotion == true {
-                        if motion.systemPreset?.supportsPerspective == true {
+                        if motion.systemPreset?.supportsPerspective == true && motion.letterStyle != .floating {
                             knob(studioText("透视","Perspective"),value:motion.resolvedPerspective,range:0.12...0.85){$0.decorationMotion?.perspective=$1}
                         }
                         knob(studioText("亮度","Brightness"),value:motion.resolvedBrightness,range:0.5...1.5){$0.decorationMotion?.brightness=$1}
                         if motion.systemPreset?.supportsText == true {
-                            TextField(studioText("环绕文字","Ring text"),text:Binding(get:{motion.ringText ?? "HAVE A NICE DAY"},set:{ value in
+                            TextField(motion.letterStyle == .floating ? studioText("浮动文字","Floating text") : studioText("环绕文字","Ring text"),text:Binding(get:{motion.ringText ?? "HAVE A NICE DAY"},set:{ value in
                                 let key="motion/ringText"
                                 if let previous=activeSlider,previous != key {
                                     guard !sliderTouches.contains(previous),flushSlider() else{return}

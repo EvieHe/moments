@@ -8,6 +8,7 @@ struct JournalCoffeeMotionArtwork:View {
     var perspective:Double=0.36
     var brightness:Double=1
     var text:String="HAVE A NICE DAY"
+    var letterStyle:JournalDecorationMotion.LetterStyle? = nil
     private static let tau=2*Double.pi
     private func random(_ i:Int)->Double {
         let v=sin(Double(i)*127.1+311.7)*43758.5453
@@ -73,6 +74,22 @@ struct JournalCoffeeMotionArtwork:View {
         }
     }
     private func typography(_ c:GraphicsContext,_ phase:Double) {
+        if letterStyle == .floating {
+            // A separate editable object per word. The word's deterministic
+            // offset avoids synchronized bouncing even on a shared clock.
+            let offset = Double(text.utf8.reduce(0) { $0 + Int($1) } % 31) / 31
+            let a = (phase + offset) * Self.tau
+            var ctx = c
+            ctx.translateBy(x:14*cos(a), y:34*sin(a))
+            ctx.rotate(by:.radians(0.055*cos(a)))
+            let label = Text(text).font(.custom("AvenirNext-Bold",size:102)).foregroundColor(cream)
+            let resolved = ctx.resolve(label)
+            let bounds = resolved.measure(in:CGSize(width:20000,height:300))
+            let fit = min(1,540/max(1,bounds.width))
+            ctx.scaleBy(x:fit,y:fit)
+            ctx.draw(resolved,at:.zero)
+            return
+        }
         let seed=String(text.prefix(64))+"   ·   "
         let chars=Array(String(repeating:seed,count:max(1,Int(ceil(36/Double(max(1,seed.count)))))))
         let n=chars.count
@@ -82,12 +99,17 @@ struct JournalCoffeeMotionArtwork:View {
                 let a=phase*Self.tau-Double(i)/Double(n)*Self.tau
                 let depth=sin(a),front=depth>=0
                 guard front == (pass==1) else{continue}
-                let p=point(a,100)
+                let p=point(a,letterStyle == .orbit ? 135:100)
                 var ctx=c
                 ctx.translateBy(x:p.x,y:p.y)
                 ctx.scaleBy(x:max(0.12,abs(depth)),y:1)
                 ctx.rotate(by:.radians(0.13*cos(a)))
                 let size=17*(0.80+0.22*depth)*min(1,36/Double(n))
+                if letterStyle == .orbit {
+                    let glyph = Text(String(chars[i])).font(.custom("AvenirNextCondensed-DemiBold",size:size*1.32))
+                    ctx.draw(glyph.foregroundColor(cream.opacity(alpha(front ? 1:0.48))),at:.zero)
+                    continue
+                }
                 ctx.draw(Text(String(chars[i])).font(.system(size:size,weight:.medium)).foregroundColor(cream.opacity(alpha(front ? 0.97:0.28))),at:.zero)
             }
         }
@@ -326,6 +348,7 @@ struct JournalCoffeeMotionArtwork:View {
             let isRaised=raised.contains(preset)
             c.translateBy(x:size.width/2,y:size.height*(isRaised ? 0.76:0.5))
             c.scaleBy(x:scale,y:scale)
+            if letterStyle == .orbit { c.rotate(by:.degrees(-10)) }
             let t=fract(phase)
             switch preset {
             case .surfaceOrbit:orbit(c,t,warm:false)
@@ -358,6 +381,7 @@ struct JournalCoffeeMotionPlayback:View {
     var perspective:Double=0.36
     var brightness:Double=1
     var text:String="HAVE A NICE DAY"
+    var letterStyle:JournalDecorationMotion.LetterStyle? = nil
     var playing=true
     @Environment(\.notebookPlaybackScope) private var scope
     var body:some View {
@@ -366,7 +390,7 @@ struct JournalCoffeeMotionPlayback:View {
             let phase=playing
                 ? JournalSystemMotionPreset.phase(seconds:ProcessInfo.processInfo.systemUptime,speed:speed,duration:preset.cycleDuration)
                 : (key.flatMap{scope?.continuity.lastSample($0)} ?? preset.posterPhase)
-            JournalCoffeeMotionArtwork(preset:preset,phase:phase,perspective:perspective,brightness:brightness,text:text)
+            JournalCoffeeMotionArtwork(preset:preset,phase:phase,perspective:perspective,brightness:brightness,text:text,letterStyle:letterStyle)
                 .onChange(of:phase,initial:true) {_,value in
                     if playing,let key {scope?.continuity.rememberSample(value,for:key)}
                 }

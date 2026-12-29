@@ -2,7 +2,10 @@ import SwiftUI
 
 /// Optional normalized contour; old JournalPhotoShape remains readable.
 struct JournalPhotoContour:Codable,Equatable {
-    enum Kind:String,Codable,CaseIterable {case flower,ellipse,rounded,custom,rainPair}
+    enum Kind:String,Codable,CaseIterable {case flower,ellipse,rounded,custom,rainPair,sunsetPair,petalPair}
+    var paired:Bool {kind == .rainPair || kind == .sunsetPair || kind == .petalPair}
+    var positiveFirst:Bool {kind == .rainPair}
+    var cropDirection:Double {positiveFirst ? 1 : -1}
     struct Point:Codable,Equatable {
         var x:Double,y:Double
         var valid:Bool{x.isFinite && y.isFinite && (0...1).contains(x) && (0...1).contains(y)}
@@ -37,13 +40,39 @@ struct JournalPhotoContour:Codable,Equatable {
 /// The exact same normalized seven drops define both complementary panels.
 struct JournalRainPairMask:Shape {
     let positive:Bool
+    var kind:JournalPhotoContour.Kind = .rainPair
+    private static let petals:[(Double,Double,Double,Double,Double)] = [
+        (0.08,0.19,0.08,0.07,-0.3),(0.30,0.22,0.10,0.09,0.6),(0.46,0.09,0.07,0.06,-0.8),
+        (0.75,0.16,0.12,0.08,0.5),(0.94,0.28,0.09,0.10,-0.6),(0.63,0.38,0.10,0.07,-0.9),
+        (0.22,0.41,0.08,0.08,0.2),(0.83,0.54,0.10,0.07,0.6),(0.43,0.60,0.13,0.10,-0.6),
+        (0.09,0.71,0.10,0.08,0.9),(0.58,0.81,0.07,0.06,0.4),(0.30,0.88,0.09,0.08,-0.4),
+        (0.89,0.86,0.12,0.08,-0.7)]
+    private static let sunset:[(Double,Double,Double,Double)] = [
+        (0.14,0.26,0.07,0.14),(0.39,0.10,0.045,0.10),(0.66,0.23,0.07,0.15),
+        (0.91,0.40,0.055,0.11),(0.48,0.41,0.052,0.12),(0.24,0.49,0.04,0.09),
+        (0.57,0.71,0.06,0.13),(0.77,0.62,0.042,0.09),(0.12,0.85,0.065,0.14),
+        (0.35,0.76,0.055,0.13),(0.68,0.91,0.047,0.11),(0.90,0.81,0.065,0.14)]
     static let drops:[(Double,Double,Double,Double)]=[
         (0.14,0.22,0.065,0.14),(0.40,0.13,0.105,0.20),(0.76,0.17,0.075,0.16),
         (0.88,0.46,0.052,0.10),(0.58,0.50,0.085,0.17),(0.25,0.67,0.092,0.18),(0.74,0.80,0.060,0.13)]
     func path(in rect:CGRect)->Path {
         var p=Path()
         if !positive {p.addRect(rect)}
-        for (cx,cy,w,h) in Self.drops {
+        if kind == .petalPair {
+            for (x,y,w,h,angle) in Self.petals {
+                var petal = Path()
+                petal.move(to:CGPoint(x:-0.5,y:0))
+                petal.addCurve(to:CGPoint(x:0.5,y:0),control1:CGPoint(x:-0.15,y:-0.5),control2:CGPoint(x:0.42,y:-0.9))
+                petal.addCurve(to:CGPoint(x:-0.5,y:0),control1:CGPoint(x:0.54,y:0.45),control2:CGPoint(x:-0.20,y:0.72))
+                petal.closeSubpath()
+                let t = CGAffineTransform(translationX:rect.minX+x*rect.width,y:rect.minY+y*rect.height)
+                    .rotated(by:angle).scaledBy(x:w*rect.width,y:h*rect.height)
+                let outline = positive ? petal : Path(UIBezierPath(cgPath:petal.cgPath).reversing().cgPath)
+                p.addPath(outline,transform:t)
+            }
+            return p
+        }
+        for (cx,cy,w,h) in (kind == .sunsetPair ? Self.sunset : Self.drops) {
             let x=rect.minX+(cx-w/2)*rect.width,y=rect.minY+(cy-h/2)*rect.height
             let width=w*rect.width,height=h*rect.height
             let top=CGPoint(x:x+width/2,y:y)
@@ -68,10 +97,10 @@ struct JournalEditorPhotoMask:Shape {
     func path(in rect:CGRect)->Path {
         guard let contour,contour.valid else{return JournalPhotoMask(shape:shape,fraction:fraction,legacyRadius:legacyRadius).path(in:rect)}
         switch contour.kind {
-        case .rainPair:
+        case .rainPair,.petalPair,.sunsetPair:
             let h=rect.height/2
-            var p=JournalRainPairMask(positive:true).path(in:CGRect(x:rect.minX,y:rect.minY,width:rect.width,height:h))
-            p.addPath(JournalRainPairMask(positive:false).path(in:CGRect(x:rect.minX,y:rect.minY+h,width:rect.width,height:h)))
+            var p=JournalRainPairMask(positive:contour.positiveFirst,kind:contour.kind).path(in:CGRect(x:rect.minX,y:rect.minY,width:rect.width,height:h))
+            p.addPath(JournalRainPairMask(positive:!contour.positiveFirst,kind:contour.kind).path(in:CGRect(x:rect.minX,y:rect.minY+h,width:rect.width,height:h)))
             return p
         case .ellipse:return Path(ellipseIn:rect)
         case .rounded:return RoundedRectangle(cornerRadius:min(rect.width,rect.height)*CGFloat(fraction ?? 0.16)).path(in:rect)
@@ -188,7 +217,7 @@ struct JournalContourCropArtwork:View {
                 .frame(width:frame.width,height:frame.height,alignment:.topLeading)
                 .clipped()
                 .mask {
-                    if contour.kind == .rainPair {JournalRainPairMask(positive:false).fill(.white,style:FillStyle(eoFill:true))}
+                    if contour.paired {JournalRainPairMask(positive:false,kind:contour.kind).fill(.white,style:FillStyle(eoFill:true))}
                     else {JournalEditorPhotoMask(shape:shape,fraction:fraction,contour:contour).fill(.white)}
                 }
                 .position(x:frame.midX,y:frame.midY)

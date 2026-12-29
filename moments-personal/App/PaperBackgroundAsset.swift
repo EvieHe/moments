@@ -744,6 +744,8 @@ struct PaperRasterMovie:View {
     let url:URL
     var maxPixel:Int = 720
     var playing=true
+    // Let paired photo layouts reuse one decoder and one frame clock.
+    var frameContent:((UIImage?) -> AnyView)? = nil
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var frame:UIImage?
@@ -769,8 +771,11 @@ struct PaperRasterMovie:View {
         let fps=JournalPlaybackBudget.sampleRate(activeCount:motionLoad,preferred:24)
         let retained=continuityKey(url).flatMap { notebookPlayback?.continuity.lastFrame($0)?.image }
         Group {
-            if (playback.active || (notebookPlayback != nil && scenePhase == .active && !reduced)),let current=(frameURL==url ? frame:nil) ?? retained {Image(uiImage:current).resizable().scaledToFill()}
-            else {Color.clear}
+            let visible = playback.active || (notebookPlayback != nil && scenePhase == .active && !reduced)
+            let current = visible ? ((frameURL == url ? frame:nil) ?? retained) : nil
+            if let frameContent { frameContent(current) }
+            else if let current { Image(uiImage:current).resizable().scaledToFill() }
+            else { Color.clear }
         }
         .onChange(of:fps,initial:true) {_,value in cadence.fps=value}
         .onChange(of:renderPixels,initial:true){_,value in cadence.maxPixel=value}

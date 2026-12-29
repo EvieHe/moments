@@ -101,13 +101,13 @@ struct EditorBoundedCropArtwork:View {
         }.frame(width:size.width,height:size.height)
     }
     private var maskPath:Path {
-        if contour?.kind == .rainPair {return JournalRainPairMask(positive:false).path(in:frame)}
+        if contour?.paired == true {return JournalRainPairMask(positive:false,kind:contour?.kind ?? .rainPair).path(in:frame)}
         return JournalEditorPhotoMask(shape:shape,fraction:fraction,contour:contour).path(in:frame)
     }
     private func composition<V:View>(_ photo:V,opacity:Double)->some View {
         ZStack {
             photo.opacity(opacity)
-            photo.mask {maskPath.fill(.white,style:FillStyle(eoFill:contour?.kind == .rainPair))}
+            photo.mask {maskPath.fill(.white,style:FillStyle(eoFill:contour?.paired == true))}
         }.frame(width:size.width,height:size.height).clipped()
     }
     var body:some View {

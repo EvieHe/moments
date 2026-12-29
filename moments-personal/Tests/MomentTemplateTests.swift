@@ -3,6 +3,88 @@ import UIKit
 @testable import MomentsPersonal
 
 final class MomentTemplateTests: XCTestCase {
+    @MainActor func testLivingPagesInGalleryAndRoundTrip() throws {
+        let gallery = MomentTemplate.gallery()
+        XCTAssertEqual(gallery.filter { $0.living != nil }.count, 7)
+        XCTAssertEqual(gallery.filter { $0.cafeLife == .afternoonStill }.count, 1)
+        XCTAssertEqual(gallery.filter { $0.winterLife == .goodnight }.count, 1)
+        let expected = [2,2,5,1,2,1,26]
+        for (i,design) in LivingPage.allCases.enumerated() {
+            let recipe = try XCTUnwrap(gallery.first { $0.living == design })
+            XCTAssertTrue(StudioCatalogCategory.life.includes(recipe))
+            XCTAssertTrue(recipe.valid)
+            XCTAssertTrue(recipe.routes([true],available:[0]).isEmpty)
+            let positions = Array(0..<recipe.capacity)
+            let plan = recipe.routes(Array(repeating:false,count:recipe.capacity),available:positions)
+            XCTAssertEqual(positions.compactMap { plan[$0] }, positions)
+            for index in positions { XCTAssertNotNil(UIImage(named:design.sample(index)),design.sample(index)) }
+            for ratio in JournalPaperRatio.allCases {
+                var source = page(recipe.capacity)
+                source.paperRatio = ratio
+                let movie = String(repeating:"a",count:64)
+                source.items[0].photoMovie = movie
+                let result = try recipe.apply(to:source)
+                XCTAssertTrue(result.fitsPaper && result.paperGeometryValid,recipe.catalogID)
+                XCTAssertEqual(result.items.count,expected[i],recipe.catalogID)
+                XCTAssertEqual(result.items.filter(\.studioMedia).map(\.id),source.items.map(\.id))
+                XCTAssertEqual(result.items.first?.photoMovie,movie)
+                XCTAssertEqual(Set(result.items.map(\.id)).count,result.items.count)
+                XCTAssertTrue(result.items.allSatisfy(\.editorPropertiesValid))
+                let bytes = try JSONEncoder().encode(result)
+                let reopened = try JSONDecoder().decode(PersonalPage.self,from:bytes)
+                XCTAssertEqual(reopened.studio,recipe)
+                XCTAssertEqual(reopened.items.map(\.decorationMotion),result.items.map(\.decorationMotion))
+                let again = try recipe.apply(to:reopened)
+                XCTAssertEqual(again.items.map(\.id),result.items.map(\.id))
+                let captured = try MomentTemplate.capture(reopened,includeAuthored:true)
+                XCTAssertTrue(captured.valid)
+                XCTAssertEqual(captured.living,design)
+                XCTAssertEqual(captured.capacity,recipe.capacity)
+            }
+        }
+    }
+
+    func testLivingPairPolarityAndSharedCrop() throws {
+        for design in [LivingPage.rain,.peony] {
+            let recipe = design.recipe(date:Date())
+            let layer = try XCTUnwrap(try recipe.apply(to:page(1)).items.first)
+            let contour = try XCTUnwrap(layer.photoContour)
+            XCTAssertTrue(contour.paired)
+            XCTAssertFalse(contour.positiveFirst)
+            let crop = layer.effectivePhotoCrop
+            XCTAssertEqual(1.5*crop.width/crop.height,2*layer.logicalAspect,accuracy:0.001)
+            let frame = CGRect(x:0,y:0,width:300,height:200)
+            let a = JournalRainPairMask(positive:true,kind:contour.kind).path(in:frame)
+            let b = JournalRainPairMask(positive:false,kind:contour.kind).path(in:frame)
+            for x in stride(from:3,through:297,by:7) {
+                for y in stride(from:2,through:198,by:9) {
+                    let point = CGPoint(x:x,y:y)
+                    XCTAssertNotEqual(a.contains(point,eoFill:true),b.contains(point,eoFill:true))
+                }
+            }
+        }
+        XCTAssertTrue(JournalPhotoContour(kind:.rainPair).positiveFirst)
+    }
+
+    func testLivingYearAndEditedMotion() throws {
+        let date = try XCTUnwrap(MomentTemplate.calendar.date(from:DateComponents(year:2027,month:4,day:12)))
+        let year = LivingPage.year.recipe(date:date)
+        let partial = try year.apply(to:page(3))
+        XCTAssertEqual(partial.items.filter(\.studioMedia).count,3)
+        XCTAssertEqual(try MomentTemplate.capture(partial).capacity,12)
+        XCTAssertEqual(partial.items.compactMap(\.content).suffix(2).map { $0 },["Hello 2027","Bye 2027"])
+        let recipe = LivingPage.coffee.recipe(date:date)
+        var edited = try recipe.apply(to:page(1))
+        edited.items[1].decorationMotion?.ringText = "午后慢一点"
+        let saved = try JSONEncoder().encode(edited)
+        let reopened = try JSONDecoder().decode(PersonalPage.self,from:saved)
+        XCTAssertEqual(reopened.items[1].decorationMotion?.resolvedRingText,"午后慢一点")
+        XCTAssertEqual(reopened.items[1].decorationMotion?.letterStyle,.orbit)
+        let city = try LivingPage.city.recipe(date:date).apply(to:reopened)
+        XCTAssertEqual(city.items.compactMap { $0.decorationMotion?.letterStyle }.filter { $0 == .floating }.count,4)
+        XCTAssertEqual(city.items.first?.id,edited.items.first?.id)
+    }
+
     func testCafeCatalogAndStablePortableLayers() throws {
         XCTAssertTrue(CafeLifeTemplate.assetsReady)
         let recipes=MomentTemplate.cafeCatalog()
