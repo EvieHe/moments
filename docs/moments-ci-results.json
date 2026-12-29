@@ -3,6 +3,32 @@
   "receipts": [
     {
       "run": 52594454924,
+      "attempt": 3,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [
+        {
+          "id": 162822129763,
+          "name": "Release cold-start smoke",
+          "conclusion": "failure"
+        },
+        {
+          "id": 162822134740,
+          "name": "Test (ui-2)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-29T21:47:18Z",
+      "source": "dc4161af772402ced39a79b016d57d30ebd394a9",
+      "safety": {
+        "native": "success",
+        "device": "success",
+        "release": "failure"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 52594454924,
       "attempt": 2,
       "branch": "integration/ios-v1",
       "conclusion": "cancelled",
@@ -1084,22 +1110,6 @@
         }
       ],
       "completed_at": "2026-12-14T01:56:11Z"
-    },
-    {
-      "run": 49188380591,
-      "attempt": 1,
-      "source": "b20ad33ff7d7270705e2eb6114495e9de7cc2d17",
-      "branch": "integration/ios-v1",
-      "conclusion": "cancelled",
-      "full_gate": false,
-      "failed_jobs": [
-        {
-          "id": 151317623186,
-          "name": "Device SDK build (unsigned arm64)",
-          "conclusion": "failure"
-        }
-      ],
-      "completed_at": "2026-12-14T01:09:24Z"
     }
   ],
   "release_receipts": [
