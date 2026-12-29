@@ -3,6 +3,21 @@
   "receipts": [
     {
       "run": 52559817889,
+      "attempt": 3,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [],
+      "completed_at": "2026-12-29T17:00:17Z",
+      "source": "b9c7918991b94285dd3f7f4c0bfd36b075914a56",
+      "safety": {
+        "native": "cancelled",
+        "device": "cancelled",
+        "release": "cancelled"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 52559817889,
       "attempt": 2,
       "branch": "integration/ios-v1",
       "conclusion": "failure",
