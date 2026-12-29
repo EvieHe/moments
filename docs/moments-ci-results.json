@@ -3,6 +3,27 @@
   "receipts": [
     {
       "run": 50980589015,
+      "attempt": 2,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 162157107386,
+          "name": "Test (ui-5)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-29T02:13:25Z",
+      "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
+      "safety": {
+        "native": "success",
+        "device": "success",
+        "release": "cancelled"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 50980589015,
       "attempt": 1,
       "branch": "integration/ios-v1",
       "conclusion": "cancelled",
@@ -950,6 +971,29 @@
     }
   ],
   "release_receipts": [
+    {
+      "run": 50980642301,
+      "attempt": 2,
+      "branch": "integration/ios-v1",
+      "conclusion": "failure",
+      "failed_jobs": [
+        {
+          "id": 162146817719,
+          "name": "Archive and upload TestFlight beta",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-29T01:00:37Z",
+      "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
+      "request_sha": "98a42857d8f680067e16db427179a86472cdca8a",
+      "ci_run": 50980589015,
+      "stage": "repair-diagnostic",
+      "requested_async": false,
+      "build": "91.2",
+      "uploaded": false,
+      "reused": false,
+      "apple_installable": "unverified"
+    },
     {
       "run": 50980642301,
       "attempt": 1,
