@@ -50,7 +50,10 @@ test -d "$APP"
 if [[ "$(xcrun simctl list devices -j | jq -r --arg id "$UDID" '.devices[][] | select(.udid==$id) | .state')" == "Shutdown" ]]; then
   budget 120 xcrun simctl boot "$UDID"
 fi
-budget 120 xcrun simctl bootstatus "$UDID" -b
+# A fresh iOS runtime may spend >120s in Apple system data migration.
+# Bound simulator readiness separately; never extend the app launch assertion.
+echo "Waiting for fresh simulator system migration and SpringBoard readiness"
+budget 300 xcrun simctl bootstatus "$UDID" -b
 budget 90 xcrun simctl install "$UDID" "$APP"
 # On a cold runner the installed app's container may still be registering.
 # Bound this read independently of the three 30s launch checks below.
@@ -59,8 +62,9 @@ DATA="$(budget 90 xcrun simctl get_app_container "$UDID" "$BUNDLE" data)"
 [[ -n "$DATA" && -d "$DATA" ]] || { echo "::error::Missing Release data container"; exit 1; }
 MARKER="$DATA/tmp/Moments-release-ready"
 for attempt in 1 2 3; do
-  xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+  # The newly installed app has not run yet; later starts follow explicit termination.
   rm -f "$MARKER"
+  echo "Release startup attempt $attempt: launching from stopped state"
   launched="$(SIMCTL_CHILD_MOMENTS_RELEASE_SMOKE=1 budget 30 xcrun simctl launch "$UDID" "$BUNDLE")"
   echo "$launched"
   pid="${launched##*: }"
@@ -83,13 +87,25 @@ for attempt in 1 2 3; do
     sleep 1
   done
   echo "Release startup attempt $attempt: home mounted and process survived"
+  # simctl terminate returning alone is not evidence of a completed process exit.
+  # Require the prior PID to be gone before deleting its marker or launching again.
+  echo "Release startup attempt $attempt: terminating PID $pid"
+  budget 30 xcrun simctl terminate "$UDID" "$BUNDLE"
+  for second in {1..30}; do
+    if ! alive; then break; fi
+    sleep 1
+  done
+  if alive; then
+    echo "::error::Release process did not stop (attempt $attempt, PID $pid)"
+    exit 1
+  fi
 done
 echo "Verified Release launch: three cold starts, including same-container relaunches."
 
 # The 52.1 regression was not a launch failure: the first layout dock
 # exhausted the device main-thread stack after a successful import.
 # Exercise optimized builds beyond the home marker using real editor UI.
-xcrun simctl terminate "$UDID" "$BUNDLE" >/dev/null 2>&1 || true
+# The last cold-start process has already been verified stopped.
 echo "Release smoke timing: simulator install and three cold starts $((SECONDS-phase_start)) seconds"
 phase_start=$SECONDS
 # Use the exact binaries just exercised above; do not implicitly build again.
