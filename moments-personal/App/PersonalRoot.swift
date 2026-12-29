@@ -8893,8 +8893,14 @@ struct PersonalRoot: View {
         let contentHeight = max(1, (logical.height - (padding.side + padding.bottom) * original.displayScale) * board.unit * (paired ? 0.5 : 1))
         let full = EditorV3Geometry.cropWorkspaceSize(visibleSize:CGSize(width:contentWidth,height:contentHeight),window:initial)
         let center = board.local(original.at)
+        // Resolve mixed Double/CGFloat geometry before building the SwiftUI view.
+        let paddingDelta: CGFloat = CGFloat(padding.side) - CGFloat(padding.bottom)
+        let paddingShift: CGFloat = paddingDelta * CGFloat(original.displayScale) * board.unit / 2
+        let cropDirection: CGFloat = CGFloat(original.photoContour?.cropDirection ?? 1)
+        let pairedShift: CGFloat = paired ? (logical.height * board.unit / 4) * cropDirection : 0
+        let verticalShift: CGFloat = paddingShift + pairedShift
         let padShift = EditorV3Geometry.rotatedVector(
-            CGPoint(x:0,y:(padding.side-padding.bottom)*original.displayScale*board.unit/2 + (paired ? logical.height*board.unit/4*(original.photoContour?.cropDirection ?? 1):0)),angle:original.angle)
+            CGPoint(x: 0, y: verticalShift), angle: original.angle)
         let cropCenter = CGPoint(x:center.x+padShift.x,y:center.y+padShift.y)
         // Keep gesture coordinates on the original full virtual workspace.
         // Clip only rendering, never change source zoom, crop or saved geometry.
@@ -8950,7 +8956,7 @@ struct PersonalRoot: View {
             }
         })
         return content.frame(width:region.width,height:region.height)
-            .rotationEffect(.degrees(original.angle))
+            .rotationEffect(Angle.degrees(original.angle))
             .position(renderCenter)
             .onChange(of: cropGestureActive) { was, active in
                 if was && !active {
