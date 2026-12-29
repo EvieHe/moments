@@ -3,6 +3,32 @@
   "receipts": [
     {
       "run": 52594454924,
+      "attempt": 2,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [
+        {
+          "id": 162798063226,
+          "name": "Release cold-start smoke",
+          "conclusion": "failure"
+        },
+        {
+          "id": 162798066425,
+          "name": "Test (ui-2)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-29T21:22:35Z",
+      "source": "dc4161af772402ced39a79b016d57d30ebd394a9",
+      "safety": {
+        "native": "success",
+        "device": "success",
+        "release": "failure"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 52594454924,
       "attempt": 1,
       "branch": "integration/ios-v1",
       "conclusion": "failure",
@@ -1074,16 +1100,6 @@
         }
       ],
       "completed_at": "2026-12-14T01:09:24Z"
-    },
-    {
-      "run": 49188048176,
-      "attempt": 1,
-      "source": "8457763e03fa154ad6cedf39aa12f20d3046e45c",
-      "branch": "integration/ios-v1",
-      "conclusion": "cancelled",
-      "full_gate": false,
-      "failed_jobs": [],
-      "completed_at": "2026-12-14T00:57:30Z"
     }
   ],
   "release_receipts": [
