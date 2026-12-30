@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-30T10:13:17.291Z",
+  "updated_at": "2026-12-30T12:19:43.327Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1730,7 +1730,7 @@
     {
       "id": "delivery-20261222-sticker-sweep-native",
       "priority": "P0",
-      "status": "repair_ci_in_progress",
+      "status": "ci_verified_awaiting_export_compliance",
       "observed": "50966218049 Native build job 157340754859 failed with Swift postfix unary operator error in JournalNewPageImportFlow.swift lines 110/148/190; strict TestFlight 50966284135 canceled before upload",
       "repair_source": "2a6ab90313804142e2faae4c79d59b62ef352571",
       "repairs": [
@@ -1751,7 +1751,7 @@
           "result": "Committed distinct sweep controllers, preserve free crop ratio, allow early static/motion choice, resume tasks after placement transaction."
         }
       ],
-      "next": "Verify Apple readiness and UI remaining on exact SHA.",
+      "next": "Owner export compliance required, then check 97.4 internal eligibility. No new upload. Consider scheduling patch at next batch.",
       "latest_live_verification": {
         "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
         "request_sha": "98a42857d8f680067e16db427179a86472cdca8a",
@@ -1782,8 +1782,8 @@
         }
       },
       "owner": "codex-ios-repair",
-      "lease_until": "2026-12-30T10:33:17.291Z",
-      "last_action": "CI 52677301834 TF 52677322041 97.4 internal upload succeeded 10:09:04Z job 163178546200; notes read back 10:11:56Z. No re-upload. Exact priority 6/6, units 672/672, ARM64, Release passed. UI-1/2/3 passed; 0 cancelled after dense pager failure, 4/5 running or queued."
+      "lease_until": "2026-12-30T12:39:43.327Z",
+      "last_action": "CI 52677301834 TF 52677322041 Attempt 11 full gate success 163258773066. All exact five, 672 units, 122 UI, ARM64, three Release launches and three editor safety cases passed across same-source attempts. 97.4 uploaded once and green upgrade notified. ASC 52748504905 VALID, unexpired, MISSING_EXPORT_COMPLIANCE, group lookup 403. Scheduling-only candidate 4524748b9878539c2ad9aa299d04116a2c3dfd49 verified offline with 122 unique methods, intentionally left off frozen delivery branch."
     }
   ],
   "integration_ci_handoff": {
