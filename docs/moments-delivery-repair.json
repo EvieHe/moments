@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-30T02:58:52.730Z",
+  "updated_at": "2026-12-30T03:21:23.794Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1732,7 +1732,7 @@
       "priority": "P0",
       "status": "repair_ci_in_progress",
       "observed": "50966218049 Native build job 157340754859 failed with Swift postfix unary operator error in JournalNewPageImportFlow.swift lines 110/148/190; strict TestFlight 50966284135 canceled before upload",
-      "repair_source": "5ea1718a7a3d39c038b5efa3b6199eff245bef3b",
+      "repair_source": "7c807947881dd68e0d84d6967360658a78378d23",
       "repairs": [
         {
           "sha": "6662aa7ca93fbba9c5fdf83c9cd1552dab0a3a08",
@@ -1751,7 +1751,7 @@
           "result": "Committed distinct sweep controllers, preserve free crop ratio, allow early static/motion choice, resume tasks after placement transaction."
         }
       ],
-      "next": "Verify exact priority, release safety, remaining regression, and Apple evidence.",
+      "next": "Check exact safety, upload, UI priority and remaining UI.",
       "latest_live_verification": {
         "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
         "request_sha": "98a42857d8f680067e16db427179a86472cdca8a",
@@ -1782,8 +1782,8 @@
         }
       },
       "owner": "codex-ios-repair",
-      "lease_until": "2026-12-30T03:18:52.730Z",
-      "last_action": "912d7ad 52662990009: 671/671 units; tray, template, hold, four original IDs passed. Calendar centering passed but fling skipped interior ID. Integrated V5 26cd7bb via three-way merge, traverse ribbon per measured pitch. 5ea1718 CI 52667079411 paired strict internal 52667125411 request 198b22b."
+      "lease_until": "2026-12-30T03:41:23.794Z",
+      "last_action": "7c807947881dd68e0d84d6967360658a78378d23 CI 52668241897 TestFlight 52668265155 5ea1718 archive failed SwiftUI ScrollView ambiguity, no upload. Extracted typed rail; verified both R5 PNGs and updated manifest. Linux fast success. Release building, native/archive queued."
     }
   ],
   "integration_ci_handoff": {
