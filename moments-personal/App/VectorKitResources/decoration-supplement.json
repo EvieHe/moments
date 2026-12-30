@@ -1435,20 +1435,20 @@
     {
       "id": "ds2-paper-pet-busy-face",
       "name": "Irregular clock paper",
-      "width": 1080,
-      "height": 1440,
-      "sha256": "9221a9094b34d012268498fd9936a8c36aaf459a2cd707c1befcabd979126321",
+      "width": 192,
+      "height": 256,
+      "sha256": "533d5f8d3bb672af261022c1803d609577f38d6c55628dc86e3e7e85c181663a",
       "category": "paper",
-      "source": "Original geometric clock decoration, Little Paws R5"
+      "source": "Silhouette extracted from user-approved original AI-assisted composition; independent flat-color alpha asset"
     },
     {
       "id": "ds2-paper-pet-busy-hand",
       "name": "Clock hand",
-      "width": 120,
-      "height": 600,
-      "sha256": "ec19144c96b1bc7bf5e7b7a7578d852b496a8d9994eaa948002c85d10aed52cb",
+      "width": 24,
+      "height": 96,
+      "sha256": "f211c58c254832a894caebec07f1397b41b31d0eddd9e833acae4eb6b5aebf40",
       "category": "paper",
-      "source": "Original geometric clock decoration, Little Paws R5"
+      "source": "Original geometric clock hand, independent alpha asset"
     }
   ]
 }

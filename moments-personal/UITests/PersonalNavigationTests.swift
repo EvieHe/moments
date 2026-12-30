@@ -3242,7 +3242,17 @@ final class PersonalNavigationTests: XCTestCase {
         func slotCenter(_ rect:CGRect)->XCUICoordinate {
             origin.withOffset(CGVector(dx:rect.midX-screen.minX,dy:rect.midY-screen.minY))
         }
-        slotCenter(a).press(forDuration:0.55,thenDragTo:slotCenter(b))
+        // The layout drawer clips the lower slot without resizing paper.
+        // Keep the UUID-selected direction, but touch visible slot interiors.
+        let viewport = app.descendants(matching:.any)["paper-viewport"].firstMatch
+        XCTAssertTrue(viewport.waitForExistence(timeout:5))
+        let visiblePaper = viewport.frame.intersection(body.frame)
+        let startSlot = a.intersection(visiblePaper)
+        let endSlot = b.intersection(visiblePaper)
+        XCTAssertGreaterThan(startSlot.height, 8, "Source outside visible paper: \(a), \(visiblePaper)")
+        XCTAssertGreaterThan(endSlot.height, 8, "Destination outside visible paper: \(b), \(visiblePaper)")
+        XCTAssertGreaterThan(min(startSlot.width,endSlot.width), 8)
+        slotCenter(startSlot).press(forDuration:0.55,thenDragTo:slotCenter(endSlot))
         let swapped=XCTNSPredicateExpectation(predicate:NSPredicate{_,_ in
             abs(first.frame.midX-b.midX)<3 && abs(first.frame.midY-b.midY)<3 &&
             abs(second.frame.midX-a.midX)<3 && abs(second.frame.midY-a.midY)<3
