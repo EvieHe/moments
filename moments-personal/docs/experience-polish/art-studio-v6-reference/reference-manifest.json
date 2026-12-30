@@ -1,0 +1,36 @@
+{
+  "status": "reference replay 10/10 exact decoded RGBA; no native acceptance",
+  "dependencies": {
+    "opencv": "4.13.0",
+    "numpy": "2.3.5",
+    "scipy": "1.17.0",
+    "skimage": "0.26.0",
+    "pillow": "12.3.0"
+  },
+  "referenceSources": {
+    "art_redraw_prototype_v5.py": "928db4d1b456a648d4cf5873405638027a572ade1fcf2123dd96d3e2ae8b8818",
+    "art_pencil_v6.py": "991f9d14af8dfad8dc4968a2b2631938f36bb7b80468a4774a367f07c95d5958",
+    "art_pencil_v6_refined.py": "a5220e1ca0a0854f9a82c1d51375be0449e11fc77bea1a650e1681541af9175e"
+  },
+  "goldenPngSha256": {
+    "coffee-simple": "ada63f51a184da13ab945ddf8b8c3feaec3194961d83db542ef084cd07c281b2",
+    "coffee-ink": "aa50f0e3aab35249314f58f37ac8b059580c92afb3332d414279947d29e62803",
+    "coffee-water": "86ff2f0d21c3a6e32da64a002d857d70ac6c572082541e313197fab4e7667cea",
+    "coffee-crayon": "2fd45fd82ae0facd590e5a4c9aec8c5fbf15b14166bfe8e54df955a0a50fa14a",
+    "coffee-pencil-v6-c": "8194e9708b9922fcbca21f6606175026916164ff7a473f1849b7e354b1e7422a",
+    "cat-simple": "f672933113aa6583b1caa8e9da982fc330cf85d3139e07aa18353a749f3db798",
+    "cat-ink": "87dc1e10b8fdebb1ed056861a0071cde03f423247fb2f1958102fa1299162237",
+    "cat-water": "9fe61cda8fa64a833cedbd8ea8c2af1e9b4f8e11c661c5593ed67c90b9064018",
+    "cat-crayon": "6c1474812145694e2ef70cab424773eba81c83ed1b356c39b666787fd4c988a5",
+    "cat-pencil-v6-c": "8790327ee3eca130c1030d32823cec859599d222075f854047ee00f8bad00d79"
+  },
+  "sheets": {
+    "v5-all.png": "5669d9f60d7fe0fe3febfd236ef1d7eaeb3dc0cbc063749f8ce7f961a03875c0",
+    "pencil-refined.png": "7844b05a2d2498c01fec1f6ac9ffc363d2ba6183aa45560121f962967f957b28"
+  },
+  "referenceZipSha256": "45a388f0e99f9ec75c2fdbfed774276f5295110ce2539bcfdba9e619b326a8fe",
+  "nativeLocalGitBlob": {
+    "core": "1351671a291344e0954387ba23d0bfd47c7794a9",
+    "check": "f1ba2797ea378f5470335b64586ce6f3f65262d3"
+  }
+}

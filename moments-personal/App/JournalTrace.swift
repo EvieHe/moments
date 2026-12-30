@@ -28,6 +28,14 @@ enum JournalTrace {
         os_signpost(.event, log: log, name: name)
     }
 
+    /// Opt-in display-link callback diagnostics. These are not GPU-presented
+    /// frame counts; pair with the Instruments Animation Hitches track.
+    static func frameWindow(count:Int,p95:Double,excess:Double,seconds:Double) {
+        os_signpost(.event,log:log,name:"PerfDisplayLinkWindow",
+                    "callbacks=%{public}d p95_ms=%{public}.2f callback_excess_ms=%{public}.2f seconds=%{public}.2f",
+                    Int32(count),p95,excess,seconds)
+    }
+
     static func percentile(_ values: [Double], _ p: Double) -> Double? {
         let sorted = values.filter { $0.isFinite && $0 >= 0 }.sorted()
         guard !sorted.isEmpty else { return nil }

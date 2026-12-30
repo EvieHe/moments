@@ -3,11 +3,57 @@ import Foundation
 /// Uses only the shipped original vector source catalog and JSON resources.
 enum VectorKitBundle {
     static let bundledCatalog = try? catalog()
+    // The original 187-item contract stays frozen. Supplemental first-party
+    // artwork uses a separate namespace and the same production renderer.
+    static let originalHeadphones = VectorKitCatalog.Asset(
+        id:"moments-headphones-01",name:"Headphones",category:"shared",kind:"vector",
+        svg:"vectors/moments-headphones-01.svg",xcodeAssetName:"moments-decoration-moments-headphones-01",
+        colorMode:"original",aspectRatio:1,viewBox:[0,0,100,100],layout:nil,editableFields:[],transparent:true)
+    // Supplemental PNGs share the existing kit artwork renderer and persistence.
+    // No image decoding or new storage migration occurs on app launch.
+    struct SupplementalEntry: Decodable {
+        let id, name, category: String
+        let width, height: Int
+        let sha256, source: String
+    }
+    struct SupplementalManifest: Decodable {
+        let schemaVersion: Int
+        let assets: [SupplementalEntry]
+    }
+    static func supplementalCatalog(_ data:Data) throws -> [VectorKitCatalog.Asset] {
+        let manifest=try JSONDecoder().decode(SupplementalManifest.self,from:data)
+        let allowed=Set(["ins","jelly","ink","paper","tape","watercolor","lettering","color-doodle"])
+        guard manifest.schemaVersion==1,manifest.assets.count<=300,
+              Set(manifest.assets.map(\.id)).count==manifest.assets.count,
+              manifest.assets.allSatisfy({ row in
+                  JournalDecoration.isSupplementalArtworkID(row.id) && row.id.hasPrefix("ds2-"+row.category+"-") &&
+                  allowed.contains(row.category) && !row.name.isEmpty && row.name.count<=100 &&
+                  (12...2048).contains(row.width) && (12...2048).contains(row.height) &&
+                  row.sha256.range(of:"^[0-9a-f]{64}$",options:.regularExpression) != nil
+              }) else { throw VectorKitError.invalidCatalog }
+        return manifest.assets.map { row in
+            VectorKitCatalog.Asset(id:row.id,name:row.name,category:row.category,kind:"bitmap",
+                svg:"",xcodeAssetName:"moments-decoration-"+row.id,colorMode:"original",
+                aspectRatio:Double(row.width)/Double(row.height),viewBox:nil,layout:nil,
+                editableFields:[],transparent:true)
+        }
+    }
+    static let supplementalAssets:[VectorKitCatalog.Asset] = {
+        guard let url=Bundle.main.url(forResource:"decoration-supplement",withExtension:"json"),
+              let data=try? Data(contentsOf:url) else {return []}
+        return (try? supplementalCatalog(data)) ?? []
+    }()
+    static let editorAssets:[VectorKitCatalog.Asset] = (bundledCatalog?.assets ?? [])+[originalHeadphones]+supplementalAssets
+    // The old catalog stays resolvable for saved pages, templates and backups.
+    // Curated visual artwork only; retain editable native widgets as tools,
+    // not as legacy decoration recommendations.
+    static let availableAssets = supplementalAssets.filter(isSupported) + (bundledCatalog?.assets.filter(isNativeComponent) ?? [])
+    private static let assetIndex = Dictionary(editorAssets.map{($0.id,$0)},uniquingKeysWith:{ first,_ in first })
     static func asset(_ id: String) -> VectorKitCatalog.Asset? {
-        bundledCatalog?.assets.first { $0.id == id }
+        assetIndex[id]
     }
     static func isVectorArtwork(_ asset: VectorKitCatalog.Asset) -> Bool {
-        asset.kind == "vector" || asset.kind == "text-style"
+        asset.kind == "vector" || asset.kind == "text-style" || asset.kind == "bitmap"
     }
     static func isNativeComponent(_ asset: VectorKitCatalog.Asset) -> Bool {
         asset.kind == "component" && KitComponentSpec.specs[asset.id]?.fields == asset.editableFields

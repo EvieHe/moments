@@ -14,6 +14,73 @@
 
 用户要求不再以小提交作为交付节点。首先关闭 C02–C09/C11/F11/F13 的正常路径、同源返回、手势和无限画板，并修复全部回归；先软件验证，再把真实设备专属项集中交给用户。然后依次完成 F/V/M 的纸面视觉、封面展开和全局动效，以及 Q 的性能实测、A 的端到端验证。保留全部 73 项；没有必要的用户决策或实际环境阻塞时，不逐小任务要求确认。CI 必须针对累计 SHA 留有可读取的日志与证据，不连续推送使正在执行的验证被取消。
 
+## Capture First — 当前开发范围（2026-12-09）
+
+用户批准按 [统一产品规格](CAPTURE-FIRST-PRODUCT.md) 实施；该规格是 CF 的唯一目标规则。旧 F18/M06 中「一日一页/全局+进入纸面」仅保留为旧 Diary 与明确编辑入口兼容，不再是默认记录流程；其他旧功能和回归保持。当前为开发集成候选，不是发布版本，使用已合并且无未集成提交的 integration/ios-v1 承载本轮代码；主线最终合并前必须完整通过。CI 不等于视觉或设备验收。
+| ID | 范围 | 状态 | 当前证据 / 剩余 |
+|---|---|---|---|
+| CF-01 | 月历/书封/本内浏览 | P | 日期、Banner、代表贴纸与两列实体书封、原纵向拖拽目标；共享几何和真机待完成 |
+| CF-02 | 每日集合 | P | 原生横向分页、周历、普通排列、复用真实滑动扫选/移除/分类/分享及生成入口；细节和真机待验证 |
+| CF-03 | 元数据/标签 | P | EXIF/PHAsset/相机来源与单语标签、独立开关、地名编辑与清除坐标；隐私导出和全面验证未完成 |
+| CF-04 | 单张取贴与记录 | P | 全局相机/相册→原图→真实 Vision→每日记录；真实主体蒙版边界和目标几何飞入实现、降级及设备证据待验证 |
+| CF-05 | 批量取贴 | P | 复用原提取与原子 store、同日去重跨日记录；新增部分成功后仅失败/无主体来源重试、原目标日锁定，全部读取失败仍可重试；取消/前后台、动效及全面验收待完成 |
+| CF-06 | 可选智能构图 | P | 默认普通列表，可选按实际素材比例与 SwiftUI 实测标签高度、2:3 多候选评分、无法容纳/辅助字号时回退，0–100 项几何回归；alpha 边界精确测量与原生视觉验证尚未完成 |
+| CF-07 | 收藏外观/分享 | P | 原位艺术、Original、共享描边、独立分享构图持久化、历史实例隔离已提交；新增移出收藏后的日引用外观保留/显式恢复、默认批量当前外观及像素元数据清理；完整原生与设备证据待验证 |
+| CF-08 | 编辑器/生成/Layout | P | 普通 inspector 固定高度、固定比例字段与几何/导出、每日生成自适应候选、指定本内独立页原子生成（失败不创建空页，保留 Diary）、比例切换、溢出后明确选择自由页、四主入口及 Layout 四分区、Content 抽屉，旧快捷操作已迁至新入口并调整真实 UI 路径；全面验证待完成 |
+| CF-09 | 整页 Style/统一选择 | P | 整页分类与非空选择范围、同一草稿/预览/原子 Apply/Undo、混合多选及锁定保护；首屏 Style 统一入口、分类属性/原五种边框/照片滤镜、Art 预览与其它样式同一事务及一次撤销；原生验收尚未完成 |
+| CF-10 | 全局动效 | P | 稳定 inspector/预览几何断言、每日取贴真实蒙版飞入与共享几何；原生连续 20 次、逐帧、翻页与真机仍未验收 |
+| CF-11 | 数据兼容 | P | 可选日引用/移出收藏后的外观引用、原图/派生媒体保留、固定纸面与 v4 备份；跨版本/撤销/导入清理运行验证待完成 |
+| CF-12 | 完整验证及发布 | P | 805192e run 48215945810 Linux、模拟器构建、arm64 编译通过；原生单测180/181，优先UI 3/9，余量未运行。6个UI失败共同阻塞在日历入口被底栏遮挡，修复为独立导航布局/紧凑日历和完整触控区；1个PNG断言调整为保留全像素且移除隐私元数据，新增真实像素对比。下一候选合并指定本生成、失败来源重试，按 CI10 repair 完整复验；真机/签名未验证、未发布 |
+
+## Capture First 集中开发与独立验收统计（2026-12-09）
+
+用户确认：先需求差距核对，再集中完成业务代码、静态自测和文档核对；阶段内检查点使用 `[skip ci]`，不逐条等待 CI。集成修复使用 `[ci:repair]` + 精确测试名，最终 `[ci:full]`；不可降低回归标准或提前合并发布。与旧逐提交门禁冲突处以此阶段策略为准，最终门禁不变。
+
+统计单位为独立可复现、可判定的功能项，而非 CF 大类或半分。实现、实际验证、产品符合分别独立二值计数；未知、待验证、失败、阻塞均不进入相应通过分子，但保留在范围分母。需求变动时显式增删编号并记录；旧 SHA 的证据只能证明旧 SHA，影响路径须复验。产品符合需真实行为与规格、已批准视觉一致，静态审查不能替代原生动效。下表为此次已实际走查的增量，不是整个产品的分母。
+
+| 子项 | 对应 | 可验收行为 | 实现 | 自测通过 | 产品符合 | 证据 |
+|---|---|---|---|---|---|---|
+| CF-05-P01 | CF-04/05 | 多图预览优先当前照片，仅保留当前及左右邻居，快速翻页/取消/重试不写入旧会话图片，原始导入链路不变 | I | 待 | 待 | 0d5cef3；新增 9221e78 边界/100项窗口单测尚未执行 |
+| CF-08-P01 | CF-08/09 | Content 空态保留可用相机/相册入口，普通抽屉不重复暴露同一操作；关闭抽屉回到编辑器 | I | 待 | 待 | 5418e2d；原生测试待复验，未降低断言 |
+
+| CF-06-P01 | CF-06 | 智能构图读取当前外观真实 alpha 边界、裁切透明留白用于展示，缓存按显示 digest，失败保留普通列表 | I | 待 | 待 | 复用 JournalStickerAlpha；异步串行测量，新增精准边界和原图不变单测；真实描边、构图视觉仍需验收 |
+| CF-03-P01 | CF-03 | 同日同源多主体同步地点编辑，取消地点后的同日补取不恢复已删除的地点字段 | I | 待 | 待 | 新增同源编辑、补取及冷启动单测；不同记录日仍允许独立编辑 |
+| CF-11-P01 | CF-11 | 新日记录或代表引用损坏时冷启动安全拒绝，禁止在读取失败时清理媒体 | I | 待 | 待 | 新增错误 manifest 保留及清理拒绝单测 |
+| CF-03-P02 | CF-03/04 | 相机时间在相机回调时固定，不在 dismissal 后重新获取 | I | 待 | 待 | 源码修改，真机拍摄时刻与相机回调之间的系统延迟未测 |
+
+| CF-07-P01 | CF-07/10 | 单贴 Art 预览固定，参数独立滚动，原图选择高亮互斥，渲染/错误状态不改变预览几何 | I | 待 | 待 | 修改真实 Art sheet；新增原生视口坐标断言，20次逐帧及真机待验 |
+| CF-01-P01 | CF-01/10 | 本内原生翻页相邻作品不隐藏、完整长页缩略图、预取邻页媒体，不按当前页ID触发再入场 | I | 待 | 待 | 复用 JournalCoverPreview 和现有 bounded thumbnail loader；完整翻页/密度/逐帧待验 |
+| CF-09-P01 | CF-09 | 批量 Style 的滑杆/颜色混合值明确标记、独立文字强调可取消、锁定和范围保护 | I | 待 | 待 | 新增混合值范围测试，中英 Mixed 文案；UI 逐属性待验 |
+
+| CF-02-P01 | CF-02 | 多选时锁定外层原生水平分页、保留内层纵向扫选/自动滚动；日期作用域切换清除旧选择 | I | 待 | 待 | UIKit 外层 pan 独立锁定、日作用域校验及 44pt 周切换；真机手势待验证 |
+| CF-04-P01 | CF-04 | 单图原图预览后异步真实 Vision 预识别，复用磁盘结果进行原子导入；取消清理临时文件 | I | 待 | 待 | 预览复用 extractAll；无主体重试保留；另见 CF-04-P02 |
+| CF-01-P02 | CF-01/10 | 本内完整页预览与封面展开使用一致几何 | I | 待 | 待 | JournalCoverFlight 同 fullPage；视觉和逐帧待验证 |
+
+| CF-04-P02 | CF-04 | 单图无可靠识别时可手动沿主体描画轮廓、重画、取消、透明 PNG 原子入库；拒绝整图或退化轮廓 | I | 待 | 待 | 同源坐标/原始字节保留/透明像素单测；手绘入口为本轮实现选择，需视觉/真机验收 |
+
+| CF-05-P02 | CF-04/05 | 每日单/批自动取贴过滤实际 mask 像素级小碎片、全过滤后走无主体恢复；原编辑器/分类取贴语义不变 | I | 待 | 待 | 初始噪声阈值 max(4px, 0.05% mask pixels)，真实照片和边缘小主体效果待原生验证 |
+
+| CF-09-P02 | CF-08/09/10 | 整页 Style 固定分类/操作区，仅参数滚动；混合文字预设保留字号层级/原强调，越界提示 | I | 待 | 待 | 增加原生文字层级、锁定与几何测试；视觉/真实视口需 CI 与真机 |
+
+| CF-10-P01 | CF-04/05/10 | 落贴只使用真实可见目标坐标快照；离屏贴纸直接展示，不飞出屏幕；换日、退出、后台清除动画且不撤销已提交记录 | I | 待 | 待 | 新增可见目标纯几何测试；真实动效逐帧待验 |
+| CF-02-P02 | CF-02 | 集合右下角独立日期总数，空集合隐藏无意义的生成按钮，非空保留细边框与明确操作 | I | 待 | 待 | 源码与规格核对，空态/窄屏原生待验证 |
+
+| CF-04-P03 | CF-04/05/11 | 预识别在后台取消并在前台恢复，手描准备任务取消时保留轮廓但禁止过期保存；入口再次校验会话与前台状态 | I | 待 | 待 | 复用原任务取消与 session token；真实前后台/快速重复需原生回归 |
+
+| CF-02-P03 | CF-02/10 | 历史日向前/向后原生分页双向刷新有界日期窗口、今天为上限，当前日期 ID 不重建 | I | 待 | 待 | 新增固定日期双边窗口与跨日测试；真实滑动锚点需复验 |
+| CF-02-P04 | CF-02/10 | 系统左边缘返回优先于水平换日与扫选，取消短手势不换日，回到原日期 Banner | I | 待 | 待 | 复用原生 edge pan 与已有返回阈值；新增空态、过去周、边缘返回、重启零写入 UI 测试；连续交互动效仍需真机 |
+
+| CF-03-P03 | CF-03/04/11 | 相机拍摄回调固定真实时刻及拍摄时已知时区/当地钟面时间，重试保留；严格验证日历日期与合法 offset | I | 待 | 待 | 新增明确 UTC+8/-8、闰日、非法时间/offset、编码及标签测试；原生相机/导入真机待验 |
+
+增量统计（21 项）：已提交实现 21/21（非完整功能宣称）；完整项运行自测与产品运行符合待逐项闭环。另行记录已审查和独立逻辑实测，不能等同整项 UI/视觉验收。
+
+### 独立自测与需求静态核对（2026-12-09）
+- 当前累计代码 `1f59c8e`（前一几何/窗口源码 `262d6ae` 未改动）。独立 Linux Swift 编译运行从仓库源代码摘录的纯 Swift 方法，测试 harness 以 en_US_POSIX 代替 app locale 依赖；不是整工程原生测试。5 组逻辑通过：DailyPreviewWindow 5252/5252、DailyPageWindow 18/18（含跨午夜/双向）、DailyFlightGeometry 3/3、JournalManualContour 6/6、DailyBoardPlanner 69004/69004（0–100 项，280/320/390/430/700pt，模拟测量标签，检查数量/边界/重叠/比例/回退）。共 74283/74283 断言。
+- 新增相机当地时区与日期校验的纯 Swift 方法在 Linux 编译并运行 230/230 断言（东/西时区、闰日、非法日期、offset、105 个 15 分钟间隔时区的编码回读）。两批合计 74513/74513，失败 0。仅证明六项的可移植逻辑层（CF-05-P01、CF-02-P03、CF-10-P01、CF-04-P02、CF-06-P01、CF-03-P03），其他调用链/媒体/交互/视觉验证未覆盖，不把断言数等同测试方法数。
+- 需求代码核对：检查 DailyRecordViews / PersonalRoot / PersonalStore / StickerArtSheet / PageStylePanel / StickerPreviewDrawer / JournalPaperPreview 及测试。明确匹配项：缓存窗口、Content 入口去重、同日同源地点/清除、读取失败保护、相机时间与时区、Art 固定预览、相邻本页预取与完整预览、Style 混合滑杆/颜色与文字层级、单图预识别/透明手动轮廓、mask 噪声过滤、前后台会话、日集合空态/计数/双向日期窗口。待补或不能静态证明：真实 alpha/描边阴影外扩与构图质量及 ID seed、原生扫选与边缘返回连续手感、可见落点跨过渡的稳定性、分享及 Art 20 次工具切换、翻页/网格锚点、旧库全量运行兼容。产品文档核对本身不依赖 CI；未证实的运行行为保持待验。全范围分母尚未冻结。仅源码走查，不代表全产品实现率。全范围分母待逐项审计 CF-01–12 及全部保留旧项后冻结，不从 P 状态推算百分比。
+
+最新真实基线 [CI 48217733233](https://github.com/EvieHe/moments/actions/runs/48217733233)，SHA `c6b2c7af078aa11ca6f5f8e1ce2b5b3beb678b3c`：Linux 和 unsigned arm64 成功；模拟器编译及原生 unit 182/182；优先 UI 8/9；余量未执行、最终门禁失败。唯一失败 `testThemePersistsAndCancelPhotoSourceKeepsEditorOpen`（PersonalNavigationTests.swift:882，Take photo 可命中断言）。已定位普通 Content dock 与空收藏 fallback 重复暴露同名操作的源代码问题并移除重复路径；是否为该失败的完整根因仍须原生复验。原有 PNG、日历导航和指定本生成用例在该基线通过。不把旧 SHA 成功计为新增代码验证。未合并、未签名、未发布。
+
 ## 当前基线证据
 - [CI 47089604607](https://github.com/EvieHe/moments/actions/runs/47089604607)，SHA `7f0145e8744fa0181a54a8281dd6d0aa0717639d`，实际成功：30/30 unit（7 controller + 23 store），9/9 UI，合计39/39。之前文字、收藏复用、照片裁剪取消测试均已通过。不能推导未覆盖场景通过。
 - 365天/1000摆放共享素材归档 fixture 已通过（不是1000张独立图）；独立大归档201,578,159 bytes/16张真实编码图通过，约12.37秒组合操作（CI模拟器，不是UI延迟或真机指标）。
@@ -697,3 +764,173 @@ User confirms registered com.eviehe.moments.ios, new App Store Connect record an
 
 ### REL12/REL13 — external-test build request (2026-12-09)
 Internal 1.0.0 (5.4) source 29dda11 [48107866612](https://github.com/EvieHe/moments/actions/runs/48107866612) attempt 4: Archive, upload and export succeeded. User reports phone installation unavailable; ASC processing/distribution and physical acceptance remain open. 174/174 native unit + 1/1 smoke at 29dda11; full UI gate remains open. Latest design-only commits preserved. Explicit user-authorized external-eligible upload request, internal default retained; no automatic Beta Review, group/public invitation or formal release. Native upload validation pending for new candidate. No product code/data changes. See TESTFLIGHT.md.
+
+### CF-07/09 independent check and native regression triage
+- 6f20243 source excerpts compiled with Linux swiftc: DailyBatchRecovery 20/20, TemplateStickerTrim/KitAlphaBounds 51/51, PageStyleDraft scope/mixed/reset 40/40 and text hierarchy 10816/10816 (latter two use explicitly minimal model doubles, not production store integration). Total 10927/10927; source-derived unit harness only. Earlier reported 74513 assertions lack a retained reproducible harness in this session; do not add these counts as verified cumulative results. Existing native XCTest remains authoritative for transactions and persistence.
+- dffbca4 CI 48224462660: Linux, device SDK, simulator build and repair-first priority/unit stage pass. UI-2 14/15, failing testCanvasArtNormalEditorPreviewApplyUndoAndOriginal at stale page Style hit after sticker selection (AX final tree shows editor-sticker-art); fix helper to prefer/wait for local Art entry and explicitly wait for selection in the cold-reopen path. Existing Art apply/undo/redo/repeated entry/Original assertions preserved; root-cause hypothesis requires rerun. Other shards not yet fully verified. No TestFlight upload on integration.
+
+### Reproduced portable checks and actual native evidence (2026-12-09)
+- Linux swiftc recompiled source excerpts for DailyPreviewWindow (5252/5252), DailyPageWindow (25/25; fixed UTC calendar and POSIX locale), DailyFlightGeometry (3/3), JournalManualContour (7/7), camera wall-clock/offset/JSON validation (324/324), and daily mask pixel threshold (96/96). Combined with earlier verified recovery/alpha/style checks in this session, total 16634/16634 assertions. No cumulative addition of the previous non-reproduced 74513 count. Temporary harness is not the iOS target; source copied from 6f20243/741a6d, no UIKit, actual Vision, real store or UI execution. Nine of 21 audited incremental rows have a tested independent logic component: CF-05-P01, CF-02-P03, CF-10-P01, CF-04-P02, CF-03-P03, CF-06-P01, CF-09-P01, CF-09-P02, CF-05-P02 (9/21 = 42.9% coverage, not full row acceptance). DailyBatchRecovery separately tested; alpha scan covered, full measured SwiftUI board not covered. Style uses minimal model doubles. Retain all native acceptance requirements.
+- dffbca4 CI 48224462660 native build log: exactly 190/190 native unit and 5/5 prioritized UI passed. UI-2 14/15; other 3 shards still running at inspection. Latest code differs; current candidate requires cumulative native regression. TestFlight 48207414919 at main ecae63c confirms external-eligible 1.0.0 (6.1) upload succeeded, not Apple processing/group/installation evidence; does not contain Capture First integration. No newer TestFlight requested. Do not distribute as the new candidate.
+
+### Independent checks and full UI failure triage (2026-12-09)
+- Actual Linux swiftc execution in this turn: 1d04583 exact source method excerpts with minimal value/storage/thumbnail doubles, metadata editing/clearing/scope/invalid input 27 assertions, daily reference/representative/removal isolation 30, notebook neighbour prefetch order/dedup/48 cap 5; 62/62. Source-excerpt StickerSweepSession and StickerSweepController (Foundation, no doubles for selection logic): 217/217 covering add/remove, rapid jumps across 1–100 tiles, repeated visits, offscreen exclusion, scrolling frame refresh, cancellation and tap reset. Total new verified 279/279. The storage double's rollback is NOT evidence for production disk transactions or physical UI. Temporary local harness; no claim of whole-app line coverage. Prior 9/21 coverage reported in previous ledger; 3 additional independent logic components exercised (CF-03-P01 same-source location, CF-01-P01 prefetch, CF-02-P01 sweep), so 12/21 cumulative recorded component coverage subject to prior harness limitations; no complete row acceptance implied. Daily removal reference semantics separately tested as supporting CF-02/11.
+- CI 48224462660 on dffbca4: UI-0 15/15; UI-2 14/15 (Art departing-dock race, previous fix 741a6d); UI-3 14/16 (testAddIndependentTextUndoRedoAndRestart screenshot timeout, preserve all evidence/assertions and rerun; testSelectedStickerFlatShareIsSeparateFromEditableGift failed at prior default PNG assertion, which conflicts with CF-07 current appearance default). Updated share regression to verify current appearance first, explicit PNG, Outlined, and return to current, retaining flat-share vs work package checks. UI-1 still running at inspection. Latest cumulative SHA not yet native-tested. No release or TestFlight yet.
+
+- Final CI 48224462660 on dffbca4: 190/190 units, 5/5 priority UI, complement UI-0 15/15, UI-1 14/15, UI-2 14/15, UI-3 14/16; total UI 62/66. Four failures: Art stale dock, screenshot timeout, obsolete share default, paper style Apply. UI-1 paper choice final AX tree confirms the parent editor-inspector-Style identifier overwrote BOTH Apply and Cancel button identifiers (actual accessibility defect). Move panel identifier to actual title text, keep 165pt fixed geometry, stable page-style-apply/page-style-cancel and strengthen native hit/enable assertions, keep undo/redo/restart. Re-run all four exact tests plus new daily edge and prior photo/art viewport paths with CI10 repair. Independent Linux Swift execution: exact JournalMotion edge threshold excerpt 46/46 across five widths; threshold only, not UIKit recognition. This turn total 325/325 verified new assertions, additional four incremental component scopes exercised; cumulative recorded 13/21 = 61.9% (previous nine based on prior recorded harness, not whole-app coverage or full acceptance). Latest source changes not yet native-validated; TestFlight not uploaded.
+
+## Combined integration checkpoint (TV301–07 / CF-03/08/09/11/12)
+Frozen inputs: Capture First ce1c8b3, template 6ad742d (c7a7ed1 plus background/copy fix), Art Studio 1bb0aef. Main ecae63c unchanged. Template PR #8 not yet merged; stage exact non-overlapping geometry/assets first. Version policy compiled and executed on Linux Swift (MomentsSchema.swift SHA256 19a83b2a93ade222476675cdf5e115040fe426e716820ece87b4b3722b88e18d): 244/244 assertions. No actual archive migration or native integration yet. Policy: legacy JSON v1–3 and framed MOMENTS3/4, capture JSON v4/MOMENTS5, composition JSON v5/MOMENTS6; combined composition reader supports capture, old readers must reject newer features, exchange v2 for extended page geometry. No runtime import gate broadened before combined models are wired. Pending merged page/metadata models, real archive round trips, renderer and UI, Art Studio and complete gate. Template source fixes: parser/format keys 566 synchronized (30 additions), compiler repair not rerun independently. Preserve all approved visual presets and source tests. No release.
+
+### 2026-12-09 AV01–05 / TV301–07 atomic integration staging
+- Frozen HEADs: integration 69e5b4cc9fc6501da56781252a752ea74977a884, art da5b087cc1ace63e946b864c577542973bb104a8, template 6ad742d568ed27a244b73bb780814e190e66978f, main ecae63ce8677b419c7fb68e7ef9c7fc3145d8df9. Compared complete Git trees: art 16 non-overlapping paths, 14 shared paths; template 13 identical paths, 19 shared paths and one workflow path. Staged 15 exact art blobs (native kernel, renderer, recipe controls, tests, scripts and approved reference documentation/assets) and unioned both CI branch filters, retaining integration code. No merge parent yet: remaining shared UI/store/provenance/copy/test paths must be semantically merged before running CI. This intermediate checkpoint intentionally uses [skip ci]; no new app compilation, self-test, visual acceptance or TestFlight claim. Prior run 48232604734 passed all required jobs on earlier source; not a certificate for this SHA.
+- Open Art shared files: `moments-personal/App/CanvasStickerArtReview.swift`, `moments-personal/App/JournalAutoLayout.swift`, `moments-personal/App/JournalTemplateComposition.swift`, `moments-personal/App/LibraryStickerArtSheet.swift`, `moments-personal/App/PersonalRoot.swift`, `moments-personal/App/PersonalStore.swift`, `moments-personal/App/StickerArtSheet.swift`, `moments-personal/App/WorkPackageCodec.swift`, `moments-personal/App/en.lproj/Localizable.strings`, `moments-personal/App/zh-Hans.lproj/Localizable.strings`, `moments-personal/Tests/PersonalStoreTests.swift`, `moments-personal/UITests/PersonalNavigationTests.swift`, `moments-personal/docs/experience-polish/MASTER-ACCEPTANCE.md`, `moments-personal/docs/experience-polish/R01-COPY-CANDIDATES.json`. Preserve daily-record metadata, schema compatibility, current appearance, selection, locks, source provenance and all tests; don't mark AV/TV/CF rows complete from blob staging.
+
+### AV04 combined persistence checkpoint
+- Candidate combines stable collection IDs/immutable placement snapshots with independent V6 color-only art provenance. Optional artColorBase / CollectionArtPresentation.input retained by GC and backup; private recovery fields stripped on Work export. Art-aware JSON v6 / MOMENTS7 framing added to prevent older readers silently discarding provenance; legacy v1–5 / MOMENTS3–6 preserved. Source replacement guards passed; UI wiring, schema/store regression tests, native compiler and visual gate remain open. [skip ci], not deliverable.
+
+### AV04 shared controls integration checkpoint
+- Detail, library batch and canvas Art now use the shared recipe controls including Color only and six independent adjustments; retained Capture First Original restore, stable preview, cancellation, save path and per-placement selection. Current page style/composition progress counts use actual render input. Exact-match source edit guards passed; localization merge, native compile, product visual review and full tests still open. [skip ci].
+
+- AV04 candidate copy: merged 20 new Art keys into the existing English, Chinese and canonical catalog without changing any existing localized value. Exact parsed .strings key uniqueness and parity: 630/630. Chinese aesthetic copy approval and actual repository copy gate remain pending.
+
+- AV04 regression inventory: retained both Art branch store tests (same-root distinct artwork inputs, neutral/reset/undo/GC/backup, batch reuse/pending/duplicate) and its UI color-only slider/reset/cancel case. Added Capture First stable-ID/in-place collection art + retained historical layer + v6 JSON backup round-trip test; expanded schema matrix to Art v6/MOMENTS7. Tests are code candidates, not executed native evidence. [skip ci].
+
+### 2026-12-09 integration independent verification and copy correction
+- Exact combined MomentsSchema.swift Git blob a785a209d056076d8b1902f1b917f3c97d86cf1f compiled and executed on Linux Swift: 354/354 schema version matrix assertions passed; no claim of native archive/restore execution. Strict copy verifier-equivalent JS check exposed an unsupported candidate comment in both localization files; removed comments only, then all 630 keys match the canonical Chinese and identity English catalog, placeholders and three permission keys pass. Actual CI Python gate remains pending. Template shared paths reviewed against 6ad742d; per-instance dailyPlacementEvent uses exact record/day/source and real EXIF, no fabricated collection creation time. Combined page extent/section export and legacy routes retained. Native compilation, real store/visual/physical performance remain open. No main merge or release.
+
+### CI repair-first combined checkpoint — AV05 / TV307 / CF-12
+- Actual Art da5b087 run 48233432340: device build succeeded; Linux passed copy 556, geometry and legacy 9 recipe checks, then timed out in verify-art-stroke-bounds.sh at shared 55s (orphan art-studio-check); simulator cancelled and native tests skipped. Split unchanged optimized V6 commands into own portable suite, 90s bounded timeout; keep legacy 55s and parallel workers, preserve all assertions and dependency coverage. Added selector contract cases. No assertion failure established for V6. Source and test checks pending actual hosted result. Submit one repair-first cumulative gate with 8 exact affected UI methods, all units, both SDKs and complement; do not treat started CI as green. Source branches and main unchanged; no TestFlight.
+
+### CI repair 2026-12-09 — run 48243701909
+- Native arm64 build and focused test build both failed at JournalCompositionReview.swift:145 because the trailing-closure background overload did not resolve for the supported SwiftUI deployment target. Replaced with the explicit View.background(ShapeStyle) overload, preserving exact paper color and safe-area fill.
+- Linux fast feedback stopped at git diff --check due solely to one extra blank line at EOF in verify-art-stroke-bounds.sh; normalized EOF. Earlier artifact kernel timeout was not reproduced in this run because diff check stopped before tests. Copy 630/630 and 14 selector contract checks passed before diff gate.
+- Both native failures shared the same source compile error; no XCTest executed. Retry all native gates after this fix; no test removal or weakened timeout.
+
+### CI repair follow-up
+- Run 48246569684: Linux portable suites passed (6/6, 37.7s); native arm64 compile found previous background fix still passed a View to ShapeStyle. Corrected to pass plain Color; SwiftUI ShapeStyle background extends through safe areas by default. New full validation required.
+
+### CI repair follow-up 2 — SwiftUI optional shadowing
+- Run 48247014195: both iOS device and simulator build reached JournalCompositionReview.swift:141 and failed because `if let error` shadows the @State error property; Retry then attempts to assign nil to the immutable String binding. Renamed the local optional binding to `message`, leaving Retry's `error=nil` bound to the state property. No UI behavior change. Portable checks pass; Xcode compiler still required for native confirmation.
+
+### Final V1.0 experience review — 2026-12-09
+- Added consolidated product/interaction/visual/data/performance acceptance and single end-to-end Demo journey in `FINAL-V1-EXPERIENCE-REVIEW.md`. It distinguishes source-code paths, simulator evidence and real-device-only evidence; no unsupported completion claims.
+- Current candidate d4f8932: native build, unsigned device SDK, Linux fast feedback and UI shard 2 passed; other UI shards still running at review time. Global capture picker cancellation test passed; camera-internal gallery physical path remains unverified on simulator.
+
+### Capture-first UI evidence refresh — run 48248035894 @ d4f8932
+- Native build, unsigned iPhoneOS SDK build and Linux fast feedback passed. UI shard 2: 17/17; shard 3: 18/18; shard 1: 17/17; shard 0: 206 unit/UI assertions, zero failures (job later marked cancelled by runner although xcodebuild summary and target capture tests passed). `testGlobalCaptureDirectPhotoPickerCancelDoesNotCreateJournal` and `testGlobalCapturePickerSelectionUsesExistingTodayJournal` both passed. This proves simulator no-camera fallback, actual PhotosPicker selection, daily preview and cancel/history preservation; it does not prove the physical camera UI's internal album button. Full regression gate was skipped, so run `[ci:full]` on final candidate.
+
+### Final V1 candidate preflight — full regression requested
+- Consolidated requirements and delivery plan committed in FINAL-V1-EXPERIENCE-REVIEW.md. Before full gate: native build/device SDK/Linux passed on d4f8932; UI shards 1/2/3 passed 17/17, 17/17, 18/18; UI shard 0 produced 206 assertions with zero failures including picker selection test but job ended cancelled. This is not a complete full-run green. Full CI required on current candidate.
+
+### Editor-entry crash hardening — dense media memory budget
+- Main `feat/moments-personal` received a bounded-resolution editor path: while editing, non-selected media uses the existing 512px thumbnail tier; only the selected object upgrades to the 1600px detail tier. Reader mode and selected-object detail remain unchanged; exports continue to read immutable original media. `JournalPaperMedia` task identity includes media key and tier so selection changes cancel/restart the correct decode. Added a 12-distinct-1600×1200-photo editor-entry UI fixture/test. This is a defensive fix for a concrete memory-amplification risk (per-view strong references bypass NSCache's totalCostLimit), not a confirmed attribution of the user's device crash until crash log/device reproduction. Native CI and physical device validation required.
+
+
+### 2026-12-09 physical-device regressions reported after integration install
+- User re-tested `integration/ios-v1` and confirmed editor entry still crashes. Earlier 512px non-selected / 1600px selected media loading remains a defensive memory optimization only; it is NOT a confirmed crash fix. Exact root cause is open pending the device `.ips` crash report and matching build SHA. Do not close editor crash acceptance from simulator compile or source review.
+- User also reproduced Art V5/V6 preview spinning without a result. Added cancellation-state recovery to single and batch Art preview and a five-style real-photo render timing test. Original AV02 algorithm parameters were preserved; no lower-resolution algorithm substitution is accepted. Await native results and device confirmation.
+- User reported the camera's Photo Library action after global + did nothing. Code now defers PhotosPicker presentation until the UIKit camera full-screen dismissal has completed. Existing simulator PhotosPicker selection test covers the no-camera fallback, not the physical camera overlay handoff; this path remains device-only until verified.
+- Current repair candidate begins at `29d8a58`; code fixes are on subsequent integration commits. Record exact final SHA, CI job/test evidence and physical-device confirmation before closing any P0. Requested user evidence: iPhone Analytics Data `.ips` crash report from the failure time; also clarify whether tapping Photo Library fails to open the picker or the picker opens but selecting a photo does not continue.
+
+### P0 device regression closure — implementation batch
+- Stable root PhotosPicker now handles both global capture and collection imports; explicit collection destination prevents accidental daily writes. Existing camera dismissal handoff remains separate from physical-device evidence.
+- Editor header, viewport and footer constructed independently with type-erased boundaries to reduce giant SwiftUI generic stack frames; no layout or gesture changes intended. Exact device crash attribution remains open without matching .ips.
+- Shared Art controls ignore unchanged recipes; single/batch previews use revision plus request identity and debounce slider input, with cancellation recovery. Canvas follows the same no-op rule. Debug app compiles optimized with Debug assertions retained; frozen V5/V6 analysis parameters, test assertions and Release settings unchanged. Verify native build, real photo timing, Color Only UI, full regression and true-device evidence before release.
+
+- Dense editor regression: previous CI reached the editor but no seeded objects were visible. Replaced oversized launch-environment backup transport with a DEBUG-only isolated fixture using the real `keepPhotos` transaction; exactly 12 distinct 1600×1200 media are persisted, and UI traverses the viewport to assert all 12 identities and inspector entry. This is a test-fixture repair, not evidence of the physical-device crash being fixed.
+
+
+### E-20261209-EMPTY-EDITOR — P0 physical empty-page report (CF-08/09, F13, Q11, A01/A07)
+- User reports an untouched blank journal also crashes on entry. Media load is not a necessary trigger. Prior memory-tier mitigation is retained but is not root-cause evidence.
+- Candidate change: bound SwiftUI generic construction at inspector, dock, canvas and primary-note boundaries; preserve layout, focus, IDs, gesture and persistence paths. This targets a plausible stack-pressure contributor, not a confirmed crash signature.
+- Extend testNewNotebookHasCleanNavigationAndNoBlankJournalAfterDone with three additional real empty entry/exit cycles, foreground state, primary field and Layout action assertions, and unchanged no-blank-page assertion. Existing independent text undo/redo and dense-media regressions remain required.
+- Status: implementation candidate; native build, regression and physical reproduction pending. No release or crash-resolution claim. No user data deletion required.
+
+### CI12/Q11 — repair-only workflow checkpoint
+Added integration-only exact UI diagnostic route and suppressed duplicated native runs for same-repo draft integration PRs; ready PR/full release gate retained. Previous ec9a694 push 48289416808 failed two UI methods: testDailyEmptyCollectionPagingAndEdgeBackDoNotCreateJournal and testGlobalCapturePickerSelectionUsesExistingTodayJournal. Pilot both exact methods; no assertion removed or product code modified. All software/device acceptance remains open where not evidenced. See CI-ITERATION-OPTIMIZATION.md for scope; do not count diagnostic as release evidence.
+
+## MF-20261210-01 r4 — approved experience simplification
+
+See [batch requirements and live acceptance ledger](MF-20261210-01.md). New product decision: default fixed portrait notebook pages, independent same-day Diary pages, recoverable page deletion; compact daily grid; direct Layout and Style; template assets reused without independent generation mode. Old journal migration not required for this iteration. Historical acceptance remains recorded, but superseded UI entry expectations must be replaced by tests for approved new behavior. Implementation candidates and unrun native/device verification are explicitly separate.
+
+
+## Engineering Review Register — ongoing development review (2026-12-12)
+
+**Review baseline (product code):** `integration/ios-v1@8a3bb7f98668605cfadf16360a04d1f892747398`  
+**PR:** #9 (Draft). This is a continuing development review, not a release-readiness verdict. Findings distinguish confirmed implementation risks, missing verification, and approved-but-not-yet-productionized scope. A finding is closed only after a fix or explicit scope decision is committed and its stated verification is completed on the relevant SHA.
+
+### Open findings
+
+| ID | Priority / status | Area | Finding and evidence | Required next action / closure evidence |
+|---|---|---|---|---|
+| REV-001 | P2 / FIXED · VERIFY | Work import performance | Original finding: staged previews and up-to-200 MB package validation/copy ran synchronously on the UI actor. `WorkReceiveSheet` now loads bounded 160px previews on a cancellable worker; `PersonalStore.receiveWorkAsync` validates staged and existing content-addressed assets off-main, then performs the notebook transaction on MainActor and hard-links verified immutable media. Progress, cancellation and retry remain available. Added async additive-import/idempotency and tampered-stage tests, bounded/symlink preview tests, and receive-flow UI coverage. | Native unit/UI proof is pending on the current candidate; large-package responsiveness and main-thread stall measurements, plus a successful real Files-provider import on device, remain required before closure. |
+| REV-002 | P2 / FIXED · VERIFY | Camera lifecycle | Original finding: start/stop and capture recovery lacked AVCapture interruption/runtime-error observers. Current `JournalCameraController` now observes `wasInterruptedNotification`, `interruptionEndedNotification` and `runtimeErrorNotification`, invalidates in-flight capture generations on interruption, and attempts session recovery when foregrounded/available. Portrait preview and output use rotation-angle APIs. | Injectable lifecycle/state-machine tests and physical-device checks for permission denial, interruption during capture, repeated presentation, camera switching and Live Photo recovery are still required. Do not close on simulator build alone. |
+| REV-003 | P2 / FIXED · VERIFY | Nearby sharing | Original finding: encrypted nearby transport existed only behind DEBUG entry points. `WorkSendSheet` and `WorkReceiveSheet` now expose Send nearby / Receive nearby in production builds. The flow includes Bonjour discovery, pairing-code comparison, mutual confirmation, encrypted transport, receiver destination selection, progress, cancellation, durable import, receipt acknowledgement and retry/failure states. Nearby receive previews and import run off-main; UI tests assert both production entry points are present. | Two-physical-device acceptance remains open: discovery, matching/mismatched code, decline, transfer interruption, receipt acknowledgement and optional proximity feedback must be exercised before marking the capability closed. |
+| REV-004 | P2 / FIXED · VERIFY | Calendar regression depth | Original finding: occupied-slot swap was checked only as an in-memory proposal. `testCalendarAssignmentPersistsAndMovesOutOfPeriodMediaWithoutDuplication` now uses real PNG media and covers apply, occupied-slot replacement, undo/redo, cross-period rebuild, cleanup and restart. `testCalendarAssignsAndPersistsRealDynamicStickerMedia` additionally persists two dynamic sequences, their frame bytes, still sources and movie files through calendar assignment and reopen. | Execute both tests on the current native candidate; verify exact assertions and retain the run/test evidence before closure. |
+| REV-005 | P2 / FIXED · VERIFY | Receive-flow UI coverage | Original finding: sender UI had coverage but receiver flow did not. Added `testWorkReceiveFilePreviewDestinationAndDuplicateReceipt`: invalid-package recovery, staged preview, file-picker cancel/reselect, destination selection, receive confirmation, receipt display and idempotent duplicate receipt. Stable accessibility identifiers were added to the relevant controls. | Native UI execution is pending. The automated test uses a deterministic local fixture for successful import; successful selection of an actual exported file through the system Files provider remains a manual device check. |
+| REV-006 | P2 / OPEN | CI evidence | The focused run `48907299720` was triggered on ancestor `bf96465315bab45c1ee672292ccd7ac09ff606d6`, not current HEAD `8a3bb7f98668605cfadf16360a04d1f892747398`. Its unsigned iPhoneOS arm64 build passed; simulator build/selected UI plus all unit tests were still running at this checkpoint. Later changes to media decoding, calendar tests and receive UI are not covered by that run. | Run current-HEAD native validation and final `[ci:full]`; retain exact run, job and test evidence. Do not inherit the ancestor's result. |
+| REV-007 | P3 / OPEN | Architecture / maintainability | Two high-change files remain unusually broad: `PersonalRoot.swift` is 7,679 lines and `PersonalStore.swift` is 4,049 lines at this baseline. The store owns persistence, history, media, layout and exchange responsibilities; the root view contains many UI flows. This is a maintainability and change-risk concern, not by itself proof of a runtime defect. | Map ownership and dependencies before extracting focused services/views. Refactor incrementally with behavior-preserving tests; do not undertake a broad rewrite during active feature delivery. |
+| REV-008 | P2 / FIXED · VERIFY | Live Photo import performance | Original finding: still/movie reads, validation and temporary movie writes could run on MainActor. `PaperBackgroundLoader` now bounds still/movie reads and ImageIO validation on a worker; `DynamicStickerSession` stages movie bytes, decodes candidate previews, reads selected full-resolution cutouts, encodes and composites animation frames off-main. Selection previews remain downsampled while the chosen output retains full resolution. Added bounded image, oversized-dimension, cutout-preview and frame-compositor tests. | Native tests, large Live Photo responsiveness profiling, cancellation/background/foreground cleanup and real-device playback/capture remain required before closure. |
+
+### Additional audit evidence (2026-12-12)
+
+- Localization static audit: English and Simplified Chinese each contain 630 unique keys; no missing keys, duplicate keys or format-placeholder mismatches. The two identical values are the numeric percent format token and the brand name `Moments`; this is not currently a parity defect.
+- Calendar typography/assets: no font binaries are bundled in the iOS app tree. This matches the recipe specification: the selected title faces are explicitly marked unlicensed/unverified and not bundled; preview uses available local fonts and neutral paper. Do not replace them with substitutes. Keep native visual approval pending owner-selected real backgrounds and exact font licensing/availability.
+- Privacy manifest: tracking is false and collected-data types are empty; UserDefaults and SystemBootTime accessed-API reasons are declared. The file itself labels this a release-preparation candidate requiring a full source/archive audit. This is not release compliance sign-off and remains a pre-release gate, not a current development defect.
+
+### Implementation update (2026-12-12)
+
+- Product source checkpoint: `integration/ios-v1@8a3bb7f98668605cfadf16360a04d1f892747398`. Findings REV-001/002/003/004/005/008 have implementation changes and remain FIXED / VERIFY, not CLOSED; REV-006 remains OPEN because the active focused run is on an ancestor SHA; REV-007 remains a deliberate incremental-maintenance concern.
+- Current focused run 48907299720: unsigned iPhoneOS arm64 build passed. Simulator build plus selected Work receive/send UI and all unit tests were still running at this checkpoint. The focused run does not include subsequent source changes and is not a release gate.
+- Added real-media calendar persistence/undo/redo/cleanup coverage, asynchronous receive validation and idempotency coverage, bounded image preview/security coverage, and off-main Live Photo cutout/frame processing. Production nearby entry points are no longer DEBUG-only. Two-device nearby acceptance, real Files-provider selection, camera lifecycle and media performance measurements remain device checks.
+
+
+### Review notes and operating rules
+
+- The findings above are the current active register, not a complete review sign-off. Continue reviewing the remaining changed Swift files, UI flows, geometry/gesture arbitration, rendering/performance, localization, privacy configuration and asset/font provenance.
+- Status meanings: **OPEN** = evidence-backed issue or verification gap remains; **SCOPE-GAP** = requested capability is not yet in the production flow; **FIXED / VERIFY** = code change exists but required proof is pending; **CLOSED** = stated closure evidence is present on the relevant SHA.
+- Do not classify an intentionally unfinished feature as a code defect. Do not classify a test gap as a reproduced runtime failure. Do not close an issue using an ancestor SHA's CI result.
+- Each future review pass must re-read this register, re-check the current product HEAD and update existing IDs in place. Add a new ID only for a distinct finding; preserve the original evidence and closure history.
+- Review baseline is historical. If the branch advances, re-check affected findings against the new HEAD before claiming they still reproduce. No product code was changed by this review-register update.
+
+### Native compile repair verification (2026-12-12)
+
+- Run 48807062707, job 150060189398: `PersonalRoot.swift:1623:14: error: type '()' cannot conform to 'VisualEffect'`. The failed source c125d86 omitted the explicit return in the multi-statement scrollTransition closure; current source at 2f729e3 already has `return content.scaleEffect(scale).opacity(opacity).offset(y:offset)`. Preserve the concurrent fix. Request focused native verification; status pending, not a full acceptance gate.
+
+## 2026-12-16 真机录屏再反馈：浏览热路径与贴纸列表背景
+
+基线 `a8f0f09a0a143c0ece3522e9c51571138f54d325`；源码候选 `3cd6c0641422ac3c0991f4871d3496a50ff6c0be`（含 `4cfe4d8`）。用户录屏显示手帐浏览翻页、贴纸分类/滚动仍卡，贴纸列表上下硬边界，重开相关 CF-01/CF-07/CF-10 与性能验收，不把历史通过算作本次通过。
+
+| 子项 | 对应 | 可验收行为 | 实现 | 自测通过 | 产品符合 | 证据 |
+|---|---|---|---|---|---|---|
+| CF-07-PERF-01 | CF-07/10 | 列表共享首页全屏背景与滚动边缘渐隐、最后一行不被浮动 dock 遮挡，批量工具保留独立空间 | I | 待 | 待 | 4cfe4d8；滚动/短列表/选中/不同背景截图待验证 |
+| CF-07-PERF-02 | CF-07/10 | 普通列表不做每格几何 preference、重复入场或整网格动画；分类缓存随内容变更失效，双指密度/定位/扫选保留 | I | 待 | 待 | 4cfe4d8、3cd6c06；新增 testUniformLibraryFramesMatchGridAndRemainBounded、testBrowseStickerCacheInvalidatesOnCanonicalMutations 尚未执行 |
+| CF-01-PERF-01 | CF-01/10 | 隔离不变纸面与翻页位置；快速翻页不触发重复邻页预取，保持原生滚动、透视、媒体与阅读入口 | I | 待 | 待 | 4cfe4d8、3cd6c06；完整滑动/冷缓存/动态媒体回归待验证 |
+
+累计增量：源码实现 3/3，执行通过 0/3，产品符合 0/3。全量 CI [49728192214](https://github.com/EvieHe/moments/actions/runs/49728192214) 针对源码候选已排队，非通过。Linux 环境无 Xcode/实体 iPhone；尚无 FPS、hitch、CPU/GPU 或原生截图证据。按同设备/数据/构建配置做基线和候选对照：冷启动后进入同一本、连续正反翻页、快速扫分类、连续上下滚动、2–6 列缩放和末行停靠，记录 Instruments Animation Hitches、SwiftUI Updates、Time Profiler、内存峰值；同时回归筛选、批量选择、搜索、详情和动态贴纸。若仍卡顿，按采样决定 UIKit/CALayer 承载与栅格缓存进一步重构，不能仅靠减动效或降低画质。此次不新增用户入口/文案/步骤，不改存储 schema 或纸面内容；普通列表不再逐格入场，改用稳定显示，分类指示反馈保留。未请求新 TestFlight，未发布。
+
+### P0 notebook stability — owner recordings 2026-12-16
+Diary shelf opening (8–11s) and kitty reader after repeated turns (7–22s) both leave foreground. Exact installed build and symbolicated .ips/JetsamEvent not supplied; root cause remains unconfirmed. Mitigation: size-aware and bounded reader decode, cache-only pressure eviction, release offscreen local images, explicit original-photo detail load, duplicate rank tolerance, type boundaries at read-only object, page, adjacent page and snapshot. Preserves the parallel rotation metadata fix (215b450) and native arrival/texture implementation; no editor schema, gesture or path changes. Unit coverage added; Release build, actual crash repro, device FPS/peak memory and product acceptance remain open. No stable release claim.
+
+
+### Mainline P0 stability evidence retained at integration
+RPReplay_Final1797403206: diary shelf opening around 8s; card visible 9–10s; app leaves foreground around 11s. RPReplay_Final1797403268: kitty opens around 7s; reader and repeated turns 10–21s; app leaves foreground around 22s. No symbolicated .ips/JetsamEvent or exact installed build number provided; cause not yet established. Source fixes address a concrete high-risk allocation path: every reader asset formerly requested 1600px independently. Now choose actual displayed pixel tier, cap detail on dense pages, avoid retaining high-res source for small assets, clear offscreen reader state and caches under pressure, and fetch explicit original-photo detail on demand. Isolate read-only asset, adjacent page and ImageRenderer generic boundaries; guard duplicate rank keys rather than trap. Editor data, controls, z-order, motion and user steps unchanged. Regression unit test added; Release compile, crash reproduction and device trace pending. Status: mitigation source 1/1; verified crash fix 0/1. Do not claim resolved or publish an unverified build as stable.
+Follow-up: pressure eviction retains in-flight visible decoding; ported the independent rotated-artwork metadata boundary from feature commit 215b450 without merging experimental compositor or changing geometry. Both fixes require current-source device verification.
+
+
+### 手帐翻页及打开性能专项（2026-12-16）
+
+独立分支 `fix/notebook-turn-render-performance`；基线 `4f6421bf5f30a69624dbbbc9c234fd65cda5f413`。源码候选 `799cdf6949c9b6b8c757fc2632a5054ef087808c`。本轮不改变视觉参数、纸面画质、导航层级或存储格式。
+
+| 验收项 | 实现 | 自测执行 | 产品符合 | 验证边界 |
+|---|---|---|---|---|
+| CF-01-PERF-02 非首页冷打开直接准备记忆页，避免先挂载第一页附近；原生滚动定位成功、手指接管或有限超时后以真实偏移为准 | I | 待 | 待 | testNotebookPagerPrimesRememberedPageAndClearsPendingFocus；真机验证第 1/中间/末页、不同纸张比例、返回重新进入 |
+| CF-01-PERF-03 封面打开、内页放大及回退的冻结纸面内容与逐帧变换解耦，动态媒体环境与缓存版本仍生效 | I | 待 | 待 | NotebookFlightPaper；冷/热缓存、动态贴纸/Live Photo、反向接管与关闭的视觉连续性 |
+| CF-01-PERF-04 页面移动与贴纸惯性使用独立发布信号，零惯性平移不通知每个贴纸；固定结构和 Reduce Motion 保持 | I | 待 | 待 | testNotebookInertiaSignalIgnoresPurePageTranslation；全屏和卡片连续快翻、急停后贴纸不继续跳动 |
+| CF-01-PERF-05 转场期间优先可见资产解码，邻页推测性预取延至原生滚动与转场静止后，取消旧任务 | I | 待 | 待 | 冷缓存打开、快速正反翻页、长书、缓存压力与资产出现时机 |
+
+实现 4/4；执行通过 0/4；产品符合 0/4（均待验证，不把源码提交等同通过）。现有回归测试未删除。实际可感知优化程度必须在同一 iPhone、相同数据与构建配置下对比基线：Animation Hitches、Time Profiler、SwiftUI Updates、峰值内存，60Hz 帧预算 16.7ms / 120Hz 帧预算 8.3ms。关注首触到动画开始、冷/热打开、连续正反翻页、全屏查看与上滑返回；若仍有卡顿，按采样热点推进合成层/原生承载优化，不先假定渲染架构已彻底修复。本次新增用户步骤、入口、文案 0；旧行为不做产品取舍；未发布、未合并主开发分支。
+
+
+整合说明：以上历史候选已合入主开发线；浏览卡片保留潮汐分支的 CALayer driver、到达状态 admission 和全屏布局，独立惯性信号仅用于阅读层；新增记忆页初始定位时不提前触发到达动画。两边测试保留，整合后的 CI 与真机验收单独记录。

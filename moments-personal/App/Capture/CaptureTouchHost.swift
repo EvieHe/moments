@@ -7,6 +7,7 @@ import UIKit.UIGestureRecognizerSubclass
 struct CaptureTouchHost: UIViewRepresentable {
     let canBegin: (CGPoint) -> Bool
     let touch: (UIGestureRecognizer.State, CGPoint) -> Void
+    var mayLift: () -> Bool = { true }
 
     func makeUIView(context: Context) -> Anchor {
         let anchor = Anchor()
@@ -17,6 +18,7 @@ struct CaptureTouchHost: UIViewRepresentable {
     func updateUIView(_ view: Anchor, context: Context) {
         view.canBegin = canBegin
         view.onTouch = touch
+        view.mayLift = mayLift
     }
 
     static func dismantleUIView(_ view: Anchor, coordinator: ()) {
@@ -26,9 +28,11 @@ struct CaptureTouchHost: UIViewRepresentable {
     final class Anchor: UIView, UIGestureRecognizerDelegate {
         var canBegin: ((CGPoint) -> Bool)?
         var onTouch: ((UIGestureRecognizer.State, CGPoint) -> Void)?
+        var mayLift: () -> Bool = { true }
         private lazy var recognizer: PrimaryHold = {
             let gesture = PrimaryHold(target: self, action: #selector(handle(_:)))
             gesture.delegate = self
+            gesture.mayLift = { [weak self] in self?.mayLift() ?? false }
             gesture.cancelsTouchesInView = true
             gesture.delaysTouchesEnded = false
             return gesture
@@ -60,6 +64,7 @@ struct CaptureTouchHost: UIViewRepresentable {
         private(set) var point = CGPoint.zero
         private var start = CGPoint.zero
         private var timer: Timer?
+        var mayLift: () -> Bool = { true }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             guard primary == nil, let touch = touches.first else { return }
@@ -70,7 +75,7 @@ struct CaptureTouchHost: UIViewRepresentable {
             let timer = Timer(timeInterval: 0.45, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, self.primary != nil, self.state == .possible else { return }
-                    self.state = .began
+                    self.state = self.mayLift() ? .began : .failed
                 }
             }
             self.timer = timer

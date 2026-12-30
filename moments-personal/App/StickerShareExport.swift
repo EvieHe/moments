@@ -2,6 +2,9 @@ import SwiftUI
 import UIKit
 import ImageIO
 
+/// Large source media must never be silently downsampled for a single-sticker PNG.
+enum StickerShareExportError:Error,Equatable { case requiresDownsample }
+
 /// Ephemeral share appearance, deliberately independent of collection and page instances.
 struct StickerShareStyle {
     var pattern: JournalStrokePattern? = nil // nil preserves approved legacy white contour
@@ -15,6 +18,12 @@ struct StickerShareStyle {
 @MainActor
 enum StickerShareExport {
     static let targetWidth: CGFloat = 2160
+    static let originalPixelLimit=24_000_000
+    static let pngSignature=Data([137,80,78,71,13,10,26,10])
+    static func isPNG(_ data:Data)->Bool {data.starts(with:pngSignature)}
+    static func canDecodeOriginalPixels(width:Int,height:Int)->Bool {
+        width>0 && height>0 && width<=originalPixelLimit/height
+    }
     /// Decode directly from immutable media bytes, not PersonalStore's 1600px cache.
     /// ImageIO applies EXIF orientation and bounds allocation before decoding.
     static func decode(_ data: Data, maximum: Int = 4096) throws -> UIImage {
@@ -28,20 +37,61 @@ enum StickerShareExport {
         return UIImage(cgImage: cg)
     }
 
+    /// Single-sticker export never uses the card's 4096px preview tier.
+    /// Reject oversized decoded sources explicitly rather than silently resizing.
+    static func decodeOriginalPixels(_ data: Data) throws -> UIImage {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) == 1,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width>0,height>0 else { throw PersonalStorageError.invalid }
+        guard canDecodeOriginalPixels(width:width,height:height) else {
+            throw StickerShareExportError.requiresDownsample
+        }
+        let image = try decode(data, maximum: max(width,height))
+        guard let cg = image.cgImage,
+              (cg.width == width && cg.height == height) || (cg.width == height && cg.height == width) else {
+            throw PersonalStorageError.invalid
+        }
+        return image
+    }
+
+    static func singleStickerPNG(_ data: Data, style: StickerShareStyle) throws -> Data {
+        if style.pattern == JournalStrokePattern.none { return try rawPNG(data) }
+        return try styledPNG(image: decodeOriginalPixels(data), style: style)
+    }
+
+    /// Explicit user-selected fallback. This path is never used silently by
+    /// the normal export; the UI offers it only after the original-pixel limit.
+    static func singleStickerPNGDownsampled(_ data:Data,style:StickerShareStyle,maximum:Int=4096)throws->Data {
+        guard (256...8192).contains(maximum) else {throw PersonalStorageError.invalid}
+        let image=try decode(data,maximum:maximum)
+        if style.pattern == JournalStrokePattern.none {
+            guard let png=image.pngData() else {throw PersonalStorageError.invalid}
+            return try WorkPackageCodec.canonicalEncodedPNG(png)
+        }
+        return try styledPNG(image:image,style:style)
+    }
+
     static func rawPNG(_ data: Data) throws -> Data {
         // Generated stickers are PNG. Keep original bytes including actual alpha and dimensions.
         if data.starts(with: [137,80,78,71,13,10,26,10]),
            let source = CGImageSourceCreateWithData(data as CFData,nil),
            CGImageSourceGetCount(source) == 1,
-           CGImageSourceGetStatus(source) == .statusComplete { return data }
-        let image = try decode(data)
+           CGImageSourceGetStatus(source) == .statusComplete {
+            // Preserve lossless pixel chunks and dimensions, not private
+            // textual/EXIF chunks a user-supplied PNG may contain.
+            return try WorkPackageCodec.canonicalEncodedPNG(data)
+        }
+        let image = try decodeOriginalPixels(data)
         guard let png = image.pngData() else { throw PersonalStorageError.invalid }
-        return png
+        return try WorkPackageCodec.canonicalEncodedPNG(png)
     }
 
     static func card(image: UIImage, original: UIImage?, caption: String,
                      framing: StickerSourceFraming, placement: StickerSharePlacement,
-                     style: StickerShareStyle, pixelWidth: CGFloat = targetWidth) throws -> Data {
+                     style: StickerShareStyle, pixelWidth: CGFloat = 2160) throws -> Data {
         let logicalWidth = StickerShareLayout.canvasWidth
         let renderer = ImageRenderer(content: StickerShareArtwork(image: image, original: original,
             caption: caption, framing: framing, width: logicalWidth, placement: placement, appearance: style))
@@ -61,7 +111,7 @@ enum StickerShareExport {
             raster.draw(in: rect)
         }
         guard let png = masked.pngData() else { throw PersonalStorageError.invalid }
-        return png
+        return try WorkPackageCodec.canonicalEncodedPNG(png)
     }
 
     static func styledPNG(image: UIImage, style: StickerShareStyle) throws -> Data {
@@ -80,6 +130,6 @@ enum StickerShareExport {
         renderer.scale = scale
         renderer.isOpaque = false
         guard let png = renderer.uiImage?.pngData() else { throw PersonalStorageError.invalid }
-        return png
+        return try WorkPackageCodec.canonicalEncodedPNG(png)
     }
 }

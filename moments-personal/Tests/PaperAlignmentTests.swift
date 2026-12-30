@@ -28,4 +28,17 @@ final class PaperAlignmentTests: XCTestCase {
         let free = PaperAlignment.resolve(rect: CGRect(x: 21, y: 237, width: 31, height: 29), paper: paper, peers: [peer])
         XCTAssertNil(free.x); XCTAssertNil(free.y)
     }
+
+    func testConstrainedCornerKeepsCorrectionOnDiagonalAndHysteresis() {
+        let guides=PaperAlignment.Guides(paper:CGRect(x:0,y:0,width:300,height:400),peers:[])
+        let first=PaperAlignment.constrainedCorner(point:CGPoint(x:146,y:161),vector:CGPoint(x:3,y:4),guides:guides)
+        XCTAssertEqual(first.result.x?.guide,150)
+        XCTAssertEqual(first.correction.width,4,accuracy:0.00001)
+        XCTAssertEqual(first.correction.height,16.0/3.0,accuracy:0.00001)
+        let retained=PaperAlignment.constrainedCorner(point:CGPoint(x:143,y:161),vector:CGPoint(x:3,y:4),guides:guides,previous:first.result)
+        XCTAssertEqual(retained.result.x?.guide,150)
+        XCTAssertFalse(retained.result.entersGuide(from:first.result))
+        let released=PaperAlignment.constrainedCorner(point:CGPoint(x:139,y:161),vector:CGPoint(x:3,y:4),guides:guides,previous:retained.result)
+        XCTAssertNil(released.result.x)
+    }
 }

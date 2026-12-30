@@ -2,6 +2,25 @@ import XCTest
 @testable import MomentsPersonal
 
 final class DensityMorphTests:XCTestCase {
+    func testUniformLibraryFramesMatchGridAndRemainBounded() throws {
+        let keys=(0..<10_000).map(String.init)
+        let viewport=CGSize(width:390,height:640)
+        for columns in 2...6 {
+            let width=StickerGridMetrics.tileWidth(viewport:viewport.width,columns:columns)
+            let pitch=width+StickerGridMetrics.rowGap
+            let grid=CGRect(x:18,y:13-300*pitch,width:354,height:100_000)
+            let frames=StickerGridMetrics.visibleFrames(keys:keys,columns:columns,grid:grid,viewport:viewport)
+            let index=300*columns
+            let actual=try XCTUnwrap(frames[String(index)])
+            XCTAssertEqual(actual.minX,18,accuracy:0.01)
+            XCTAssertEqual(actual.minY,13,accuracy:0.01)
+            XCTAssertEqual(actual.width,width,accuracy:0.01)
+            XCTAssertLessThan(frames.count,120)
+            XCTAssertNil(frames["0"])
+            XCTAssertTrue(frames.values.allSatisfy{$0.intersects(CGRect(origin:.zero,size:viewport))})
+        }
+    }
+
     func testOneGestureCanTraverseEntireRangeAndRetainsAnchor() throws {
         let keys=(0..<1000).map(String.init)
         let viewport=CGSize(width:390,height:640)

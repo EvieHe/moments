@@ -93,3 +93,7 @@ Stickers：所有适用未锁贴纸或选择子集；Art Original/Oil Pastel/Sof
 | CF-10 | V/M/Q | 四组真实原生截图/录屏、同素材对照；编辑器、贴纸分享预览及 Art 各 20 次切换的视口/焦点几何采样、连续 20 次翻页及密度/返回/中断；帧时间/hitch、Reduce Motion；P0 无跳变 |
 | CF-11/12 | F17/F18/A07/CI10 | 迁移/恢复/重启/清理/备份、Linux、模拟器+iPhoneOS编译、全 unit+UI、安装/签名状态 |
 完成条件：精确 SHA 完整 CI 和全部软件验收、真实原生 Demo 可顺畅演示、集中真机验收清单及录屏。交付同一候选 SHA 的可安装签名包/TestFlight build（以真实分发状态为准）、版本号/构建号与安装入口、四条真实用户演示路径及统一授权素材、关键动效正常速度录屏和逐帧/性能报告、测试清单与原台账每项证据、已知限制和设备专属项。先内部走完整路径和缺陷修复，再集中交用户验收；原生端对冷/热启动、连续导入与取消、重复点击、内存压力、前后台切换、批量 Art/分享/返回的 crash-free 回归留证；未能验证的设备或分发条件明确列为阻断，不将代码走查等同运行验证；P0 必须软件通过且相关真机手感证据齐备才能称最终可展示版本。设备未获得验证则仅称待真机验收候选；不得把 CI 成功、原型或签名上传等同体验验收。签名/TestFlight 受外部阻塞则如实说明，不宣称可安装。设备相机、物理触感、真机性能与模拟器区分；不以浏览器原型/绿色编译宣称交付。P1 未过明确关闭或回退并记录剩余；P0 阻塞不得宣称本版完成。后续更新本文件相应章节，删除失效规则，不追加逐轮补丁；台账维护状态证据，Git 保存历史。
+
+
+### 2026-12-09 camera-to-library handoff regression
+Global + continues to open the camera first. The camera overlay's Photo Library action must dismiss `UIImagePickerController` completely before presenting SwiftUI `PhotosPicker`; do not present both in the same state update. The selected image must enter the existing `DailyCapturePreview` and preserve cancel/no-write semantics. Simulator fallback and actual camera-overlay button path are distinct acceptance cases; physical camera-overlay handoff remains device-only and must be recorded separately.

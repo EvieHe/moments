@@ -1,23 +1,35 @@
-# Moments Personal repository workflow
-For work on `feat/moments-personal`, read `moments-personal/docs/experience-polish/MASTER-ACCEPTANCE.md` first. This is the canonical progress/acceptance ledger for the approved six-phase delivery. Preserve existing approved behavior and local data. Read linked detailed specs before modifying code. Every change identifies ledger IDs; after implementation and verification update the corresponding rows and evidence, including failures/blockers. A green CI or code commit alone is not full acceptance. Never silently drop a scope item. Follow the document's device-vs-software distinction and report remaining IDs. No new mandatory workflow or redesign without documented decision and baseline comparison.
+# Moments 研发约定
 
-For the confirmed Editor V3.1 work, also read `moments-personal/docs/editor-v3/EXPERIENCE-V31.md` before changing editor code. V31-01–08 supersede conflicting V3 UI rules; retain all nonconflicting gates, link each change to the IDs, and do not substitute geometry checks for native acceptance. CI recovery evidence is in `moments-personal/docs/editor-v3/CI-RECOVERY.md`.
+## 1. 产品与范围
+墨漫是本地优先的生活手帐：真实媒体、极简高级且灵动的视觉、连续跟手的取贴/拖放（含跨本悬停展开、创建、返回与批量贴纸编辑），默认好看易用。Agent 自主完成设计、开发、审查、修复及交付；普通细节自行决定，新增范围、重大产品取舍、不可逆数据操作、外部分发及法律声明需授权。
 
-## Unified product ownership (2026-12-05)
-`feat/moments-personal` is the sole active integration/development branch for this maintenance owner. The former `feat/notebooks-architecture` history is merged; keep that source branch unchanged. Read notebooks-v1 REQUIREMENTS, UX-DESIGN, TECHNICAL-DESIGN, ACCEPTANCE, TASKS, DEVICE-CHECK and EDITOR-V31-INTEGRATION alongside the master ledger; preserve N01–N10, V31 and P01–P04. The approved core is a local-first journal with real media, premium restrained visual language and continuous one-finger photo-to-paper lift/drop, including cross-book dwell, source return and editable batch stickers. Shared PersonalStore and editor are the only durable paths; do not implement parallel variants, rewrite existing date keys or weaken backup validation. Preserve Bundle ID/signing and never instruct uninstall of personal data.
-Development priority: deliver a usable installable build and repair defects before expanding scope. Use `[ci:focus]` plus explicit `CI-Tests:` names for affected/new UI paths and previous unresolved failures, `[ci:build]` for compile-only changes; retain prior test evidence with exact source SHA and invalidate it when shared behavior changes. New or impacted unit tests must be verified as well (current L1 selects UI only; use full unit/full validation when necessary). No automatic dependency-based selector is claimed. Use full L2 at integration/release gate; never represent focused-only candidate as a verified release. Do not repeatedly rerun stable unrelated tests during each narrow repair; no tests removed. No ChatGPT scheduled task. On each iteration update relevant design/acceptance evidence, and do not equate source, native simulator and physical device validation.
+- **最小产品改动**：默认保留已批准的行为、入口、数据及视觉，不因技术重构扩大用户可见范围。UI、交互、动效、审美及异常细节与业务同为必交付项；优先级按用户影响，P1/P2 不等于可省略或延期。
+- **意图继承与减法**：从入口及上下文推导已知用途，合理默认值优先；不重复选材、选用途、确认或导航。新增页面、按钮、文案、提示必须有明确价值；结果即反馈，优先自动恢复、实时生效及撤销，保留必要事务确认、安全和无障碍，不暴露内部技术错误。
+- **公共实现与防复发**：先查现有公共组件/逻辑/手势/动效；按场景仅展示必要能力，不强行合并不同业务。重复问题横查同类入口，修公共根因或加精准回归，不仅修当前页面。
+- **编辑器不变量**：统一 PersonalStore 与编辑器，不造平行持久化路径；纸面及工作台稳定，抽屉切换不重算缩放，控点固定对角，普通参数即时预览，手势一次持久事务，支持撤销/失败恢复；真实静态/Live 输入、渲染、导出一致。保留安全区、小屏/动态字号、触控、Reduce Motion。新建手帐和日记纸面默认 9:16，保留用户明确选择的尺寸。已有手帐内新增页面继承本子尺寸，已有内容保留原比例。同日多页独立、删除明确。不得重写日期键、隐式清空、削弱备份、改 Bundle ID/签名或要求卸载个人数据；不强制老手帐迁移。
+- **手帐翻页与编辑** 点侧页先居中，点居中页直接编辑，完成或返回后仍停在原页。卡片和全屏共用这条路径，不插入阅读页。沿用现有翻页设置，仅 9:16 手帐可启用全屏。其他比例及混合尺寸手帐使用卡片，保留用户的全屏偏好。全屏只常驻顶部三个点，隐藏上下工具条和胶囊。
 
-## Fast feedback default (supersedes previous default-full push rule)
-Ordinary feature pushes use Linux incremental fast checks only; distinguish FAST result from native acceptance. Use `[ci:build]` for app-only native compile and preview, `[ci:focus]` with exact `CI-Tests:` list for affected native UI, and `[ci:full]` or manual full for final delivery. Run relevant native checks before marking an iOS behavior done. Prior failed native tests remain open until actually passed; all full gate tests preserved. Fast target 120s, actual queue and host timing not guaranteed. Never use a fast green to claim installable or regression-verified. Record which portable and native tests passed against which SHA. No automatic scheduled task.
+## 2. 设计与交付
 
-## Required quality gate (supersedes fast-only default above)
-Every normal in-scope push must compile iOS and pass automatically selected native regressions; all native units plus affected UI, full on shared/unknown or missing proven baseline. Baseline is a prior actual successful required native/full gate, not previous push or diagnostic. `[ci:focus]` adds tests; `[ci:build]` cannot bypass a push gate; manual fast/build/focus are explicitly diagnostic. Use `[ci:full]` or manual full for delivery. The 120s target applies to early developer feedback, never to reducing quality coverage. A source change is not done until corresponding native/visual acceptance evidence exists; keep open failures in the ledger. Do not skip tests to meet a timing goal. No scheduled task.
+- HTML Demo 是视觉与交互验收标准，而非原生技术实现标准。禁止机械复刻其渲染机制。
+- 动画热路径优先使用原生滚动、Core Animation 与合成层属性，避免不必要的逐帧布局、业务状态更新、图片解码及持久化。
 
-## Device SDK gate
-Every native workflow also compiles Debug iPhoneOS arm64 (unsigned) in parallel. Require device compilation for a trusted baseline and verified release; distinguish signed install and actual device testing. Preserve signing and personal data.
+先读当前批准需求及相关原始设计、最新 HEAD 和实际代码；以功能点、完整用户路径、产品统一性三维设计与验收，稳定 ID 对应原始诉求、默认/边界/异常、实际行为。设计依据不足时调研成熟产品，区分观察与推断；仅高价值关键证据缺口请求用户最少协助，其余自主解决。不得遗漏旧路径或擅自降低范围。
 
-## CI iteration/checkpoint/release policy (2026-12-06; supersedes required quality gate above)
-Read moments-personal/docs/experience-polish/CI-ITERATION-OPTIMIZATION.md. Ordinary pushes run Linux, simulator and unsigned iPhoneOS builds, all native units and startup UI smoke (iteration feedback, NOT feature acceptance). A feature/defect checkpoint uses [ci:focus] and explicit CI-Tests: names including impacted/open relevant tests, plus all units and smoke. Missing or invalid scope falls back to full. Use [ci:full] or manual full for shared unknown behavior, persistence/migration/global routing or delivery; only the full successful gate publishes verified simulator artifact. Manual auto retains strict affected baseline policy; iteration/checkpoint cannot qualify as a strict baseline. Manual fast/build/focus remain diagnostic. Preserve full inventory and exact execution proof. Do not mark failed or unrun UI tests passed. No scheduled tasks.
 
-## CI10 hosted-only repair-first policy (2026-12-08)
-No personal Mac/self-hosted runner. Use iteration for ordinary development, explicit checkpoint for narrow feature acceptance. For an integration repair that must reach a full gate, use [ci:repair] plus CI-Tests: 1–8 exact impacted/open failing UI methods. Same compiled SHA runs those UI + startup smoke and ALL units on build runner; only success fans out the exact remaining UI complement, with no duplicate unit/UI execution. Invalid scope falls back to full; repair and full are separate concurrency groups to protect already running full. Final full/repair verified simulator artifact needs Linux, both SDKs, priority and remaining exact test proof. Do not submit another full merely to promote a successful repair. For proven runner infrastructure failure retry only failed jobs at same SHA (after checking latest HEAD); real assertion failure requires root cause fix. Manual auto keeps strict path ownership and verified baseline; unknown/shared changes full. No deletion of stress cases or reduced assertions. Structured result pilot is diagnostic until real hosted schema and exact inventory are validated; existing exact log gate remains authoritative. Keep source branches isolated; one integration CI owner. No scheduled task or automatic release.
+**每次改动的用户体验影响（必查、必报）**：开发前对照当前真实路径与已批准设计，完成后按实际实现及可得界面证据复核；所有改动（含重构、修复、纯技术改动）在当轮交付报告中逐项明确：
+1. 路径：哪些入口/用户任务受影响，改动前→改动后，是否改变默认行为、返回/取消或旧能力可达性；无变化也明确说明。
+2. 繁琐度：是否新增选择、点击、页面、确认、提示或等待；列出新增/减少的关键步骤及必要性，优先移除可由系统承担的操作，不以技术原因转嫁复杂度。
+3. 产品调性：是否新增/改变 UI 元素、文案、布局、交互或动效；对照极简、克制、自然、跟手及现有公共规范，主动删除不必要或不协调的设计。
+三项均须给出结论、具体变化与验证依据（未验证如实标注）；纯技术改动经影响分析确认后可简报“路径/UI 无变化”并说明依据，不能默认跳过。发现非必要退化当轮修复，实质改变既定产品路径须按原授权规则处理。复用现有三维自检及交付报告，不另设文档、审批或 CI 门禁。
+
+**源码即时交付，内测并行打包**。每批业务修复提交并回读后立即给用户分支、精确提交链接、已做验证、风险和最短本地验收步骤。用户可用 Xcode 安装，无需等 CI、打包、上传或 Apple 处理。临时分支按原授权合入 integration/ios-v1；每批集成完成由唯一协调者同轮按 Runbook 第4、5节发起配对原生 CI 和个人 TestFlight，默认执行，无需再问。普通中间提交只跑快检，不逐提交发包。同源去重，有效在途任务保留。记录请求和状态后继续开发，禁止为了等包暂停或延后交付。构建失败单独跟进；本地编译、启动、数据安全或本轮验收阻断项优先修，其余失败集中处理。区分源码可检出、编译、真机验证和 Apple 可安装。正式合并、安全及对外发布门禁不变。
+
+集中写完批准业务及体验代码，模块化提交、自测，不等待无关 CI/发布；并发修改先核 HEAD，禁止 force push/覆盖他人工作。交付前以实际界面、模拟器截图/操作/UI 测试等可得证据核对完整路径、相邻入口及设计，删除无价值新增元素；源码存在、CI 绿、真机通过分别记账，未执行不算通过。已知偏差当轮修复；需真机验证提供最小操作，不让用户承担常规找 Bug。保留全部测试语义与正式门禁，不删测试、不降断言、不用旧 SHA 冒充当前验证。
+
+## 3. 权威入口
+- 模板专项（参考图/录屏、节日或主题模板）：执行 [main:docs/moments-template-production.md](https://github.com/EvieHe/moments/blob/main/docs/moments-template-production.md) 最新 SOP，从解构、选材、HTML 视觉确认到原生接入、回归；不新增审批或 CI 门禁。
+- 自动化、分支、反馈、CI、TestFlight、协作及发布策略：以 [main:docs/moments-agent-runbook.md](https://github.com/EvieHe/moments/blob/main/docs/moments-agent-runbook.md) 最新版本为准。定时 Agent 直接读 Runbook；手动开发按需读取相关章节。实际 workflow 是工程门禁，不擅自绕过。
+- 已批准范围与验收证据：当前批次文档、`moments-personal/docs/experience-polish/MASTER-ACCEPTANCE.md`；涉及 Editor V3.1 查 `moments-personal/docs/editor-v3/EXPERIENCE-V31.md`（V31-01–08 优先于冲突 V3 UI）、CI-RECOVERY.md；涉及 notebooks-v1 查其 REQUIREMENTS、UX-DESIGN、TECHNICAL-DESIGN、ACCEPTANCE、TASKS、DEVICE-CHECK、EDITOR-V31-INTEGRATION，保留 N01–N10、V31、P01–P04。历史 MF-20261210-01 r4 仍按其文档有效范围验收，最新明确修订覆盖冲突项。
+- 记录每个验收 ID、精确源码/测试 SHA、实现/实际自测/产品符合各自分子分母及百分比，失败/未执行/阻塞独立标记；不以部分完成充数。用户验收失败直接重开。
+- 仅保留现行约定：新增规则优先原地替换、去重，历史从 Git 追溯；不新增冗长审批、报告或串行门禁。

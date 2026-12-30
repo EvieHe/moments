@@ -17,11 +17,38 @@ targets:
       - path: App
         excludes:
           - PrivacyInfo.xcprivacy
+          - ReleaseNotesHistory.json
+          - SystemMotionAssets
+          - Noel
+          - TimePrint
+      - path: App/TimePrint
+        type: folder
+        buildPhase: resources
+      - path: App/Noel
+        type: folder
+        buildPhase: resources
+      - path: App/SystemMotionAssets
+        buildPhase: resources
       - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: App/ReleaseNotesHistory.json
         buildPhase: resources
     info:
       path: GeneratedInfo.plist
       properties:
+        UIAppFonts:
+          - TimePrint/Din.otf
+          - TimePrint/News.ttf
+          - TimePrint/NewsBold.ttf
+          - TimePrint/Script.ttf
+          - Noel/noel-Bold.ttf
+          - Noel/noel-Book.ttf
+          - Noel/noel-Didone.ttf
+          - Noel/noel-Hand.ttf
+          - Noel/noel-Italic.ttf
+          - Noel/noel-Mono.ttf
+          - Noel/noel-Pinyon.ttf
+          - Noel/noel-Sans.ttf
         NSLocalNetworkUsageDescription: Discover nearby Moments devices only when you choose to send or receive work.
         NSNearbyInteractionUsageDescription: Optional close-phone feedback during an explicitly paired Moments exchange.
         NSBonjourServices:
@@ -37,6 +64,8 @@ targets:
             UTTypeConformsTo: [public.data]
             UTTypeTagSpecification:
               public.filename-extension: [momentspage]
+        # Work files are imported into local storage, not edited in place.
+        LSSupportsOpeningDocumentsInPlace: false
         CFBundleDocumentTypes:
           - CFBundleTypeName: Moments work
             CFBundleTypeRole: Viewer
@@ -50,10 +79,18 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: Moments
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Save your sticker artwork to Photos.
         INFOPLIST_KEY_NSCameraUsageDescription: Take a photo for your private journal.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: Record sound only when you enable Live Photos for your private journal.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Protect access to your private journal.
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1"
       configs:
+        Debug:
+          # Real-device development builds must run the same optimized
+          # procedural image math as Release. Keep debug assertions active.
+          SWIFT_OPTIMIZATION_LEVEL: "-O"
+          # Diagnostics only; optimization and assertions are unchanged.
+          OTHER_SWIFT_FLAGS: "$(inherited) -assert-config Debug $(MOMENTS_SWIFT_PROFILE_FLAGS)"
+          MOMENTS_SWIFT_PROFILE_FLAGS: ""
         Release:
           MARKETING_VERSION: 1.0.0
     scheme:
@@ -84,3 +121,15 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.eviehe.moments.personal.uitests
+# Exercise the shipping optimization settings without building the unit-test
+# bundle, whose @testable imports require a differently compiled app module.
+schemes:
+  MomentsPersonalReleaseSmoke:
+    build:
+      targets:
+        MomentsPersonal: all
+        MomentsPersonalUITests: [test]
+    test:
+      config: Release
+      targets:
+        - MomentsPersonalUITests

@@ -1,6 +1,40 @@
 import SwiftUI
 import UIKit
 
+/// Shared horizontal scope transition policy for Daily and collection paging.
+/// Daily retains native interactive paging and these neighbour-easing tokens;
+/// collection tabs use the same intent thresholds, drag resistance and 240ms settle.
+enum JournalContentTransition {
+    static let reservedLeadingEdge:CGFloat=24
+    static let horizontalIntentRatio:CGFloat=1.7
+    static let commitDistance:CGFloat=65
+    static let maxDragOffset:CGFloat=48
+    static let dragDamping:CGFloat=0.20
+    static let settleDuration:Double=0.24
+    static let neighborOpacity:Double=0.88
+    static let neighborScale:CGFloat=0.985
+
+    static func isHorizontalIntent(_ translation:CGSize,startX:CGFloat)->Bool {
+        startX>reservedLeadingEdge &&
+        abs(translation.width)>abs(translation.height)*horizontalIntentRatio
+    }
+
+    static func direction(_ translation:CGSize,startX:CGFloat)->Int {
+        guard isHorizontalIntent(translation,startX:startX),
+              abs(translation.width)>commitDistance else{return 0}
+        return translation.width<0 ? 1:-1
+    }
+
+    static func dragOffset(_ translation:CGSize,startX:CGFloat)->CGFloat {
+        guard isHorizontalIntent(translation,startX:startX) else{return 0}
+        return min(maxDragOffset,max(-maxDragOffset,translation.width*dragDamping))
+    }
+
+    static func settleAnimation(reducedMotion:Bool)->Animation? {
+        reducedMotion ? nil:.easeOut(duration:settleDuration)
+    }
+}
+
 enum JournalMotion {
     static func coverFrame(source: CGRect, destination: CGRect, progress: CGFloat) -> CGRect {
         let p = min(1, max(0, progress))
@@ -33,6 +67,26 @@ enum JournalMotion {
         guard width > 0, progress > 24 else { return false }
         return progress >= width * 0.36 || projected >= width * 0.55
     }
+    static func readerPageDirection(startX:CGFloat,translation:CGSize)->Int {
+        guard abs(translation.width)>20,abs(translation.width)>abs(translation.height)*1.5,
+              !(startX<=28 && translation.width>0) else {return 0}
+        return translation.width<0 ? 1:-1
+    }
+    static func readerPageOffset(_ distance:CGFloat,width:CGFloat)->CGFloat {
+        guard width>0 else {return 0}
+        return min(width,max(-width,distance))
+    }
+    static func readerPageCommit(translation:CGSize,projected:CGSize,width:CGFloat)->Bool {
+        guard width>0,abs(translation.width)>24,abs(translation.width)>abs(translation.height)*1.5 else {return false}
+        return abs(translation.width)>=min(75,width*0.30) || (translation.width*projected.width>0 && abs(projected.width)>width*0.42)
+    }
+    static func monthPanHasHorizontalIntent(translation:CGSize,velocity:CGSize)->Bool {
+        // UIKit can report zero or cross-axis instantaneous velocity when
+        // the first movement samples arrive in a single frame.
+        let observed = hypot(translation.width,translation.height)>=8 ? translation:velocity
+        return abs(observed.width)>abs(observed.height)*1.4
+    }
+
     static func monthDirection(_ translation:CGSize,velocity:CGSize,width:CGFloat)->Int {
         // Preserve the established 65pt threshold for an intentional swipe.
         // A 30pt drag is never a month switch, even with noisy velocity.
@@ -52,7 +106,89 @@ enum JournalMotion {
 
 /// Presentation-only reveal. All surfaces use the same bounded tokens;
 /// never animate the layout, persisted geometry, or gesture hit regions.
-enum JournalRevealPhase: Equatable { case concealed, reveal, immediate }
+struct ReaderPageTurn: Equatable {
+    let source:String
+    let destination:String
+    let direction:Int
+    let width:CGFloat
+    func showsDestination(at offset:CGFloat)->Bool {
+        width>0 && width.isFinite && offset.isFinite && -CGFloat(direction)*offset>=width/2
+    }
+}
+
+struct JournalPageRevealRecipe: Codable, Equatable {
+    enum Effect:String,Codable,CaseIterable {case none="None",together="Fade together",cascade="Cascade",pop="Pop",drift="Drift"}
+    enum Speed:String,Codable,CaseIterable {
+        case slow="Slow",normal="Normal",fast="Fast"
+        var multiplier:Double {self == .slow ? 0.75:self == .fast ? 1.25:1}
+    }
+    enum Order:String,Codable,CaseIterable {case reading="Reading",layers="Layers"}
+    var effect:Effect = .cascade
+    var speed:Speed = .normal
+    var order:Order = .layers
+    var stagger: Double?
+    var coastalWipe: Bool?
+    static let initial=Self()
+    func ranks(in page:PersonalPage)->[UUID:Int] {
+        let ordered=order == .layers ? page.items:page.items.sorted {
+            let a=($0.at.y*340/24).rounded(.down),b=($1.at.y*340/24).rounded(.down)
+            if a != b {return a<b}
+            if $0.at.x != $1.at.x {return $0.at.x<$1.at.x}
+            return $0.id.uuidString<$1.id.uuidString
+        }
+        return Dictionary(ordered.enumerated().map{($0.element.id,$0.offset)},uniquingKeysWith:{first,_ in first})
+    }
+    func rank(_ item:PersonalLayer,in page:PersonalPage)->Int {ranks(in:page)[item.id] ?? 0}
+    var duration:Double { (coastalWipe == true || stagger != nil ? 0.62 : effect == .pop ? 0.32:effect == .drift ? 0.30:0.26)/speed.multiplier }
+    var scale:CGFloat {effect == .pop ? 0.92:1}
+    var lift:CGFloat {effect == .drift ? 6:0}
+    func delay(_ order:Int)->Double {
+        if let stagger, (0...0.2).contains(stagger) {
+            return JournalStagger.delay(order, step:stagger/speed.multiplier, linearUntil:1.4, tail:0.8)
+        }
+        return effect == .cascade
+            ? JournalStagger.cascadeDelay(order,step:0.038/speed.multiplier)
+            : 0
+    }
+}
+
+/// Keep the familiar first few beats, then compress intervals smoothly.
+/// A hard cap assigns identical delays to the rest of a large page.
+enum JournalStagger {
+    /// Keep the first 30 starts separated by at least one 60 Hz display
+    /// interval. Very large pages compress only after that visible sequence.
+    static func cascadeDelay(_ order:Int,step:Double)->Double {
+        let n=max(0,order), beat=max(0.020,min(0.055,step))
+        let initial=min(n,5)
+        let tail=Double(max(0,min(n,29)-5))
+        let time=Double(initial)*beat + tail*0.020 + (beat-0.020)*4*(1-exp(-tail/4))
+        guard n>29 else{return time}
+        let remaining=max(0.001,0.98-time)
+        return time+remaining*(1-exp(-Double(n-29)*0.020/remaining))
+    }
+    static func delay(_ order:Int, step:Double, linearUntil:Double, tail:Double)->Double {
+        let elapsed = Double(max(0,order))*step
+        guard elapsed > linearUntil else { return elapsed }
+        return linearUntil + tail * (1 - exp(-(elapsed - linearUntil) / tail))
+    }
+}
+
+enum JournalRevealPhase: Equatable { case concealed, reveal, arrival, immediate }
+
+/// A render revision (geometry, rank, recipe) is not a new entrance.
+/// Only a new explicit replay or an arrival transition can restart it.
+struct JournalRevealEpoch: Equatable {
+    private(set) var phase:JournalRevealPhase?
+    private(set) var replay:UUID?
+    mutating func advance(phase next:JournalRevealPhase,replay nextReplay:UUID?)->Bool {
+        let restart:Bool
+        if let nextReplay {
+            restart=nextReplay != replay && (next == .arrival || next == .reveal)
+        } else {restart=next == .arrival && phase != .arrival}
+        phase=next;replay=nextReplay
+        return restart
+    }
+}
 enum JournalRevealStyle {
     case calendar, paper, tile
     var duration:Double {
@@ -62,17 +198,17 @@ enum JournalRevealStyle {
         switch self { case .calendar:3;case .paper:5;case .tile:4 }
     }
     var initialScale:CGFloat {
-        switch self { case .calendar:0.91;case .paper:0.97;case .tile:0.97 }
+        switch self { case .calendar:0.91;case .paper:0.90;case .tile:0.97 }
     }
     func delay(order:Int)->Double {
         let step:Double
         let base:Double
         switch self {
         case .calendar: step=0.012;base=0.025
-        case .paper: step=0.019;base=0.045
+        case .paper: step=0.018;base=0.045
         case .tile: step=0.022;base=0.015
         }
-        return base+Double(min(7,max(0,order)))*step
+        return base + JournalStagger.delay(order, step:step, linearUntil:7*step, tail:0.58)
     }
 }
 
@@ -82,15 +218,22 @@ private struct JournalContentReveal:ViewModifier {
     let phase:JournalRevealPhase
     let style:JournalRevealStyle
     let order:Int
+    var recipe:JournalPageRevealRecipe?=nil
+    var replay:UUID?=nil
+    private struct Trigger:Equatable {let phase:JournalRevealPhase;let replay:UUID?;let recipe:JournalPageRevealRecipe?;let order:Int;let reduced:Bool}
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var shown=false
-    private var visible:Bool { reduced || phase == .immediate || (phase == .reveal && shown) }
+    @State private var epoch=JournalRevealEpoch()
+    private var visible:Bool { reduced || recipe?.effect == JournalPageRevealRecipe.Effect.none || phase == .immediate || ((phase == .reveal || phase == .arrival) && shown) }
     func body(content:Content)->some View {
         content
+            .modifier(ShoreReveal(enabled:recipe?.coastalWipe == true,progress:visible ? 1:0))
             .opacity(visible ? 1:0)
-            .scaleEffect(visible ? 1:style.initialScale)
-            .offset(y:visible ? 0:style.lift)
-            .task(id:phase) {
+            .scaleEffect(visible ? 1:(recipe?.scale ?? style.initialScale))
+            .offset(y:visible ? 0:(recipe?.lift ?? style.lift))
+            .task(id:Trigger(phase:phase,replay:replay,recipe:recipe,order:order,reduced:reduced)) {
+                guard !Task.isCancelled else{return}
+                let restart=epoch.advance(phase:phase,replay:replay)
                 switch phase {
                 case .concealed:
                     var tx=Transaction(animation:nil);tx.disablesAnimations=true
@@ -98,13 +241,25 @@ private struct JournalContentReveal:ViewModifier {
                 case .immediate:
                     var tx=Transaction(animation:nil);tx.disablesAnimations=true
                     withTransaction(tx) { shown=true }
-                case .reveal:
+                case .reveal, .arrival:
+                    if restart {
+                        var tx=Transaction(animation:nil);tx.disablesAnimations=true
+                        withTransaction(tx) {shown=false}
+                    }
                     guard !shown else { return }
                     await Task.yield()
                     guard !Task.isCancelled else { return }
-                    if reduced { shown=true }
+                    if reduced || recipe?.effect == JournalPageRevealRecipe.Effect.none { shown=true }
                     else {
-                        withAnimation(.easeOut(duration:style.duration).delay(style.delay(order:order))) { shown=true }
+                        let delay=recipe?.delay(order) ?? style.delay(order:order)
+                        do {if delay>0 {try await Task.sleep(for:.seconds(delay))}}
+                        catch {return}
+                        guard !Task.isCancelled else{return}
+                        let animation:Animation
+                        if let recipe {
+                            animation = recipe.effect == .pop ? .spring(response:recipe.duration,dampingFraction:0.68) : .easeOut(duration:recipe.duration)
+                        } else {animation = .easeOut(duration:style.duration)}
+                        withAnimation(animation) {shown=true}
                     }
                 }
             }
@@ -112,8 +267,17 @@ private struct JournalContentReveal:ViewModifier {
 }
 
 extension View {
-    func journalReveal(_ phase:JournalRevealPhase,style:JournalRevealStyle,order:Int=0)->some View {
-        modifier(JournalContentReveal(phase:phase,style:style,order:order))
+    func journalReveal(_ phase:JournalRevealPhase,style:JournalRevealStyle,order:Int=0,recipe:JournalPageRevealRecipe?=nil,replay:UUID?=nil)->some View {
+        modifier(JournalContentReveal(phase:phase,style:style,order:order,recipe:recipe,replay:replay))
+    }
+
+    /// Native horizontal paging remains the sole gesture owner. The neighboring
+    /// page is real content; the compositor adds a restrained arrival cue.
+    func journalPageScrollMotion(enabled:Bool)->some View {
+        scrollTransition(.interactive,axis:.horizontal) { content,phase in
+            content.opacity(!enabled || phase.isIdentity ? 1:JournalContentTransition.neighborOpacity)
+                .scaleEffect(!enabled || phase.isIdentity ? 1:JournalContentTransition.neighborScale)
+        }
     }
 
     /// Native scroll drives a tiny compositor-only edge transition. No
@@ -322,6 +486,8 @@ struct CalendarHorizontalPan:UIViewRepresentable {
         weak var scroll:UIScrollView?
         weak var probe:Probe?
         private var pan:UIPanGestureRecognizer?
+        private var origin:CGPoint?
+        private var translationCorrection=CGPoint.zero
         init(_ owner:CalendarHorizontalPan) { self.owner=owner }
         func attach(from view:Probe) {
             probe=view
@@ -329,7 +495,10 @@ struct CalendarHorizontalPan:UIViewRepresentable {
             var ancestor=view.superview
             while let candidate=ancestor, !(candidate is UIScrollView) { ancestor=candidate.superview }
             guard let target=ancestor as? UIScrollView else { return }
-            if target === scroll { pan?.isEnabled=owner.enabled;return }
+            if target === scroll {
+                if pan?.isEnabled != owner.enabled {pan?.isEnabled=owner.enabled}
+                return
+            }
             detach()
             let recognizer=UIPanGestureRecognizer(target:self,action:#selector(handle(_:)))
             recognizer.maximumNumberOfTouches=1
@@ -343,15 +512,23 @@ struct CalendarHorizontalPan:UIViewRepresentable {
             if let pan { scroll?.removeGestureRecognizer(pan) }
             pan=nil;scroll=nil
         }
+        func gestureRecognizer(_ recognizer:UIGestureRecognizer,shouldReceive touch:UITouch)->Bool {
+            guard owner.enabled,let probe,let window=probe.window,
+                  probe.bounds.contains(touch.location(in:probe)) else{return false}
+            origin=touch.location(in:window)
+            return true
+        }
         func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
             guard owner.enabled,let pan=gestureRecognizer as? UIPanGestureRecognizer,
-                  let scroll,let probe,probe.window != nil else { return false }
-            let velocity=pan.velocity(in:scroll)
-            guard abs(velocity.x)>abs(velocity.y)*1.4 else { return false }
-            let location=pan.location(in:probe)
-            let delta=pan.translation(in:probe)
-            let start=CGPoint(x:location.x-delta.x,y:location.y-delta.y)
-            return probe.bounds.contains(start)
+                  let window=probe?.window,let origin else {return false}
+            // The native pan can omit the initial recognition distance.
+            // Measure it once in the stationary window, outside the sliding grid.
+            let here=pan.location(in:window),delta=pan.translation(in:window)
+            let displacement=CGSize(width:here.x-origin.x,height:here.y-origin.y)
+            translationCorrection=CGPoint(x:displacement.width-delta.x,y:displacement.height-delta.y)
+            let velocity=pan.velocity(in:window)
+            return JournalMotion.monthPanHasHorizontalIntent(translation:displacement,
+                velocity:CGSize(width:velocity.x,height:velocity.y))
         }
         func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer:UIGestureRecognizer)->Bool {
@@ -360,8 +537,8 @@ struct CalendarHorizontalPan:UIViewRepresentable {
             true
         }
         @objc private func handle(_ recognizer:UIPanGestureRecognizer) {
-            let delta=recognizer.translation(in:scroll)
-            let value=CGSize(width:delta.x,height:delta.y)
+            let delta=recognizer.translation(in:probe?.window)
+            let value=CGSize(width:delta.x+translationCorrection.x,height:delta.y+translationCorrection.y)
             switch recognizer.state {
             case .began,.changed: owner.changed(value)
             case .ended:
@@ -382,4 +559,20 @@ struct CalendarHorizontalPan:UIViewRepresentable {
         context.coordinator.attach(from:view)
     }
     static func dismantleUIView(_ view:Probe,coordinator:Coordinator) { coordinator.detach() }
+}
+
+struct ShoreReveal: AnimatableModifier {
+    let enabled: Bool
+    var progress:CGFloat
+    var animatableData:CGFloat {
+        get {progress}
+        set {progress=newValue}
+    }
+    @ViewBuilder func body(content:Content) -> some View {
+        // Remove the temporary local mask once the entrance has settled.
+        // A finished reveal must not clip outlines, shadows or later rotation.
+        if enabled && progress<1 {
+            content.mask {Rectangle().scaleEffect(x:1,y:max(0,progress),anchor:.top)}
+        } else {content}
+    }
 }

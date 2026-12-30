@@ -1,0 +1,2817 @@
+{
+  "source": "Moments-Noel-V4-Assets.zip",
+  "colors": "Reference / HTML V4 only. Not native screenshots.",
+  "designs": [
+    {
+      "id": "noel-01",
+      "title": "撕一棵圣诞树",
+      "scope": "full",
+      "reference": "IMG_6008",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#E8E9E2",
+        "#E9EAE3",
+        "#E8EAE2"
+      ],
+      "v4RGB": [
+        "#E9EAE2",
+        "#E9EAE2",
+        "#E8E9E1"
+      ],
+      "notes": "淡黄绿方格偏深，白格也发黄。把纸底提至米灰白，让深浅格由同一张纸纹产生。",
+      "nodes": {
+        "decoration": 11,
+        "photo": 3
+      },
+      "posterCredits": {
+        "noel-01-02": "A20",
+        "noel-01-03": "C16",
+        "noel-01-04": "F0"
+      }
+    },
+    {
+      "id": "noel-02",
+      "title": "夜里亮起的树",
+      "scope": "full",
+      "reference": "IMG_6009",
+      "regions": [
+        "暗部",
+        "中间调",
+        "亮部"
+      ],
+      "referenceRGB": [
+        "#020201",
+        "#0B0906",
+        "#231D14"
+      ],
+      "v4RGB": [
+        "#080704",
+        "#0D0C07",
+        "#201913"
+      ],
+      "notes": "暗部过暖，橱窗透出棕红。降低暗部红色和饱和度，保留暖灯与黑位的层次。",
+      "nodes": {
+        "photo": 4,
+        "decoration": 23,
+        "text": 1
+      },
+      "posterCredits": {
+        "noel-02-01": "F37",
+        "noel-02-02": "A1",
+        "noel-02-03": "F43",
+        "noel-02-04": "A8"
+      }
+    },
+    {
+      "id": "noel-03",
+      "title": "六张心愿单",
+      "scope": "full",
+      "reference": "IMG_6003",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#960D12",
+        "#960D12",
+        "#960D12"
+      ],
+      "v4RGB": [
+        "#960E12",
+        "#960E12",
+        "#960E12"
+      ],
+      "notes": "原图是平整的正红色。移除上下深浅差，保留极轻纸粒。",
+      "nodes": {
+        "decoration": 7,
+        "photo": 6,
+        "text": 8
+      },
+      "posterCredits": {
+        "noel-03-02": "D12",
+        "noel-03-03": "D5",
+        "noel-03-04": "D45",
+        "noel-03-05": "D28",
+        "noel-03-06": "D35",
+        "noel-03-07": "D43"
+      }
+    },
+    {
+      "id": "noel-04",
+      "title": "十二月小剧场",
+      "scope": "full",
+      "reference": "IMG_6002",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#163358",
+        "#3B5D7D",
+        "#7A99AC"
+      ],
+      "v4RGB": [
+        "#153257",
+        "#3C5E7E",
+        "#7C99AC"
+      ],
+      "notes": "原图从普蓝过渡到雾蓝灰。压低中央灰度，保留底部提亮和斑驳印痕。",
+      "nodes": {
+        "decoration": 20,
+        "photo": 12,
+        "text": 4,
+        "sticker": 2
+      },
+      "posterCredits": {
+        "noel-04-02": "F10",
+        "noel-04-03": "A11",
+        "noel-04-04": "F6",
+        "noel-04-05": "F7",
+        "noel-04-06": "F8",
+        "noel-04-07": "F6",
+        "noel-04-08": "F9",
+        "noel-04-09": "F9",
+        "noel-04-10": "F8",
+        "noel-04-11": "D45",
+        "noel-04-12": "F6",
+        "noel-04-13": "F7",
+        "noel-04-29": "leftcut",
+        "noel-04-30": "rightcut"
+      }
+    },
+    {
+      "id": "noel-05",
+      "title": "愿望挂满树",
+      "scope": "full",
+      "reference": "IMG_5998",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#FFFFFF",
+        "#FFFFFF",
+        "#FFFFFF"
+      ],
+      "v4RGB": [
+        "#FFFFFF",
+        "#FFFFFF",
+        "#FFFFFF"
+      ],
+      "notes": "纸色从暖白回到纯白，让松针与黑色文字自然形成边缘。",
+      "nodes": {
+        "decoration": 5,
+        "photo": 1,
+        "text": 7
+      },
+      "posterCredits": {
+        "noel-05-02": "F42"
+      }
+    },
+    {
+      "id": "noel-06",
+      "title": "烛光小记",
+      "scope": "full",
+      "reference": "IMG_5987",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#4E0F11",
+        "#64161A",
+        "#7E1E24"
+      ],
+      "v4RGB": [
+        "#4D0F12",
+        "#64161B",
+        "#7D1D24"
+      ],
+      "notes": "上方棕酒红，下方略亮。压低 V3 鲜红的中下段，恢复旧纸上的深色层次。",
+      "nodes": {
+        "photo": 5,
+        "decoration": 5,
+        "text": 2
+      },
+      "posterCredits": {
+        "noel-06-01": "B20",
+        "noel-06-02": "F68",
+        "noel-06-03": "E16",
+        "noel-06-04": "E11",
+        "noel-06-05": "E37"
+      }
+    },
+    {
+      "id": "noel-07",
+      "title": "小物圣诞树",
+      "scope": "full",
+      "reference": "IMG_5978",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#516D45",
+        "#6A8756",
+        "#8EAC82"
+      ],
+      "v4RGB": [
+        "#526C45",
+        "#6A8756",
+        "#8EAB81"
+      ],
+      "notes": "由偏蓝的苔绿转为略暖的草木绿，右下方保留浅绿散射光。",
+      "nodes": {
+        "decoration": 1,
+        "sticker": 12,
+        "text": 2
+      },
+      "posterCredits": {
+        "noel-07-02": "home",
+        "noel-07-03": "apple",
+        "noel-07-04": "man",
+        "noel-07-05": "holly",
+        "noel-07-06": "cone",
+        "noel-07-07": "mitten",
+        "noel-07-08": "cane",
+        "noel-07-09": "bells",
+        "noel-07-10": "wreath",
+        "noel-07-11": "bow",
+        "noel-07-12": "ice",
+        "noel-07-13": "box"
+      }
+    },
+    {
+      "id": "noel-08",
+      "title": "圣诞来信",
+      "scope": "full",
+      "reference": "IMG_5995(1)",
+      "regions": [
+        "中央信纸",
+        "左下卡",
+        "右下卡"
+      ],
+      "referenceRGB": [
+        "#EEECE1",
+        "#E0DBCF",
+        "#FAEDDB"
+      ],
+      "v4RGB": [
+        "#EEECE0",
+        "#DFDBCF",
+        "#FAEDDC"
+      ],
+      "notes": "分别校对中心信纸、左下蝴蝶结衬纸和右下树卡。条纹及信封另配颜色，摄影降低曝光。",
+      "nodes": {
+        "decoration": 7,
+        "photo": 4,
+        "text": 5
+      },
+      "posterCredits": {
+        "noel-08-04": "F18",
+        "noel-08-08": "C19",
+        "noel-08-09": "F37",
+        "noel-08-10": "F16"
+      }
+    },
+    {
+      "id": "noel-09",
+      "title": "那晚的歌",
+      "scope": "full",
+      "reference": "IMG_5993",
+      "regions": [
+        "暗部",
+        "中间调",
+        "亮部"
+      ],
+      "referenceRGB": [
+        "#100B07",
+        "#352621",
+        "#B6ADA7"
+      ],
+      "v4RGB": [
+        "#130A06",
+        "#392A21",
+        "#B1A69B"
+      ],
+      "notes": "压住橙黄灯光和雪地反光，拉开接近黑色的枝叶与灰白雪面。原图和样片的人物与街景仍有差异。",
+      "nodes": {
+        "photo": 1,
+        "decoration": 4,
+        "text": 2
+      },
+      "posterCredits": {
+        "noel-09-01": "F25",
+        "noel-09-07": "F25"
+      }
+    },
+    {
+      "id": "noel-10",
+      "title": "寄往圣诞夜",
+      "scope": "full",
+      "reference": "录屏 00:04、00:17",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#1A3321",
+        "#173120",
+        "#1C3421"
+      ],
+      "v4RGB": [
+        "#173221",
+        "#193322",
+        "#163120"
+      ],
+      "notes": "底色转为较均匀的深杉绿。光斑有独立颜色，取样值会受附近亮点轻微影响。",
+      "nodes": {
+        "decoration": 9,
+        "text": 3,
+        "photo": 6
+      },
+      "posterCredits": {
+        "noel-10-03": "D36",
+        "noel-10-04": "A57",
+        "noel-10-05": "A22",
+        "noel-10-06": "D21",
+        "noel-10-07": "A8",
+        "noel-10-08": "F18"
+      }
+    },
+    {
+      "id": "noel-11",
+      "title": "一封图画短信",
+      "scope": "full",
+      "reference": "录屏 00:00–00:02",
+      "regions": [
+        "上半页",
+        "下半页"
+      ],
+      "referenceRGB": [
+        "#173120",
+        "#4E0804"
+      ],
+      "v4RGB": [
+        "#173221",
+        "#4D0803"
+      ],
+      "notes": "分开匹配上下色块。下半页改成接近黑樱桃的棕红，上半页的光线改为冷银蓝。",
+      "nodes": {
+        "decoration": 3,
+        "photo": 6,
+        "text": 6
+      },
+      "posterCredits": {
+        "noel-11-04": "A50",
+        "noel-11-05": "E11",
+        "noel-11-06": "F44",
+        "noel-11-07": "D35",
+        "noel-11-10": "B44",
+        "noel-11-13": "D28"
+      }
+    },
+    {
+      "id": "noel-12",
+      "title": "一杯星光",
+      "scope": "full",
+      "reference": "录屏 01:31",
+      "regions": [
+        "暗部",
+        "中间调",
+        "亮部"
+      ],
+      "referenceRGB": [
+        "#030202",
+        "#120E12",
+        "#811220"
+      ],
+      "v4RGB": [
+        "#07050A",
+        "#290510",
+        "#642024"
+      ],
+      "notes": "红毛衣占比远大于参考里的红围巾。把橙红转为暗樱红，四周压暗，手与杯子保留局部亮度。",
+      "nodes": {
+        "photo": 1,
+        "decoration": 1,
+        "text": 2
+      },
+      "posterCredits": {
+        "noel-12-01": "B39"
+      }
+    },
+    {
+      "id": "noel-13",
+      "title": "留一张给我",
+      "scope": "full",
+      "reference": "录屏 00:08–00:15",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#4B0602",
+        "#4D0702",
+        "#490602"
+      ],
+      "v4RGB": [
+        "#4C0603",
+        "#4B0704",
+        "#4A0603"
+      ],
+      "notes": "原图近似均匀的暗棕红。消除 V3 下缘过亮的红渐变。",
+      "nodes": {
+        "decoration": 8,
+        "photo": 1,
+        "text": 1
+      },
+      "posterCredits": {
+        "noel-13-02": "A22"
+      }
+    },
+    {
+      "id": "noel-14",
+      "title": "窗外小集市",
+      "scope": "full",
+      "reference": "录屏 00:33",
+      "regions": [
+        "暗部",
+        "中间调",
+        "亮部"
+      ],
+      "referenceRGB": [
+        "#2E261F",
+        "#6E6149",
+        "#B5ABA8"
+      ],
+      "v4RGB": [
+        "#302C25",
+        "#685F50",
+        "#BDAEA2"
+      ],
+      "notes": "减弱室内钨丝灯的橘黄，提亮木色与灰蓝反光。轨迹由金黄改成暖白。",
+      "nodes": {
+        "photo": 7,
+        "decoration": 7,
+        "text": 1
+      },
+      "posterCredits": {
+        "noel-14-01": "B28",
+        "noel-14-03": "A17",
+        "noel-14-04": "F26",
+        "noel-14-05": "E10",
+        "noel-14-06": "E12",
+        "noel-14-07": "F25",
+        "noel-14-08": "A31"
+      }
+    },
+    {
+      "id": "noel-15",
+      "title": "松绿放映室",
+      "scope": "full",
+      "reference": "录屏 00:25–00:26",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#4B5630",
+        "#6E7850",
+        "#A2A478"
+      ],
+      "v4RGB": [
+        "#4C5632",
+        "#6E7850",
+        "#A2A479"
+      ],
+      "notes": "橄榄绿向亚麻黄绿过渡，降低纸面明度，底部留下暗红标题所需的明暗差。",
+      "nodes": {
+        "decoration": 16,
+        "photo": 9,
+        "sticker": 1,
+        "text": 2
+      },
+      "posterCredits": {
+        "noel-15-01": "F60",
+        "noel-15-02": "G13",
+        "noel-15-03": "F61",
+        "noel-15-04": "F62",
+        "noel-15-05": "F58",
+        "noel-15-06": "F63",
+        "noel-15-07": "G35",
+        "noel-15-08": "B43",
+        "noel-15-09": "F8",
+        "noel-15-10": "leftcut"
+      }
+    },
+    {
+      "id": "noel-16",
+      "title": "松针相框",
+      "scope": "full",
+      "reference": "录屏 00:32、00:34",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#000000",
+        "#000000",
+        "#000000"
+      ],
+      "v4RGB": [
+        "#000000",
+        "#000000",
+        "#000000"
+      ],
+      "notes": "底色压到纯黑，保留松针与星点自身的高光。",
+      "nodes": {
+        "decoration": 19,
+        "photo": 10,
+        "sticker": 2,
+        "text": 2
+      },
+      "posterCredits": {
+        "noel-16-03": "F43",
+        "noel-16-04": "G13",
+        "noel-16-05": "F0",
+        "noel-16-06": "B39",
+        "noel-16-07": "F1",
+        "noel-16-08": "G35",
+        "noel-16-09": "E10",
+        "noel-16-10": "F42",
+        "noel-16-11": "F44",
+        "noel-16-12": "G17",
+        "noel-16-13": "stocking",
+        "noel-16-14": "deer"
+      }
+    },
+    {
+      "id": "noel-17",
+      "title": "夜灯线稿",
+      "scope": "full",
+      "reference": "录屏 00:35–00:37",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#000000",
+        "#000000",
+        "#000000"
+      ],
+      "v4RGB": [
+        "#000000",
+        "#000000",
+        "#000000"
+      ],
+      "notes": "清除暗灰底里的颗粒偏色，细绿线和雪花在黑卡上独立显色。",
+      "nodes": {
+        "decoration": 8,
+        "photo": 7,
+        "text": 1
+      },
+      "posterCredits": {
+        "noel-17-02": "A35",
+        "noel-17-03": "G23",
+        "noel-17-04": "G19",
+        "noel-17-05": "G8",
+        "noel-17-06": "G36",
+        "noel-17-07": "F26",
+        "noel-17-08": "G34"
+      }
+    },
+    {
+      "id": "noel-18",
+      "title": "留给你的九张",
+      "scope": "full",
+      "reference": "录屏 00:38",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#972724",
+        "#972522",
+        "#972523"
+      ],
+      "v4RGB": [
+        "#982723",
+        "#982723",
+        "#972622"
+      ],
+      "notes": "参考更接近有灰度的砖红，取消下方偏亮的红，保持轻微旧纸纹。",
+      "nodes": {
+        "decoration": 17,
+        "photo": 9,
+        "text": 2
+      },
+      "posterCredits": {
+        "noel-18-02": "G14",
+        "noel-18-03": "E11",
+        "noel-18-04": "F52",
+        "noel-18-05": "F53",
+        "noel-18-06": "B45",
+        "noel-18-07": "F54",
+        "noel-18-08": "G24",
+        "noel-18-09": "G3",
+        "noel-18-10": "F55"
+      }
+    },
+    {
+      "id": "noel-19",
+      "title": "黄油相纸",
+      "scope": "full",
+      "reference": "录屏 00:39–00:41",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#E9E4DF",
+        "#EAE5DF",
+        "#EAE4DF"
+      ],
+      "v4RGB": [
+        "#EAE5DF",
+        "#EAE5DF",
+        "#EAE5DF"
+      ],
+      "notes": "奶油黄转向灰米白，给彩色相纸和金色星星留出色差。",
+      "nodes": {
+        "decoration": 19,
+        "photo": 12,
+        "text": 2
+      },
+      "posterCredits": {
+        "noel-19-02": "F65",
+        "noel-19-03": "E11",
+        "noel-19-04": "A67",
+        "noel-19-05": "F66",
+        "noel-19-06": "F67",
+        "noel-19-07": "F64",
+        "noel-19-08": "B45",
+        "noel-19-09": "A50",
+        "noel-19-10": "B37",
+        "noel-19-11": "G17",
+        "noel-19-12": "A68",
+        "noel-19-13": "E37"
+      }
+    },
+    {
+      "id": "noel-20",
+      "title": "热饮和小熊",
+      "scope": "full",
+      "reference": "录屏 01:19–01:25",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#1B191D",
+        "#19161A",
+        "#131015"
+      ],
+      "v4RGB": [
+        "#1A181D",
+        "#181619",
+        "#121015"
+      ],
+      "notes": "降低石纹反光，暗灰里保留少量紫调，向下压暗。原稿的手持场景与两枚独立贴纸有构图差异。",
+      "nodes": {
+        "decoration": 6,
+        "text": 6,
+        "sticker": 2
+      },
+      "posterCredits": {
+        "noel-20-06": "skicup",
+        "noel-20-07": "bear"
+      }
+    },
+    {
+      "id": "noel-21",
+      "title": "十二月值班表",
+      "scope": "full",
+      "reference": "录屏 01:26–01:27",
+      "regions": [
+        "暗部",
+        "中间调",
+        "亮部"
+      ],
+      "referenceRGB": [
+        "#2D080E",
+        "#635341",
+        "#D1B993"
+      ],
+      "v4RGB": [
+        "#241613",
+        "#6E5946",
+        "#C5A984"
+      ],
+      "notes": "增加上方奶油色灯光，收暗下方，日历字加浅阴影。按室内光线走向调色，毛绒玩具与木偶的反光质感不同。",
+      "nodes": {
+        "photo": 1,
+        "text": 41,
+        "decoration": 1
+      },
+      "posterCredits": {
+        "noel-21-01": "G27"
+      }
+    },
+    {
+      "id": "noel-22",
+      "title": "给暖冬打个结",
+      "scope": "full",
+      "reference": "录屏 01:28–01:30",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#621C21",
+        "#631D21",
+        "#671E24"
+      ],
+      "v4RGB": [
+        "#611A20",
+        "#631B22",
+        "#661E22"
+      ],
+      "notes": "把偏暗的紫红恢复为酒红，保留细密横向织纹。",
+      "nodes": {
+        "photo": 4,
+        "decoration": 4,
+        "text": 4,
+        "sticker": 1
+      },
+      "posterCredits": {
+        "noel-22-01": "G2",
+        "noel-22-02": "G14",
+        "noel-22-03": "G6",
+        "noel-22-04": "G35",
+        "noel-22-10": "redstripe"
+      }
+    },
+    {
+      "id": "noel-23",
+      "title": "礼物拆封前",
+      "scope": "thumbnail",
+      "reference": "录屏 00:43 · 列表缩略图延展",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#DDD0C5",
+        "#EDE1D5",
+        "#EAE0D4"
+      ],
+      "v4RGB": [
+        "#EDE3D7",
+        "#EDE3D7",
+        "#EDE3D7"
+      ],
+      "notes": "按列表拼图中的浅纸区域取样，降低礼盒外圈的黄度。多个缩略图原本就有不同纸色。",
+      "nodes": {
+        "text": 3,
+        "decoration": 10,
+        "photo": 4,
+        "sticker": 1
+      },
+      "posterCredits": {
+        "noel-23-04": "G33",
+        "noel-23-05": "A53",
+        "noel-23-06": "G21",
+        "noel-23-07": "F68",
+        "noel-23-12": "bow"
+      }
+    },
+    {
+      "id": "noel-24",
+      "title": "星星落在窗边",
+      "scope": "thumbnail",
+      "reference": "录屏 00:45、00:50 · 列表缩略图延展",
+      "regions": [
+        "暗部",
+        "中间调",
+        "亮部"
+      ],
+      "referenceRGB": [
+        "#151110",
+        "#374660",
+        "#B3B3B7"
+      ],
+      "v4RGB": [
+        "#171D2C",
+        "#3D4B5F",
+        "#8D99A9"
+      ],
+      "notes": "改用冷色雪街摄影做底片。上部蓝灰，中间暗，下方为雪地反光，星轨调整为银白。",
+      "nodes": {
+        "photo": 8,
+        "decoration": 15,
+        "text": 3
+      },
+      "posterCredits": {
+        "noel-24-01": "A68",
+        "noel-24-04": "B28",
+        "noel-24-05": "A50",
+        "noel-24-06": "G35",
+        "noel-24-07": "G17",
+        "noel-24-08": "F26",
+        "noel-24-09": "A13",
+        "noel-24-10": "A67"
+      }
+    },
+    {
+      "id": "noel-25",
+      "title": "把街景送给你",
+      "scope": "thumbnail",
+      "reference": "录屏 00:56.8 · 列表缩略图延展",
+      "regions": [
+        "暗部",
+        "中间调",
+        "亮部"
+      ],
+      "referenceRGB": [
+        "#271E21",
+        "#8A7370",
+        "#E0DFE1"
+      ],
+      "v4RGB": [
+        "#2F212A",
+        "#887470",
+        "#E3DBD8"
+      ],
+      "notes": "参考以蓝灰玻璃和红饰为主。去掉相片统一的黄褐色，保留红衣和橱窗暖灯。",
+      "nodes": {
+        "photo": 4,
+        "decoration": 2,
+        "sticker": 1
+      },
+      "posterCredits": {
+        "noel-25-01": "F16",
+        "noel-25-02": "A4",
+        "noel-25-03": "F2",
+        "noel-25-04": "F25",
+        "noel-25-07": "satin"
+      }
+    },
+    {
+      "id": "noel-26",
+      "title": "绸带之夜",
+      "scope": "thumbnail",
+      "reference": "录屏 01:15 · 列表缩略图延展",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#4F0912",
+        "#470911",
+        "#43080F"
+      ],
+      "v4RGB": [
+        "#4F0913",
+        "#490911",
+        "#42080F"
+      ],
+      "notes": "改为接近黑莓色的深酒红，底端小幅压暗，衬出银线。",
+      "nodes": {
+        "decoration": 21,
+        "photo": 6,
+        "text": 1
+      },
+      "posterCredits": {
+        "noel-26-13": "A52",
+        "noel-26-14": "A35",
+        "noel-26-15": "D30",
+        "noel-26-16": "D36",
+        "noel-26-17": "D12",
+        "noel-26-18": "D41"
+      }
+    },
+    {
+      "id": "noel-27",
+      "title": "壁炉边的袜子",
+      "scope": "thumbnail",
+      "reference": "录屏 01:34–01:35 · 列表缩略图延展",
+      "regions": [
+        "暗部",
+        "中间调",
+        "亮部"
+      ],
+      "referenceRGB": [
+        "#080805",
+        "#1B1A17",
+        "#6F5C52"
+      ],
+      "v4RGB": [
+        "#0D0804",
+        "#241B15",
+        "#645541"
+      ],
+      "notes": "以壁炉中央实景为主，降低明黄与橘色，收暗木墙，使格纹保持清晰。参考只露出局部。",
+      "nodes": {
+        "photo": 1,
+        "decoration": 6,
+        "text": 2,
+        "sticker": 3
+      },
+      "posterCredits": {
+        "noel-27-01": "B49",
+        "noel-27-05": "stocking",
+        "noel-27-06": "deer",
+        "noel-27-07": "stocking"
+      }
+    },
+    {
+      "id": "noel-28",
+      "title": "下雪的小屋",
+      "scope": "thumbnail",
+      "reference": "录屏 01:35 · 列表缩略图延展",
+      "regions": [
+        "天空",
+        "屋顶",
+        "底部"
+      ],
+      "referenceRGB": [
+        "#7696B9",
+        "#F9F1E7",
+        "#D8E2E8"
+      ],
+      "v4RGB": [
+        "#7492B5",
+        "#FBF1E7",
+        "#DBE5E7"
+      ],
+      "notes": "天空向灰蓝靠近，屋顶由米黄色转为浅纸白，积雪带少量冷蓝。",
+      "nodes": {
+        "decoration": 12,
+        "photo": 6,
+        "sticker": 1,
+        "text": 1
+      },
+      "posterCredits": {
+        "noel-28-04": "G35",
+        "noel-28-05": "F43",
+        "noel-28-06": "G23",
+        "noel-28-07": "A22",
+        "noel-28-08": "G14",
+        "noel-28-09": "F37",
+        "noel-28-10": "redstripe"
+      }
+    },
+    {
+      "id": "noel-29",
+      "title": "倒数四天",
+      "scope": "thumbnail",
+      "reference": "录屏 01:35 · 列表缩略图延展",
+      "regions": [
+        "外缘暗部"
+      ],
+      "referenceRGB": [
+        "#100C0C"
+      ],
+      "v4RGB": [
+        "#100C0B"
+      ],
+      "notes": "将格纹压进接近黑色的深栗色，保留透明织纹的经纬差。",
+      "nodes": {
+        "decoration": 10,
+        "photo": 4,
+        "text": 6,
+        "sticker": 1
+      },
+      "posterCredits": {
+        "noel-29-01": "G21",
+        "noel-29-04": "G16",
+        "noel-29-07": "G19",
+        "noel-29-10": "G25",
+        "noel-29-15": "mitten"
+      }
+    },
+    {
+      "id": "noel-30",
+      "title": "冬日彩点",
+      "scope": "thumbnail",
+      "reference": "录屏 01:35–01:36 · 列表缩略图延展",
+      "regions": [
+        "上部",
+        "中段",
+        "下部"
+      ],
+      "referenceRGB": [
+        "#1F1D1B",
+        "#161416",
+        "#060608"
+      ],
+      "v4RGB": [
+        "#1F1B1A",
+        "#141215",
+        "#08070A"
+      ],
+      "notes": "上部留一点暖棕光，下半部转黑，淡黄与红色圆点继续作为独立光源。",
+      "nodes": {
+        "decoration": 13,
+        "sticker": 2,
+        "text": 2
+      },
+      "posterCredits": {
+        "noel-30-13": "skicup",
+        "noel-30-14": "box"
+      }
+    },
+    {
+      "id": "noel-31",
+      "title": "北极邮局",
+      "scope": "thumbnail",
+      "reference": "录屏 01:36 · 列表缩略图延展",
+      "regions": [
+        "上部牛皮纸",
+        "下部红底"
+      ],
+      "referenceRGB": [
+        "#C5996C",
+        "#3B0507"
+      ],
+      "v4RGB": [
+        "#C69B6F",
+        "#3B0505"
+      ],
+      "notes": "上半部的牛皮纸更焦糖，下半部为深棕红。两块底色分别对照。",
+      "nodes": {
+        "decoration": 4,
+        "photo": 6,
+        "text": 3,
+        "sticker": 2
+      },
+      "posterCredits": {
+        "noel-31-03": "B17",
+        "noel-31-04": "D28",
+        "noel-31-05": "G32",
+        "noel-31-06": "C42",
+        "noel-31-07": "D43",
+        "noel-31-08": "B37",
+        "noel-31-12": "deer",
+        "noel-31-13": "bear"
+      }
+    }
+  ],
+  "assets": {
+    "moss": {
+      "file": "paper/moss.jpg",
+      "sha256": "76741dfa8c710be6fff6a775b910a3cf7df6bc05ee0cd925b79e3312ff99778d",
+      "kind": "paper",
+      "source": "AI-generated simulated printed paper texture",
+      "pixels": [
+        540,
+        720
+      ]
+    },
+    "ruby": {
+      "file": "paper/ruby.jpg",
+      "sha256": "55dfd47788e765c79007c99e75cde2f024f29fdcf48d19009128a9c2d96e63cb",
+      "kind": "paper",
+      "source": "AI-generated simulated printed paper texture",
+      "pixels": [
+        540,
+        720
+      ]
+    },
+    "plaid": {
+      "file": "paper/plaid.jpg",
+      "sha256": "5bcbdcdc95bc09856986cdb782e340278a9dc9b111e8214fccfe21370fbc4c80",
+      "kind": "paper",
+      "source": "AI-generated simulated printed paper texture",
+      "pixels": [
+        540,
+        720
+      ]
+    },
+    "knit": {
+      "file": "paper/knit.jpg",
+      "sha256": "166560171bf8b05bc0bd69dd1142d65169f9838b4003ddee2b5121bee46307b8",
+      "kind": "paper",
+      "source": "AI-generated simulated printed paper texture",
+      "pixels": [
+        540,
+        720
+      ]
+    },
+    "tartan": {
+      "file": "paper/tartan.jpg",
+      "sha256": "3bdaa58a2c5e8c50811b9fcf331185468e7e25767b14fad3c1076601ed749cac",
+      "kind": "paper",
+      "source": "AI-generated simulated printed paper texture",
+      "pixels": [
+        540,
+        720
+      ]
+    },
+    "blue": {
+      "file": "paper/blue.jpg",
+      "sha256": "0974b8da4526176ef1ece1c745719c8bc2e72363c64a55dbf80991e791d58853",
+      "kind": "paper",
+      "source": "AI-generated simulated printed paper texture",
+      "pixels": [
+        540,
+        720
+      ]
+    },
+    "cotton": {
+      "file": "paper/cotton.jpg",
+      "sha256": "b52369a8051c94622915e60c514d7b78f1635eaf2b991ef928be555ef34a5902",
+      "kind": "paper",
+      "source": "AI-generated simulated printed paper texture",
+      "pixels": [
+        540,
+        720
+      ]
+    },
+    "stone": {
+      "file": "paper/stone.jpg",
+      "sha256": "0e5d0bdc41ddb92f4163032270ad0b839c193959b6c1d1f3650e44a2da437276",
+      "kind": "paper",
+      "source": "AI-generated simulated printed paper texture",
+      "pixels": [
+        540,
+        720
+      ]
+    },
+    "star": {
+      "file": "art/star.png",
+      "sha256": "dbbdfb093214fc268892fefea2a8f7d5500103d8d60f08b058b24df0d4d38204",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        280,
+        274
+      ]
+    },
+    "stocking": {
+      "file": "art/stocking.png",
+      "sha256": "863b5a44be7714132a6a26b74879e24a2b67a918072d17b43402d7156a8022a0",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        276,
+        398
+      ]
+    },
+    "home": {
+      "file": "art/home.png",
+      "sha256": "c659edb2b24e30d0456297a95f896ad2619e6fb8c80577fb962bfa1bf07c6fdb",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        277,
+        278
+      ]
+    },
+    "waxstar": {
+      "file": "art/waxstar.png",
+      "sha256": "917f12033cde23c9383037c2b491a541b38fc6006e0d0702e4c2835c85e2dcae",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        323,
+        329
+      ]
+    },
+    "santa": {
+      "file": "art/santa.png",
+      "sha256": "727aa78e694ccaa2c0daa598d857a475c2189956be17091c761b7bc47e4d8128",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        331,
+        387
+      ]
+    },
+    "ice": {
+      "file": "art/ice.png",
+      "sha256": "7d776408f3483ef4b548dd5648250d4b809c0428561dcc076c44dc59ef26df09",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        274,
+        287
+      ]
+    },
+    "goldie": {
+      "file": "art/goldie.png",
+      "sha256": "802cf3dbf0469340cbb2fc88380c5cf619f1f695ad0bac672c854b26f8fd1341",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        329,
+        362
+      ]
+    },
+    "garlandMat": {
+      "file": "art/garlandMat.png",
+      "sha256": "44869dfecd142b4f21b322e6dcd6229df5f8aca13e3bc05ef5d2586653c63b5d",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        354,
+        355
+      ]
+    },
+    "loop0": {
+      "file": "art/loop0.png",
+      "sha256": "cea35fd1d19089f19572acbdd0b95e77d3605a21fcf139014fecf8ff644e1d9d",
+      "kind": "illustration",
+      "source": "Original sampled wax brush along cubic Bézier paths",
+      "pixels": [
+        1800,
+        564
+      ]
+    },
+    "rightcut": {
+      "file": "art/rightcut.png",
+      "sha256": "d8ea24c7e741bec7f038d514765ea4cd26cc1008ad5a5d2e205f9dc8f952b24c",
+      "kind": "illustration",
+      "source": "https://www.pexels.com/photo/ethnic-women-exchanging-presents-for-christmas-holidays-6113585/",
+      "by": "Julia Larson",
+      "license": "https://www.pexels.com/license/",
+      "pixels": [
+        435,
+        621
+      ]
+    },
+    "box": {
+      "file": "art/box.png",
+      "sha256": "8580bd1d2893cbc306d1ea922bb2223437a9e2de8f543981d3b0b069ef6c5c48",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        277,
+        253
+      ]
+    },
+    "berry": {
+      "file": "art/berry.png",
+      "sha256": "ddd0e41a3f102e8c55b40c75e3f5e0a27ad4093f7116a4290f0e9180b763edb3",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        138,
+        146
+      ]
+    },
+    "north": {
+      "file": "art/north.png",
+      "sha256": "6d629a3639b5a556ec5e902197478d8ee7b64df99be5fcc64c13b77c8c365195",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        520,
+        542
+      ]
+    },
+    "cane": {
+      "file": "art/cane.png",
+      "sha256": "85bfa0636d5ee5f6f9db57594e6549226d0672385546878ea769e3088a0e7d6f",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        167,
+        283
+      ]
+    },
+    "spiral": {
+      "file": "art/spiral.png",
+      "sha256": "a03e47db4bd86446dd5e3bd3d5e34f1928c3a8cfa261224e55386d5371948bb4",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        464,
+        519
+      ]
+    },
+    "skicup": {
+      "file": "art/skicup.png",
+      "sha256": "e8116dcdc4ce5a0d405e6ecf345873ec02b94d0aa1bcde6fd95085e140d37e82",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        269,
+        375
+      ]
+    },
+    "fruit": {
+      "file": "art/fruit.png",
+      "sha256": "0808670fb346000a0f76fbd5799e0a3ece3d09b908798ebaa0f5d907a033b3a7",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        319,
+        340
+      ]
+    },
+    "chalk": {
+      "file": "art/chalk.png",
+      "sha256": "552018bb3468434c74c2429d561675fb32069fb10840f66fa33325067cca8e12",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        280,
+        291
+      ]
+    },
+    "bear": {
+      "file": "art/bear.png",
+      "sha256": "7b333e3dd3c394549a9da0c2cd50d4efa717bfe52c5bdeacb2bdd46487f79b27",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        311,
+        403
+      ]
+    },
+    "frosty": {
+      "file": "art/frosty.png",
+      "sha256": "17874b37ef204ed4ae792e81f19af61a48b6047f1c7ef59a6c9677d2535136cf",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        359,
+        378
+      ]
+    },
+    "fir": {
+      "file": "art/fir.png",
+      "sha256": "656c31fc92a236db5dd0fde14dd1eb355a40dcb85920075636b3b4650b8d4c05",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        433,
+        589
+      ]
+    },
+    "pine": {
+      "file": "art/pine.png",
+      "sha256": "bf31be9ce8e9c7e571c17aa145f20b22ea8d20def4dc1308d8032d4283a4c4ca",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        321,
+        374
+      ]
+    },
+    "tier": {
+      "file": "art/tier.png",
+      "sha256": "ad9773abb61523bd28853fa39fcefb1b01e83298535504f8c946f480b5636b75",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        976,
+        341
+      ]
+    },
+    "leftcut": {
+      "file": "art/leftcut.png",
+      "sha256": "3b25eadbb4e60c7f7e1656da44d7d884ff3da477dc5bed4ae61f7bc15508ff2d",
+      "kind": "illustration",
+      "source": "https://www.pexels.com/photo/ethnic-women-exchanging-presents-for-christmas-holidays-6113585/",
+      "by": "Julia Larson",
+      "license": "https://www.pexels.com/license/",
+      "pixels": [
+        576,
+        648
+      ]
+    },
+    "hat": {
+      "file": "art/hat.png",
+      "sha256": "68ca7e0850058dddd7b55877a10ea77d2611bea6190052c7204608a71aef840c",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        296,
+        242
+      ]
+    },
+    "deer": {
+      "file": "art/deer.png",
+      "sha256": "0a433d164d47ff47d2e342d1798e796dc2a4bef8e9285c6ab8cd8cdd73a1ff9f",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        352,
+        371
+      ]
+    },
+    "apple": {
+      "file": "art/apple.png",
+      "sha256": "c0354c10845818d9e65a8b882e22840856601f2ad92403c7d29f29b6699c7703",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        284,
+        276
+      ]
+    },
+    "loop1": {
+      "file": "art/loop1.png",
+      "sha256": "790e25e4800df0e280efe870de9ab0d32b8f7e33d4babdb9a76d46a6b2cb755d",
+      "kind": "illustration",
+      "source": "Original sampled wax brush along cubic Bézier paths",
+      "pixels": [
+        1800,
+        564
+      ]
+    },
+    "hem": {
+      "file": "art/hem.png",
+      "sha256": "58a99ae7d33a4703daf3b2a00c33cacdb9f0f71e802dea7e046f498f402b521d",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        1199,
+        338
+      ]
+    },
+    "satin": {
+      "file": "art/satin.png",
+      "sha256": "214a45b6c895ecfdcb8a14533e710fa96c6182873c19f8fe019e26311b4e5add",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        381,
+        386
+      ]
+    },
+    "seal": {
+      "file": "art/seal.png",
+      "sha256": "b8a636a1bec25f7f5a2059c17157532ba1a927da6c33d1ea6fbb898013109c8e",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        269,
+        254
+      ]
+    },
+    "garland": {
+      "file": "art/garland.png",
+      "sha256": "24e3dac77b72e36f4917350ff9fa4d9b0d20ba23e12dbdb1e8f64473774c8453",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        554,
+        105
+      ]
+    },
+    "house": {
+      "file": "art/house.png",
+      "sha256": "7ae61ce2a83ff0913d157f0196612cca24e5fb78a59758a69789b5a2fe48f675",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        308,
+        312
+      ]
+    },
+    "crown": {
+      "file": "art/crown.png",
+      "sha256": "3cba123c7a39261b6ef1d87fc2d85e76df359ef9412347bd30eb07b637c789f1",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        538,
+        449
+      ]
+    },
+    "holly": {
+      "file": "art/holly.png",
+      "sha256": "71bae54de0a5f936d32c92d245028468a442139489bd1b3d95e08415f10a7da3",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        277,
+        279
+      ]
+    },
+    "stem": {
+      "file": "art/stem.png",
+      "sha256": "7c1eff72c188d6735cc1ae1e3f06851f889881578a1f87dd5a1eb1b17279e9bf",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        132,
+        353
+      ]
+    },
+    "cone": {
+      "file": "art/cone.png",
+      "sha256": "9eedb54bb2c16afcc6f975287680a45c5cd4cf3cdb2e9dd695f660c37d875559",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        254,
+        278
+      ]
+    },
+    "bells": {
+      "file": "art/bells.png",
+      "sha256": "96f246a5f4edf57db06889fe7a595e265486eba2ef1f6bf5d435fa0feed8abd4",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        288,
+        251
+      ]
+    },
+    "sketch": {
+      "file": "art/sketch.png",
+      "sha256": "b0482eb91562f897f41f85a33628685e67b42b2ecf71659c77a8b0e3ee9a0cbc",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        336,
+        285
+      ]
+    },
+    "knot": {
+      "file": "art/knot.png",
+      "sha256": "c378dfc067b25449e777db6c5428f709480a6c95340c4e3a7fc5763a11ffbdfa",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        372,
+        341
+      ]
+    },
+    "sun": {
+      "file": "art/sun.png",
+      "sha256": "2c180a3b7ed25a0d319d8aa2b1e685b8491947560e4302ab7e9d58e75e515db2",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        384,
+        355
+      ]
+    },
+    "spruce": {
+      "file": "art/spruce.png",
+      "sha256": "8ab6be567baa7dd3d3c9bab2a7236368a3d49b33a598811258787d0fcff8be5f",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        284,
+        290
+      ]
+    },
+    "loop2": {
+      "file": "art/loop2.png",
+      "sha256": "6bc7473ab4163e497a97a2bfbcbe964a59664b7290abb9a48ce8b55621088788",
+      "kind": "illustration",
+      "source": "Original sampled wax brush along cubic Bézier paths",
+      "pixels": [
+        1800,
+        564
+      ]
+    },
+    "man": {
+      "file": "art/man.png",
+      "sha256": "70693c61890aa9744e5c226875acdc640694b7abab30aa0fdbf8c81d20d911b2",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        254,
+        285
+      ]
+    },
+    "wreath": {
+      "file": "art/wreath.png",
+      "sha256": "eee66e60840c21c561b73e3cdfe87479c8c2e2c0c5833e9227c8ec3ffd6e2563",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        293,
+        286
+      ]
+    },
+    "glaze": {
+      "file": "art/glaze.png",
+      "sha256": "767ec816664e349ad3d8ae4f73b65700b6e56ded424df15da373f93ed7511bf9",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        258,
+        383
+      ]
+    },
+    "mitten": {
+      "file": "art/mitten.png",
+      "sha256": "5c76e2904e6d73edde78c01e7375a1c8acebaa4bb44616c55f35c81a0cbbbc0c",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        238,
+        289
+      ]
+    },
+    "redstripe": {
+      "file": "art/redstripe.png",
+      "sha256": "1f88c4e42a75588cab1b4419a6f4ea70c8810c5a4ac0b28bba281f2b8ec8c98e",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        383,
+        387
+      ]
+    },
+    "bow": {
+      "file": "art/bow.png",
+      "sha256": "65d8f853cb52d14a784918a7ad8f80500f48b1818ccdc712e43698d4a50e6057",
+      "kind": "illustration",
+      "source": "Original AI-generated seasonal artwork, isolated RGBA",
+      "pixels": [
+        284,
+        288
+      ]
+    },
+    "Hand": {
+      "file": "fonts/Hand.ttf",
+      "sha256": "271ee7c4a60b1be2ba13a66990e7475c76c982ac6e906c9db25139976282f6b8",
+      "kind": "font",
+      "license": "SIL Open Font License 1.1",
+      "source": "https://fonts.google.com/specimen/Caveat"
+    },
+    "Pinyon": {
+      "file": "fonts/Pinyon.ttf",
+      "sha256": "4aab130a6ed27f8b8117738c84a5602edf9300cdcc0651a9a65bf96f451ac29a",
+      "kind": "font",
+      "license": "SIL Open Font License 1.1",
+      "source": "https://fonts.google.com/specimen/Pinyon+Script"
+    },
+    "Sans": {
+      "file": "fonts/Sans.ttf",
+      "sha256": "20ccb90498d8ca511bb0be31a74eccd5f29fbe1161852ef72781b703929e98ec",
+      "kind": "font",
+      "license": "SIL Open Font License 1.1",
+      "source": "https://fonts.google.com/specimen/DM+Sans"
+    },
+    "Bold": {
+      "file": "fonts/Bold.ttf",
+      "sha256": "3764a2ce62fa95596c3315c1a0ca379e7cf827ed397c97fc036925b9b20b74dc",
+      "kind": "font",
+      "license": "SIL Open Font License 1.1",
+      "source": "https://fonts.google.com/specimen/DM+Sans"
+    },
+    "Didone": {
+      "file": "fonts/Didone.ttf",
+      "sha256": "f26374b280320932c130f6f2f53c36f63db926b847f061dc8b5829a60ec7b0a9",
+      "kind": "font",
+      "license": "SIL Open Font License 1.1",
+      "source": "https://fonts.google.com/specimen/Bodoni+Moda"
+    },
+    "Italic": {
+      "file": "fonts/Italic.ttf",
+      "sha256": "64af109bd58506885c366991e35904180112c7e3359bd9ad9945202bfeb949d3",
+      "kind": "font",
+      "license": "SIL Open Font License 1.1",
+      "source": "https://fonts.google.com/specimen/Cormorant+Garamond"
+    },
+    "Book": {
+      "file": "fonts/Book.ttf",
+      "sha256": "9cede435056e96eb39ac587d57cc9509484d7fa18fbb0532f149f183af13b14d",
+      "kind": "font",
+      "license": "SIL Open Font License 1.1",
+      "source": "https://fonts.google.com/specimen/Fraunces"
+    },
+    "Mono": {
+      "file": "fonts/Mono.ttf",
+      "sha256": "f98ada968dc3b6b2c08d3f5caaf266977df0bfe0929372b93df5a06cf2ace450",
+      "kind": "font",
+      "license": "SIL Open Font License 1.1",
+      "source": "https://fonts.google.com/specimen/DM+Mono"
+    },
+    "A20": {
+      "file": "photos/10456550.jpg",
+      "sha256": "2193844cbe86af84338d4201d5706441ec0240bbf1642b2edc085f69faaf02d4",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cat-looking-at-christmas-lights-10456550/",
+      "by": "Ejov Igor",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "C16": {
+      "file": "photos/14708991.jpg",
+      "sha256": "7ebb52580b2c8d2d262c59981c59eef5b0be8d616f8ea6e0f7b87a7501a9dff9",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/photo-of-a-woman-holding-an-advent-wreath-14708991/",
+      "by": "Valeria Boltneva",
+      "pixels": [
+        1000,
+        1499
+      ]
+    },
+    "F0": {
+      "file": "photos/3347799.jpg",
+      "sha256": "101811f64a6ebe916bd826628f59e2e93295b9e60c1a56d88c055e9225fd780b",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/charming-asian-woman-decorating-christmas-tree-3347799/",
+      "by": "Dima Valkov",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "F37": {
+      "file": "photos/29751707.jpg",
+      "sha256": "dbdc965c9d06d7dd4f55c3e609a2c06867444523fddce3495a2a7294cd2fc40d",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-holiday-doorway-with-christmas-decorations-29751707/",
+      "by": "Lorenza Magnaghi",
+      "pixels": [
+        1000,
+        683
+      ]
+    },
+    "A1": {
+      "file": "photos/1474961.jpg",
+      "sha256": "4f2ddbb71e32f73fc96372c36a9596dda4cb8b4ecd259bfb1cd950f32efcefb9",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/brown-gift-box-1474961/",
+      "by": "monicore",
+      "pixels": [
+        1000,
+        641
+      ]
+    },
+    "F43": {
+      "file": "photos/34741714.jpg",
+      "sha256": "dc18a50214bd9ad2c88e7440be64b2e80e4523d7c0a4085e5461813558dca206",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/young-woman-celebrating-christmas-indoors-34741714/",
+      "by": "Sóc Năng Động",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "A8": {
+      "file": "photos/6072839.jpg",
+      "sha256": "e6f4a7ade4fc41d748e157b4445dfb972cd9082587ff18b82f610814e3bb58aa",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/woman-attaching-a-string-to-a-bauble-6072839/",
+      "by": "cottonbro studio",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "D12": {
+      "file": "photos/5467109.jpg",
+      "sha256": "8f6bd83ba826754a0aa8317b62837fb947ddd59aabfcde346295631eb6e31173",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/a-hand-holding-red-christmas-ornament-5467109/",
+      "by": "kaboompics",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "D5": {
+      "file": "photos/3309755.jpg",
+      "sha256": "239f15a10e3698a51a42af17093335f23915fedbf692fd87595957672c7c5652",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/person-wearing-white-gloves-holding-cup-of-hot-cocoa-3309755/",
+      "by": "Jill Wellington",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "D45": {
+      "file": "photos/13464009.jpg",
+      "sha256": "27610d4b7a4fe2c3944f494b24052273066b168f8d48ac1b5d49fe5b46415c0a",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/car-shaped-red-christmas-tree-ornament-on-white-background-13464009/",
+      "by": "Mateusz Feliksik",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "D28": {
+      "file": "photos/5874666.jpg",
+      "sha256": "e5fe6b204cf7f1ec7442e3b3649e01c8e4f281ebc21442cc3902802b36e853e6",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/gift-boxes-with-red-ribbons-5874666/",
+      "by": "Monstera Production",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "D35": {
+      "file": "photos/8128771.jpg",
+      "sha256": "f633e5985fb60a1a6ebbe31f7f9c7024f04d1aa80180dc047ac46aec8f8fa0d0",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/single-red-christmas-ball-with-shadow-8128771/",
+      "by": "Julia Filirovska",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "D43": {
+      "file": "photos/11112059.jpg",
+      "sha256": "ed98c97bc233e83d313a768686ec53fcb28102e2d4a58edf8e933ed881456318",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/a-red-ribbon-on-white-box-11112059/",
+      "by": "Daka",
+      "pixels": [
+        1000,
+        1503
+      ]
+    },
+    "F10": {
+      "file": "photos/6113653.jpg",
+      "sha256": "85765eb4ed08fc1c9c3f8fe4eba04fbec31154308f9363ff5109849336c2a73d",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/delighted-woman-in-santa-hat-smiling-and-using-smartphone-6113653/",
+      "by": "Julia Larson",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "A11": {
+      "file": "photos/6102479.jpg",
+      "sha256": "50a5d9db6626e7e1a049a2dd6b4f7610fb855286af41121fc3b29bec4d708bf0",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/gift-boxes-wrapped-with-ribbons-for-new-year-6102479/",
+      "by": "Laura James",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "F6": {
+      "file": "photos/6113551.jpg",
+      "sha256": "29bfe86ab277ea8ee7c9ae6409e8bf3bc62366cc460970326af475e4578dc1c3",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/positive-ethnic-girlfriends-browsing-smartphone-during-christmas-celebration-6113551/",
+      "by": "Julia Larson",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "F7": {
+      "file": "photos/6113567.jpg",
+      "sha256": "8afe5e798858518b1dceb1f19048a34ecd6503c0feec40ef99405e704c93bfd2",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/happy-ethnic-friends-exchanging-gifts-for-christmas-6113567/",
+      "by": "Julia Larson",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "F8": {
+      "file": "photos/6113585.jpg",
+      "sha256": "f1a1813f0e2f9a122d6a827c250795fed6be7249170f266e87efd642c08a9fb6",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/ethnic-women-exchanging-presents-for-christmas-holidays-6113585/",
+      "by": "Julia Larson",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "F9": {
+      "file": "photos/6113589.jpg",
+      "sha256": "48f09cc5d13d1a32b6f56b8c7b3d94fc11b2b1e69be87a68120404f1ce267ee6",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/happy-ethnic-female-friends-exchanging-gifts-under-christmas-tree-6113589/",
+      "by": "Julia Larson",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "F42": {
+      "file": "photos/34116345.jpg",
+      "sha256": "acde861320242d6e030a8db9870aa96be11485028bbebe31c23b71da57b26737",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/young-woman-in-cozy-sweater-by-christmas-tree-34116345/",
+      "by": "Đan Thy Nguyễn Mai",
+      "pixels": [
+        1000,
+        1499
+      ]
+    },
+    "B20": {
+      "file": "photos/19369854.jpg",
+      "sha256": "f7c086874cc9b2b2d85e0022ebe037dffeb49bae9f518ef4d6d2d3949989f241",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/decorated-christmas-tree-in-a-room-interior-19369854/",
+      "by": "Valeria Boltneva",
+      "pixels": [
+        1000,
+        1499
+      ]
+    },
+    "F68": {
+      "file": "photos/40853901.jpg",
+      "sha256": "8d4aea5a7fbbd01d074564ad2b93b19fae193b3c3c0988d980ff5576aea41d64",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-holiday-scene-with-christmas-decor-40853901/",
+      "by": "Việt Anh Nguyễn",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "E16": {
+      "file": "photos/23483514.jpg",
+      "sha256": "4da3ca3e87daf82fedaeb61e453353c7b0f9256c5593e0c7ce2ad15ed8b85938",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/sweet-cake-with-coffee-23483514/",
+      "by": "Esra Afşar",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "E11": {
+      "file": "photos/18360354.jpg",
+      "sha256": "c89ddeeaad0ab6a3cf715f4e6f69c8fbae14c17670eb6576ac0c179b24d40299",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/a-plate-with-a-slice-of-cake-and-a-cup-of-coffee-18360354/",
+      "by": "Céline",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "E37": {
+      "file": "photos/35434549.jpg",
+      "sha256": "ddf50147e335da0c2eb7b4ff2ecea4ee2aacec4b4461e56e7dbdc6e2c12718df",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-cafe-table-with-coffee-and-cake-by-window-35434549/",
+      "by": "Lara",
+      "pixels": [
+        1000,
+        1334
+      ]
+    },
+    "F18": {
+      "file": "photos/14708992.jpg",
+      "sha256": "567ff255ab024359b16c37fc0cdc91e9f8abdaa25e32394ee3c366148940fb0e",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/photo-of-a-woman-holding-an-advent-wreath-at-a-christmas-market-14708992/",
+      "by": "Valeria Boltneva",
+      "pixels": [
+        1000,
+        1499
+      ]
+    },
+    "C19": {
+      "file": "photos/15591309.jpg",
+      "sha256": "27959f4fb31bbdc65dc736d2ecfb70144fea46d11f8ca247e3e5b84a77004bfb",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cars-on-a-street-in-city-in-winter-and-woman-standing-on-the-sidewalk-15591309/",
+      "by": "Carlo Obrien",
+      "pixels": [
+        1000,
+        1400
+      ]
+    },
+    "F16": {
+      "file": "photos/6517999.jpg",
+      "sha256": "e7b034000a7746e901c1ac8627a545494bb017035ad34b4b4ff21fd62887da1a",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/a-woman-opening-the-door-6517999/",
+      "by": "RDNE Stock project",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "F25": {
+      "file": "photos/19416951.jpg",
+      "sha256": "24956930eb9b17e45fcc665274188f17f62cab0782b95baf97998cf638d62b22",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/woman-photographing-christmas-lights-on-city-street-19416951/",
+      "by": "Masood Aslami",
+      "pixels": [
+        1000,
+        1333
+      ]
+    },
+    "D36": {
+      "file": "photos/9496549.jpg",
+      "sha256": "3309dc97e26625f14ad75eb5e6fd7c5754a860d15988cfddf190b7bdfc200e25",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/a-gift-on-a-wooden-surface-9496549/",
+      "by": "Anastasia Ankudinova",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "A57": {
+      "file": "photos/35038411.jpg",
+      "sha256": "c11e5f6fefa5e7fdd220e8575986f1f936ef3be6e3dc320cc8ff24731d893bd8",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-christmas-scene-with-gingerbread-cookies-35038411/",
+      "by": "adriana ramos",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "A22": {
+      "file": "photos/10554333.jpg",
+      "sha256": "396e09dde5179ee0c519d5d2f41f710364d5e0d537e95b6ef44db02df1e19a05",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/person-holding-a-cat-near-christmas-tree-10554333/",
+      "by": "Alina Kurson",
+      "pixels": [
+        1000,
+        1510
+      ]
+    },
+    "D21": {
+      "file": "photos/5702969.jpg",
+      "sha256": "b8ee27e45860e55b5d22927ebd02ed3eb1e8f55929894aee0080d6bbd617e1a6",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/gingerbread-cookies-laid-on-white-surface-5702969/",
+      "by": "KATRIN BOLOVTSOVA",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "A50": {
+      "file": "photos/29228410.jpg",
+      "sha256": "b15aa467be36c1237661f0215ddf51c60aad3ff00daf58c33c9d130a4f721049",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-cat-relaxing-under-christmas-tree-29228410/",
+      "by": "Ruining Song",
+      "pixels": [
+        1000,
+        1518
+      ]
+    },
+    "F44": {
+      "file": "photos/34764154.jpg",
+      "sha256": "e52eca280b6e7f19d196ccca1611fbe247386a17aefb81ee02b019f97012e235",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-indoor-christmas-portrait-with-decorations-34764154/",
+      "by": "Nguyễn Tiến Thịnh",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "B44": {
+      "file": "photos/35467679.jpg",
+      "sha256": "d1744cef0d7a685a3ea32a2cb64aac00a07223273b846f853ee14c39e13d7040",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-gingerbread-and-seasonal-decor-close-up-35467679/",
+      "by": "Miguel González",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "B39": {
+      "file": "photos/35360982.jpg",
+      "sha256": "5c985241f49cc430ead6c7490c07683086cddfbb81b694c22402b688ab69fab8",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/woman-holding-festive-coffee-cup-indoors-35360982/",
+      "by": "İrem Çevik",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "B28": {
+      "file": "photos/34705673.jpg",
+      "sha256": "dd10da9b8af4944db7cb0401cb2b8944216c4ec228badd350854b7aa1c988a92",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-christmas-decorated-room-interior-34705673/",
+      "by": "Nam Ng",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "A17": {
+      "file": "photos/6305923.jpg",
+      "sha256": "b405132af0ed1da2b165d43a5261437ae41d9ecb5a5ace29362ef73c8a279901",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/a-close-up-shot-of-hanging-christmas-tree-ornaments-6305923/",
+      "by": "Anastasia Shuraeva",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "F26": {
+      "file": "photos/19452757.jpg",
+      "sha256": "cfe3c362366afd3bd3a552d761fa585343287dcf544b18b2e4ae1424a70af27d",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/portrait-of-brunette-woman-on-a-street-with-christmas-decoration-19452757/",
+      "by": "Владислава Волонтыр",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "E10": {
+      "file": "photos/18266170.jpg",
+      "sha256": "51773b3c80fe46c77b94aa9c2405f0bf9688618c01133ceefdd2749bc08c0c4b",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/delicious-coffee-and-pastry-with-strawberries-18266170/",
+      "by": "aysenurhamra",
+      "pixels": [
+        1000,
+        1250
+      ]
+    },
+    "E12": {
+      "file": "photos/19376751.jpg",
+      "sha256": "9664ec883eb569cd0a245ff396bc8e7fa4bc35c99e7cdbc97d569ee6f60c64c2",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/candid-photo-of-a-woman-standing-on-the-pavement-near-a-christmas-tree-19376751/",
+      "by": "Annika Rose",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "A31": {
+      "file": "photos/14735224.jpg",
+      "sha256": "bfdf10b023f4be1c348a30c724f9e3786e97bfef70ff99a5aea0f7177d718838",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/christmas-ornament-in-close-up-photography-14735224/",
+      "by": "Wellington Silva",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "F60": {
+      "file": "photos/35466656.jpg",
+      "sha256": "a5bbd463c27b5fe9885764f9b3abe20d30c47d5faa4367612d2935038b401219",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-portrait-of-woman-in-santa-hat-at-christmas-35466656/",
+      "by": "Omar Tapia",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "G13": {
+      "file": "photos/14781399.jpg",
+      "sha256": "baca61f358727715aaff4be911d93021174f29128b1e941de2ab39cfb7028760",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/coffee-in-a-red-cup-14781399/",
+      "by": "Gizem Özkan Amateur",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "F61": {
+      "file": "photos/35467170.jpg",
+      "sha256": "4786ae9cea39a805e46bf1bf44ef4a5cfdff50fb91f92a191ec7337875ca7cd8",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-holiday-portrait-with-christmas-decor-35467170/",
+      "by": "Omar Tapia",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "F62": {
+      "file": "photos/35467719.jpg",
+      "sha256": "c8dd6c5b476b1c5725729850652bff06da4c9f2146db43727bc38ddb15f24b6f",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-portrait-of-woman-in-red-sweater-35467719/",
+      "by": "Omar Tapia",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "F58": {
+      "file": "photos/35391592.jpg",
+      "sha256": "9ec243dccef5c5c6be509937d69dd0efbb4e35aa9f01c96c4a28626b7a6385e4",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/young-woman-celebrates-festive-christmas-indoors-35391592/",
+      "by": "Anthony Dalesandro",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "F63": {
+      "file": "photos/35467761.jpg",
+      "sha256": "231c0668150c56af7072bd88045e6f4a9c3e8208a8620ab39b8f92a0689309e8",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-christmas-portrait-with-decorated-trees-35467761/",
+      "by": "Omar Tapia",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "G35": {
+      "file": "photos/35460474.jpg",
+      "sha256": "6f95f02308fb1ab727912d5e509bcf68a4cb3604f6381788a625bf34d0cf3057",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-christmas-scene-with-cake-and-festive-mug-35460474/",
+      "by": "Paolo Bici",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "B43": {
+      "file": "photos/35467674.jpg",
+      "sha256": "572ea5df25b68679bd231b6b3d81fa3ec723821db06ab69b4bfd7ded65b824af",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-christmas-cookies-and-decorations-35467674/",
+      "by": "Miguel González",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "F1": {
+      "file": "photos/3347803.jpg",
+      "sha256": "244bebd52d1a5e772872a1e6c37cd11265d0a29f9c7dd11ed4157d499afecf45",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/content-asian-woman-with-garland-near-decorated-christmas-tree-3347803/",
+      "by": "Dima Valkov",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "G17": {
+      "file": "photos/19271883.jpg",
+      "sha256": "7e1a1250df34ed6458a156a3a1a2d213a2915bc3beb6f067925189cd741fd515",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/christmas-time-cakes-and-hot-chocolate-19271883/",
+      "by": "Nathan J Hilton",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "A35": {
+      "file": "photos/14832626.jpg",
+      "sha256": "974536a9c0317af150caf65934024ad70210eb58f96cc76418b5527ecac59b79",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/baubles-and-decorations-on-christmas-tree-14832626/",
+      "by": "Samet Korkmaz",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "G23": {
+      "file": "photos/29838266.jpg",
+      "sha256": "53c43a0b45b956c23fe6caf55d5fd29a2a59226b405513eba1724c81963a5772",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-winter-hot-chocolate-in-festive-mug-29838266/",
+      "by": "Dilara",
+      "pixels": [
+        1000,
+        1504
+      ]
+    },
+    "G19": {
+      "file": "photos/20633974.jpg",
+      "sha256": "99e80c1902402ec59eabd2b3c5a586528ac495948035845c0051254d6cedf6b9",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/figurines-on-shelf-in-store-20633974/",
+      "by": "14th ng10",
+      "pixels": [
+        1000,
+        1333
+      ]
+    },
+    "G8": {
+      "file": "photos/6296270.jpg",
+      "sha256": "aaa9edd85206a86f15376d31c7767045a2270dfb75f50bdef8b9f7ba294ea37b",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/a-santa-claus-decoration-6296270/",
+      "by": "Ellie Burgin",
+      "pixels": [
+        1000,
+        1190
+      ]
+    },
+    "G36": {
+      "file": "photos/41026971.jpg",
+      "sha256": "79c27021e43ea5d6c8e8ea998724fb9e158ccbd709d26d16bc7803fa32eb6611",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-christmas-village-decoration-with-soft-lights-41026971/",
+      "by": "Joaquín Andrés",
+      "pixels": [
+        1000,
+        1520
+      ]
+    },
+    "G34": {
+      "file": "photos/35382453.jpg",
+      "sha256": "b3163ad78bfd535a00c9500667ef46aed5fffef4570d403ce54c09bb6a4501dd",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-toy-train-on-christmas-tree-track-35382453/",
+      "by": "Teja J",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "G14": {
+      "file": "photos/14866348.jpg",
+      "sha256": "54ddbf3cd8fc58bb1a41235005f3a8fcb985b88373a5479e199eabb5f0105395",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/teddy-bear-on-a-floor-14866348/",
+      "by": "Valeria Boltneva",
+      "pixels": [
+        1000,
+        1499
+      ]
+    },
+    "F52": {
+      "file": "photos/35153036.jpg",
+      "sha256": "110641bf1b8feceab58322881332bbd53aed72985ce970024254aee31561d082",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-portrait-of-a-woman-in-santa-hat-35153036/",
+      "by": "Diana Reyes",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "F53": {
+      "file": "photos/35267389.jpg",
+      "sha256": "4b3aa78ee14e13573e5757e3153676f1a75125113915a327ed313681b5ef205a",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-portrait-of-woman-with-christmas-lights-35267389/",
+      "by": "Ericka Sánchez",
+      "pixels": [
+        1000,
+        1333
+      ]
+    },
+    "B45": {
+      "file": "photos/35467683.jpg",
+      "sha256": "ccb8f467cbba5960d21209d6a434ab67b20929d3721c55bef23fdbcdfc46219d",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-gingerbread-cookies-and-christmas-decor-35467683/",
+      "by": "Miguel González",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "F54": {
+      "file": "photos/35280704.jpg",
+      "sha256": "9d0e1335813cdb412d243c1d799cf4c501ae9c19acbd4454ff41f1ccd7a15134",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-portrait-of-woman-with-christmas-decor-35280704/",
+      "by": "Jonathan Santiago",
+      "pixels": [
+        1000,
+        1499
+      ]
+    },
+    "G24": {
+      "file": "photos/29955838.jpg",
+      "sha256": "ab93399aff5f1779d495a191d31ad582ea8053fc988f8754c47c398e83058263",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-winter-scene-with-hot-cocoa-and-marshmallows-29955838/",
+      "by": "Bade Saba",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "G3": {
+      "file": "photos/6097209.jpg",
+      "sha256": "46f075d170ab29dd8856dd94147b7334ef308649ae32dca16b990ea933568c24",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/close-up-photo-of-teddy-bear-on-christmas-tree-6097209/",
+      "by": "Jae R Bumanglag",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "F55": {
+      "file": "photos/35283272.jpg",
+      "sha256": "62940963d8ad5437c3085330b0ec7bc50ac0e977bdfd3a2a5c5a3973adc61477",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-woman-celebrating-christmas-indoors-35283272/",
+      "by": "Ericka Sánchez",
+      "pixels": [
+        1000,
+        1333
+      ]
+    },
+    "F65": {
+      "file": "photos/35541174.jpg",
+      "sha256": "fdee0f9d74bce43f805ef849f50f0175e0e9ba481f65d8704b0eabd0f4f2c236",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/stylish-woman-outdoors-in-winter-snow-35541174/",
+      "by": "Morgan Rothschild",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "A67": {
+      "file": "photos/35566236.jpg",
+      "sha256": "e6c634f2f4dfa412e7644ff130d8dee713125c95d669150f49f08e23313b3a10",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/snowy-winter-street-scene-with-historic-church-35566236/",
+      "by": "Ruben Boekeloo",
+      "pixels": [
+        1000,
+        666
+      ]
+    },
+    "F66": {
+      "file": "photos/35644404.jpg",
+      "sha256": "aa2fd4a12bfad7192622abef6c0d33ed3a7f6855642a47c7e02911836dc33aef",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/stylish-woman-in-winter-coat-in-snowy-chicago-35644404/",
+      "by": "Sarthak Banga",
+      "pixels": [
+        1000,
+        1333
+      ]
+    },
+    "F67": {
+      "file": "photos/36408206.jpg",
+      "sha256": "349aa6a089698430d714759a5240d4c622cc81079e015d8a5786e27e0808edef",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/woman-in-faux-fur-coat-enjoying-snowy-winter-day-36408206/",
+      "by": "Андрей Филоненко",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "F64": {
+      "file": "photos/35467781.jpg",
+      "sha256": "1a52bf44182ba99b7bab86696b0554e415fbc397698cb9a2133dfbc3933a7e24",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-woman-in-santa-hat-with-holiday-decor-35467781/",
+      "by": "Omar Tapia",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "B37": {
+      "file": "photos/35347578.jpg",
+      "sha256": "7a650ccd7df3e6e792e9b3ee9d1e63d746b01479e97a3698c946b2b340cc170c",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-winter-vibes-with-a-warm-drink-35347578/",
+      "by": "Emrecan Dora",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "A68": {
+      "file": "photos/35690481.jpg",
+      "sha256": "e9cafc1eba91a608ca80d4f3fd17d4630f86dd4267b856e31d141cd354e22913",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/snowy-urban-street-winter-scene-in-city-35690481/",
+      "by": "Bayram Bilici",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "G27": {
+      "file": "photos/35039741.jpg",
+      "sha256": "22facca1d2d1e1d536c42a4ee9dc960581208ed011c2b1569bbcd8524c5d2994",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-santa-claus-and-nutcracker-christmas-decor-35039741/",
+      "by": "Raymond Petrik",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "G2": {
+      "file": "photos/5994737.jpg",
+      "sha256": "27d06b05b91af1828422ea6eb92ba5772000046adaf4d54f485fae3ace68e98d",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/red-ceramic-mug-on-gray-present-box-with-black-ribbon-5994737/",
+      "by": "Olena Bohovyk",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "G6": {
+      "file": "photos/6102431.jpg",
+      "sha256": "5338fbc28f6f7a996cd827f80d5195de35c6f78b11baadb20aa9236d360e266b",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/santa-claus-toy-and-wreath-on-floor-6102431/",
+      "by": "Laura James",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "G33": {
+      "file": "photos/35279871.jpg",
+      "sha256": "e7e660e0f5f619a138d0a5ebea8249ee27d285de2b9c69743a9c6bdc1c2d67c6",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-christmas-scene-with-fluffy-teddy-bear-35279871/",
+      "by": "Sóc Năng Động",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "A53": {
+      "file": "photos/30088185.jpg",
+      "sha256": "1d76c4f15c4f8d1ebdd882a3f634e2603caf045e930b5137ab1c8186435b5858",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-christmas-gift-with-red-bow-and-candle-30088185/",
+      "by": "Eva Belšánová Langrová",
+      "pixels": [
+        1000,
+        1503
+      ]
+    },
+    "G21": {
+      "file": "photos/29673965.jpg",
+      "sha256": "dffe13f6786b6c2169e180612b6d05ac731eb0f7f937125653c153361e6690fe",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-hot-chocolate-with-marshmallows-and-candy-cane-29673965/",
+      "by": "Christelle Wehbe",
+      "pixels": [
+        1000,
+        1778
+      ]
+    },
+    "A13": {
+      "file": "photos/6102561.jpg",
+      "sha256": "27b432c590f6b2adb82044fc4a9f1841fab12aa5b14a4b43d97650ddb40d473c",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/unrecognizable-woman-opening-gift-box-near-decorated-christmas-tree-6102561/",
+      "by": "Laura James",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "A4": {
+      "file": "photos/3810923.jpg",
+      "sha256": "616c19596753c16a1a525b510ed2b2018dc0e3f1a899bf8aeb2444b1ad4beda2",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/woman-in-red-jacket-standing-on-street-3810923/",
+      "by": "Elina Fairytale",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "F2": {
+      "file": "photos/3810968.jpg",
+      "sha256": "a897673f4f960399e95fdf27a34ddb5f2fd04ee63dc8e3c65968f363c1cebe2a",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/joyful-modest-woman-on-square-in-downtown-at-new-year-night-3810968/",
+      "by": "Elina Fairytale",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "A52": {
+      "file": "photos/29971358.jpg",
+      "sha256": "626bb715af147e689a34eea1d42199afef22b48deb218e2451fd29c9e7fff984",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-coffee-scene-with-holiday-decor-29971358/",
+      "by": "Büşra İnce",
+      "pixels": [
+        1000,
+        1333
+      ]
+    },
+    "D30": {
+      "file": "photos/6312192.jpg",
+      "sha256": "0a03e55e4e161adfac519749a7914ccea43a1c0bbca70bff0b9f169591281a3a",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/person-holding-a-white-mug-6312192/",
+      "by": "KATRIN BOLOVTSOVA",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "D41": {
+      "file": "photos/10717588.jpg",
+      "sha256": "2ff50b2b8094a6a97ac814303f0a8899b9d8f7faa214c80033525d0c38ff13e2",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/white-and-red-ceramic-mug-with-hot-chocolate-10717588/",
+      "by": "Erik Mclean",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "B49": {
+      "file": "photos/41693975.jpg",
+      "sha256": "19e92f5dc1255389d44e392233f0326c16822496b1179f1906b9f81cb50db1ab",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-christmas-living-room-with-fireplace-41693975/",
+      "by": "Catherine Dempsey",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "G16": {
+      "file": "photos/19154746.jpg",
+      "sha256": "e367d8922281cbf5e15da72083e6a9180a70c605f67330415d023944cc5bda26",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/close-up-of-christmas-decorations-19154746/",
+      "by": "Ana Lourenco",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "G25": {
+      "file": "photos/34456430.jpg",
+      "sha256": "12718f85b9389742b2b83e9d83385cb8430039b7fc29b48f59532441f0229e86",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/festive-woman-with-teddy-bear-by-christmas-tree-34456430/",
+      "by": "Maylight st",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "B17": {
+      "file": "photos/14800075.jpg",
+      "sha256": "90ec693e305c84111c8c91b065c1a8d7a834ed98af4a1dd6eee390331c03ce15",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/entrance-to-the-christmas-market-in-vienna-14800075/",
+      "by": "Simófi István archi guy",
+      "pixels": [
+        1000,
+        667
+      ]
+    },
+    "G32": {
+      "file": "photos/35274780.jpg",
+      "sha256": "a358d4fa8bee9d23cb06de637d8f3dd91a319e27b3f3b3255e41057d875eabeb",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/cozy-hot-beverage-with-christmas-ambiance-35274780/",
+      "by": "Elena Aellgie",
+      "pixels": [
+        1000,
+        1500
+      ]
+    },
+    "C42": {
+      "file": "photos/35633595.jpg",
+      "sha256": "0abfab8a10908574a9565f1d52b263f95bbaa49e61acb7803d6fc6de09c1c2c4",
+      "kind": "preview-only",
+      "license": "https://www.pexels.com/license/",
+      "page": "https://www.pexels.com/photo/winter-coffee-break-on-snow-covered-patio-35633595/",
+      "by": "Esra Afşar",
+      "pixels": [
+        1000,
+        1333
+      ]
+    }
+  }
+}

@@ -1,0 +1,1412 @@
+{
+  "schemaVersion": 1,
+  "status": "review-only",
+  "palette": {
+    "ink": "#51483F",
+    "moss": "#75806D",
+    "rose": "#AA8078",
+    "ochre": "#BC9B69",
+    "blue": "#819BA0",
+    "paper": "#E8DCC7"
+  },
+  "assets": [
+    {
+      "id": "ds-ink-sweep",
+      "version": 1,
+      "name": "Ink sweep",
+      "nameZh": "随笔下划线",
+      "category": "marks",
+      "tags": [
+        "daily",
+        "reading",
+        "calendar"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        160,
+        36
+      ],
+      "resource": "vectors/ds-ink-sweep.svg",
+      "thumbnail": "thumbs/ds-ink-sweep.svg",
+      "defaults": {
+        "opacity": 1,
+        "stroke": 2.8,
+        "bend": 0.3
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "stroke",
+        "bend",
+        "width"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-ink-arrow",
+      "version": 1,
+      "name": "Note arrow",
+      "nameZh": "手写指向",
+      "category": "marks",
+      "tags": [
+        "food",
+        "travel",
+        "daily"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        120,
+        76
+      ],
+      "resource": "vectors/ds-ink-arrow.svg",
+      "thumbnail": "thumbs/ds-ink-arrow.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "stroke",
+        "bend",
+        "width"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-ink-bracket",
+      "version": 1,
+      "name": "Side bracket",
+      "nameZh": "侧边括线",
+      "category": "marks",
+      "tags": [
+        "reading",
+        "collection"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        38,
+        130
+      ],
+      "resource": "vectors/ds-ink-bracket.svg",
+      "thumbnail": "thumbs/ds-ink-bracket.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "stroke",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-ink-stitch",
+      "version": 1,
+      "name": "Running stitch",
+      "nameZh": "针脚虚线",
+      "category": "marks",
+      "tags": [
+        "daily",
+        "calendar"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        160,
+        24
+      ],
+      "resource": "vectors/ds-ink-stitch.svg",
+      "thumbnail": "thumbs/ds-ink-stitch.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "stroke",
+        "dash",
+        "spacing",
+        "width"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-paper-rag",
+      "version": 1,
+      "name": "Torn memo",
+      "nameZh": "撕边便签",
+      "category": "paper",
+      "tags": [
+        "daily",
+        "reading"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        140,
+        105
+      ],
+      "resource": "vectors/ds-paper-rag.svg",
+      "thumbnail": "thumbs/ds-paper-rag.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "fill",
+        "texture",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-paper-grid",
+      "version": 1,
+      "name": "Grid clipping",
+      "nameZh": "方格纸片",
+      "category": "paper",
+      "tags": [
+        "travel",
+        "calendar",
+        "collection"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        132,
+        112
+      ],
+      "resource": "vectors/ds-paper-grid.svg",
+      "thumbnail": "thumbs/ds-paper-grid.svg",
+      "defaults": {
+        "opacity": 1,
+        "spacing": 16
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "fill",
+        "ink",
+        "spacing",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-paper-fold",
+      "version": 1,
+      "name": "Folded slip",
+      "nameZh": "折角纸片",
+      "category": "paper",
+      "tags": [
+        "travel",
+        "reading"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        116,
+        102
+      ],
+      "resource": "vectors/ds-paper-fold.svg",
+      "thumbnail": "thumbs/ds-paper-fold.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "fill",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-paper-vellum",
+      "version": 1,
+      "name": "Vellum strip",
+      "nameZh": "半透明硫酸纸",
+      "category": "paper",
+      "tags": [
+        "outfit",
+        "daily",
+        "pet"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        160,
+        64
+      ],
+      "resource": "vectors/ds-paper-vellum.svg",
+      "thumbnail": "thumbs/ds-paper-vellum.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "fill",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-tape-linen",
+      "version": 1,
+      "name": "Linen washi",
+      "nameZh": "亚麻和纸胶带",
+      "category": "tape",
+      "tags": [
+        "food",
+        "travel",
+        "daily"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        160,
+        43
+      ],
+      "resource": "vectors/ds-tape-linen.svg",
+      "thumbnail": "thumbs/ds-tape-linen.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "fill",
+        "texture",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-tape-gingham",
+      "version": 1,
+      "name": "Gingham washi",
+      "nameZh": "格纹胶带",
+      "category": "tape",
+      "tags": [
+        "food",
+        "pet",
+        "anniversary"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        160,
+        44
+      ],
+      "resource": "vectors/ds-tape-gingham.svg",
+      "thumbnail": "thumbs/ds-tape-gingham.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "fill",
+        "ink",
+        "spacing",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-tape-dots",
+      "version": 1,
+      "name": "Dotted washi",
+      "nameZh": "点点胶带",
+      "category": "tape",
+      "tags": [
+        "collection",
+        "daily"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        160,
+        40
+      ],
+      "resource": "vectors/ds-tape-dots.svg",
+      "thumbnail": "thumbs/ds-tape-dots.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "fill",
+        "ink",
+        "spacing",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-frame-corners",
+      "version": 1,
+      "name": "Album corners",
+      "nameZh": "相册四角",
+      "category": "frames",
+      "tags": [
+        "outfit",
+        "pet",
+        "travel"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        124,
+        104
+      ],
+      "resource": "vectors/ds-frame-corners.svg",
+      "thumbnail": "thumbs/ds-frame-corners.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "stroke",
+        "width",
+        "height",
+        "corner"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-frame-post",
+      "version": 1,
+      "name": "Perforated frame",
+      "nameZh": "邮票齿孔框",
+      "category": "frames",
+      "tags": [
+        "travel",
+        "collection"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        120,
+        112
+      ],
+      "resource": "vectors/ds-frame-post.svg",
+      "thumbnail": "thumbs/ds-frame-post.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "stroke",
+        "spacing",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-frame-oval",
+      "version": 1,
+      "name": "Oval portrait",
+      "nameZh": "椭圆线框",
+      "category": "frames",
+      "tags": [
+        "pet",
+        "anniversary",
+        "outfit"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        100,
+        120
+      ],
+      "resource": "vectors/ds-frame-oval.svg",
+      "thumbnail": "thumbs/ds-frame-oval.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "stroke",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-label-ticket",
+      "version": 1,
+      "name": "Admission ticket",
+      "nameZh": "票根标签",
+      "category": "labels",
+      "tags": [
+        "travel",
+        "anniversary",
+        "collection"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        160,
+        66
+      ],
+      "resource": "vectors/ds-label-ticket.svg",
+      "thumbnail": "thumbs/ds-label-ticket.svg",
+      "defaults": {
+        "opacity": 1,
+        "text": "A DAY OUT",
+        "number": "024"
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "fill",
+        "ink",
+        "text",
+        "number",
+        "font",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-label-date",
+      "version": 1,
+      "name": "Date seal",
+      "nameZh": "日期戳",
+      "category": "labels",
+      "tags": [
+        "calendar",
+        "daily",
+        "travel"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        92,
+        92
+      ],
+      "resource": "vectors/ds-label-date.svg",
+      "thumbnail": "thumbs/ds-label-date.svg",
+      "defaults": {
+        "opacity": 1,
+        "text": "MOMENTS",
+        "date": "2026-12-13"
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "stroke",
+        "text",
+        "date",
+        "font"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-label-tab",
+      "version": 1,
+      "name": "Index tab",
+      "nameZh": "索引页签",
+      "category": "labels",
+      "tags": [
+        "collection",
+        "reading"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        112,
+        44
+      ],
+      "resource": "vectors/ds-label-tab.svg",
+      "thumbnail": "thumbs/ds-label-tab.svg",
+      "defaults": {
+        "opacity": 1,
+        "text": "LITTLE THINGS"
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "fill",
+        "ink",
+        "text",
+        "font",
+        "width",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-label-receipt",
+      "version": 1,
+      "name": "Receipt stub",
+      "nameZh": "小票",
+      "category": "labels",
+      "tags": [
+        "food",
+        "collection"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        100,
+        126
+      ],
+      "resource": "vectors/ds-label-receipt.svg",
+      "thumbnail": "thumbs/ds-label-receipt.svg",
+      "defaults": {
+        "opacity": 1,
+        "text": "TODAY",
+        "number": "00"
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "fill",
+        "ink",
+        "text",
+        "number",
+        "font",
+        "height"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-draw-sprig",
+      "version": 1,
+      "name": "Olive sprig",
+      "nameZh": "橄榄枝",
+      "category": "illustrations",
+      "tags": [
+        "daily",
+        "reading",
+        "anniversary"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        90,
+        120
+      ],
+      "resource": "vectors/ds-draw-sprig.svg",
+      "thumbnail": "thumbs/ds-draw-sprig.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "tint"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-draw-cup",
+      "version": 1,
+      "name": "Ceramic cup",
+      "nameZh": "陶瓷咖啡杯",
+      "category": "illustrations",
+      "tags": [
+        "food",
+        "daily"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        110,
+        100
+      ],
+      "resource": "vectors/ds-draw-cup.svg",
+      "thumbnail": "thumbs/ds-draw-cup.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-draw-bow",
+      "version": 1,
+      "name": "Ribbon knot",
+      "nameZh": "细丝带蝴蝶结",
+      "category": "illustrations",
+      "tags": [
+        "outfit",
+        "anniversary",
+        "pet"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        128,
+        86
+      ],
+      "resource": "vectors/ds-draw-bow.svg",
+      "thumbnail": "thumbs/ds-draw-bow.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "tint"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-draw-paw",
+      "version": 1,
+      "name": "Paw trace",
+      "nameZh": "爪印",
+      "category": "illustrations",
+      "tags": [
+        "pet"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        85,
+        80
+      ],
+      "resource": "vectors/ds-draw-paw.svg",
+      "thumbnail": "thumbs/ds-draw-paw.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "tint"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-draw-book",
+      "version": 1,
+      "name": "Open book",
+      "nameZh": "翻开的书",
+      "category": "illustrations",
+      "tags": [
+        "reading",
+        "daily"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        140,
+        96
+      ],
+      "resource": "vectors/ds-draw-book.svg",
+      "thumbnail": "thumbs/ds-draw-book.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-draw-hanger",
+      "version": 1,
+      "name": "Coat hanger",
+      "nameZh": "衣架",
+      "category": "illustrations",
+      "tags": [
+        "outfit",
+        "collection"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        140,
+        92
+      ],
+      "resource": "vectors/ds-draw-hanger.svg",
+      "thumbnail": "thumbs/ds-draw-hanger.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "tint"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-draw-shell",
+      "version": 1,
+      "name": "Sea shell",
+      "nameZh": "海边贝壳",
+      "category": "illustrations",
+      "tags": [
+        "travel",
+        "collection"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        106,
+        100
+      ],
+      "resource": "vectors/ds-draw-shell.svg",
+      "thumbnail": "thumbs/ds-draw-shell.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-layout-caption",
+      "version": 1,
+      "name": "Editorial caption",
+      "nameZh": "图注组件",
+      "category": "layout",
+      "tags": [
+        "daily",
+        "collection",
+        "outfit"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        160,
+        54
+      ],
+      "resource": "vectors/ds-layout-caption.svg",
+      "thumbnail": "thumbs/ds-layout-caption.svg",
+      "defaults": {
+        "opacity": 1,
+        "text": "Something to remember",
+        "number": "01"
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "text",
+        "number",
+        "font",
+        "width",
+        "spacing"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-layout-list",
+      "version": 1,
+      "name": "Three lines",
+      "nameZh": "三行清单",
+      "category": "layout",
+      "tags": [
+        "reading",
+        "daily",
+        "mood"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        145,
+        92
+      ],
+      "resource": "vectors/ds-layout-list.svg",
+      "thumbnail": "thumbs/ds-layout-list.svg",
+      "defaults": {
+        "opacity": 1,
+        "items": [
+          "",
+          "",
+          ""
+        ]
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "items",
+        "spacing",
+        "width",
+        "height",
+        "stroke"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-layout-calendar",
+      "version": 1,
+      "name": "Mini week",
+      "nameZh": "一周记录",
+      "category": "layout",
+      "tags": [
+        "calendar",
+        "mood"
+      ],
+      "kind": "parameterized",
+      "viewBox": [
+        0,
+        0,
+        160,
+        67
+      ],
+      "resource": "vectors/ds-layout-calendar.svg",
+      "thumbnail": "thumbs/ds-layout-calendar.svg",
+      "defaults": {
+        "opacity": 1,
+        "date": "2026-12-13"
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "ink",
+        "date",
+        "spacing",
+        "width",
+        "stroke"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-mood-sun",
+      "version": 1,
+      "name": "Soft rays",
+      "nameZh": "日光线",
+      "category": "atmosphere",
+      "tags": [
+        "mood",
+        "daily"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        90,
+        90
+      ],
+      "resource": "vectors/ds-mood-sun.svg",
+      "thumbnail": "thumbs/ds-mood-sun.svg",
+      "defaults": {
+        "opacity": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "tint"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-mood-stars",
+      "version": 1,
+      "name": "Tiny constellation",
+      "nameZh": "小星群",
+      "category": "atmosphere",
+      "tags": [
+        "mood",
+        "anniversary"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        114,
+        74
+      ],
+      "resource": "vectors/ds-mood-stars.svg",
+      "thumbnail": "thumbs/ds-mood-stars.svg",
+      "defaults": {
+        "opacity": 1,
+        "motion": "sparkle",
+        "speed": 1
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "tint",
+        "motion",
+        "speed"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-mood-halo",
+      "version": 1,
+      "name": "Quiet halo",
+      "nameZh": "柔光晕",
+      "category": "atmosphere",
+      "tags": [
+        "mood",
+        "anniversary"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        120,
+        90
+      ],
+      "resource": "vectors/ds-mood-halo.svg",
+      "thumbnail": "thumbs/ds-mood-halo.svg",
+      "defaults": {
+        "opacity": 1,
+        "motion": "pulse",
+        "speed": 0.6
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "motion",
+        "speed"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    },
+    {
+      "id": "ds-mood-moon",
+      "version": 1,
+      "name": "Crescent",
+      "nameZh": "月牙",
+      "category": "atmosphere",
+      "tags": [
+        "mood",
+        "daily"
+      ],
+      "kind": "vector",
+      "viewBox": [
+        0,
+        0,
+        90,
+        90
+      ],
+      "resource": "vectors/ds-mood-moon.svg",
+      "thumbnail": "thumbs/ds-mood-moon.svg",
+      "defaults": {
+        "opacity": 1,
+        "motion": "float",
+        "speed": 0.6
+      },
+      "capabilities": [
+        "move",
+        "scale",
+        "rotate",
+        "opacity",
+        "duplicate",
+        "delete",
+        "lock",
+        "layerOrder",
+        "undoRedo",
+        "tint",
+        "motion",
+        "speed"
+      ],
+      "source": {
+        "type": "first-party-original",
+        "method": "original SVG paths and procedural primitives authored for this proposal; no third-party source imported",
+        "review": "commercial clearance owner review pending"
+      }
+    }
+  ]
+}
