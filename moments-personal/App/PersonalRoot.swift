@@ -12077,6 +12077,9 @@ struct PersonalRoot: View {
     private func stickerGrid(_ items: [PersonalSticker], columns: Int, inTray: Bool,target:Bool=false,
                              pick: @escaping (PersonalSticker) -> Void) -> some View {
         let sweep=inTray ? traySweep:librarySweep
+        let trayVisible = palette && !traySystemStickers && !gallery && !camera
+        let trayUnobstructed = trayVisible && newPageImport==nil && stickerTarget==nil
+        let sweepEnabled = selectingLibrary && (inTray ? trayUnobstructed:!libraryMorphing) && capture.held == nil
         let ordered=Binding(get:{librarySelection},set:{setLibrarySelection($0,ordered:sweep.visitOrder)})
         return ScrollView {
             LazyVGrid(columns: StickerGridMetrics.columns(columns), spacing: StickerGridMetrics.rowGap) {
@@ -12116,7 +12119,7 @@ struct PersonalRoot: View {
                     else {
                         if !inTray { CaptureScrollProbe(tracksLayout:true) { libraryDensityScroll.connect($0) } }
                         StickerSweepProbe(controller:sweep,selection:ordered,
-                            enabled:selectingLibrary && (inTray || !libraryMorphing) && capture.held == nil,
+                            enabled:sweepEnabled,
                              usesNativeFrames:inTray)
                     }
                 }
@@ -12124,6 +12127,11 @@ struct PersonalRoot: View {
         .coordinateSpace(name:StickerSweepFrame.space)
         .onPreferenceChange(StickerSweepFrames.self) { frames in
             if !target && !inTray,let changed=sweep.updateFrames(frames) { setLibrarySelection(changed,ordered:sweep.visitOrder) }
+        }
+        .overlay(alignment:.topLeading) {
+            if inTray && ProcessInfo.processInfo.environment["MOMENTS_UI_TRAY_DIAGNOSTICS"]=="1" {
+                StickerSweepDiagnosticView(log:sweep.diagnostics)
+            }
         }
         .background {
             if inTray && !target {

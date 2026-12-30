@@ -8,11 +8,12 @@ final class PersonalNavigationTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func app(run: String, backup: Data? = nil, language: String? = nil) -> XCUIApplication {
+    private func app(run: String, backup: Data? = nil, language: String? = nil,trayDiagnostics:Bool=false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["MOMENTS_UI_RUN"] = run
         app.launchEnvironment["MOMENTS_UI_BACKUP"] = backup?.base64EncodedString()
         app.launchEnvironment["MOMENTS_UI_LANGUAGE"] = language
+        if trayDiagnostics {app.launchEnvironment["MOMENTS_UI_TRAY_DIAGNOSTICS"]="1"}
         app.launch()
         return app
     }
@@ -928,7 +929,7 @@ final class PersonalNavigationTests: XCTestCase {
 
     @MainActor
     func testTrayAndCollectionManagementShareSelectAllWithoutJournalWritesUntilConfirmed() throws {
-        let app=app(run:UUID().uuidString,backup:try sweepStickerBackup(count:6))
+        let app=app(run:UUID().uuidString,backup:try sweepStickerBackup(count:6),trayDiagnostics:true)
         openLibrary(app,section:"Stickers")
         app.buttons["library-options"].tap();app.buttons["library-menu-new-collection"].tap()
         let name=app.alerts.textFields.firstMatch
@@ -974,7 +975,10 @@ final class PersonalNavigationTests: XCTestCase {
         c.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:d.coordinate(withNormalizedOffset:center))
         let trayAdd=app.buttons["tray-add-selected"]
         let selectedTwo=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@", "Add selected (2)"),object:trayAdd)
-        XCTAssertEqual(XCTWaiter.wait(for:[selectedTwo],timeout:5),.completed,"Forward sweep: "+trayAdd.label)
+        let result=XCTWaiter.wait(for:[selectedTwo],timeout:5)
+        let diagnostics=app.descendants(matching:.any)["tray-sweep-debug"].firstMatch
+        let trace=diagnostics.exists ? diagnostics.label:"missing fixture diagnostics"
+        XCTAssertEqual(result,.completed,"Forward sweep: "+trayAdd.label+"; "+trace)
         d.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:c.coordinate(withNormalizedOffset:center))
         let selectedNone=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@", "Add selected (0)"),object:trayAdd)
         XCTAssertEqual(XCTWaiter.wait(for:[selectedNone],timeout:5),.completed,"Reverse sweep: "+trayAdd.label)
