@@ -3,6 +3,21 @@
   "receipts": [
     {
       "run": 52677301834,
+      "attempt": 11,
+      "branch": "integration/ios-v1",
+      "conclusion": "success",
+      "failed_jobs": [],
+      "completed_at": "2026-12-30T12:18:29Z",
+      "source": "2a6ab90313804142e2faae4c79d59b62ef352571",
+      "safety": {
+        "native": "success",
+        "device": "success",
+        "release": "success"
+      },
+      "full_gate": true
+    },
+    {
+      "run": 52677301834,
       "attempt": 10,
       "branch": "integration/ios-v1",
       "conclusion": "failure",
@@ -1220,16 +1235,6 @@
         }
       ],
       "completed_at": "2026-12-14T05:39:46Z"
-    },
-    {
-      "run": 49219360346,
-      "attempt": 1,
-      "source": "cfc841f2b3d194978a5d3dbb98c23869125021a8",
-      "branch": "integration/ios-v1",
-      "conclusion": "cancelled",
-      "full_gate": false,
-      "failed_jobs": [],
-      "completed_at": "2026-12-14T05:26:54Z"
     }
   ],
   "release_receipts": [
@@ -2068,5 +2073,19 @@
       "apple_installable": "unverified"
     }
   ],
-  "green_upgrades": []
+  "green_upgrades": [
+    {
+      "key": "52677322041:4",
+      "source": "2a6ab90313804142e2faae4c79d59b62ef352571",
+      "build": "97.4",
+      "release_run": 52677322041,
+      "release_attempt": 4,
+      "ci_run": 52677301834,
+      "ci_attempt": 11,
+      "verified_at": "2026-12-30T12:18:50.534Z",
+      "notification": "claimed",
+      "claim_run": 52748411881,
+      "lease_until": "2026-12-30T12:28:50.534Z"
+    }
+  ]
 }
