@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-30T04:14:45.966Z",
+  "updated_at": "2026-12-30T06:06:57.173Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1751,7 +1751,7 @@
           "result": "Committed distinct sweep controllers, preserve free crop ratio, allow early static/motion choice, resume tasks after placement transaction."
         }
       ],
-      "next": "Check priority, full gate, exact upload.",
+      "next": "Run remaining 116, retry only infrastructure cancellations and refresh TF preflight on eligible attempt.",
       "latest_live_verification": {
         "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
         "request_sha": "98a42857d8f680067e16db427179a86472cdca8a",
@@ -1782,8 +1782,8 @@
         }
       },
       "owner": "codex-ios-repair",
-      "lease_until": "2026-12-30T04:34:45.966Z",
-      "last_action": "2a6ab90313804142e2faae4c79d59b62ef352571 CI 52677301834 TestFlight 52677322041 88e36df Release cold starts and critical editor 3/3 passed; 3 legacy clock/template tests failed and lower slot start failed. Separated preset display assets from canonical template recipes and clipped touch endpoints to visible paper. No upload of superseded source."
+      "lease_until": "2026-12-30T06:26:57.173Z",
+      "last_action": "CI 52677301834 TF 52677322041 Native job 163061785326 672/672 units including idle checkpoint 2.054s, priority UI 6/6, signed archive audit passed earlier but upload blocked. Release never allocated this attempt."
     }
   ],
   "integration_ci_handoff": {
