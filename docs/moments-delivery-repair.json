@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-30T03:21:23.794Z",
+  "updated_at": "2026-12-30T03:36:32.903Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1732,7 +1732,7 @@
       "priority": "P0",
       "status": "repair_ci_in_progress",
       "observed": "50966218049 Native build job 157340754859 failed with Swift postfix unary operator error in JournalNewPageImportFlow.swift lines 110/148/190; strict TestFlight 50966284135 canceled before upload",
-      "repair_source": "7c807947881dd68e0d84d6967360658a78378d23",
+      "repair_source": "88e36dfa74ced2856a120cd10a1bf9e8bf9ecb23",
       "repairs": [
         {
           "sha": "6662aa7ca93fbba9c5fdf83c9cd1552dab0a3a08",
@@ -1751,7 +1751,7 @@
           "result": "Committed distinct sweep controllers, preserve free crop ratio, allow early static/motion choice, resume tasks after placement transaction."
         }
       ],
-      "next": "Check exact safety, upload, UI priority and remaining UI.",
+      "next": "Check both source-specific gates, five UI and full coverage, no duplicate release.",
       "latest_live_verification": {
         "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
         "request_sha": "98a42857d8f680067e16db427179a86472cdca8a",
@@ -1782,8 +1782,8 @@
         }
       },
       "owner": "codex-ios-repair",
-      "lease_until": "2026-12-30T03:41:23.794Z",
-      "last_action": "7c807947881dd68e0d84d6967360658a78378d23 CI 52668241897 TestFlight 52668265155 5ea1718 archive failed SwiftUI ScrollView ambiguity, no upload. Extracted typed rail; verified both R5 PNGs and updated manifest. Linux fast success. Release building, native/archive queued."
+      "lease_until": "2026-12-30T03:56:32.903Z",
+      "last_action": "88e36dfa74ced2856a120cd10a1bf9e8bf9ecb23 CI 52672273576 TestFlight 52672294526 7c80794 Release compiled, simctl launch timed out before PID; Native never allocated. No upload. Simulator-only exercise V5 cover then calendar via normal drawer before original readiness marker."
     }
   ],
   "integration_ci_handoff": {
