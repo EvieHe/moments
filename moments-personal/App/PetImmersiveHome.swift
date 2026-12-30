@@ -414,6 +414,17 @@ struct PetImmersiveHome: View {
                                 artwork(frame, page: plan.page, active: id == (railSelection.isEmpty ? selection : railSelection))
                                     .frame(width: geometry.size.width, height: geometry.size.height)
                                     .contentShape(Rectangle())
+                                    #if targetEnvironment(simulator)
+                                    // Exercise both real startup surfaces. Only the original active
+                                    // calendar day cell may emit the Release readiness marker.
+                                    .onAppear {
+                                        guard ProcessInfo.processInfo.environment["MOMENTS_RELEASE_SMOKE"] == "1",
+                                              id == selection, drawer == nil,
+                                              geometry.size.width > 0, geometry.size.height > 0 else { return }
+                                        selectCalendar()
+                                        open(.calendar)
+                                    }
+                                    #endif
                                     .onTapGesture {
                                         guard !pagerMotion.isScrolling,
                                             abs(pagerMotion.sample.position - CGFloat(index)) < 0.12 else { return }
