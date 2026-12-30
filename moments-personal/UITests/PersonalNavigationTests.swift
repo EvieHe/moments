@@ -8,6 +8,17 @@ final class PersonalNavigationTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    // Start through the shipping V5 home, then use its real menu to reach
+    // the calendar and library exercised by the existing regression suite.
+    private func enterOriginalHome(_ app: XCUIApplication) {
+        let menu = app.buttons["首页选项"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        menu.tap()
+        let original = app.buttons["原首页"].firstMatch
+        XCTAssertTrue(original.waitForExistence(timeout: 5))
+        original.tap()
+    }
+
     private func app(run: String, backup: Data? = nil, language: String? = nil,trayDiagnostics:Bool=false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["MOMENTS_UI_RUN"] = run
@@ -15,6 +26,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.launchEnvironment["MOMENTS_UI_LANGUAGE"] = language
         if trayDiagnostics {app.launchEnvironment["MOMENTS_UI_TRAY_DIAGNOSTICS"]="1"}
         app.launch()
+        enterOriginalHome(app)
         return app
     }
 
@@ -38,6 +50,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.launchEnvironment["MOMENTS_UI_RUN"]=UUID().uuidString
         app.launchArguments=["-UIPreferredContentSizeCategoryName",UIContentSizeCategory.accessibilityMedium.rawValue]
         app.launch()
+        enterOriginalHome(app)
         revealDailyAction(app,"daily-add-empty")
         let daily=app.buttons["creation-daily"]
         XCTAssertTrue(daily.waitForExistence(timeout:8));daily.tap()
@@ -553,12 +566,18 @@ final class PersonalNavigationTests: XCTestCase {
         // Native virtualization can keep offscreen cards out of the accessibility
         // tree. Record accessible IDs reached by actual swipes rather than
         // trusting a counter which could still hide the final two records.
+        // A kinetic fling can skip the middle card between accessibility
+        // snapshots. Move one measured pitch and settle before lifting.
+        let pitch = central[1].frame.midX - central[0].frame.midX
+        XCTAssertGreaterThan(pitch, 0)
+        let origin = strip.coordinate(withNormalizedOffset:CGVector(dx:0.80,dy:0.45))
+        let destination = origin.withOffset(CGVector(dx:-pitch,dy:0))
         var seen = Set<String>()
-        for _ in 0..<6 {
+        for step in 0...6 {
             for card in cards.allElementsBoundByIndex where card.isHittable { seen.insert(card.identifier) }
-            if seen.count == recordIDs.count { break }
-            strip.coordinate(withNormalizedOffset:CGVector(dx:0.88,dy:0.45)).press(
-                forDuration:0.05,thenDragTo:strip.coordinate(withNormalizedOffset:CGVector(dx:0.16,dy:0.45)))
+            if seen.count == recordIDs.count || step == 6 { break }
+            origin.press(forDuration:0.05,thenDragTo:destination,
+                         withVelocity:XCUIGestureVelocity(rawValue:180),thenHoldForDuration:0.35)
         }
         XCTAssertEqual(seen,Set(recordIDs.map{"daily-ribbon-record-"+$0}))
         XCTAssertTrue(strip.exists,"Same-day scroll must not leave the selected date")
@@ -1658,6 +1677,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.launchEnvironment["MOMENTS_UI_RUN"]=UUID().uuidString
         app.launchEnvironment["MOMENTS_UI_PERFORMANCE_FIXTURE"]="1"
         app.launch()
+        enterOriginalHome(app)
         openLibrary(app,section:"Journals")
         let date=DateFormatter()
         date.locale=Locale(identifier:"en_US_POSIX")
@@ -4978,6 +4998,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.launchEnvironment["MOMENTS_UI_RUN"]=UUID().uuidString
         app.launchEnvironment["MOMENTS_UI_DENSE_PHOTOS"]="1"
         app.launch()
+        enterOriginalHome(app)
         tapWriteToday(app)
         let photos=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","Placed photo"))
         XCTAssertTrue(photos.firstMatch.waitForExistence(timeout:8),"The real seeded page must retain its photo objects: "+app.debugDescription)
@@ -5465,6 +5486,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.launchEnvironment["MOMENTS_UI_ARRIVAL_FIXTURE"]="1"
         app.launchEnvironment["MOMENTS_PERF_TRACE"]="1"
         app.launch()
+        enterOriginalHome(app)
         openLibrary(app,section:"Journals")
         let viewport=app.descendants(matching:.any)["book-pages-viewport"].firstMatch
         XCTAssertTrue(viewport.waitForExistence(timeout:10))
@@ -5526,6 +5548,7 @@ final class PersonalNavigationTests: XCTestCase {
         app.launchEnvironment["MOMENTS_UI_PERFORMANCE_FIXTURE"]="1"
         app.launchEnvironment["MOMENTS_PERF_TRACE"]="1"
         app.launch()
+        enterOriginalHome(app)
         let formatter=DateFormatter()
         formatter.locale=Locale(identifier:"en_US_POSIX");formatter.calendar=Calendar(identifier:.gregorian)
         formatter.dateFormat="yyyy-MM-dd"

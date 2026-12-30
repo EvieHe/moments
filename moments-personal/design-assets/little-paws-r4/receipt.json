@@ -1,16 +1,16 @@
 {
-  "revision": "R4-approved-nine",
+  "revision": "R5-immersive-demo",
   "source": "Moments_Little_Paws_R4.html",
-  "notes": "Rendered 360x480 complete compositions, with private reference texture layers removed; no standalone stock photography or font binaries. Native material previews must be checked separately.",
+  "notes": "Four improved 1080×1440 display composites built from original source photography and native clock ornament geometry. No standalone photographic cutouts committed. Other six previews unchanged. Visual candidate, not accepted native build.",
   "assets": [
     {
       "id": "moments-pet-poster-adventure",
       "path": "moments-personal/App/CompositionPaper.xcassets/moments-pet-poster-adventure.imageset/moments-pet-poster-adventure.jpg",
-      "bytes": 18092,
-      "sha256": "1e6839696eca25a2d4156f8f35db98e1ca6da0550684d650c9d1d857de0c73fe",
-      "gitBlob": "ff8b27f9ee893a4acda5696fe699498e8f648cf4",
-      "width": 360,
-      "height": 480,
+      "bytes": 204139,
+      "sha256": "f631eb37c2e8e63710b7b7f60d13183d0db77fa871674accc4ed59f29e689e14",
+      "gitBlob": "64bd55ce76d4f1760381d2ebb1bf47c76e57fe0e",
+      "width": 1080,
+      "height": 1440,
       "usage": "flattened non-user-media catalog preview",
       "sources": [
         "https://www.pexels.com/photo/39705296/"
@@ -76,11 +76,11 @@
     {
       "id": "moments-pet-poster-small-love",
       "path": "moments-personal/App/CompositionPaper.xcassets/moments-pet-poster-small-love.imageset/moments-pet-poster-small-love.jpg",
-      "bytes": 8109,
-      "sha256": "8b2f5c008f84d48f083a9875c22bc6deb51da392647d7b311f773ae7cd231c24",
-      "gitBlob": "ba24422ad386fd0f4da1f39c1e839705f1ba8cee",
-      "width": 360,
-      "height": 480,
+      "bytes": 158246,
+      "sha256": "df9dc3d06d81595feae8f0cbc782fa7b364456b8692a51afe626a0393e72a798",
+      "gitBlob": "e15c38d4df1cc6547782d0fcbfe3fb930f6857f5",
+      "width": 1080,
+      "height": 1440,
       "usage": "flattened non-user-media catalog preview",
       "sources": [
         "https://www.pexels.com/photo/20400679/"
@@ -90,11 +90,11 @@
     {
       "id": "moments-pet-poster-hours",
       "path": "moments-personal/App/CompositionPaper.xcassets/moments-pet-poster-hours.imageset/moments-pet-poster-hours.jpg",
-      "bytes": 30271,
-      "sha256": "45f2f61cf57cb994e4513ba40e5b604b2111eb8414c6df675de16c43c24e46a2",
-      "gitBlob": "0163dcbcdcdc22d1df1f674d48070ceeb80ba982",
-      "width": 360,
-      "height": 480,
+      "bytes": 286569,
+      "sha256": "e8991703887d506ba3e68aadb5e8e20845cd5cb305daba2e024ae9bfc3866160",
+      "gitBlob": "fa81d0afa7bd44e3394462b7a2488d49fd2c3d6d",
+      "width": 1080,
+      "height": 1440,
       "usage": "flattened non-user-media catalog preview",
       "sources": [
         "https://www.pexels.com/photo/39381443/",
@@ -179,14 +179,51 @@
     {
       "id": "moments-pet-poster-busy-day",
       "path": "moments-personal/App/CompositionPaper.xcassets/moments-pet-poster-busy-day.imageset/poster.jpg",
-      "bytes": 2661,
-      "sha256": "9dcb2d35da22bbddcb3ee635a174458af2609db423094108643d4a26842126ee",
-      "gitBlob": "9fa6672fce065040a4380220a22d16a65337e219",
-      "width": 108,
-      "height": 144,
+      "bytes": 258186,
+      "sha256": "e1789d4df7c4dd77de2d84248528cafb3dd18b3172c0419328b5d4d8e1db5d3e",
+      "gitBlob": "2233197851a2d98d708f7874765c93849cb7c609",
+      "width": 1080,
+      "height": 1440,
       "usage": "catalog-only preview from approved composition",
+      "sources": [
+        "https://www.pexels.com/photo/39381443/",
+        "https://www.pexels.com/photo/14372874/",
+        "https://www.pexels.com/photo/14147912/",
+        "https://www.pexels.com/photo/14488468/",
+        "https://www.pexels.com/photo/16565464/",
+        "https://www.pexels.com/photo/24843368/",
+        "https://www.pexels.com/photo/20400679/",
+        "https://www.pexels.com/photo/38842017/",
+        "https://www.pexels.com/photo/16578420/",
+        "https://www.pexels.com/photo/20267940/",
+        "https://www.pexels.com/photo/12019527/",
+        "https://www.pexels.com/photo/39705292/"
+      ],
+      "license": "Same modified composite-only photography use as hours; original irregular clock geometry."
+    },
+    {
+      "id": "ds2-paper-pet-busy-face",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-paper-pet-busy-face.imageset/artwork.png",
+      "bytes": 13714,
+      "width": 1080,
+      "height": 1440,
+      "sha256": "9221a9094b34d012268498fd9936a8c36aaf459a2cd707c1befcabd979126321",
+      "gitBlob": "b11e41f0756f6247a1759ba2113e9e967f4f6777",
+      "usage": "Original editable clock decoration",
       "sources": [],
-      "license": "User-approved AI-assisted original composition; not standalone stock media"
+      "license": "Original geometric decoration"
+    },
+    {
+      "id": "ds2-paper-pet-busy-hand",
+      "path": "moments-personal/App/MomentsVectorKit.xcassets/moments-decoration-ds2-paper-pet-busy-hand.imageset/artwork.png",
+      "bytes": 1027,
+      "width": 120,
+      "height": 600,
+      "sha256": "ec19144c96b1bc7bf5e7b7a7578d852b496a8d9994eaa948002c85d10aed52cb",
+      "gitBlob": "f9cc8eb8cdd07826b312f2d36e4dbcdd378cb087",
+      "usage": "Original editable clock decoration",
+      "sources": [],
+      "license": "Original geometric decoration"
     }
   ]
 }

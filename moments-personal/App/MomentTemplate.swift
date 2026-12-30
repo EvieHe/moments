@@ -215,7 +215,7 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
     var paperColor:JournalRGB {
         Self.rgb({
             switch self {
-            case .adventure:return 0x477CA2
+            case .adventure:return 0x487FA5
             case .trouble:return 0xE9E4CE
             case .mews:return 0xB9272E
             case .issue:return 0x4D86AF
@@ -259,12 +259,12 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
     static let busyHandRoles=["pet-busy-day-minute","pet-busy-day-hour","pet-busy-day-hub"]
     var frames:[CGRect] {
         switch self {
-        case .adventure:return [Self.frame(9,35,82,48)]
+        case .adventure:return [Self.frame(12,32,76,51)]
         case .trouble:return [Self.frame(19,17,63,64)]
         case .mews:return [Self.frame(8,26,85,50)]
         case .issue:return [Self.frame(0,0,100,100)]
         case .peek:return [Self.frame(18,29,64,40)]
-        case .smallLove:return [Self.frame(29,35,42,30)]
+        case .smallLove:return [Self.frame(23,30,54,34)]
         case .hours:return (1...12).map { i in
             let a=Double(i-3)*Double.pi/6
             return Self.frame(50+39*cos(a)-10,50+35*sin(a)-7.5,20,15)
@@ -284,18 +284,18 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
             slot.whiteEdge=true;slot.outline = .cream;slot.outlineWidth=1
             slot.outlineColor=Self.rgb(0xFFF8E9)
             switch self {
-            case .adventure:slot.angle=42
+            case .adventure:slot.angle=19;slot.outlineWidth=1.2;slot.outlineColor=Self.rgb(0xF2E7D4)
             case .trouble:slot.whiteEdge=false;slot.outline = .original;slot.outlineWidth=nil;slot.outlineColor=nil
                 slot.stickerFilter = .init(preset:.mono)
             case .mews:break
-            case .peek:slot.angle=156;slot.outline = .white;slot.outlineWidth=4;slot.outlineColor=Self.rgb(0xFFFFFF)
+            case .peek:slot.angle=156;slot.outline = .cream;slot.outlineWidth=1.8;slot.outlineColor=Self.rgb(0xF5ECDD)
                 slot.stickerFilter = .init(preset:.film)
-            case .smallLove:slot.outlineWidth=2;slot.outlineColor=Self.rgb(0xF4EBD7)
+            case .smallLove:slot.outlineWidth=1.1;slot.outlineColor=Self.rgb(0xE6DCCA)
                 slot.stickerFilter = .init(preset:.warm)
             case .hours:slot.outlineWidth=1;slot.stickerFilter = .init(preset:.warm)
-            case .busyDay:slot.outline = .white;slot.outlineWidth=2;slot.outlineColor=Self.rgb(0xFFF8E9);slot.stickerFilter = .init(preset:.warm)
-            case .darling:slot.outlineWidth=4;slot.outlineColor=Self.rgb(0xCD7190)
-            case .chaos:slot.outlineWidth=5;slot.outlineColor=Self.rgb(0x53624D);slot.stickerFilter = .init(preset:.mono)
+            case .busyDay:slot.outline = .cream;slot.outlineWidth=0.9;slot.outlineColor=Self.rgb(0xFEF2D8);slot.stickerFilter = .init(preset:.warm)
+            case .darling:slot.outlineWidth=2;slot.outlineColor=Self.rgb(0xC8869D)
+            case .chaos:slot.outlineWidth=2;slot.outlineColor=Self.rgb(0x53624D);slot.stickerFilter = .init(preset:.mono)
             case .issue:break
             }
             return slot
@@ -313,7 +313,7 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
         let cream:UInt32=0xFFF8E9, dark:UInt32=0x1E2118, white:UInt32=0xFFFFFF, pink:UInt32=0xBA4C75, moss:UInt32=0x53624D
         switch self {
         case .adventure:return [
-            .init(value:"little paws.",x:50,y:13,width:80,size:14,font:"SnellRoundhand-Bold",ink:cream),
+            .init(value:"little paws.",x:50,y:13,width:86,size:14,font:"Georgia-BoldItalic",ink:cream),
             .init(value:"猫のいる風景",x:50,y:25,width:75,size:6,font:"HiraginoMinchoProN-W3",ink:cream),
             .init(value:"A LITTLE PHOTO EXHIBITION · 2026",x:50,y:30.5,width:90,size:2.7,font:"Georgia",ink:cream),
             .init(value:"FIELD NOTES  /  001",x:50,y:91.5,width:85,size:2.7,font:"Georgia",ink:cream)]
@@ -333,7 +333,7 @@ enum PetLifeTemplate:String,Codable,CaseIterable {
             .init(value:"猫のいる暮らし",x:50,y:82.5,width:90,size:7,font:"HiraginoMinchoProN-W3",ink:white),
             .init(value:"ISSUE 07 · SLOW LIVING · PAWS & PEOPLE",x:50,y:94,width:92,size:2.4,font:"AvenirNext-Medium",ink:white)]
         case .peek:return [.init(value:"PEEK!!",x:50,y:80.5,width:75,size:19,font:"ArialRoundedMTBold",ink:cream,angle:-3)]
-        case .smallLove:return [.init(value:"my small love.",x:50,y:70.5,width:55,size:4,font:"Noteworthy-Light",ink:0xF4EBD7)]
+        case .smallLove:return [.init(value:"my small love.",x:50,y:66.3,width:58,size:6,font:"Noteworthy-Light",ink:0xF4EBD7)]
         case .hours:
             let numbers=(1...12).map { i -> Label in
                 let a=Double(i-3)*Double.pi/6

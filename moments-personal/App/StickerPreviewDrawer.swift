@@ -70,6 +70,7 @@ struct StickerPreviewModal<Options: View>: View {
     @State private var preferencesFailed = false
     @State private var pendingOutline: WorkStickerAppearance?
     @State private var initialized = false
+    @State private var ambientTint: Color?
 
     private func appearance(_ choice: StickerExportFormat) -> StickerShareStyle {
         var result = appearances[choice] ?? receivedAppearance.map {
@@ -138,7 +139,13 @@ struct StickerPreviewModal<Options: View>: View {
             let inspectorHeight = StickerShareLayout.studioHeight(viewportHeight: geometry.size.height)
             let width = StickerShareLayout.previewWidth(viewport: geometry.size, expanded: tool != nil)
             ZStack {
-                paper.opacity(reduceTransparency ? 1 : 0.20)
+                ZStack {
+                    paper.opacity(reduceTransparency ? 1 : 0.30)
+                    if !reduceTransparency, let ambientTint {
+                        LinearGradient(colors: [ambientTint.opacity(0.23), paper.opacity(0.18), ambientTint.opacity(0.14)],
+                            startPoint: .topLeading, endPoint: .bottomTrailing)
+                    }
+                }
                     .contentShape(Rectangle())
                     .ignoresSafeArea()
                     .onTapGesture { requestClose() }
@@ -214,6 +221,12 @@ struct StickerPreviewModal<Options: View>: View {
                     defaultSharePlacement=StickerSharePlacement(baseWidthFraction:min(0.65,max(0.1,Double(geometry.size.width*0.29/normalWidth))))
                 }
             }
+        }
+        .task {
+            if let image, !reduceTransparency { ambientTint = StickerAmbientTint.color(image) }
+        }
+        .onChange(of: image) { _, next in
+            ambientTint = reduceTransparency ? nil : next.flatMap { StickerAmbientTint.color($0) }
         }
         .accessibilityAction(.escape) { requestClose() }
         .foregroundStyle(ink)
@@ -519,7 +532,8 @@ struct StickerPreviewModal<Options: View>: View {
                                 framing: framing, width: width,
                                 editSource: source != nil && choice == currentFormat ? sourceControls(width: width) : nil,
                                 placement: placement(choice), appearance: appearance(choice),
-                                editSticker: choice == currentFormat ? stickerControls(width:width, composite:source != nil) : nil)
+                                editSticker: choice == currentFormat ? stickerControls(width:width, composite:source != nil) : nil,
+                                previewTint: !reduceTransparency && preferences.backgrounds[choice.rawValue] == nil ? ambientTint : nil)
         }
     }
 
@@ -676,6 +690,9 @@ struct StickerShareArtwork: View {
     var placement: StickerSharePlacement = .initial
     var appearance = StickerShareStyle()
     var editSticker: AnyView? = nil
+    // Display-only. Export callers omit this value and retain their exact
+    // persisted background, alpha, caption and image pixels.
+    var previewTint: Color? = nil
 
     static func heroArea(width: CGFloat, composite: Bool) -> CGSize {
         CGSize(width:width,height:width*(composite ? StickerShareLayout.topRatio : 0.87))
@@ -686,7 +703,13 @@ struct StickerShareArtwork: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment:.top) {
-                appearance.background
+                if let previewTint {
+                    LinearGradient(colors: [previewTint.opacity(0.70), previewTint, previewTint.opacity(0.86)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing)
+                        .background(.ultraThinMaterial)
+                } else {
+                    appearance.background
+                }
                 let area = Self.heroArea(width:width,composite:original != nil)
                 let rect = placement.frame(in:area)
                 ZStack(alignment:.topLeading) {
@@ -719,7 +742,7 @@ struct StickerShareArtwork: View {
             }
         }
         .frame(width: width, height: width * (original == nil ? 1 : StickerShareLayout.compositeHeightRatio))
-        .background(appearance.background)
+        .background(previewTint ?? appearance.background)
         .clipShape(RoundedRectangle(cornerRadius: width * StickerShareLayout.cornerRatio, style: .continuous))
     }
 }
@@ -832,5 +855,46 @@ private struct StickerDrawerAction: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 51)
             .background(fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
+
+/// Sample at most 32×32 pixels once per active sticker. Ignore transparent
+/// pixels and almost-white outlines; unpremultiply partial alpha before use.
+/// Keep the result in the modal state, independent of export preferences.
+private enum StickerAmbientTint {
+    static func color(_ image: UIImage) -> Color? {
+        guard let cg = image.cgImage else { return nil }
+        let side = 32
+        var rgba = [UInt8](repeating: 0, count: side * side * 4)
+        let sampled = rgba.withUnsafeMutableBytes { bytes -> Bool in
+            guard let base = bytes.baseAddress,
+                  let context = CGContext(data: base, width: side, height: side,
+                    bitsPerComponent: 8, bytesPerRow: side * 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue)
+            else { return false }
+            context.interpolationQuality = .low
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: CGFloat(side), height: CGFloat(side)))
+            return true
+        }
+        guard sampled else { return nil }
+        var red = 0.0, green = 0.0, blue = 0.0, total = 0.0
+        for i in stride(from: 0, to: rgba.count, by: 4) {
+            let alpha = Double(rgba[i + 3]) / 255
+            guard alpha > 0.60 else { continue }
+            let r = min(1, Double(rgba[i]) / 255 / alpha)
+            let g = min(1, Double(rgba[i + 1]) / 255 / alpha)
+            let b = min(1, Double(rgba[i + 2]) / 255 / alpha)
+            let highest = max(r, max(g, b)), lowest = min(r, min(g, b))
+            guard lowest < 0.88 else { continue }
+            let weight = alpha * (0.4 + highest - lowest)
+            red += r * weight; green += g * weight; blue += b * weight; total += weight
+        }
+        guard total > 0 else { return nil }
+        // Soften the extracted pigment toward a warm neutral for a light,
+        // legible glass backdrop. The original image is never altered.
+        return Color(red: red / total * 0.47 + 0.51,
+                     green: green / total * 0.47 + 0.49,
+                     blue: blue / total * 0.47 + 0.46)
     }
 }
