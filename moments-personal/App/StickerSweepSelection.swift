@@ -72,6 +72,27 @@ struct StickerSweepSession {
 @MainActor
 final class StickerSweepController {
     private var frames:[String:CGRect]=[:]
+    private final class WeakTile {
+        weak var view:UIView?
+        init(_ view:UIView) {self.view=view}
+    }
+    private var nativeTiles:[String:WeakTile]=[:]
+
+    func registerNativeTile(_ view:UIView,key:String) {nativeTiles[key]=WeakTile(view)}
+    func unregisterNativeTile(_ view:UIView,key:String) {
+        if nativeTiles[key]?.view === view {nativeTiles.removeValue(forKey:key)}
+    }
+    // Use the same UIScrollView coordinate basis as physical touch, including
+    // drawer transforms, content offsets and clipping.
+    func nativeFrames(in scroll:UIScrollView)->[String:CGRect] {
+        var result:[String:CGRect]=[:]
+        for (key,tile) in nativeTiles {
+            guard let view=tile.view,view.isDescendant(of:scroll),view.window === scroll.window else{continue}
+            let frame=view.convert(view.bounds,to:scroll).offsetBy(dx:-scroll.bounds.minX,dy:-scroll.bounds.minY)
+            if !frame.isEmpty && !frame.isNull && !frame.isInfinite {result[key]=frame}
+        }
+        return result
+    }
     private var session:StickerSweepSession?
     private var lastPoint:CGPoint?
     var viewport:CGRect = .zero
@@ -129,6 +150,34 @@ struct StickerSweepFrame:View {
     }
 }
 
+/// A real UIKit anchor tracks each tray tile's current physical geometry
+/// inside the transitionable drawer. It never receives touches or selects.
+struct StickerSweepNativeFrame:UIViewRepresentable {
+    let controller:StickerSweepController
+    let id:String
+    final class Anchor:UIView {
+        weak var controller:StickerSweepController?
+        var key:String?
+        func connect(_ controller:StickerSweepController,key:String) {
+            if self.controller !== controller || self.key != key {
+                disconnect()
+                self.controller=controller;self.key=key
+            }
+            controller.registerNativeTile(self,key:key)
+        }
+        func disconnect() {
+            if let key {controller?.unregisterNativeTile(self,key:key)}
+            controller=nil;key=nil
+        }
+    }
+    func makeUIView(context:Context)->Anchor {
+        let view=Anchor();view.isUserInteractionEnabled=false
+        view.connect(controller,key:id);return view
+    }
+    func updateUIView(_ view:Anchor,context:Context) {view.connect(controller,key:id)}
+    static func dismantleUIView(_ view:Anchor,coordinator:()) {view.disconnect()}
+}
+
 /// Installed on the actual enclosing UIScrollView (like CalendarHorizontalPan).
 /// In explicit selection mode, a horizontal-first gesture starting on a tile
 /// owns selection; vertical-first or gap gestures belong to native scrolling. A second finger cancels
@@ -138,6 +187,7 @@ struct StickerSweepProbe:UIViewRepresentable {
     @Binding var selection:Set<String>
     var enabled:Bool
     var reservedLeadingEdge:CGFloat=0
+    var usesNativeFrames=false
 
     final class Probe:UIView {
         weak var coordinator:Coordinator?
@@ -181,16 +231,35 @@ struct StickerSweepProbe:UIViewRepresentable {
             let p=touch.location(in:scroll)
             return CGPoint(x:p.x-scroll.bounds.minX,y:p.y-scroll.bounds.minY)
         }
+        @discardableResult
+        private func refreshNativeFrames()->Int {
+            guard owner.usesNativeFrames,let scroll else{return 0}
+            let frames=owner.controller.nativeFrames(in:scroll)
+            if let changed=owner.controller.updateFrames(frames) {owner.selection=changed}
+            return frames.count
+        }
+        private func trace(_ value:String) {
+            #if DEBUG
+            if owner.usesNativeFrames && ProcessInfo.processInfo.environment["MOMENTS_UI_RUN"] != nil {
+                print("TraySweep: "+value)
+            }
+            #endif
+        }
         func startKey(_ p:CGPoint)->String? {
+            let count=refreshNativeFrames()
             owner.controller.freshTouch()
-            return owner.enabled && p.x>=owner.reservedLeadingEdge ? owner.controller.key(at:p) : nil
+            let key=owner.enabled && p.x>=owner.reservedLeadingEdge ? owner.controller.key(at:p) : nil
+            trace("start enabled=\(owner.enabled) frames=\(count) point=\(p) viewport=\(owner.controller.viewport) hit=\(key != nil)")
+            return key
         }
         func begin(_ p:CGPoint,key:String)->Bool {
             guard owner.enabled,let selected=owner.controller.begin(p,selected:owner.selection,startKey:key) else { return false }
             owner.selection=selected
+            trace("begin selected=\(selected.count)")
             return true
         }
         func move(_ p:CGPoint) {
+            refreshNativeFrames()
             pointer=p
             if let changed=owner.controller.move(p) { owner.selection=changed }
             if link==nil {
@@ -199,6 +268,7 @@ struct StickerSweepProbe:UIViewRepresentable {
             }
         }
         func finish(cancelled:Bool) {
+            trace("finish cancelled=\(cancelled) selected=\(owner.selection.count)")
             stop()
             if cancelled {
                 if let baseline=owner.controller.cancel(),owner.enabled { owner.selection=baseline }
@@ -219,6 +289,7 @@ struct StickerSweepProbe:UIViewRepresentable {
             let target=min(high,max(low,scroll.contentOffset.y+fraction*480*CGFloat(dt)))
             if abs(target-scroll.contentOffset.y)>0.1 {
                 scroll.setContentOffset(CGPoint(x:scroll.contentOffset.x,y:target),animated:false)
+                refreshNativeFrames()
                 // Preference updates hit-test the new visible tiles against
                 // the stationary finger, not the old offscreen frame map.
             }

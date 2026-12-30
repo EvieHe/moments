@@ -1240,7 +1240,8 @@ struct PersonalRoot: View {
         .coordinateSpace(name: "personalCapture")
         .background {
             CaptureTouchHost(canBegin: { point in
-                detail == nil && !savingDrop && pendingDrop == nil && batchTask == nil && batchSelection == nil && !loadingPhoto && capture.canBegin(point)
+                if case .paper=capture.route,selectingLibrary {return false}
+                return detail == nil && !savingDrop && pendingDrop == nil && batchTask == nil && batchSelection == nil && !loadingPhoto && capture.canBegin(point)
             }, touch: capture.touch, mayLift: {
                 capture.route != .home || (!dailyRibbonTouches.blocked && !dailyRibbonTouches.presentationBlocked)
             })
@@ -12095,7 +12096,10 @@ struct PersonalRoot: View {
                         .allowsHitTesting(!target)
                         .id(item.id)
                         .background {
-                            if !target && selectingLibrary { StickerSweepFrame(id:item.id) }
+                            if !target && selectingLibrary {
+                                if inTray { StickerSweepNativeFrame(controller:sweep,id:item.id).allowsHitTesting(false) }
+                                else { StickerSweepFrame(id:item.id) }
+                            }
                         }
                         .background {
                             if !inTray && !target {
@@ -12112,13 +12116,14 @@ struct PersonalRoot: View {
                     else {
                         if !inTray { CaptureScrollProbe(tracksLayout:true) { libraryDensityScroll.connect($0) } }
                         StickerSweepProbe(controller:sweep,selection:ordered,
-                            enabled:selectingLibrary && (inTray || !libraryMorphing) && capture.held == nil)
+                            enabled:selectingLibrary && (inTray || !libraryMorphing) && capture.held == nil,
+                             usesNativeFrames:inTray)
                     }
                 }
         }
         .coordinateSpace(name:StickerSweepFrame.space)
         .onPreferenceChange(StickerSweepFrames.self) { frames in
-            if !target,let changed=sweep.updateFrames(frames) { setLibrarySelection(changed,ordered:sweep.visitOrder) }
+            if !target && !inTray,let changed=sweep.updateFrames(frames) { setLibrarySelection(changed,ordered:sweep.visitOrder) }
         }
         .background {
             if inTray && !target {

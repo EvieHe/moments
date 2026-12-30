@@ -968,6 +968,9 @@ final class PersonalNavigationTests: XCTestCase {
         let tray=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","material-"))
         let c=tray.element(boundBy:0),d=tray.element(boundBy:1)
         XCTAssertTrue(c.waitForExistence(timeout:5));XCTAssertTrue(d.isHittable)
+        let cf=c.frame,df=d.frame
+        XCTAssertGreaterThan(abs(cf.midX-df.midX),abs(cf.midY-df.midY)*1.20,
+            "Tray forward sweep requires horizontal-first coordinates; first=\(cf) second=\(df)")
         c.coordinate(withNormalizedOffset:center).press(forDuration:0.05,thenDragTo:d.coordinate(withNormalizedOffset:center))
         let trayAdd=app.buttons["tray-add-selected"]
         let selectedTwo=XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@", "Add selected (2)"),object:trayAdd)
@@ -2718,13 +2721,40 @@ final class PersonalNavigationTests: XCTestCase {
         let extracted=app.buttons["Replace with extracted sticker"]
         XCTAssertTrue(extracted.waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["Stickers"].firstMatch.exists)
-        if app.buttons["Cancel"].isHittable {app.buttons["Cancel"].tap()}
-        else {app.coordinate(withNormalizedOffset:CGVector(dx:0.95,dy:0.15)).tap()}
+        try dismissPlacementActions(app,visibleAction:extracted)
         let closed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:extracted)
         XCTAssertEqual(XCTWaiter.wait(for:[closed],timeout:5),.completed)
         XCTAssertFalse(app.buttons["Crop photo"].exists)
         XCTAssertEqual(r4MediaIDs(app,label:"Placed photo"),photos)
         XCTAssertEqual(r4MediaIDs(app),stickers)
+    }
+
+    @MainActor
+    private func dismissPlacementActions(_ app:XCUIApplication,visibleAction:XCUIElement) throws {
+        let cancel=app.buttons["Cancel"].firstMatch
+        if cancel.exists,cancel.isHittable {cancel.tap();return}
+        // The native confirmation dialog can adapt to an anchored popover
+        // and hide its cancel action. Choose a point outside the MEASURED
+        // dialog, not a fixed corner that can fall inside a taller menu.
+        let screen=app.frame
+        let popover=app.popovers.firstMatch
+        let candidates=[visibleAction]+["Arrange","Duplicate","Lock","Delete"].map{app.buttons[$0].firstMatch}
+        let rows=candidates.filter{$0.exists && $0.isHittable}.map(\.frame)
+        var menu=try XCTUnwrap(rows.first,"Expected a visible placement action")
+        for row in rows.dropFirst(){menu=menu.union(row)}
+        if popover.exists,!popover.frame.isEmpty,popover.frame.width<screen.width-2 {
+            menu=menu.union(popover.frame)
+        }
+        let protected=menu.insetBy(dx:-16,dy:-16)
+        let points=[CGPoint(x:0.08,y:0.12),CGPoint(x:0.92,y:0.12),
+                    CGPoint(x:0.08,y:0.48),CGPoint(x:0.92,y:0.48),
+                    CGPoint(x:0.08,y:0.88),CGPoint(x:0.92,y:0.88)]
+            .map{CGPoint(x:screen.minX+$0.x*screen.width,y:screen.minY+$0.y*screen.height)}
+            .filter{!protected.contains($0)}
+            .sorted{hypot($0.x-menu.midX,$0.y-menu.midY)>hypot($1.x-menu.midX,$1.y-menu.midY)}
+        let point=try XCTUnwrap(points.first,"No safe outside-dimming point for placement dialog \(menu)")
+        app.coordinate(withNormalizedOffset:.zero)
+            .withOffset(CGVector(dx:point.x-screen.minX,dy:point.y-screen.minY)).tap()
     }
 
     @MainActor
@@ -3065,6 +3095,15 @@ final class PersonalNavigationTests: XCTestCase {
         app.terminate()
         let reopened=self.app(run:run)
         reopened.buttons["day-"+fixture.day].tap();openSelectedDailyJournal(reopened)
+        XCTAssertTrue(reopened.buttons["journal-done"].waitForExistence(timeout:10))
+        XCTAssertTrue(reopened.descendants(matching:.any)["fixed-paper-canvas"].firstMatch.waitForExistence(timeout:8))
+        // The first accessibility snapshot may arrive while the restored
+        // fixed paper is mounting its media. Wait for the SAME four IDs,
+        // then keep the original exact equality (not a partial count).
+        let restored=XCTNSPredicateExpectation(predicate:NSPredicate {_,_ in
+            before == self.r4MediaIDs(reopened,label:"Placed photo").union(self.r4MediaIDs(reopened))
+        },object:reopened)
+        XCTAssertEqual(XCTWaiter.wait(for:[restored],timeout:8),.completed,"Restored media identity must match before group switching")
         XCTAssertEqual(before,r4MediaIDs(reopened,label:"Placed photo").union(r4MediaIDs(reopened)))
     }
 
@@ -3570,13 +3609,7 @@ final class PersonalNavigationTests: XCTestCase {
         let livePhoto=app.buttons["Live Photo"]
         XCTAssertTrue(livePhoto.waitForExistence(timeout:5))
         XCTAssertTrue(app.buttons["Lock"].exists)
-        let cornerCancel=app.buttons["Cancel"]
-        if cornerCancel.isHittable {cornerCancel.tap()}
-        else {
-            // A popover that adapts a confirmation dialog has no Cancel
-            // button; dismiss it outside without changing the selected photo.
-            app.coordinate(withNormalizedOffset:CGVector(dx:0.95,dy:0.15)).tap()
-        }
+        try dismissPlacementActions(app,visibleAction:livePhoto)
         let dismissed=XCTNSPredicateExpectation(predicate:NSPredicate(format:"exists == false"),object:livePhoto)
         XCTAssertEqual(XCTWaiter.wait(for:[dismissed],timeout:5),.completed)
 

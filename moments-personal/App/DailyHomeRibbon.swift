@@ -54,6 +54,7 @@ private final class DailyRibbonPinchAnchor {
     private var fraction: CGFloat?
     private(set) var touchStartEdge:DailyHomeRibbonSwipe.Edge?
     func recordTouchStart() {
+        initialIndex=nil;mountGeometry=nil
         guard let scroll else {touchStartEdge=nil;return}
         let low = -scroll.adjustedContentInset.left
         let high=max(low,scroll.contentSize.width-scroll.bounds.width+scroll.adjustedContentInset.right)
@@ -63,29 +64,57 @@ private final class DailyRibbonPinchAnchor {
     private var requested: (stride: CGFloat, expected: CGFloat, inset: CGFloat)?
     private var initialIndex:Int?
     private var mountedDay:String?
+    private var mountGeometry:(viewport:CGFloat,stride:CGFloat,extent:CGFloat)?
+    private var mountCorrections=0
     func connect(_ view: UIScrollView,day:String,index:Int?,viewport:CGFloat,stride:CGFloat,extent:CGFloat) {
         if scroll !== view || mountedDay != day {
             touchStartEdge=nil
             mountedDay=day
-            initialIndex=index
+            initialIndex=index;mountCorrections=0
         }
         scroll=view
-        if view.isTracking || view.isDragging || view.isDecelerating || fraction != nil {
-            initialIndex=nil
-        }
-        // On return from the daily browser, scrollPosition can be unchanged
-        // while UIKit has just created a new scroll owner. Reconcile once,
-        // only after both the measured viewport and its content agree.
-        if let target=initialIndex,viewport>1,abs(view.bounds.width-viewport)<1,
-           abs(view.contentSize.width-viewport-extent)<2 {
-            initialIndex=nil
-            let x=min(extent,CGFloat(target)*stride)-view.adjustedContentInset.left
-            if abs(view.contentOffset.x-x)>0.5 {
-                view.setContentOffset(CGPoint(x:x,y:view.contentOffset.y),animated:false)
-            }
-        }
+        if initialIndex != nil && initialIndex != index {initialIndex=index;mountCorrections=0}
+        mountGeometry=(viewport,stride,extent)
+        _=reconcileMount()
         alignIfReady()
     }
+
+    // The SwiftUI scroll-position binding can issue a late target after the
+    // first UIKit layout, particularly when restoring the enclosing vertical
+    // browse position. Reconcile native offsets while the mount belongs to
+    // the programmatic anchor; immediately yield ownership to physical input.
+    @discardableResult
+    func reconcileMount()->Bool {
+        guard let view=scroll,let target=initialIndex,let geometry=mountGeometry else{return false}
+        if view.isTracking || view.isDragging || view.isDecelerating || fraction != nil {
+            initialIndex=nil;mountGeometry=nil;return false
+        }
+        guard geometry.viewport>1,abs(view.bounds.width-geometry.viewport)<1,
+              view.contentSize.width>0 else{return false}
+        let insets=view.adjustedContentInset
+        let low = -insets.left
+        let high=max(low,view.contentSize.width-view.bounds.width+insets.right)
+        // A non-leading target needs the complete content extent, but the
+        // first record can be centered even before all lazy cells settle.
+        guard target==0 || high-low>=min(geometry.extent,CGFloat(target)*geometry.stride)-2 else{return false}
+        let x=DailyRibbonGeometry.mountOffset(index:target,stride:geometry.stride,extent:geometry.extent,minimum:low,maximum:high)
+        if UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning {
+            initialIndex=nil;mountGeometry=nil
+        }
+        guard abs(view.contentOffset.x-x)>0.5 else{return false}
+        // Never create an unbounded correction loop if layout keeps fighting.
+        guard mountCorrections<8 else{initialIndex=nil;mountGeometry=nil;return false}
+        mountCorrections+=1
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["MOMENTS_UI_RUN"] != nil {
+            print("DailyRibbonMount: index=\(target) from=\(view.contentOffset.x) to=\(x)")
+        }
+        #endif
+        view.setContentOffset(CGPoint(x:x,y:view.contentOffset.y),animated:false)
+        return true
+    }
+
+    func invalidateMount() {mountedDay=nil;initialIndex=nil;mountGeometry=nil}
     func begin(at point: CGFloat, stride: CGFloat, inset: CGFloat) {
         guard let scroll, stride>0 else { return }
         fraction=(scroll.contentOffset.x + scroll.adjustedContentInset.left + point - inset)/stride
@@ -432,6 +461,7 @@ struct DailyHomeRibbon: View {
                 DailyHomePanObserver(preview:{ direction,distance,nativeOffset in previewEdge(direction,distance,nativeOffset,width:width) },
                     tracking:trackingChanged,
                     offsetChanged:{leading,bounce in
+                        if pinchAnchor.reconcileMount(){return}
                         scrollPresentation.update(leading:DailyRibbonGeometry.visibleLeading(leading,extent:extent,cell:cellWidth),bounce:bounce)
                     },
                     initialEdge:{pinchAnchor.touchStartEdge},
@@ -597,7 +627,7 @@ struct DailyHomeRibbon: View {
                 if phase == .active {memorySuspended=false}
                 if phase != .active {clearEdge();handoff=nil;dragging=false;activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false}
             }
-            .onDisappear {clearEdge();handoff=nil;dragging=false;activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchDensity=nil;pinching=false;touches.presentationBlocked=false}
+            .onDisappear {clearEdge();handoff=nil;dragging=false;activeMotion=[];pinchEpoch=UUID();pinchAnchor.clear();pinchAnchor.invalidateMount();pinchDensity=nil;pinching=false;touches.presentationBlocked=false}
             .onAppear {
                 // Every newly entered day begins at its newest record.
                 // Do not jump when the existing ribbon merely reappears.

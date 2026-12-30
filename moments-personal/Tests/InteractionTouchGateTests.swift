@@ -4,6 +4,30 @@ import XCTest
 
 @MainActor
 final class InteractionTouchGateTests:XCTestCase {
+    func testMeasuredStationaryHoldSurvivesNormalEndButNeverCancellationOrNextTouch() {
+        let gate=InteractionTouchGate()
+        gate.begin(at:10,point:.zero)
+        gate.trackMovement(at:10.55,point:CGPoint(x:20,y:0))
+        gate.end()
+        XCTAssertFalse(gate.active)
+        XCTAssertTrue(gate.qualifiesForSlotHold,"Late SwiftUI drag end must keep measured hold classification")
+        gate.begin(at:20,point:.zero)
+        gate.trackMovement(at:20.1,point:CGPoint(x:20,y:0))
+        gate.end()
+        XCTAssertFalse(gate.qualifiesForSlotHold,"Quick crop is not a slot swap")
+        gate.begin(at:30,point:.zero)
+        gate.trackMovement(at:30.6,point:CGPoint(x:20,y:0))
+        gate.end(cancelled:true)
+        XCTAssertFalse(gate.qualifiesForSlotHold)
+        gate.begin(at:40,point:.zero)
+        gate.end()
+        XCTAssertFalse(gate.qualifiesForSlotHold,"A completed stationary tap is not a drag")
+        gate.begin(at:50,point:.zero)
+        gate.trackMovement(at:50.6,point:CGPoint(x:20,y:0))
+        gate.multiple();gate.end()
+        XCTAssertFalse(gate.qualifiesForSlotHold)
+    }
+
     func testMultitouchRemainsBlockedAfterAllFingersLiftUntilFreshSequence() {
         let gate=InteractionTouchGate()
         gate.begin()

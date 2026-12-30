@@ -31,11 +31,18 @@ final class InteractionTouchGate {
         stationaryDuration=max(0,time-startTime)
     }
     var qualifiesForSlotHold:Bool {
-        guard active,!blocked,let startTime else{return false}
-        return (stationaryDuration ?? (ProcessInfo.processInfo.systemUptime-startTime))>=0.35
+        guard !blocked,let startTime else{return false}
+        // SwiftUI can deliver the final drag AFTER the physical observer
+        // has ended. Preserve measured pre-movement hold time for that
+        // sequence; never turn a stationary completed tap into a drag.
+        if let stationaryDuration {return stationaryDuration>=0.35}
+        return active && ProcessInfo.processInfo.systemUptime-startTime>=0.35
     }
     func multiple() { blocked=true }
-    func end() { active=false }
+    func end(cancelled:Bool=false) {
+        active=false
+        if cancelled {startTime=nil;stationaryDuration=nil}
+    }
 }
 
 /// Observe the window's physical touch sequence in a visible viewport. Never
@@ -143,6 +150,11 @@ struct InteractionTouchProbe:UIViewRepresentable {
         }
         private func finish(_ touches:Set<UITouch>,cancelled:Bool) {
             let owner=anchor?.owner
+            if !cancelled,!consumed,let touch=contacts.first,touches.contains(touch) {
+                // A coalesced final movement still establishes the physical
+                // stationary duration before SwiftUI consumes its end event.
+                owner?.gate.trackMovement(at:touch.timestamp,point:touch.location(in:nil))
+            }
             let pairEnded=contacts.prefix(2).contains { touches.contains($0) }
             if reporting && pairEnded && !cancelled {samplePair()}
             contacts.removeAll { touches.contains($0) }
@@ -152,7 +164,7 @@ struct InteractionTouchProbe:UIViewRepresentable {
                     delivered=true
                     if let end=owner?.pairEnded {end(lastScale,lastTranslation,lastRotation,cancelled)} else {owner?.ended(lastScale,lastTranslation,cancelled)}
                 }
-                owner?.gate.end()
+                owner?.gate.end(cancelled:cancelled)
                 state=consumed ? (cancelled ? .cancelled : .ended) : .failed
             }
         }

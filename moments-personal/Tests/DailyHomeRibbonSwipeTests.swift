@@ -3,6 +3,13 @@ import CoreGraphics
 @testable import MomentsPersonal
 
 final class DailyHomeRibbonSwipeTests: XCTestCase {
+    func testMountOffsetUsesPhysicalContentOriginAndClampsToActualExtent() {
+        XCTAssertEqual(DailyRibbonGeometry.mountOffset(index:0,stride:106,extent:424,minimum:-12,maximum:412),-12)
+        XCTAssertEqual(DailyRibbonGeometry.mountOffset(index:1,stride:106,extent:424,minimum:-12,maximum:412),94)
+        XCTAssertEqual(DailyRibbonGeometry.mountOffset(index:4,stride:106,extent:424,minimum:-12,maximum:410),410)
+        XCTAssertEqual(DailyRibbonGeometry.mountOffset(index:5,stride:106,extent:0,minimum:0,maximum:0),0)
+    }
+
     func testCenteredCellIsNotSnappedAsAViewportAgain() {
         let width:CGFloat=357
         let cell=DailyRibbonGeometry.cellWidth(viewport:width-48,density:3,spacing:10)

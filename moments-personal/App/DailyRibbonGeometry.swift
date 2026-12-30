@@ -122,6 +122,9 @@ enum DailyRibbonGeometry {
         let cell=cellWidth(viewport:max(1,viewport-2*inset),density:density,spacing:spacing)
         return max(max(108,min(172,viewport*0.36)),min(216,cell+28))
     }
+    static func mountOffset(index:Int,stride:CGFloat,extent:CGFloat,minimum:CGFloat,maximum:CGFloat)->CGFloat {
+        min(max(minimum,maximum),minimum+min(max(0,extent),CGFloat(max(0,index))*max(0,stride)))
+    }
     static func shouldSnap(targetWidth:CGFloat,viewport:CGFloat)->Bool {
         viewport>0 && targetWidth.isFinite && abs(targetWidth-viewport)<=1
     }
