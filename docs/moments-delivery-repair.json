@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-30T09:31:03.582Z",
+  "updated_at": "2026-12-30T10:13:17.291Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1751,7 +1751,7 @@
           "result": "Committed distinct sweep controllers, preserve free crop ratio, allow early static/motion choice, resume tasks after placement transaction."
         }
       ],
-      "next": "Verify actual TF upload before changing CI attempt, finish remaining shards.",
+      "next": "Verify Apple readiness and UI remaining on exact SHA.",
       "latest_live_verification": {
         "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
         "request_sha": "98a42857d8f680067e16db427179a86472cdca8a",
@@ -1782,8 +1782,8 @@
         }
       },
       "owner": "codex-ios-repair",
-      "lease_until": "2026-12-30T09:51:03.582Z",
-      "last_action": "CI 52677301834 TF 52677322041 2a6ab90 672/672 + 6/6 priority. Release 163150717846 verified 3 cold launches and 3 editor cases. Device, Native successful. TF preflight rerun on latest attempt after prior upload skipped. UI-2/3 passed, others pending."
+      "lease_until": "2026-12-30T10:33:17.291Z",
+      "last_action": "CI 52677301834 TF 52677322041 97.4 internal upload succeeded 10:09:04Z job 163178546200; notes read back 10:11:56Z. No re-upload. Exact priority 6/6, units 672/672, ARM64, Release passed. UI-1/2/3 passed; 0 cancelled after dense pager failure, 4/5 running or queued."
     }
   ],
   "integration_ci_handoff": {
