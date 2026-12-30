@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updated_at": "2026-12-29T00:35:43.438Z",
+  "updated_at": "2026-12-30T02:22:57.478Z",
   "product_branch": "integration/ios-v1",
   "incidents": [
     {
@@ -1730,7 +1730,7 @@
     {
       "id": "delivery-20261222-sticker-sweep-native",
       "priority": "P0",
-      "status": "release_retry_in_progress",
+      "status": "reviewing_repair",
       "observed": "50966218049 Native build job 157340754859 failed with Swift postfix unary operator error in JournalNewPageImportFlow.swift lines 110/148/190; strict TestFlight 50966284135 canceled before upload",
       "repair_source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
       "repairs": [
@@ -1751,7 +1751,7 @@
           "result": "Committed distinct sweep controllers, preserve free crop ratio, allow early static/motion choice, resume tasks after placement transaction."
         }
       ],
-      "next": "Read retry preflight and exact Native/Release results; verify signed archive and upload, then ASC eligibility or exact ready email. Preserve independent remaining full UI failures; do not announce until evidence. Do not duplicate while active.",
+      "next": "Inspect UI-3 exact IDs and UI-4. Run five exact tests then remaining UI on same source with strict internal pairing.",
       "latest_live_verification": {
         "source": "60408b620f606e7f8ce3d7d4da33b8090f29473e",
         "request_sha": "98a42857d8f680067e16db427179a86472cdca8a",
@@ -1781,9 +1781,9 @@
           "state": "queued / underway; upload not verified"
         }
       },
-      "owner": "dot",
-      "lease_until": "2026-12-29T00:55:43.439Z",
-      "last_action": "Confirmed candidate remains integration HEAD product tree; previous 91.1 archive canceled, logs unavailable (404); previous native, device and cold-start succeeded but CI overall cancelled, hence ineligible to reuse. Triggered exact-source root and preflight retries without modifying source, tests, signing or gates."
+      "owner": "codex-ios-repair",
+      "lease_until": "2026-12-30T02:42:57.479Z",
+      "last_action": "Verified 651071d / 52650815673 UI-1 job 162944413216 forward selection 0 vs 2. Reviewed 912d7ad (direct child), no CI yet. 93.1 already uploaded. Prior owner handed off."
     }
   ],
   "integration_ci_handoff": {
