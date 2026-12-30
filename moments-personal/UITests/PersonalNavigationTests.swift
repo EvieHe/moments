@@ -2746,13 +2746,26 @@ final class PersonalNavigationTests: XCTestCase {
             menu=menu.union(popover.frame)
         }
         let protected=menu.insetBy(dx:-16,dy:-16)
-        let points=[CGPoint(x:0.08,y:0.12),CGPoint(x:0.92,y:0.12),
-                    CGPoint(x:0.08,y:0.48),CGPoint(x:0.92,y:0.48),
-                    CGPoint(x:0.08,y:0.88),CGPoint(x:0.92,y:0.88)]
-            .map{CGPoint(x:screen.minX+$0.x*screen.width,y:screen.minY+$0.y*screen.height)}
-            .filter{!protected.contains($0)}
-            .sorted{hypot($0.x-menu.midX,$0.y-menu.midY)>hypot($1.x-menu.midX,$1.y-menu.midY)}
-        let point=try XCTUnwrap(points.first,"No safe outside-dimming point for placement dialog \(menu)")
+        let sampleXs:[CGFloat]=[0.08,0.92]
+        let sampleYs:[CGFloat]=[0.12,0.48,0.88]
+        var best:CGPoint?
+        var bestDistance:CGFloat = -1
+        for y in sampleYs {
+            for x in sampleXs {
+                let px=screen.minX+x*screen.width
+                let py=screen.minY+y*screen.height
+                let candidate=CGPoint(x:px,y:py)
+                guard !protected.contains(candidate) else{continue}
+                let dx=px-menu.midX
+                let dy=py-menu.midY
+                let distance=dx*dx+dy*dy
+                if distance>bestDistance {
+                    bestDistance=distance
+                    best=candidate
+                }
+            }
+        }
+        let point:CGPoint=try XCTUnwrap(best,"No safe outside-dimming point for placement dialog \(menu)")
         app.coordinate(withNormalizedOffset:.zero)
             .withOffset(CGVector(dx:point.x-screen.minX,dy:point.y-screen.minY)).tap()
     }
