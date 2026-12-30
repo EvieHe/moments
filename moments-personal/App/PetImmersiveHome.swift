@@ -65,7 +65,6 @@ struct PetImmersiveHome: View {
 
     var body: some View {
         let frames = pages
-        let reduce = reducedMotion
         let current = frames.first(where: { $0.id == selection }) ?? frames.first
         GeometryReader { geo in
             let height = max(1, geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom)
@@ -76,38 +75,7 @@ struct PetImmersiveHome: View {
                         .id(current.id).ignoresSafeArea().accessibilityHidden(true)
                 }
                 ScrollViewReader { proxy in
-                    ScrollView(.vertical) {
-                        VStack(spacing: 0) {
-                            hero(frames, current: current, insets: geo.safeAreaInsets)
-                                .frame(width: size.width, height: height)
-                                .visualEffect { content, geometry in
-                                    let travel = max(0, -geometry.frame(in: .named("pet-home-scroll")).minY)
-                                    let progress = min(1, travel / max(1, height))
-                                    return content
-                                        .offset(y: reduce ? 0 : travel * 0.58)
-                                        .scaleEffect(reduce ? 1 : 1 - progress * 0.12)
-                                        .opacity(1 - min(1, progress * 1.55))
-                                }
-                                .id("home-artwork")
-                                .background {
-                                    GeometryReader { g in
-                                        Color.clear.preference(key: PetHomeHeroOffset.self,
-                                            value: g.frame(in: .named("pet-home-scroll")).minY)
-                                    }
-                                }
-                            shelf(size: size, top: geo.safeAreaInsets.top, bottom: geo.safeAreaInsets.bottom) {
-                                withAnimation(reducedMotion ? nil : .spring(response: 0.48, dampingFraction: 0.91)) {
-                                    proxy.scrollTo("home-artwork", anchor: .top)
-                                }
-                            }
-                            .id("home-shelf")
-                        }
-                        .background {
-                            CaptureScrollProbe(tracksLayout: true) { scroll in
-                                shelfMemory.connect(scroll, heroHeight: height, restoreShelf: shelfOpen)
-                            }
-                        }
-                    }
+                    homeRail(frames, current: current, size: size, insets: geo.safeAreaInsets, proxy: proxy)
                     .coordinateSpace(name: "pet-home-scroll")
                     .scrollIndicators(.hidden)
                     .scrollTargetBehavior(PetHomeVerticalSnap(heroHeight: height))
@@ -167,6 +135,44 @@ struct PetImmersiveHome: View {
             }.padding(24)
                 .presentationDetents([.medium,.large])
                 .presentationBackground(.regularMaterial)
+        }
+    }
+
+    private func homeRail(_ frames: [Frame], current: Frame?, size: CGSize,
+                          insets: EdgeInsets, proxy: ScrollViewProxy) -> some View {
+        let height = size.height
+        let reduce = reducedMotion
+        return ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 0) {
+                hero(frames, current: current, insets: insets)
+                    .frame(width: size.width, height: height)
+                    .visualEffect { content, geometry in
+                        let travel = max(0, -geometry.frame(in: .named("pet-home-scroll")).minY)
+                        let progress = min(1, travel / max(1, height))
+                        return content
+                            .offset(y: reduce ? 0 : travel * 0.58)
+                            .scaleEffect(reduce ? 1 : 1 - progress * 0.12)
+                            .opacity(Double(1 - min(1, progress * 1.55)))
+                    }
+                    .id("home-artwork")
+                    .background {
+                        GeometryReader { g in
+                            Color.clear.preference(key: PetHomeHeroOffset.self,
+                                value: g.frame(in: .named("pet-home-scroll")).minY)
+                        }
+                    }
+                shelf(size: size, top: insets.top, bottom: insets.bottom) {
+                    withAnimation(reducedMotion ? nil : .spring(response: 0.48, dampingFraction: 0.91)) {
+                        proxy.scrollTo("home-artwork", anchor: .top)
+                    }
+                }
+                .id("home-shelf")
+            }
+            .background {
+                CaptureScrollProbe(tracksLayout: true) { scroll in
+                    shelfMemory.connect(scroll, heroHeight: height, restoreShelf: shelfOpen)
+                }
+            }
         }
     }
 
