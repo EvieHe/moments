@@ -3,6 +3,27 @@
   "receipts": [
     {
       "run": 52677301834,
+      "attempt": 7,
+      "branch": "integration/ios-v1",
+      "conclusion": "cancelled",
+      "failed_jobs": [
+        {
+          "id": 163150722398,
+          "name": "Test (ui-5)",
+          "conclusion": "failure"
+        }
+      ],
+      "completed_at": "2026-12-30T09:30:02Z",
+      "source": "2a6ab90313804142e2faae4c79d59b62ef352571",
+      "safety": {
+        "native": "success",
+        "device": "success",
+        "release": "success"
+      },
+      "full_gate": false
+    },
+    {
+      "run": 52677301834,
       "attempt": 6,
       "branch": "integration/ios-v1",
       "conclusion": "failure",
@@ -1200,27 +1221,6 @@
       "full_gate": false,
       "failed_jobs": [],
       "completed_at": "2026-12-14T05:08:43Z"
-    },
-    {
-      "run": 49209761340,
-      "attempt": 1,
-      "source": "843a266dc1a3d41a3365f97c9b55087e1df8aa86",
-      "branch": "integration/ios-v1",
-      "conclusion": "failure",
-      "full_gate": false,
-      "failed_jobs": [
-        {
-          "id": 151390540040,
-          "name": "Test (ui-0)",
-          "conclusion": "failure"
-        },
-        {
-          "id": 151391046585,
-          "name": "Device SDK build (unsigned arm64)",
-          "conclusion": "failure"
-        }
-      ],
-      "completed_at": "2026-12-14T05:01:52Z"
     }
   ],
   "release_receipts": [
