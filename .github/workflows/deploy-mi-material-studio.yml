@@ -1,4 +1,4 @@
-name: Deploy Mi owner video replacement
+name: Deploy Mi confirmed terminal queue and creative trace
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 5f4fca145d393d9de2ffabd18af071509f7b89ab
+          ref: fdb2ef4bd313aaa38cf168daed658138f88e634e
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '5f4fca145d393d9de2ffabd18af071509f7b89ab'
+        run: test "$(git rev-parse HEAD)" = 'fdb2ef4bd313aaa38cf168daed658138f88e634e'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py analytics.py video_jobs.py report_analytics.py sync_skill_analytics.py
@@ -57,10 +57,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 5f4fca145d393d9de2ffabd18af071509f7b89ab
+          ref: fdb2ef4bd313aaa38cf168daed658138f88e634e
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '5f4fca145d393d9de2ffabd18af071509f7b89ab'
+        run: test "$(git rev-parse HEAD)" = 'fdb2ef4bd313aaa38cf168daed658138f88e634e'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -242,7 +242,8 @@ jobs:
                   a=req('/api/analytics/overview?scope=unknown',cookie=cookie);assert a[0]==200 and isinstance(json.loads(a[1])['items'],list)
                   assert b'analyticsTab' in req('/',cookie=cookie)[1]
                   assert b'videoTab' in req('/',cookie=cookie)[1]
-                  assert req('/api/videos',cookie=cookie)[0]==200
+                  queue=req('/api/videos',cookie=cookie);assert queue[0]==200
+                  assert all('creativeNotes' in j and 'promptOrigin' in j for j in json.loads(queue[1])['items'])
                   print('MI_LIVE_VIDEO_QUEUE_READ_OK')
                   print('MI_LIVE_ANALYTICS_READ_OK')
                   assert req('/api/items/trash',cookie=cookie)[0]==200
