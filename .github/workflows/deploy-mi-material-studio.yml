@@ -1,4 +1,4 @@
-name: Deploy Mi private existing-video import
+name: Deploy Mi owner video replacement
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: a228805268456cd800b55fe30cbd5317938f0dc4
+          ref: 5f4fca145d393d9de2ffabd18af071509f7b89ab
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'a228805268456cd800b55fe30cbd5317938f0dc4'
+        run: test "$(git rev-parse HEAD)" = '5f4fca145d393d9de2ffabd18af071509f7b89ab'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py analytics.py video_jobs.py report_analytics.py sync_skill_analytics.py
@@ -57,10 +57,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: a228805268456cd800b55fe30cbd5317938f0dc4
+          ref: 5f4fca145d393d9de2ffabd18af071509f7b89ab
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'a228805268456cd800b55fe30cbd5317938f0dc4'
+        run: test "$(git rev-parse HEAD)" = '5f4fca145d393d9de2ffabd18af071509f7b89ab'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -262,18 +262,9 @@ jobs:
           print('MI_LIVE_SECURE_COOKIE_AND_LOGOUT_OK')
           PY
           curl -fsS --max-time 6 http://127.0.0.1:8787/health >/dev/null
-          # Register only the digest of this owner-authorized, video-scoped credential.
-          # Never re-enable a revoked entry on redeploy; raw token stays on the worker.
-          python3 - <<'PY'
-          import sqlite3,time
-          digest='23d5ee301478cbc256fc734d89ed5a3727e04f0aafe1f4273221da11502aa757'
-          with sqlite3.connect('/var/lib/mi-material-studio/mi.sqlite3') as c:
-              c.execute('INSERT OR IGNORE INTO mi_video_worker_tokens VALUES(?,?,0)',(digest,int(time.time())+90*86400))
-              assert c.execute('SELECT 1 FROM mi_video_worker_tokens WHERE digest=? AND revoked=0 AND expires>?',(digest,int(time.time()))).fetchone()
-              # One-time approval limited to the exact already-delivered MP4 content digest.
-              c.execute('INSERT OR IGNORE INTO mi_video_import_grants VALUES(?,?,NULL)',('5fbf2ebf840b63949e606b94842b6b9df28674b3a8584d3ed9381b05b5760aac',int(time.time())+6*3600))
-          print('MI_SCOPED_VIDEO_AUTH_READY')
-          PY
+          # This release is owner-session-only for direct accepted-result replacement.
+          # Preserve all existing worker credentials and grants; register or renew none.
+          echo MI_VIDEO_AUTH_UNCHANGED
           finished=1
           rm -rf -- "$backup"
           echo MOMENTS_INTERNAL_UNCHANGED
@@ -291,6 +282,7 @@ jobs:
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://stage-moments.eviehe.cn/)" = 404
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/api/videos)" = 401
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X POST https://mi.eviehe.cn/api/agent/videos/import-existing)" = 401
+          test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X POST https://mi.eviehe.cn/api/agent/videos/00000000000000000000000000000000/replace-accepted)" = 401
           echo MI_PUBLIC_VIDEO_AUTH_AND_MOMENTS_POLICY_OK
       - name: Remove runner SSH material
         if: always()
