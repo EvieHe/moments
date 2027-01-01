@@ -1,4 +1,4 @@
-name: Deploy Mi scoped video worker
+name: Deploy Mi private existing-video import
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: baa7c02ce7388863deee44a87a4d7b748fb50b95
+          ref: a228805268456cd800b55fe30cbd5317938f0dc4
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'baa7c02ce7388863deee44a87a4d7b748fb50b95'
+        run: test "$(git rev-parse HEAD)" = 'a228805268456cd800b55fe30cbd5317938f0dc4'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py analytics.py video_jobs.py report_analytics.py sync_skill_analytics.py
@@ -57,10 +57,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: baa7c02ce7388863deee44a87a4d7b748fb50b95
+          ref: a228805268456cd800b55fe30cbd5317938f0dc4
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = 'baa7c02ce7388863deee44a87a4d7b748fb50b95'
+        run: test "$(git rev-parse HEAD)" = 'a228805268456cd800b55fe30cbd5317938f0dc4'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -201,6 +201,8 @@ jobs:
           assert req('/api/reviews')[0]==401
           assert req('/api/videos')[0]==401
           assert req('/api/agent/videos')[0]==401
+          assert req('/api/agent/videos/import-existing',{})[0]==401
+          assert req('/api/videos/import-existing',{})[0]==401
           assert req('/api/videos/create',{'title':'unauth-test'})[0]==401
           assert req('/api/agent/catalog?limit=1')[0]==401
           assert req('/api/agent/reviews')[0]==401
@@ -268,6 +270,8 @@ jobs:
           with sqlite3.connect('/var/lib/mi-material-studio/mi.sqlite3') as c:
               c.execute('INSERT OR IGNORE INTO mi_video_worker_tokens VALUES(?,?,0)',(digest,int(time.time())+90*86400))
               assert c.execute('SELECT 1 FROM mi_video_worker_tokens WHERE digest=? AND revoked=0 AND expires>?',(digest,int(time.time()))).fetchone()
+              # One-time approval limited to the exact already-delivered MP4 content digest.
+              c.execute('INSERT OR IGNORE INTO mi_video_import_grants VALUES(?,?,NULL)',('5fbf2ebf840b63949e606b94842b6b9df28674b3a8584d3ed9381b05b5760aac',int(time.time())+6*3600))
           print('MI_SCOPED_VIDEO_AUTH_READY')
           PY
           finished=1
@@ -286,6 +290,7 @@ jobs:
           curl -fsS --max-time 10 https://stage-moments.eviehe.cn/health >/dev/null
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://stage-moments.eviehe.cn/)" = 404
           test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mi.eviehe.cn/api/videos)" = 401
+          test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' -X POST https://mi.eviehe.cn/api/agent/videos/import-existing)" = 401
           echo MI_PUBLIC_VIDEO_AUTH_AND_MOMENTS_POLICY_OK
       - name: Remove runner SSH material
         if: always()
