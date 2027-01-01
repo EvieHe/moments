@@ -1,4 +1,4 @@
-name: Deploy Mi video queue
+name: Deploy Mi scoped video worker
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 9d2fcff0572cc659730b741869ca0307cc178e39
+          ref: baa7c02ce7388863deee44a87a4d7b748fb50b95
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '9d2fcff0572cc659730b741869ca0307cc178e39'
+        run: test "$(git rev-parse HEAD)" = 'baa7c02ce7388863deee44a87a4d7b748fb50b95'
       - name: Test isolated session migration and database persistence
         run: |
           python3 -m py_compile server.py analytics.py video_jobs.py report_analytics.py sync_skill_analytics.py
@@ -57,10 +57,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 9d2fcff0572cc659730b741869ca0307cc178e39
+          ref: baa7c02ce7388863deee44a87a4d7b748fb50b95
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '9d2fcff0572cc659730b741869ca0307cc178e39'
+        run: test "$(git rev-parse HEAD)" = 'baa7c02ce7388863deee44a87a4d7b748fb50b95'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -200,6 +200,7 @@ jobs:
           assert req('/api/items')[0]==401
           assert req('/api/reviews')[0]==401
           assert req('/api/videos')[0]==401
+          assert req('/api/agent/videos')[0]==401
           assert req('/api/videos/create',{'title':'unauth-test'})[0]==401
           assert req('/api/agent/catalog?limit=1')[0]==401
           assert req('/api/agent/reviews')[0]==401
@@ -259,6 +260,16 @@ jobs:
           print('MI_LIVE_SECURE_COOKIE_AND_LOGOUT_OK')
           PY
           curl -fsS --max-time 6 http://127.0.0.1:8787/health >/dev/null
+          # Register only the digest of this owner-authorized, video-scoped credential.
+          # Never re-enable a revoked entry on redeploy; raw token stays on the worker.
+          python3 - <<'PY'
+          import sqlite3,time
+          digest='23d5ee301478cbc256fc734d89ed5a3727e04f0aafe1f4273221da11502aa757'
+          with sqlite3.connect('/var/lib/mi-material-studio/mi.sqlite3') as c:
+              c.execute('INSERT OR IGNORE INTO mi_video_worker_tokens VALUES(?,?,0)',(digest,int(time.time())+90*86400))
+              assert c.execute('SELECT 1 FROM mi_video_worker_tokens WHERE digest=? AND revoked=0 AND expires>?',(digest,int(time.time()))).fetchone()
+          print('MI_SCOPED_VIDEO_AUTH_READY')
+          PY
           finished=1
           rm -rf -- "$backup"
           echo MOMENTS_INTERNAL_UNCHANGED
