@@ -1,4 +1,4 @@
-name: Deploy Mi confirmed terminal queue and creative trace
+name: Deploy Mi compressed private video previews
 on:
   push:
     branches: [ops/mi-material-studio]
@@ -20,12 +20,13 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 885c4325d267cf07c39b26c9a4b0f274144b9a75
+          ref: c2dbeaee5138fdd9c839956249c51cb1fbdb2ee5
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '885c4325d267cf07c39b26c9a4b0f274144b9a75'
+        run: test "$(git rev-parse HEAD)" = 'c2dbeaee5138fdd9c839956249c51cb1fbdb2ee5'
       - name: Test isolated session migration and database persistence
         run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg; fi
           python3 -m py_compile server.py analytics.py video_jobs.py report_analytics.py sync_skill_analytics.py
           python3 -m pip install --disable-pip-version-check Pillow==12.0.0
           python3 test_auth.py
@@ -57,10 +58,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: EvieHe/mi
-          ref: 885c4325d267cf07c39b26c9a4b0f274144b9a75
+          ref: c2dbeaee5138fdd9c839956249c51cb1fbdb2ee5
           persist-credentials: false
       - name: Verify pinned Mi source
-        run: test "$(git rev-parse HEAD)" = '885c4325d267cf07c39b26c9a4b0f274144b9a75'
+        run: test "$(git rev-parse HEAD)" = 'c2dbeaee5138fdd9c839956249c51cb1fbdb2ee5'
       - name: Verify pinned existing SSH authorization
         env:
           SSH_PRIVATE_KEY: ${{ secrets.TENCENT_SSH_PRIVATE_KEY }}
@@ -91,11 +92,21 @@ jobs:
           test "$SSH_HOST" = 106.52.184.94
           target="$SSH_USER@$SSH_HOST"
           ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "$target" 'test -f "$HOME/mi-material-studio/.mi-owned" && test ! -L "$HOME/mi-material-studio/auth-release" && mkdir -p "$HOME/mi-material-studio/auth-release"'
-          # No dependency changed; reuse existing verified Pillow instead of transferring it again.
+          # Use the installed encoder if available. Otherwise stage one pinned executable, never change the system packages.
+          encoder_mode=$(ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes "$target" 'if command -v ffmpeg >/dev/null && ffmpeg -nostdin -v error -f lavfi -i color=s=16x16:r=5 -t 0.2 -c:v libx264 -f null - >/dev/null 2>&1; then echo system; else test "$(uname -m)" = x86_64 && echo bundled; fi')
+          [[ "$encoder_mode" == system || "$encoder_mode" == bundled ]]
+          if [[ "$encoder_mode" == bundled ]]; then
+            python3 -m pip install --disable-pip-version-check --only-binary=:all: --no-deps --target "$RUNNER_TEMP/mi-ffmpeg" imageio-ffmpeg==0.6.0
+            bin=$(PYTHONPATH="$RUNNER_TEMP/mi-ffmpeg" python3 -c 'import imageio_ffmpeg; from pathlib import Path; p=list((Path(imageio_ffmpeg.__file__).parent/"binaries").glob("ffmpeg-linux-x86_64-*")); assert len(p)==1; print(p[0])')
+            install -m 0755 "$bin" ffmpeg-preview
+            ./ffmpeg-preview -nostdin -v error -f lavfi -i color=s=16x16:r=5 -t 0.2 -c:v libx264 -f null -
+            rsync -az --timeout=120 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" ffmpeg-preview "$target:mi-material-studio/auth-release/ffmpeg-preview"
+          fi
           rsync -azR --timeout=30 -e "ssh -i $HOME/.ssh/mi_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes" server.py analytics.py video_jobs.py report_analytics.py sync_skill_analytics.py static/index.html static/login.html "$target:mi-material-studio/auth-release/"
-          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$target" 'sudo -n bash -s -- "$HOME/mi-material-studio/auth-release"' <<'REMOTE'
+          ssh -i "$HOME/.ssh/mi_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=15 "$target" 'sudo -n bash -s -- "$HOME/mi-material-studio/auth-release" '"$encoder_mode" <<'REMOTE'
           set -euo pipefail
           src="$1"
+          encoder_mode="$2"
           app=/opt/mi-material-studio
           unit=mi-material-studio.service
           test -f "$app/.mi-owned"
@@ -106,6 +117,7 @@ jobs:
           backup=$(mktemp -d "$app/.auth-release-backup.XXXXXXXX")
           cp -p "$app/server.py" "$backup/server.py"
           for p in analytics.py video_jobs.py report_analytics.py sync_skill_analytics.py; do if [ -f "$app/$p" ]; then cp -p "$app/$p" "$backup/$p"; fi; done
+          if [ -f "$app/ffmpeg-preview" ]; then test ! -L "$app/ffmpeg-preview"; cp -p "$app/ffmpeg-preview" "$backup/ffmpeg-preview"; fi
           cp -p "$app/static/index.html" "$backup/index.html"
           if [ -f "$app/static/login.html" ]; then cp -p "$app/static/login.html" "$backup/login.html"; fi
           python3 - "$backup" <<'PY'
@@ -123,6 +135,7 @@ jobs:
             if [ "$finished" != 1 ]; then
               install -m 0644 "$backup/server.py" "$app/server.py"
               for p in analytics.py video_jobs.py report_analytics.py sync_skill_analytics.py; do if [ -f "$backup/$p" ]; then install -m 0644 "$backup/$p" "$app/$p"; else rm -f "$app/$p"; fi; done
+              if [ -f "$backup/ffmpeg-preview" ]; then install -m 0755 "$backup/ffmpeg-preview" "$app/ffmpeg-preview"; else rm -f "$app/ffmpeg-preview"; fi
               install -m 0644 "$backup/index.html" "$app/static/index.html"
               if [ -f "$backup/login.html" ]; then install -m 0644 "$backup/login.html" "$app/static/login.html"; else rm -f "$app/static/login.html"; fi
               systemctl restart "$unit" || true
@@ -134,6 +147,11 @@ jobs:
           PYTHONPATH="$app/thumb-vendor" python3 -c 'from PIL import Image; assert Image.__version__ == "12.0.0"'
           install -m 0644 "$src/server.py" "$app/server.py"
           for p in analytics.py video_jobs.py report_analytics.py sync_skill_analytics.py; do install -m 0644 "$src/$p" "$app/$p"; done
+          if [ "$encoder_mode" = bundled ]; then install -m 0755 "$src/ffmpeg-preview" "$app/ffmpeg-preview"; fi
+          encoder=$(PYTHONPATH="$app" python3 -c 'import video_jobs; print(video_jobs.preview_encoder() or "")')
+          test -n "$encoder"
+          "$encoder" -nostdin -v error -f lavfi -i color=s=16x16:r=5 -t 0.2 -c:v libx264 -f null -
+          echo MI_PREVIEW_ENCODER_READY
           python3 -m py_compile "$app/server.py" "$app/analytics.py" "$app/video_jobs.py"
           install -m 0644 "$src/static/index.html" "$app/static/index.html"
           install -m 0644 "$src/static/login.html" "$app/static/login.html"
@@ -200,6 +218,7 @@ jobs:
           assert req('/api/items')[0]==401
           assert req('/api/reviews')[0]==401
           assert req('/api/videos')[0]==401
+          assert req('/api/videos/00000000000000000000000000000000/preview/result-1?status=1')[0]==401
           assert req('/api/agent/videos')[0]==401
           assert req('/api/agent/videos/import-existing',{})[0]==401
           assert req('/api/videos/import-existing',{})[0]==401
